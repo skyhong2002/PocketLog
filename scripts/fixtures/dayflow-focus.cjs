@@ -65,12 +65,11 @@ async function check(browser, width, height) {
     assert.match(labels[3], /2 次/);
     const detail = mobile ? page.locator("#modal") : page.locator("#activity-inspector");
     const closeButton = detail.getByRole("button", { name: mobile ? "關閉" : "關閉活動詳情", exact: true });
-    async function close() {
-      if (width === 390) await key("Escape");
+    async function close(useEscape = width === 390) {
+      if (useEscape) await key("Escape");
       else {
-        const forward = !mobile && await detail.getByRole("heading", { level: 2 }).evaluate(node => node === document.activeElement);
         for (let step = 0; step < 6 && !(await focused(closeButton)); step++) {
-          await key(forward ? "Tab" : "Shift+Tab");
+          await key("Shift+Tab");
         }
         assert.ok(await focused(closeButton), "the close button must be reachable from the detail");
         await key("Enter");
@@ -110,7 +109,7 @@ async function check(browser, width, height) {
     await visits.first().waitFor({ state: "hidden" });
     assert.match(await detail.locator(".detail-meta").innerText(), new RegExp(at(240)));
     assert.equal(await detail.locator(".category-picker button[aria-pressed=true]").textContent(), "休息");
-    await close();
+    await close(!mobile || width === 390);
     const restored = await visits.nth(1).isVisible() && await focused(visits.nth(1));
     await page.evaluate(() => window.scrollTo(0, 0));
     const scrollY = await page.evaluate(() => window.scrollY);
@@ -119,6 +118,13 @@ async function check(browser, width, height) {
     let groupFocusRing, pointerFocusRing;
     if (!reproduce) {
       assert.deepEqual(await visits.allTextContents(), visitLabels);
+      if (!mobile) {
+        assert.equal(await hasFocusRing(visits.nth(1)), !reproduceRing, "keyboard Escape must show the visit focus");
+        await page.getByRole("combobox", { name: "依分類篩選" }).focus();
+        await key("Escape");
+        assert.ok(await visits.nth(1).isVisible(), "Escape outside the inspector must leave it open");
+        await visits.nth(1).focus();
+      }
       await key("Shift+Tab");
       assert.ok(await focused(visits.first()));
       await key("Enter");
@@ -127,7 +133,7 @@ async function check(browser, width, height) {
       assert.equal(await detail.locator(".category-picker button[aria-pressed=true]").textContent(), "學習");
       await close();
       assert.ok(await focused(visits.first()));
-      await close();
+      await close(!mobile || width === 390);
       await detail.waitFor({ state: "hidden" });
       assert.ok(await focused(group));
       groupFocusRing = await hasFocusRing(group);
@@ -141,13 +147,15 @@ async function check(browser, width, height) {
       await close();
       assert.ok(await focused(cards.nth(4)));
       if (!mobile) {
-        const first = cards.first();
-        await first.click();
-        await detail.getByRole("heading", { name: /Reader/i }).waitFor();
+        await group.click();
+        await visits.nth(1).click();
+        await closeButton.click();
+        assert.ok(await focused(visits.nth(1)));
+        assert.equal(await hasFocusRing(visits.nth(1)), false, "pointer close must hide the visit focus ring");
         await closeButton.click();
         await detail.waitFor({ state: "hidden" });
-        assert.ok(await focused(first));
-        pointerFocusRing = await hasFocusRing(first);
+        assert.ok(await focused(group));
+        pointerFocusRing = await hasFocusRing(group);
         assert.equal(pointerFocusRing, false, "pointer close must retain its original focus treatment");
       }
     }

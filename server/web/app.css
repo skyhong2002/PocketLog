@@ -914,6 +914,33 @@ dialog::backdrop {
   line-height: 1;
   border-radius: 50%;
 }
+#modal.activity-detail[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#modal.activity-detail > form {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+}
+#modal.activity-detail .close {
+  width: 44px;
+  min-height: 44px;
+}
+#modal.activity-detail #modal-body,
+.inspector-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  /* Keep focus outlines inside the scrollport. */
+  margin-inline: -4px;
+  padding: 4px;
+}
+#modal.activity-detail #modal-title,
+.detail-summary {
+  overflow-wrap: anywhere;
+}
 #notice {
   position: fixed;
   bottom: 24px;
@@ -1167,14 +1194,6 @@ summary:focus-visible,
 .activity-inspector h2,
 .activity-inspector dd {
   overflow-wrap: anywhere;
-}
-.inspector-actions {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  justify-content: flex-end;
-  background: var(--panel);
 }
 /* Headings receive programmatic focus for screen readers; they are not inputs. */
 .activity-inspector h2:focus,
@@ -2787,18 +2806,8 @@ select.category-filter,
   position: sticky;
   top: 96px;
 }
-/* Inspector header and meta. */
-.detail-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-.detail-head h2 {
-  flex: 1;
+.detail-title {
   margin: 6px 0 4px;
-}
-.inspector-actions {
-  display: none;
 }
 /* 回顧 */
 .chart-row {
@@ -3104,7 +3113,7 @@ nav button {
   font-size: 13px;
 }
 /* Inspector */
-.detail-head h2 {
+.detail-title {
   font-size: 21px;
   font-weight: 600;
 }
@@ -3295,11 +3304,18 @@ nav button {
   top: 96px;
 }
 .dashboard aside .activity-inspector {
+  display: flex;
+  flex-direction: column;
   border: 0;
   background: transparent;
   margin: 0;
   max-height: calc(100dvh - 112px);
-  overflow-y: auto;
+  padding-block-start: 8px;
+}
+.inspector-actions {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
 }
 .stack-legend {
   display: grid;

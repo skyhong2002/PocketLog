@@ -625,9 +625,10 @@ function classificationRecovery(base, draft, latest, attemptedRevision = draft.r
 }
 
 /* ---------- dialogs ---------- */
-function modal(title, build, back = null) {
+function modal(title, build, { back = null, activityDetail = false } = {}) {
   modalEpoch++;
   const dialog = $("#modal");
+  dialog.classList.toggle("activity-detail", activityDetail);
   const returnToParent = back && ((event) => {
     event.preventDefault();
     back();
@@ -648,7 +649,10 @@ function modal(title, build, back = null) {
   }
   // Announce the dialog by its title instead of landing on the close button.
   heading.tabIndex = -1;
-  heading.focus();
+  if (activityDetail) {
+    p.scrollTop = 0;
+    heading.focus({ preventScroll: true });
+  } else heading.focus();
 }
 function restoreModalFocus() {
   if (document.activeElement === document.body)
@@ -1641,11 +1645,19 @@ function installTimelineInspector(aside, left, cards) {
     const closeDetail = () => {
       if (group) {
         open(group, false);
-        aside.querySelector(`[data-key="${CSS.escape(returnKey)}"]`)?.focus();
+        restoreFocus(returnKey);
       } else reset(true);
     };
-    const title = cardDetail(box, c, {
-      closer: keyed(iconBtn("close", "關閉活動詳情", closeDetail, "quiet-icon"), "inspector-close"),
+    box.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      event.preventDefault();
+      if (!event.repeat) closeDetail();
+    });
+    const closer = keyed(iconBtn("close", "關閉活動詳情", closeDetail, "quiet-icon"), "inspector-close");
+    const title = el("h2", cardTitle(c), "detail-title");
+    title.tabIndex = -1;
+    const body = add(el("div", null, "inspector-body"), title);
+    cardDetail(body, c, {
       openVisit: (visit, visitKey) => open(visit, true, c, visitKey),
       current,
       saved: async (key) => {
@@ -1653,6 +1665,7 @@ function installTimelineInspector(aside, left, cards) {
         await shell();
       },
     });
+    add(box, add(el("div", null, "inspector-actions"), closer), body);
     aside.replaceChildren(box);
     if (focus) {
       title.focus({ preventScroll: true });
@@ -2006,17 +2019,9 @@ async function saveCard(c, changes, current) {
   if (search) search.cards = search.cards.map((x) => (x.id === c.id ? { ...x, ...submitted, source: "user" } : x));
   return true;
 }
-/* Card detail shared by the desktop inspector and the card dialog. Returns the
-   element that should receive focus when the detail opens. */
+/* Card content shared by the desktop inspector and the card dialog. */
 const DISCLAIMER = "AI 整理，可能有誤，請核對。";
-function cardDetail(box, c, { current, saved, openVisit, heading = true, closer = null }) {
-  let title = null;
-  if (heading) {
-    // Read-only; text editing lives behind 修改文字. The close button shares the title row.
-    title = el("h2", cardTitle(c), "detail-title");
-    title.tabIndex = -1;
-    add(box, add(el("div", null, "detail-head"), title, closer));
-  }
+function cardDetail(box, c, { current, saved, openVisit }) {
   // The date is already in the page header, so the meta line keeps time and length together.
   const meta = el("p", null, "detail-meta");
   add(meta, document.createTextNode(`${appName(c.app)} · `), el("span", `${cardTimes(c)} · ${cardLength(c)}`, "nowrap"));
@@ -2099,7 +2104,6 @@ function cardDetail(box, c, { current, saved, openVisit, heading = true, closer 
   add(toggle, icon("edit"), el("span", "修改文字"));
   // A collapsed group has no single text to edit; each visit opens its own detail.
   if (!c.members) add(box, toggle, editor);
-  return title;
 }
 /* Replay images exist only when the phone separately kept them (24 hours). */
 function cardReplay(c, current) {
@@ -2208,7 +2212,6 @@ function editCard(c, back = null) {
       $("#modal-title").textContent = cardTitle(c);
       cardDetail(p, c, {
         current,
-        heading: false,
         openVisit: (visit, visitKey) => editCard(visit, () => {
           editCard(c);
           $("#modal-body").querySelector(`[data-key="${CSS.escape(visitKey)}"]`)?.focus();
@@ -2223,7 +2226,7 @@ function editCard(c, back = null) {
       });
     };
     render();
-  }, back);
+  }, { back, activityDetail: true });
 }
 
 /* ---------- 回顧: day / week overview, AI recap and asking the AI ---------- */
