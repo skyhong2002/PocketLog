@@ -495,8 +495,8 @@ function providerHost(config = ai) {
     return "尚未設定";
   }
 }
-/* Side-by-side columns for overlapping intervals, so no card hides another. */
-function layoutLanes(cards, minMs = 0) {
+/* Side-by-side columns for overlapping spans in the chosen coordinate space. */
+function layoutLanes(cards, minSpan = 0, coordinate = (at) => at) {
   const sorted = [...cards].sort(
     (a, b) => a.start_ms - b.start_ms || b.end_ms - a.end_ms,
   );
@@ -513,12 +513,13 @@ function layoutLanes(cards, minMs = 0) {
     clusterEnd = -Infinity;
   };
   for (const card of sorted) {
-    const end = Math.max(card.end_ms, card.start_ms + minMs);
-    if (cluster.length && card.start_ms >= clusterEnd) flush();
-    let lane = ends.findIndex((e) => e <= card.start_ms);
+    const top = coordinate(card.start_ms);
+    const end = Math.max(coordinate(card.end_ms), top + minSpan);
+    if (cluster.length && top >= clusterEnd) flush();
+    let lane = ends.findIndex((e) => e <= top);
     if (lane < 0) lane = ends.length;
     ends[lane] = end;
-    const item = { card, lane, lanes: 1 };
+    const item = { card, lane, lanes: 1, top, bottom: end };
     cluster.push(item);
     out.push(item);
     clusterEnd = Math.max(clusterEnd, end);
@@ -527,16 +528,17 @@ function layoutLanes(cards, minMs = 0) {
   return out;
 }
 // Dense groups keep every record available through the existing readable list.
-function timelineGroups(cards, minMs, maxLanes) {
+function timelineGroups(cards, minSpan, maxLanes, coordinate) {
   const groups = [];
-  for (const item of layoutLanes(cards, minMs)) {
+  for (const item of layoutLanes(cards, minSpan, coordinate)) {
     let group = groups.at(-1);
     if (!group || group.id !== item.group) {
-      group = { id: item.group, placed: [], start: item.card.start_ms, end: item.card.end_ms, collapsed: item.lanes > maxLanes };
+      group = { id: item.group, placed: [], start: item.card.start_ms, end: item.card.end_ms, bottom: item.bottom, collapsed: item.lanes > maxLanes };
       groups.push(group);
     }
     group.placed.push(item);
     group.end = Math.max(group.end, item.card.end_ms);
+    group.bottom = Math.max(group.bottom, item.bottom);
   }
   return groups;
 }
@@ -1701,7 +1703,11 @@ function track(data) {
   midnight.setDate(midnight.getDate() + 1);
   midnight.setHours(0, 0, 0, 0);
   const axis = timeAxis([...ticks.map((t) => t.at), end], visible, { now: today ? Date.now() : null, splitAt: [midnight.getTime()] });
-  lane.style.setProperty("height", `${axis.height}px`);
+  // Reserve two readable lines for short cards at their actual start positions.
+  // Pack those visual spans, since nonoverlapping times can still overlap in pixels.
+  const minCardHeight = 48;
+  const groups = timelineGroups(visible, minCardHeight, 3, axis.y);
+  lane.style.setProperty("height", `${Math.max(axis.height, groups.at(-1)?.bottom ?? 0)}px`);
   for (const tick of ticks) {
     const seg = axis.segments.find((x) => x.kind === "time" && tick.at >= x.from && tick.at < x.to);
     if (!seg) continue;
@@ -1735,38 +1741,30 @@ function track(data) {
     add(mark, el("span", "隔天凌晨"));
     add(lane, mark);
   }
-  // Columns split only for true overlaps (a one-minute floor keeps zero-length
-  // cards apart). The minimum height then shrinks to the gap before the next
-  // card in the same column, so adjacent activities never force a split.
-  for (const group of timelineGroups(visible, 60000, 8)) {
+  for (const group of groups) {
     if (group.collapsed) {
       const first = group.placed[0].card;
       const label = `${group.placed.length} 筆活動 · 改用清單`;
-      const b = keyed(btn(`${group.placed.length} 筆 · 清單`, async () => {
+      const range = cardTimes({ start_ms: group.start, end_ms: group.end });
+      const b = keyed(btn("", async () => {
         view = "list";
         focusKey = cardKey(first);
         await shell();
-      }, "event event-density"), `dense-${cardKey(first)}`);
+      }, "event compact"), `dense-${cardKey(first)}`);
+      add(b, el("strong", label), el("small", range));
       b.style.setProperty("--top", `${axis.y(group.start)}px`);
-      b.style.setProperty("--height", `${Math.max(26, axis.y(group.end) - axis.y(group.start))}px`);
+      b.style.setProperty("--height", `${group.bottom - axis.y(group.start)}px`);
       b.style.setProperty("--cat", "var(--accent)");
       b.style.setProperty("--lane", 0);
       b.style.setProperty("--lanes", 1);
-      b.setAttribute("aria-label", `${time(group.start)}–${time(group.end)}，${label}。活動密集，清單可逐筆查看與修改。`);
+      b.setAttribute("aria-label", `${range}，${label}。活動密集，清單可逐筆查看與修改。`);
       b.title = b.getAttribute("aria-label");
       add(lane, b);
       continue;
     }
-    const nextInLane = new Map();
-    for (const item of [...group.placed].reverse()) {
-      item.next = nextInLane.get(item.lane);
-      nextInLane.set(item.lane, item.card.start_ms);
-    }
-    for (const { card: c, lane: index, lanes, next: following } of group.placed) {
+    for (const { card: c, lane: index, lanes, top, bottom } of group.placed) {
       const b = keyed(btn("", () => openCard(c), "event"), cardKey(c));
-      const top = axis.y(c.start_ms);
-      const room = following === undefined ? Infinity : axis.y(following) - top;
-      const height = Math.max(axis.y(c.end_ms) - top, Math.max(18, Math.min(40, room)));
+      const height = bottom - top;
       const category = styleFor(c.category);
       b.style.setProperty("--top", `${top}px`);
       b.style.setProperty("--height", `${height}px`);
@@ -1775,7 +1773,7 @@ function track(data) {
       b.style.setProperty("--lanes", lanes);
       b.setAttribute("aria-label", eventLabel(c));
       b.title = eventLabel(c).replaceAll("，", " · ");
-      if (height >= 46) {
+      if (bottom > top + minCardHeight) {
         add(b, add(el("span", null, "event-head"),
           el("span", `${cardTimes(c)} · ${cardLength(c)}`, "event-time"),
           c.pending_context === true ? null : catChip(category),
@@ -1784,22 +1782,11 @@ function track(data) {
         if (height >= 80 && cardSummary(c)) add(b, el("span", cardSummary(c), "event-summary"));
       } else {
         b.classList.add("compact");
-        if (c.capture_gaps?.length) b.classList.add("has-capture-gaps");
-        const wide = lanes === 1;
         const badge = cardBadges(c)[0];
-        if (badge) {
-          const kind = badge === PENDING_LABEL ? "pending" : badge.startsWith("受保護畫面") ? "protected" : "plain";
-          const mark = el("span", null, `badge-icon ${kind}${wide ? " labelled" : ""}`);
-          if (kind !== "plain") add(mark, icon(kind === "pending" ? "clock" : "shield"));
-          if (wide || kind === "plain") add(mark, el("span", badge));
-          mark.title = badge;
-          mark.setAttribute("aria-label", badge);
-          mark.setAttribute("role", "img");
-          add(b, mark);
-        }
-        add(b, el("strong", cardTitle(c)));
-        if (wide && c.pending_context !== true) add(b, catChip(category));
-        if (height >= 18) add(b, el("small", c.capture_gaps?.length ? cardLength(c) : `${cardTimes(c)} · ${cardLength(c)}`));
+        const signal = badge === PENDING_LABEL ? "clock" : badge?.startsWith("受保護畫面") ? "shield" : null;
+        add(b, add(el("span", null, "event-title"),
+          el("strong", cardTitle(c)), signal ? icon(signal) : null));
+        add(b, el("small", `${cardTimes(c)} · ${cardLength(c)}`));
       }
       add(lane, b);
     }

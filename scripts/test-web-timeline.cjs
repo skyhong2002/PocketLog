@@ -185,6 +185,14 @@ assert.deepEqual(mixed.map(g=>[g.collapsed,g.placed.length]),[[true,1000],[false
 assert.equal(new Set(mixed.flatMap(g=>g.placed.map(p=>p.card.id))).size,1001);
 assert.equal(timelineGroups([{id:1,start_ms:0,end_ms:100},{id:2,start_ms:10,end_ms:20}],0,4)[0].collapsed,false);
 assert.deepEqual(timelineGroups([],0,4),[]);
+// Short cards can collide on the rendered hourly axis even when their times do not.
+const shortCards = [0, 60_000, 240_000].map((start_ms, id) => ({ id, start_ms, end_ms: start_ms + 10_000 }));
+const [visual] = timelineGroups(shortCards, 48, 3, at => at * 96 / 3_600_000);
+assert.equal(visual.collapsed, false);
+assert.deepEqual(visual.placed.map(p => p.lane), [0, 1, 2]);
+assert.deepEqual(visual.placed.map(p => p.card), shortCards);
+assert.equal(visual.end, 250_000);
+assert.equal(visual.bottom, 54.4);
 console.log('Dense display groups preserve every record, true bounds and ordinary overlaps');
 
 const { duration } = require('../server/web/app.js');

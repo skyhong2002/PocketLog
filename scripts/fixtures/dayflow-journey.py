@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""Disposable Dayflow refresh and replay fixture using generated captures."""
+"""Disposable Dayflow refresh, replay, and legacy upgrade fixtures.
+
+Reuse FIXTURE_NOW_MS across A/B runs for identical timestamps. Set
+FIXTURE_SOURCE_RUNS to time source expansion in fresh Chromium contexts.
+"""
 import base64
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import secrets
 import subprocess
@@ -17,6 +22,10 @@ TITLE = "合成活動：核對兩份出貨清單"
 NEXT_TITLE = "合成活動：核對下週排程"
 APPS = ("org.example.inventory", "org.example.dispatch")
 NEXT_APP = "org.example.calendar"
+BASELINE = "72e9a54943c7d5b9d2743f2f0690a35186ec370e"
+LEGACY_AUTO = "合成舊卡：庫存盤點"
+LEGACY_MANUAL = "手動保留的合成摘要"
+LEGACY_NEW = "合成新卡：校對隔日排程"
 MINUTE = 60_000
 DAY = 24 * 60 * MINUTE
 
@@ -58,23 +67,32 @@ class Model(BaseHTTPRequestHandler):
             result = {"results": [{"id": entry["id"], "labels": []} for entry in entries]}
         else:
             context = json.loads(evidence[0]["text"])
-            first_app = json.loads(evidence[1]["text"])["app"]
-            descriptions = {
-                APPS[0]: ["核對合成庫存紀錄"],
-                APPS[1]: ["核對合成配送紀錄", "更新合成配送紀錄"],
-                NEXT_APP: ["核對合成排程"],
-            }[first_app]
-            continued = first_app == APPS[1]
-            assert context["elapsed_ms"] == ([0, 30_000] if continued else [0])
-            if continued:
-                assert context["previous_card"]["title"] == TITLE
+            frame = json.loads(evidence[1]["text"])
+            if frame["text"].startswith("legacy-"):
+                title, descriptions, continued, category = legacy_draft(context, frame["text"])
+                summary = descriptions[0]
+            else:
+                first_app = frame["app"]
+                descriptions = {
+                    APPS[0]: ["核對合成庫存紀錄"],
+                    APPS[1]: ["核對合成配送紀錄", "更新合成配送紀錄"],
+                    NEXT_APP: ["核對合成排程"],
+                }[first_app]
+                continued = first_app == APPS[1]
+                assert context["elapsed_ms"] == ([0, 30_000] if continued else [0])
+                if continued:
+                    assert context["previous_card"]["title"] == TITLE
+                title = NEXT_TITLE if first_app == NEXT_APP else TITLE
+                category = "learning" if first_app == NEXT_APP else "work"
+                summary = "在兩個 App 核對合成出貨清單。" if continued else descriptions[0]
             result = {
                 "cards": [{
                     "first_frame": 0, "last_frame": len(descriptions) - 1,
-                    "title": NEXT_TITLE if first_app == NEXT_APP else TITLE,
-                    "summary": "在兩個 App 核對合成出貨清單。" if continued else descriptions[0],
-                    "category": "learning" if first_app == NEXT_APP else "work",
+                    "title": title,
+                    "summary": summary,
+                    "category": category,
                     "continue_previous": continued,
+                    "task_key": title,
                 }],
                 "observations": [{
                     "frame": index, "description": description,
@@ -87,6 +105,23 @@ class Model(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+
+def legacy_draft(context, sample):
+    previous = context["previous_card"]
+    if sample == "legacy-auto":
+        assert previous is None and context["elapsed_ms"] == [0, 30_000]
+        return LEGACY_AUTO, ["盤點第一批", "盤點第二批"], False, "work"
+    if sample == "legacy-auto-next":
+        assert previous["title"] == LEGACY_AUTO and previous["duration_ms"] == 40_000
+        assert previous["gap_ms"] == 140_000 and context["elapsed_ms"] == [0, 30_000]
+        return LEGACY_AUTO, ["續接庫存盤點", "完成第三批"], True, "work"
+    assert context["elapsed_ms"] == [0]
+    if sample == "legacy-manual-next":
+        assert previous is None, "the intervening manual edit must block continuation"
+        return LEGACY_NEW, ["校對新一批排程"], False, "learning"
+    assert sample == "legacy-manual"
+    return "合成舊卡：排程", ["整理原排程"], False, "learning"
 
 
 def docker(*args):
@@ -130,9 +165,79 @@ def image_ids(catalogue):
     return [item["id"] for item in catalogue["images"]]
 
 
-def run(image, output):
-    output = Path(output).resolve()
-    output.mkdir(parents=True, exist_ok=True)
+def check_legacy(request, upload, start_baseline_worker, switch_to_candidate, start_candidate_worker, now):
+    stamp = now - 36 * MINUTE
+    manual_at = stamp + 12 * MINUTE
+    later = 180_000
+    window = f"from_ms={stamp - 1}&to_ms={now}"
+
+    def capture(name, app, at, color):
+        upload(f"{name}-{at - stamp}", at, app, name, color)
+
+    def cards():
+        return request(f"/v1/timeline?{window}")["cards"]
+
+    def wait_for_captures(phase):
+        eventually(lambda: request("/v1/status")["pending_context"] == 0, phase)
+
+    capture("legacy-auto", APPS[0], stamp, "blue")
+    capture("legacy-auto", APPS[0], stamp + 30_000, "red")
+    capture("legacy-manual", NEXT_APP, manual_at, "green")
+    assert request("/v1/status")["pending_context"] == 3
+    start_baseline_worker()
+    wait_for_captures("baseline worker")
+    auto, manual = cards()
+    assert auto["title"] == LEGACY_AUTO and auto["end_ms"] == stamp + 40_000
+    assert not auto.get("capture_gaps"), "baseline must save the old duration"
+    assert manual["source"] == "ai"
+    request("/v1/cards", "POST", {
+        "id": manual["id"], "title": LEGACY_MANUAL, "summary": "保留原有手動文字", "category": "rest",
+    })
+    manual = cards()[1]
+    assert manual["title"] == LEGACY_MANUAL and manual["source"] == "user"
+
+    # Leave an upload queued in the old database and keep the same config and data volumes.
+    switch_to_candidate(lambda: capture("legacy-auto-next", APPS[1], stamp + later, "yellow"))
+    eventually(lambda: request("/v1/status")["pending_context"] == 1, "candidate opens old database")
+    assert cards() == [auto, manual], "upgrade changed a saved card before analysis"
+    capture("legacy-auto-next", APPS[1], stamp + later + 30_000, "orange")
+    capture("legacy-manual-next", NEXT_APP, manual_at + later, "purple")
+    assert request("/v1/status")["pending_context"] == 3
+    start_candidate_worker()
+    wait_for_captures("candidate worker")
+
+    extended, retained, separate = cards()
+    assert extended["id"] == auto["id"] and extended["title"] == LEGACY_AUTO
+    assert (extended["start_ms"], extended["end_ms"]) == (stamp, stamp + later + 40_000)
+    assert extended["capture_gaps"] == [
+        {"start_ms": stamp + 40_000, "end_ms": stamp + later},
+        {"start_ms": stamp + later + 10_000, "end_ms": stamp + later + 30_000},
+    ]
+    overview = request(f"/v1/overview?{window}")
+    assert next(c for c in overview["categories"] if c["category"] == "work")["duration_ms"] == 60_000
+    assert "續接庫存盤點" in extended["summary"]
+    assert not extended.get("replay_linked"), "a partial source map would hide earlier frames"
+    replay = f"/v1/replay?from_ms={stamp}&to_ms={extended['end_ms']}"
+    assert image_ids(request(replay)) == ["legacy-auto-0", "legacy-auto-30000",
+                                         "legacy-auto-next-180000", "legacy-auto-next-210000"]
+    assert retained == manual, "the edited card must stay intact"
+    manual_replay = f"/v1/replay?from_ms={manual_at}&to_ms={manual['end_ms']}"
+    assert image_ids(request(manual_replay)) == ["legacy-manual-720000"]
+    assert separate["title"] == LEGACY_NEW and separate["id"] != manual["id"]
+    assert separate["start_ms"] == manual_at + later and separate["app"] == manual["app"]
+    assert image_ids(request(replay_path(separate, window))) == ["legacy-manual-next-900000"]
+    print("Legacy upgrade passed: baseline worker saved both old cards; candidate drained old and new uploads.")
+    print("Auto card kept ID, 40 s stored coverage and 20 s new coverage, with 140 s and 20 s gaps.")
+    print("Manual title, text, category, time and replay preserved; same-app capture got a separate card and scoped source.")
+
+
+def run(image, output=None, baseline=None):
+    if baseline:
+        label = '{{index .Config.Labels "org.opencontainers.image.revision"}}'
+        assert docker("image", "inspect", "--format", label, baseline) == BASELINE
+    else:
+        output = Path(output).resolve()
+        output.mkdir(parents=True, exist_ok=True)
     project = f"pocketlog-journey-{secrets.token_hex(5)}"
     config = f"{project}-config"
     provider, api, worker = (f"{project}-{kind}" for kind in ("provider", "api", "worker"))
@@ -157,8 +262,15 @@ def run(image, output):
             port = docker("port", provider, "8080/tcp").split(":")[-1]
             origin = f"http://127.0.0.1:{port}"
             network = ("--network", f"container:{provider}", "-v", f"{project}:/data")
-            docker("run", "-d", "--name", api, *isolated, *network, *model_env, "-v", f"{config}:/config",
-                   "-e", "POCKETLOG_PRIVATE_HTTP=true", "-v", f"{key_file}:/run/secrets/owner_token:ro", image)
+            def start_api(tag):
+                docker("run", "-d", "--name", api, *isolated, *network, *model_env, "-v", f"{config}:/config",
+                       "-e", "POCKETLOG_PRIVATE_HTTP=true", "-v", f"{key_file}:/run/secrets/owner_token:ro", tag)
+
+            def start_worker(tag):
+                docker("run", "-d", "--name", worker, *isolated, *network, *model_env, "-v", f"{config}:/config:ro",
+                       "-e", "POCKETLOG_DAYFLOW_BATCHING=true", "--entrypoint", "pocketlog-worker", tag)
+
+            start_api(baseline or image)
 
             def request(path, method="GET", data=None, authorized=True, credential=token):
                 headers = {"Content-Type": "application/json"}
@@ -180,7 +292,26 @@ def run(image, output):
             device_key = request("/v1/devices", "POST", {
                 "label": "合成裝置", "scope": "journal", "days": 1,
             })["token"]
-            browser_clock = fixture_clock(time.time_ns() // 1_000_000)
+
+            def upload(sample_id, at, app, sample, color):
+                request("/v1/observations", "POST", {
+                    "id": sample_id, "at_ms": at, "app": app, "text": sample,
+                    "analysis_consent": True, "image_consent": True, "replay_consent": True,
+                    "screenshot": {"format": "jpeg", "base64": synthetic_jpeg(color)},
+                }, credential=device_key)
+
+            now = int(os.environ.get("FIXTURE_NOW_MS", time.time_ns() // 1_000_000))
+            if baseline:
+                def switch_to_candidate(queue_before):
+                    docker("rm", "-f", worker)
+                    queue_before()
+                    docker("rm", "-f", api)
+                    start_api(image)
+
+                check_legacy(request, upload, lambda: start_worker(baseline),
+                             switch_to_candidate, lambda: start_worker(image), now)
+                return
+            browser_clock = fixture_clock(now)
             first = browser_clock - 10 * MINUTE
             second = first + 180_000
             last = first + 420_000
@@ -192,11 +323,7 @@ def run(image, output):
                 (last, NEXT_APP, "0x8268a5"),
             )
             for index, (at, app, color) in enumerate(samples):
-                request("/v1/observations", "POST", {
-                    "id": f"fixture-source-{index}", "at_ms": at, "app": app,
-                    "text": f"合成來源 {index}", "analysis_consent": True, "image_consent": True,
-                    "replay_consent": True, "screenshot": {"format": "jpeg", "base64": synthetic_jpeg(color)},
-                }, credential=device_key)
+                upload(f"fixture-source-{index}", at, app, f"合成來源 {index}", color)
             pending = request(f"/v1/timeline?{window}")
             assert not pending["cards"] and pending["context_pending"] is True
             assert request("/v1/status")["pending_context"] == len(samples)
@@ -213,8 +340,7 @@ def run(image, output):
                 "id": "fixture-gap-app", "start_ms": first + 60_000, "end_ms": first + 100_000,
                 "app": "org.example.gap", "category": "learning",
             }]}, credential=device_key)
-            docker("run", "-d", "--name", worker, *isolated, *network, *model_env, "-v", f"{config}:/config:ro",
-                   "-e", "POCKETLOG_DAYFLOW_BATCHING=true", "--entrypoint", "pocketlog-worker", image)
+            start_worker(image)
             started = time.monotonic()
             previous_pending = len(samples)
 
@@ -286,7 +412,9 @@ if __name__ == "__main__":
         ThreadingHTTPServer(("127.0.0.1", 18088), Model).serve_forever()
     elif sys.argv[1:] == ["--check-clock"]:
         check_clock()
+    elif len(sys.argv) == 4 and sys.argv[1] == "--legacy":
+        run(sys.argv[3], baseline=sys.argv[2])
     elif len(sys.argv) == 3:
         run(*sys.argv[1:])
     else:
-        raise SystemExit("Usage: dayflow-journey.py IMAGE OUTPUT_DIR or --check-clock")
+        raise SystemExit("Usage: dayflow-journey.py IMAGE OUTPUT_DIR | --legacy BASELINE_IMAGE IMAGE | --check-clock")
