@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -165,7 +166,7 @@ def image_ids(catalogue):
     return [item["id"] for item in catalogue["images"]]
 
 
-def check_legacy(request, upload, start_baseline_worker, switch_to_candidate, start_candidate_worker, now):
+def check_legacy(request, upload, start_baseline_worker, switch_to_candidate, start_candidate_worker, wait_for_queue, now):
     stamp = now - 36 * MINUTE
     manual_at = stamp + 12 * MINUTE
     later = 180_000
@@ -177,15 +178,13 @@ def check_legacy(request, upload, start_baseline_worker, switch_to_candidate, st
     def cards():
         return request(f"/v1/timeline?{window}")["cards"]
 
-    def wait_for_captures(phase):
-        eventually(lambda: request("/v1/status")["pending_context"] == 0, phase)
-
     capture("legacy-auto", APPS[0], stamp, "blue")
     capture("legacy-auto", APPS[0], stamp + 30_000, "red")
     capture("legacy-manual", NEXT_APP, manual_at, "green")
     assert request("/v1/status")["pending_context"] == 3
     start_baseline_worker()
-    wait_for_captures("baseline worker")
+    wait_for_queue()
+    assert request("/v1/status")["pending_context"] == 0
     auto, manual = cards()
     assert auto["title"] == LEGACY_AUTO and auto["end_ms"] == stamp + 40_000
     assert not auto.get("capture_gaps"), "baseline must save the old duration"
@@ -204,7 +203,8 @@ def check_legacy(request, upload, start_baseline_worker, switch_to_candidate, st
     capture("legacy-manual-next", NEXT_APP, manual_at + later, "purple")
     assert request("/v1/status")["pending_context"] == 3
     start_candidate_worker()
-    wait_for_captures("candidate worker")
+    wait_for_queue()
+    assert request("/v1/status")["pending_context"] == 0
 
     extended, retained, separate = cards()
     assert extended["id"] == auto["id"] and extended["title"] == LEGACY_AUTO
@@ -308,8 +308,15 @@ def run(image, output=None, baseline=None):
                     docker("rm", "-f", api)
                     start_api(image)
 
+                def wait_for_queue():
+                    # Status requests also run retention writes. Observe the worker
+                    # through an independent SQLite reader, then verify the HTTP projection.
+                    docker("run", "--rm", *isolated, "--network", "none", "-v", f"{project}:/data:ro",
+                           "-v", f"{script}:/fixture.py:ro", "python:3.14-slim",
+                           "python", "/fixture.py", "--wait-for-queue")
+
                 check_legacy(request, upload, lambda: start_worker(baseline),
-                             switch_to_candidate, lambda: start_worker(image), now)
+                             switch_to_candidate, lambda: start_worker(image), wait_for_queue, now)
                 return
             browser_clock = fixture_clock(now)
             first = browser_clock - 10 * MINUTE
@@ -412,6 +419,10 @@ if __name__ == "__main__":
         ThreadingHTTPServer(("127.0.0.1", 18088), Model).serve_forever()
     elif sys.argv[1:] == ["--check-clock"]:
         check_clock()
+    elif sys.argv[1:] == ["--wait-for-queue"]:
+        with sqlite3.connect("file:/data/pocketlog.sqlite?mode=ro", uri=True) as db:
+            eventually(lambda: db.execute("SELECT COUNT(*) FROM observations WHERE processed=0").fetchone()[0] == 0,
+                       "worker queue on the disposable volume")
     elif len(sys.argv) == 4 and sys.argv[1] == "--legacy":
         run(sys.argv[3], baseline=sys.argv[2])
     elif len(sys.argv) == 3:
