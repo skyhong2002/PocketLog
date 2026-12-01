@@ -625,8 +625,15 @@ function classificationRecovery(base, draft, latest, attemptedRevision = draft.r
 }
 
 /* ---------- dialogs ---------- */
-function modal(title, build) {
+function modal(title, build, back = null) {
   modalEpoch++;
+  const dialog = $("#modal");
+  const returnToParent = back && ((event) => {
+    event.preventDefault();
+    back();
+  });
+  dialog.oncancel = returnToParent;
+  dialog.querySelector('form[method="dialog"]').onsubmit = returnToParent;
   const p = $("#modal-body");
   const content = el("div");
   const heading = el("h2", title);
@@ -634,10 +641,10 @@ function modal(title, build) {
   p.replaceChildren(heading, content);
   // Late async builders retain a detached container after close, never a newer dialog.
   safe(() => build(content), content);
-  if (!$("#modal").open) {
+  if (!dialog.open) {
     // Async openers may still be disabled when showModal records native focus.
-    $("#modal").dataset.returnKey = focusKey || document.activeElement?.dataset?.key || "";
-    $("#modal").showModal();
+    dialog.dataset.returnKey = focusKey || document.activeElement?.dataset?.key || "";
+    dialog.showModal();
   }
   // Announce the dialog by its title instead of landing on the close button.
   heading.tabIndex = -1;
@@ -1622,16 +1629,24 @@ function installTimelineInspector(aside, left, cards) {
     );
     if (focus) restoreFocus(origin, true);
   };
-  const open = (c, focus) => {
-    inspectedCard = { key: cardKey(c), context };
-    mark(cardKey(c));
+  const open = (c, focus, group = null, returnKey = null) => {
+    const key = cardKey(group ?? c);
+    inspectedCard = { key, context };
+    mark(key);
     aside.classList.add("inspecting");
     const box = el("section", null, "activity-inspector");
     box.id = "activity-inspector";
     box.style.setProperty("--cat", styleFor(c.category).color);
     const current = () => seq === renderSeq && box.isConnected;
+    const closeDetail = () => {
+      if (group) {
+        open(group, false);
+        aside.querySelector(`[data-key="${CSS.escape(returnKey)}"]`)?.focus();
+      } else reset(true);
+    };
     const title = cardDetail(box, c, {
-      closer: keyed(iconBtn("close", "關閉活動詳情", () => reset(true), "quiet-icon"), "inspector-close"),
+      closer: keyed(iconBtn("close", "關閉活動詳情", closeDetail, "quiet-icon"), "inspector-close"),
+      openVisit: (visit, visitKey) => open(visit, true, c, visitKey),
       current,
       saved: async (key) => {
         focusKey = key;
@@ -1994,7 +2009,7 @@ async function saveCard(c, changes, current) {
 /* Card detail shared by the desktop inspector and the card dialog. Returns the
    element that should receive focus when the detail opens. */
 const DISCLAIMER = "AI 整理，可能有誤，請核對。";
-function cardDetail(box, c, { current, saved, heading = true, closer = null }) {
+function cardDetail(box, c, { current, saved, openVisit, heading = true, closer = null }) {
   let title = null;
   if (heading) {
     // Read-only; text editing lives behind 修改文字. The close button shares the title row.
@@ -2021,10 +2036,8 @@ function cardDetail(box, c, { current, saved, heading = true, closer = null }) {
     const visits = el("ol", null, "visit-list");
     visits.setAttribute("aria-label", "每一次使用");
     c.members.forEach((m) => {
-      const v = keyed(btn(`${cardTimes(m)} · ${cardLength(m)}`, () => {
-        if (page === "timeline" && inspectorMedia.matches && timelineInspector) timelineInspector.open(m, true);
-        else editCard(m);
-      }, "visit"), `visit-${m.id}`);
+      const key = `visit-${m.id}`;
+      const v = keyed(btn(`${cardTimes(m)} · ${cardLength(m)}`, () => openVisit(m, key), "visit"), key);
       add(visits, add(el("li"), v));
     });
     add(box, visits);
@@ -2186,7 +2199,7 @@ function cardReplay(c, current) {
   holder.ontoggle = () => { if (holder.open && !loaded) load(); };
   return holder;
 }
-function editCard(c) {
+function editCard(c, back = null) {
   modal(cardTitle(c), (p) => {
     const seq = renderSeq;
     const current = () => seq === renderSeq && p.isConnected && $("#modal").open;
@@ -2196,6 +2209,10 @@ function editCard(c) {
       cardDetail(p, c, {
         current,
         heading: false,
+        openVisit: (visit, visitKey) => editCard(visit, () => {
+          editCard(c);
+          $("#modal-body").querySelector(`[data-key="${CSS.escape(visitKey)}"]`)?.focus();
+        }),
         saved: async (key) => {
           // The timeline behind the dialog refreshes once the dialog closes.
           refreshOnClose = true;
@@ -2206,7 +2223,7 @@ function editCard(c) {
       });
     };
     render();
-  });
+  }, back);
 }
 
 /* ---------- 回顧: day / week overview, AI recap and asking the AI ---------- */
@@ -4120,8 +4137,11 @@ if (inBrowser) {
     if (timelineInspector)
       timelineInspector.reset(!event.matches && timelineInspector.ownsFocus && !$("#modal").open);
   });
-  $("#modal").addEventListener("close", () => {
-    if (!$("#modal").open) {
+  $("#modal").addEventListener("close", (event) => {
+    const dialog = event.currentTarget;
+    if (!dialog.open) {
+      dialog.oncancel = null;
+      dialog.querySelector('form[method="dialog"]').onsubmit = null;
       $("#modal-body").replaceChildren();
       restoreModalFocus();
     }

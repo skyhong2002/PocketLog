@@ -183,7 +183,7 @@ def check_legacy(request, upload, start_baseline_worker, switch_to_candidate, st
     capture("legacy-manual", NEXT_APP, manual_at, "green")
     assert request("/v1/status")["pending_context"] == 3
     start_baseline_worker()
-    wait_for_queue()
+    wait_for_queue("baseline")
     assert request("/v1/status")["pending_context"] == 0
     auto, manual = cards()
     assert auto["title"] == LEGACY_AUTO and auto["end_ms"] == stamp + 40_000
@@ -203,7 +203,7 @@ def check_legacy(request, upload, start_baseline_worker, switch_to_candidate, st
     capture("legacy-manual-next", NEXT_APP, manual_at + later, "purple")
     assert request("/v1/status")["pending_context"] == 3
     start_candidate_worker()
-    wait_for_queue()
+    wait_for_queue("candidate")
     assert request("/v1/status")["pending_context"] == 0
 
     extended, retained, separate = cards()
@@ -231,7 +231,48 @@ def check_legacy(request, upload, start_baseline_worker, switch_to_candidate, st
     print("Manual title, text, category, time and replay preserved; same-app capture got a separate card and scoped source.")
 
 
-def run(image, output=None, baseline=None):
+def probe_status_queue(request, phase):
+    started = time.monotonic()
+    previous = None
+    old_deadline = False
+    probes = 0
+    while time.monotonic() - started < 130:
+        probes += 1
+        try:
+            count = request("/v1/status")["pending_context"]
+        except URLError as error:
+            print(f"{phase} HTTP probe {probes}: {getattr(error, 'code', type(error).__name__)}", flush=True)
+        else:
+            elapsed = time.monotonic() - started
+            if count != previous:
+                print(f"{phase} +{elapsed:.2f}s HTTP probe {probes}: pending={count}", flush=True)
+                previous = count
+            if not count:
+                return
+            if elapsed >= 20 and not old_deadline:
+                print(f"{phase} +{elapsed:.2f}s: pending={count} at former 20s limit", flush=True)
+                old_deadline = True
+        time.sleep(.5)
+    raise AssertionError(f"{phase}: pending after 130s of status probes")
+
+
+def seed_focus(request, clock):
+    start = clock - 6 * MINUTE
+    samples = [
+        ("reader", "org.example.reader", "work", 0, 20),
+        ("maps", "org.example.maps", "learning", 60, 30),
+        ("notes", "org.example.notes", "rest", 120, 15),
+        ("music-first", "org.example.music", "learning", 180, 20),
+        ("music-second", "org.example.music", "rest", 240, 30),
+        ("mail", "org.example.mail", "work", 300, 25),
+    ]
+    request("/v1/activities", "POST", {"activities": [{
+        "id": sample, "app": app, "category": category,
+        "start_ms": start + offset * 1000, "end_ms": start + (offset + duration) * 1000,
+    } for sample, app, category, offset, duration in samples]})
+
+
+def run(image, output=None, baseline=None, focus=False, status_probes=False):
     if baseline:
         label = '{{index .Config.Labels "org.opencontainers.image.revision"}}'
         assert docker("image", "inspect", "--format", label, baseline) == BASELINE
@@ -284,6 +325,13 @@ def run(image, output=None, baseline=None):
 
             workspace = eventually(lambda: request("/v1/workspace"), "API startup")
             request("/v1/workspace", "PUT", {**workspace, "onboarding_version": 1})
+            now = int(os.environ.get("FIXTURE_NOW_MS", time.time_ns() // 1_000_000))
+            if focus:
+                clock = fixture_clock(now)
+                seed_focus(request, clock)
+                subprocess.run(("node", str(script.with_name("dayflow-focus.cjs")), origin,
+                                str(key_file), str(output), str(clock)), check=True)
+                return
             provider_id = request("/v1/ai", "PUT", {
                 "protocol": "openai", "endpoint": "http://127.0.0.1:18088/v1/chat/completions",
                 "model": "journey-fixture", "image_support": True, "response_format": "json_schema",
@@ -300,7 +348,6 @@ def run(image, output=None, baseline=None):
                     "screenshot": {"format": "jpeg", "base64": synthetic_jpeg(color)},
                 }, credential=device_key)
 
-            now = int(os.environ.get("FIXTURE_NOW_MS", time.time_ns() // 1_000_000))
             if baseline:
                 def switch_to_candidate(queue_before):
                     docker("rm", "-f", worker)
@@ -308,7 +355,14 @@ def run(image, output=None, baseline=None):
                     docker("rm", "-f", api)
                     start_api(image)
 
-                def wait_for_queue():
+                def wait_for_queue(phase):
+                    if status_probes:
+                        try:
+                            probe_status_queue(request, phase)
+                        finally:
+                            print(f"{phase} worker log:", flush=True)
+                            subprocess.run(("docker", "logs", worker), check=True)
+                        return
                     # Status requests also run retention writes. Observe the worker
                     # through an independent SQLite reader, then verify the HTTP projection.
                     docker("run", "--rm", *isolated, "--network", "none", "-v", f"{project}:/data:ro",
@@ -423,9 +477,12 @@ if __name__ == "__main__":
         with sqlite3.connect("file:/data/pocketlog.sqlite?mode=ro", uri=True) as db:
             eventually(lambda: db.execute("SELECT COUNT(*) FROM observations WHERE processed=0").fetchone()[0] == 0,
                        "worker queue on the disposable volume")
-    elif len(sys.argv) == 4 and sys.argv[1] == "--legacy":
-        run(sys.argv[3], baseline=sys.argv[2])
+    elif len(sys.argv) == 4 and sys.argv[1] in ("--legacy", "--legacy-http"):
+        run(sys.argv[3], baseline=sys.argv[2], status_probes=sys.argv[1] == "--legacy-http")
+    elif len(sys.argv) == 4 and sys.argv[1] == "--focus":
+        run(sys.argv[2], sys.argv[3], focus=True)
     elif len(sys.argv) == 3:
         run(*sys.argv[1:])
     else:
-        raise SystemExit("Usage: dayflow-journey.py IMAGE OUTPUT_DIR | --legacy BASELINE_IMAGE IMAGE | --check-clock")
+        raise SystemExit("Usage: dayflow-journey.py IMAGE OUTPUT_DIR | --focus IMAGE OUTPUT_DIR | "
+                         "--legacy[\u002dhttp] BASELINE_IMAGE IMAGE | --check-clock")
