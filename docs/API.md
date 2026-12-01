@@ -162,6 +162,7 @@ echo input, keys or content. Status codes are unchanged from earlier servers:
 | 400 / 422 | Invalid query/body; 422 is malformed-but-JSON such as an unknown or mistyped field | No; fix the request |
 | 401 | Missing, wrong, expired, revoked or out-of-scope key (indistinguishable on purpose) | No; reissue the key |
 | 404 / 405 | Unknown `/v1` route or method (`Allow` lists valid methods) | No |
+| 408 | Request timed out. A write may still commit. | Yes for reads. For idempotent writes, resend the same ID and payload. |
 | 409 | Conflict: reused ID with different content, stale revision, changed provider, or `cursor expired` | No; re-read current state |
 | 413 / 415 | Body over the route limit / not `application/json` | No |
 | 423 | Collection paused; capture uploads refused | After the owner resumes |
@@ -170,8 +171,10 @@ echo input, keys or content. Status codes are unchanged from earlier servers:
 | 507 | Journal/context capacity reached | No; owner action needed |
 
 Writes use stable client IDs (activities, observations, check-ins, reflections,
-reviews, briefs) or full replacement (cards, workspace with revision), so retrying
-after a timeout or 429/503 cannot duplicate data. A conflicting replay returns 409.
+reviews, briefs) or full replacement (cards, workspace with revision). On 408, the
+blocking database operation can finish and commit after the response. Retry these
+writes after a timeout or 429/503 with the original ID and unchanged payload so a
+retry cannot duplicate data. A conflicting replay returns 409.
 
 ## Complete reads and search
 
