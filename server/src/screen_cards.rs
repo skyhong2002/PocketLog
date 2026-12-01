@@ -867,7 +867,9 @@ fn insert_cards_in(
             .max(last.at_ms + 1);
         let gaps: Vec<_> = evidence
             .windows(2)
-            .filter(|pair| pair[1].at_ms - pair[0].at_ms > MAX_GAP)
+            // Task grouping tolerates short interruptions. Time coverage ends
+            // ten seconds after a sample unless the next sample overlaps it.
+            .filter(|pair| pair[1].at_ms - pair[0].at_ms > FRAME_LENGTH)
             .map(|pair| (pair[0].at_ms + FRAME_LENGTH, pair[1].at_ms))
             .collect();
         let protected = evidence.iter().any(|f| f.protected_screen);
@@ -1994,6 +1996,51 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn short_gaps_reduce_coverage_without_splitting_the_card() {
+        let state = AppState::new(
+            Connection::open_in_memory().unwrap(),
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        )
+        .unwrap();
+        let db = state.db.lock().unwrap();
+        let frames = [0, 5_000, 15_000, 45_000, 105_000].map(|at| frame(MINUTE + at));
+        assert!(
+            insert_cards_in(
+                &db,
+                CaptureBatch {
+                    start: MINUTE,
+                    end: 175_000
+                },
+                &frames,
+                &[draft(0, 4, "Same activity")],
+                Some("provider"),
+                None,
+                true
+            )
+            .unwrap()
+        );
+        let cards = timeline(&db, 0, WINDOW).unwrap();
+        assert_eq!(cards.len(), 1);
+        assert_eq!((cards[0].start_ms, cards[0].end_ms), (60_000, 175_000));
+        let projected = serde_json::to_value(journal::cards(&db, &cards).unwrap()).unwrap();
+        assert_eq!(
+            projected[0]["capture_gaps"],
+            json!([
+                {"start_ms": 85_000, "end_ms": 105_000},
+                {"start_ms": 115_000, "end_ms": 165_000}
+            ])
+        );
+        let recorded: i64 = db
+            .query_row(
+                "SELECT SUM(end_ms-start_ms) FROM journal_activity_evidence WHERE id=?",
+                [&cards[0].id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(recorded, 45_000);
     }
 
     #[test]

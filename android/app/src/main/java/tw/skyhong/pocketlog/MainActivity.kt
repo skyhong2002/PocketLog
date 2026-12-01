@@ -1146,11 +1146,7 @@ class MainActivity : Activity() {
         }
         fun draw() {
             shown = list.filter { categoryFilter == null || it.getString("category") == categoryFilter }
-            val times = intervals(shown)
-            val entries = shown.zip(times).map { (card, time) ->
-                TimelineMath.TimelineEntry(time, card.optString("source") == "app_only" &&
-                    !card.optBoolean("pending_edit") && time.end - time.start <= 120_000)
-            }
+            val entries = shown.map(CardCapture::timelineEntry)
             val groups = TimelineMath.displayGroups(entries, from).map { members -> members.map(shown::get) }
             count.text = "${groups.size} 張活動卡"
             count.contentDescription = "${groups.size} 張活動卡，包含 ${shown.size} 筆紀錄"

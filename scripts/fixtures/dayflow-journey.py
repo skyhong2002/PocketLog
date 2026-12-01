@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Disposable Dayflow A/B fixture. Only loopback HTTP and generated images."""
+"""Disposable Dayflow refresh and replay fixture using generated captures."""
 import base64
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -13,7 +14,34 @@ from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
 TITLE = "合成活動：核對兩份出貨清單"
+NEXT_TITLE = "合成活動：核對下週排程"
 APPS = ("org.example.inventory", "org.example.dispatch")
+NEXT_APP = "org.example.calendar"
+MINUTE = 60_000
+DAY = 24 * 60 * MINUTE
+
+
+def fixture_clock(now_ms):
+    # Keep the browser's entire fixture inside one UTC journal day and let all
+    # samples settle relative to the real server clock.
+    end = (now_ms - 16 * MINUTE) // 1000 * 1000
+    day_start = (end - 4 * 60 * MINUTE) // DAY * DAY + 4 * 60 * MINUTE
+    return end if end - day_start >= 10 * MINUTE else day_start - 1000
+
+
+def check_clock():
+    def journal_day(at):
+        return (datetime.fromtimestamp(at / 1000, timezone.utc) - timedelta(hours=4)).date()
+
+    midnight = int(datetime(2026, 12, 2, tzinfo=timezone.utc).timestamp() * 1000)
+    for minute in range(24 * 60):
+        now = midnight + minute * MINUTE
+        clock = fixture_clock(now)
+        first = clock - 10 * MINUTE
+        assert journal_day(first) == journal_day(clock)
+        assert now - first < DAY
+        assert now - clock >= 16 * MINUTE
+    print("UTC fixture day: all 1,440 wall-clock minutes verified")
 
 
 class Model(BaseHTTPRequestHandler):
@@ -30,17 +58,27 @@ class Model(BaseHTTPRequestHandler):
             result = {"results": [{"id": entry["id"], "labels": []} for entry in entries]}
         else:
             context = json.loads(evidence[0]["text"])
-            assert context["elapsed_ms"] == [0]
-            continued = context["previous_card"] is not None
+            first_app = json.loads(evidence[1]["text"])["app"]
+            descriptions = {
+                APPS[0]: ["核對合成庫存紀錄"],
+                APPS[1]: ["核對合成配送紀錄", "更新合成配送紀錄"],
+                NEXT_APP: ["核對合成排程"],
+            }[first_app]
+            continued = first_app == APPS[1]
+            assert context["elapsed_ms"] == ([0, 30_000] if continued else [0])
+            if continued:
+                assert context["previous_card"]["title"] == TITLE
             result = {
                 "cards": [{
-                    "first_frame": 0, "last_frame": 0, "title": TITLE,
-                    "summary": "在兩個 App 核對合成出貨清單。" if continued else "先核對合成庫存。",
-                    "category": "work", "continue_previous": continued,
+                    "first_frame": 0, "last_frame": len(descriptions) - 1,
+                    "title": NEXT_TITLE if first_app == NEXT_APP else TITLE,
+                    "summary": "在兩個 App 核對合成出貨清單。" if continued else descriptions[0],
+                    "category": "learning" if first_app == NEXT_APP else "work",
+                    "continue_previous": continued,
                 }],
                 "observations": [{
-                    "frame": 0, "description": "核對合成配送紀錄" if continued else "核對合成庫存紀錄",
-                }],
+                    "frame": index, "description": description,
+                } for index, description in enumerate(descriptions)],
             }
         response = {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(result)}}]}
         body = json.dumps(response).encode()
@@ -63,20 +101,36 @@ def synthetic_jpeg(color):
     return base64.b64encode(image).decode()
 
 
-def eventually(check):
-    for _ in range(100):
+def poll_until(check, timeout):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
         try:
             result = check()
             if result:
                 return result
         except (URLError, ConnectionError):
             pass
-        time.sleep(.2)
-    raise AssertionError("fixture service did not reach the expected state")
+        time.sleep(.5)
+    return None
 
 
-def run(image, variant, output):
-    assert variant in ("baseline", "candidate")
+def eventually(check, label, timeout=20):
+    result = poll_until(check, timeout)
+    if not result:
+        raise AssertionError(f"{label} timed out after {timeout} seconds")
+    return result
+
+
+def replay_path(card, window):
+    assert card["replay_linked"] is True
+    return f"/v1/replay?{window}&card_id={card['id']}"
+
+
+def image_ids(catalogue):
+    return [item["id"] for item in catalogue["images"]]
+
+
+def run(image, output):
     output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     project = f"pocketlog-journey-{secrets.token_hex(5)}"
@@ -96,6 +150,7 @@ def run(image, variant, output):
         key_file.chmod(0o444)
         docker("volume", "create", project)
         docker("volume", "create", config)
+        browser = None
         try:
             docker("run", "-d", "--name", provider, *isolated, "-p", "127.0.0.1::8080",
                    "-v", f"{script}:/fixture.py:ro", "python:3.14-slim", "python", "/fixture.py", "serve")
@@ -115,7 +170,7 @@ def run(image, variant, output):
                     raw = response.read()
                     return json.loads(raw) if raw else None
 
-            workspace = eventually(lambda: request("/v1/workspace"))
+            workspace = eventually(lambda: request("/v1/workspace"), "API startup")
             request("/v1/workspace", "PUT", {**workspace, "onboarding_version": 1})
             provider_id = request("/v1/ai", "PUT", {
                 "protocol": "openai", "endpoint": "http://127.0.0.1:18088/v1/chat/completions",
@@ -125,21 +180,34 @@ def run(image, variant, output):
             device_key = request("/v1/devices", "POST", {
                 "label": "合成裝置", "scope": "journal", "days": 1,
             })["token"]
-            first = (int(time.time()) - 1500) * 1000
+            browser_clock = fixture_clock(time.time_ns() // 1_000_000)
+            first = browser_clock - 10 * MINUTE
             second = first + 180_000
-            window = f"from_ms={first - 1}&to_ms={second + 20_000}"
-            for index, (at, app, color) in enumerate(zip((first, second), APPS, ("0x346692", "0x41845c"))):
+            last = first + 420_000
+            window = f"from_ms={first - 1}&to_ms={browser_clock}"
+            samples = (
+                (first, APPS[0], "0x346692"),
+                (second, APPS[1], "0x41845c"),
+                (second + 30_000, APPS[1], "0x519e72"),
+                (last, NEXT_APP, "0x8268a5"),
+            )
+            for index, (at, app, color) in enumerate(samples):
                 request("/v1/observations", "POST", {
                     "id": f"fixture-source-{index}", "at_ms": at, "app": app,
                     "text": f"合成來源 {index}", "analysis_consent": True, "image_consent": True,
                     "replay_consent": True, "screenshot": {"format": "jpeg", "base64": synthetic_jpeg(color)},
                 }, credential=device_key)
             pending = request(f"/v1/timeline?{window}")
-            assert not pending["cards"] and request("/v1/status")["pending_context"] == 2
-            if variant == "candidate":
-                assert pending["context_pending"] is True
-            subprocess.run(("node", str(browser_script), origin, str(key_file), str(output), variant, "pending"),
-                           check=True)
+            assert not pending["cards"] and pending["context_pending"] is True
+            assert request("/v1/status")["pending_context"] == len(samples)
+            browser = subprocess.Popen(("node", str(browser_script), origin, str(key_file), str(output),
+                                        str(browser_clock)))
+
+            def pending_in_browsers():
+                assert browser.poll() is None, "browser assertions failed before worker start"
+                return (key_file.parent / "browser-pending").exists()
+
+            eventually(pending_in_browsers, "both browsers showing pending")
 
             request("/v1/activities", "POST", {"activities": [{
                 "id": "fixture-gap-app", "start_ms": first + 60_000, "end_ms": first + 100_000,
@@ -147,34 +215,68 @@ def run(image, variant, output):
             }]}, credential=device_key)
             docker("run", "-d", "--name", worker, *isolated, *network, *model_env, "-v", f"{config}:/config:ro",
                    "-e", "POCKETLOG_DAYFLOW_BATCHING=true", "--entrypoint", "pocketlog-worker", image)
-            eventually(lambda: request("/v1/status")["pending_context"] == 0)
+            started = time.monotonic()
+            previous_pending = len(samples)
+
+            def queue_finished():
+                nonlocal previous_pending
+                assert browser.poll() is None, "browser exited before worker completion"
+                count = request("/v1/status")["pending_context"]
+                if count != previous_pending:
+                    print(f"worker +{time.monotonic() - started:.1f}s pending={count}", flush=True)
+                    previous_pending = count
+                return count == 0
+
+            # Three batches intentionally exceed the two-batch worker pass.
+            # Record the old smoke deadline and keep the same worker running.
+            assert not poll_until(queue_finished, timeout=20), "three batches drained inside one worker pass"
+            print(f"worker +{time.monotonic() - started:.1f}s pending={previous_pending} at old deadline", flush=True)
+            eventually(queue_finished, "worker queue drain", timeout=125)
             finished = request(f"/v1/timeline?{window}")
-            card, = (card for card in finished["cards"] if card["source"] == "ai")
-            assert card["title"] == TITLE and (card["start_ms"], card["end_ms"]) == (first, second + 10_000)
-            assert card["capture_gaps"] == [{"start_ms": first + 10_000, "end_ms": second}]
+            cards = {card["title"]: card for card in finished["cards"] if card["source"] == "ai"}
+            assert set(cards) == {TITLE, NEXT_TITLE}
+            card = cards[TITLE]
+            assert (card["start_ms"], card["end_ms"]) == (first, second + 40_000)
+            assert card["capture_gaps"] == [
+                {"start_ms": first + 10_000, "end_ms": second},
+                {"start_ms": second + 10_000, "end_ms": second + 30_000},
+            ]
             assert all(part in card["summary"] for part in ("核對合成庫存紀錄", "核對合成配送紀錄"))
             overview = request(f"/v1/overview?{window}")
-            assert next(c for c in overview["categories"] if c["category"] == "work")["duration_ms"] == 20_000
-            if variant == "candidate":
-                assert finished["context_pending"] is False and card["replay_linked"] is True
-                assert any(c["id"] == "fixture-gap-app" for c in finished["cards"])
-                path = f"/v1/replay?{window}&card_id={card['id']}"
-                assert [item["app"] for item in request(path)["images"]] == list(APPS)
-                try:
-                    request(path, authorized=False)
-                    raise AssertionError("replay scope accessible without authentication")
-                except HTTPError as error:
-                    assert error.code == 401
-            subprocess.run(("node", str(browser_script), origin, str(key_file), str(output), variant, "finished"),
-                           check=True)
-            if variant == "candidate":
-                request("/v1/cards", "POST", {"id": card["id"], "title": "手動校正合成標題",
-                                              "summary": card["summary"], "category": card["category"]})
-                assert [item["app"] for item in request(path)["images"]] == list(APPS)
-                request("/v1/replay/fixture-source-0", "DELETE")
-                assert [item["app"] for item in request(path)["images"]] == [APPS[1]]
-            print(f"{variant}: pending → one Dayflow card, 20 s captured, 170 s gap")
+            assert next(c for c in overview["categories"] if c["category"] == "work")["duration_ms"] == 30_000
+            assert finished["context_pending"] is False
+            assert any(c["id"] == "fixture-gap-app" for c in finished["cards"])
+            path = replay_path(card, window)
+            next_path = replay_path(cards[NEXT_TITLE], window)
+            first_ids = [f"fixture-source-{index}" for index in range(3)]
+            assert image_ids(request(path)) == first_ids
+            assert image_ids(request(next_path)) == ["fixture-source-3"]
+            try:
+                request(path, authorized=False)
+                raise AssertionError("replay scope accessible without authentication")
+            except HTTPError as error:
+                assert error.code == 401
+            (key_file.parent / "worker-finished").touch()
+            assert browser.wait(timeout=35) == 0, "browser refresh or replay assertions failed"
+            request("/v1/cards", "POST", {"id": card["id"], "title": "手動校正合成標題",
+                                          "summary": card["summary"], "category": card["category"]})
+            assert image_ids(request(path)) == first_ids
+            request("/v1/replay/fixture-source-0", "DELETE")
+            assert image_ids(request(path)) == first_ids[1:]
+            assert image_ids(request(next_path)) == ["fixture-source-3"]
+            print("Same-page refresh passed: 30 s captured, 170 s and 20 s gaps, separate source sets")
+        except Exception:
+            for name in (provider, api, worker):
+                subprocess.run(("docker", "logs", name), check=False)
+            raise
         finally:
+            if browser is not None and browser.poll() is None:
+                browser.terminate()
+                try:
+                    browser.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    browser.kill()
+                    browser.wait()
             subprocess.run(("docker", "rm", "-f", worker, api, provider), capture_output=True)
             docker("volume", "rm", project, config)
 
@@ -182,5 +284,9 @@ def run(image, variant, output):
 if __name__ == "__main__":
     if sys.argv[1:] == ["serve"]:
         ThreadingHTTPServer(("127.0.0.1", 18088), Model).serve_forever()
-    else:
+    elif sys.argv[1:] == ["--check-clock"]:
+        check_clock()
+    elif len(sys.argv) == 3:
         run(*sys.argv[1:])
+    else:
+        raise SystemExit("Usage: dayflow-journey.py IMAGE OUTPUT_DIR or --check-clock")

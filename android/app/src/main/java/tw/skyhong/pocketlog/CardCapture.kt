@@ -3,6 +3,13 @@ package tw.skyhong.pocketlog
 import org.json.JSONObject
 
 internal object CardCapture {
+    fun timelineEntry(card: JSONObject): TimelineMath.TimelineEntry {
+        val span = TimelineMath.Interval(card.getLong("start_ms"), card.getLong("end_ms"))
+        val canGroup = card.optString("source") == "app_only" &&
+            !card.optBoolean("pending_edit") && span.end - span.start <= 120_000
+        return TimelineMath.TimelineEntry(span, canGroup)
+    }
+
     fun gaps(card: JSONObject): List<TimelineMath.Interval> {
         val gaps = card.optJSONArray("capture_gaps") ?: return emptyList()
         val from = card.getLong("start_ms")

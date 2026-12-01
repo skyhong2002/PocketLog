@@ -12,7 +12,8 @@ artifacts and outcomes to write a title and summary, keeps short interruptions
 with their surrounding activity, and chooses the workspace category matching the
 dominant supported time. Isolated short captures can form a card. Within
 continuous evidence, an ordinary split requires ten minutes, with a three-minute
-exception for the final new activity. Gaps longer than one minute remain visible. If the model proposes extra
+exception for the final new activity. For grouping, gaps longer than one minute
+separate runs of evidence. If the model proposes extra
 short cards in continuous evidence, the worker folds them into the stronger
 activity and retains the supported detail instead of discarding the window.
 
@@ -103,9 +104,13 @@ Observations on both sides must support the same concrete goal; sharing an app
 or category is not enough. A matching prior automatic card can continue across
 batches within the 45-minute lookback and 60-minute card limit, but not past an
 intervening card or pending evidence. The timeline shows the card's elapsed span
-and labels the unobserved intervals, which do not count toward its recorded
-duration or category totals. Independently recorded app usage in those intervals
-remains visible. Existing capture limits and privacy rules still apply.
+and labels the unobserved intervals. For new or regenerated cards, each frame
+covers up to ten seconds. Any time beyond that before the next frame is a gap
+and is excluded from recorded duration and category totals, including gaps
+shorter than a minute. The grouping rules still use the one-minute threshold.
+Older portions of existing cards keep their saved intervals until reanalyzed.
+Independently recorded app usage in gaps remains visible. Existing capture
+limits and privacy rules still apply.
 
 New screen-derived cards link to the separately approved replay copies of their
 source frames. Continuations add sources and batch replacements rebuild those

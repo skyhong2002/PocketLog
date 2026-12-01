@@ -1,5 +1,7 @@
 package tw.skyhong.pocketlog
 
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -67,6 +69,25 @@ class TimelineMathTest {
         val entries = listOf(record(1), record(2), record(6), record(7, false), record(8), record(9), record(10))
         assertEquals(listOf(listOf(0, 1), listOf(2), listOf(3), listOf(4, 5), listOf(6)),
             TimelineMath.displayGroups(entries, 0))
+    }
+
+    @Test fun gapsKeepFollowingAppCardsPairedWithTheirOwnSpans() {
+        fun row(start: Long, end: Long, source: String = "app_only") = JSONObject()
+            .put("start_ms", start * 1000).put("end_ms", end * 1000).put("source", source)
+        val screen = row(0, 190, "ai").put("capture_gaps", JSONArray().put(
+            JSONObject().put("start_ms", 10_000).put("end_ms", 180_000)
+        ))
+        val cards = listOf(
+            screen, row(60, 100), row(260, 300), row(300, 340),
+            row(585, 600), row(600, 620), row(620, 640).put("pending_edit", true),
+        )
+        assertEquals(listOf(Interval(0, 10_000), Interval(180_000, 190_000)), CardCapture.intervals(screen))
+        val entries = cards.map(CardCapture::timelineEntry)
+        assertEquals(Interval(0, 190_000), entries.first().interval)
+        assertEquals(
+            listOf(listOf(0), listOf(1), listOf(2, 3), listOf(4), listOf(5), listOf(6)),
+            TimelineMath.displayGroups(entries, 0),
+        )
     }
 
     @Test fun weeklyDurationClipsDateBoundariesAndMergesOverlap() {
