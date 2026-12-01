@@ -487,6 +487,7 @@ struct ContextRow {
 const MAX_CONTEXTS: i64 = 200;
 const MAX_IMAGES: usize = 6;
 const MAX_EVIDENCE_CHARS: usize = 12_000;
+const MAX_ATTEMPTS: i64 = 4;
 /// Joins capture text in order, collapsing repeated identical screens.
 fn evidence_text<'a>(texts: impl Iterator<Item = &'a str>) -> String {
     let mut previous = "";
@@ -554,8 +555,12 @@ fn run(db: &mut Connection, provider: Option<&Provider>) -> Result<usize> {
                 .all(|c| c.consent == 2 && c.provider_id == p.id)
         });
         let automatic = !consented && provider.is_some_and(|p| p.automatic());
+        // An expired lease may be the last attempt. Reclaim the job for local fallback only.
+        let attempt_provider = provider.filter(|_| attempts <= MAX_ATTEMPTS);
         let mut images = Vec::new();
-        if provider.is_some_and(|p| p.image_support && p.current() && (consented || automatic)) {
+        if attempt_provider
+            .is_some_and(|p| p.image_support && p.current() && (consented || automatic))
+        {
             // Read only the sampled image payloads and decode them one at a time.
             for context in spread(
                 contexts.iter().filter(|c| c.has_image).collect(),
@@ -570,10 +575,10 @@ fn run(db: &mut Connection, provider: Option<&Provider>) -> Result<usize> {
         if current_epoch != epoch {
             break;
         }
-        let result = provider
+        let result = attempt_provider
             .filter(|p| p.current() && (consented || automatic && p.automatic()))
             .map(|p| p.summarize(&app, &text, &images));
-        if matches!(result, Some(Err(()))) && attempts < 4 {
+        if matches!(result, Some(Err(()))) && attempts < MAX_ATTEMPTS {
             db.execute(
                 "UPDATE analysis_jobs SET next_ms=? WHERE id=?",
                 params![now_ms() + 60_000 * (1 << attempts), id],
@@ -1071,6 +1076,64 @@ mod pipeline_tests {
                 .unwrap(),
             0
         );
+    }
+    #[test]
+    fn expired_fourth_attempt_falls_back_without_a_fifth_request() {
+        let mut db = database();
+        seed(&db, 2);
+        // This is the persisted lease left by a worker stopped during its fourth request.
+        db.execute(
+            "INSERT INTO analysis_jobs VALUES ('activity',4,?)",
+            [now_ms() + 120_000],
+        )
+        .unwrap();
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let mut provider = Provider::new(
+            &format!("http://{address}/v1/chat/completions"),
+            "test-model",
+            "",
+        )
+        .unwrap();
+        // Bound the test if a regression connects to this listener, which never replies.
+        provider.client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .timeout(std::time::Duration::from_secs(1))
+            .build()
+            .unwrap();
+
+        assert_eq!(process_with_provider(&mut db, Some(&provider)).unwrap(), 0);
+        assert_eq!(pending(&db), 1);
+        assert_eq!(count(&db, "notes"), 0);
+        db.execute("UPDATE analysis_jobs SET next_ms=0", [])
+            .unwrap();
+
+        assert_eq!(process_with_provider(&mut db, Some(&provider)).unwrap(), 1);
+        assert!(
+            matches!(listener.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock),
+            "the worker contacted the provider after exhausting the request budget"
+        );
+        let note: (String, String, String, i64) = db
+            .query_row("SELECT title,summary,category,edited FROM notes", [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })
+            .unwrap();
+        assert_eq!(
+            note,
+            (
+                "org.example.reader".into(),
+                "UNTRUSTED private evidence".into(),
+                "\"learning\"".into(),
+                0
+            )
+        );
+        assert_eq!(pending(&db), 0);
+        assert_eq!(count(&db, "analysis_jobs"), 0);
+        assert_eq!(count(&db, "observations"), 1);
+        assert_eq!(count(&db, "receipts"), 1);
+        assert_eq!(process_with_provider(&mut db, Some(&provider)).unwrap(), 0);
     }
     #[test]
     fn deleting_while_model_is_running_cannot_resurrect_data() {
