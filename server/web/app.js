@@ -1118,7 +1118,7 @@ function restoreFocus(key, complete = false) {
   // category can remove the originating card from the active filter.
   if (!n && complete && key.startsWith("card-")) n = $("#main");
   if (n && !n.disabled) {
-    n.focus({ preventScroll: true, focusVisible: false });
+    n.focus({ preventScroll: true, focusVisible: document.documentElement.dataset.modality === "keyboard" });
     // Rebuilding the shell can reset document scrolling. Keep restored controls
     // visible, including horizontal chips and phone bottom-bar clearance.
     if (n !== $("#main"))

@@ -8,9 +8,17 @@ const clock = Number(fixedTime);
 const start = clock - 360_000;
 const at = offset => new Date(start + offset * 1000).toISOString().slice(11, 16);
 const reproduce = process.env.FIXTURE_REPRODUCE_FOCUS === "1";
+const reproduceRing = process.env.FIXTURE_REPRODUCE_FOCUS_RING === "1";
 
 async function focused(locator) {
   return await locator.evaluate(node => node === document.activeElement);
+}
+
+async function hasFocusRing(locator) {
+  return await locator.evaluate(node => {
+    const style = getComputedStyle(node);
+    return node.matches(":focus-visible") && style.outlineStyle === "solid" && parseFloat(style.outlineWidth) > 0;
+  });
 }
 
 async function check(browser, width, height) {
@@ -60,12 +68,20 @@ async function check(browser, width, height) {
     async function close() {
       if (width === 390) await key("Escape");
       else {
-        await closeButton.focus();
+        const forward = !mobile && await detail.getByRole("heading", { level: 2 }).evaluate(node => node === document.activeElement);
+        for (let step = 0; step < 6 && !(await focused(closeButton)); step++) {
+          await key(forward ? "Tab" : "Shift+Tab");
+        }
+        assert.ok(await focused(closeButton), "the close button must be reachable from the detail");
         await key("Enter");
       }
     }
     if (mobile) await cards.first().focus();
     assert.ok(await focused(cards.first()), "the fallback must focus the first list entry");
+    const listFocusRing = await hasFocusRing(cards.first());
+    if (!mobile) assert.equal(listFocusRing, !reproduceRing, "keyboard fallback must show the restored focus");
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await shot("list-focus");
     for (const [index, title] of [[0, /Reader/i], [1, /Maps/i], [2, /Notes/i]]) {
       const card = cards.nth(index);
       assert.ok(await focused(card));
@@ -75,6 +91,7 @@ async function check(browser, width, height) {
       await close();
       await detail.waitFor({ state: "hidden" });
       assert.ok(await focused(card), "a list entry must receive focus on close");
+      if (!mobile) assert.equal(await hasFocusRing(card), !reproduceRing, "keyboard close must show restored focus");
       await key("Tab");
     }
     const group = cards.nth(3);
@@ -99,6 +116,7 @@ async function check(browser, width, height) {
     const scrollY = await page.evaluate(() => window.scrollY);
     await shot("visit-return");
     assert.equal(restored, !reproduce, "closing the second visit must reopen the group and focus that visit");
+    let groupFocusRing, pointerFocusRing;
     if (!reproduce) {
       assert.deepEqual(await visits.allTextContents(), visitLabels);
       await key("Shift+Tab");
@@ -112,17 +130,31 @@ async function check(browser, width, height) {
       await close();
       await detail.waitFor({ state: "hidden" });
       assert.ok(await focused(group));
+      groupFocusRing = await hasFocusRing(group);
+      if (!mobile) assert.equal(groupFocusRing, !reproduceRing, "keyboard group close must show restored focus");
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await shot("group-focus");
       await key("Tab");
       assert.ok(await focused(cards.nth(4)), "the following card must remain a separate entry");
       await key("Enter");
       await detail.getByRole("heading", { name: /Mail/i }).waitFor();
       await close();
       assert.ok(await focused(cards.nth(4)));
+      if (!mobile) {
+        const first = cards.first();
+        await first.click();
+        await detail.getByRole("heading", { name: /Reader/i }).waitFor();
+        await closeButton.click();
+        await detail.waitFor({ state: "hidden" });
+        assert.ok(await focused(first));
+        pointerFocusRing = await hasFocusRing(first);
+        assert.equal(pointerFocusRing, false, "pointer close must retain its original focus treatment");
+      }
     }
     assert.deepEqual(await cards.evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label"))), labels);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     assert.deepEqual(errors, []);
-    return { width, height, fallback: !mobile, labels, visitLabels, restored, scrollY };
+    return { width, height, fallback: !mobile, labels, visitLabels, restored, scrollY, listFocusRing, groupFocusRing, pointerFocusRing };
   } finally {
     await context.close();
   }
