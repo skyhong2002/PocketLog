@@ -2,7 +2,7 @@
 use super::*;
 use crate::screenshots::{self, Format};
 use base64::Engine;
-use rusqlite::OptionalExtension;
+use rusqlite::{OptionalExtension, TransactionBehavior};
 pub(super) fn migrate(db: &Connection) -> rusqlite::Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS image_replay(id TEXT PRIMARY KEY,at_ms INTEGER NOT NULL,app TEXT NOT NULL,jpeg TEXT NOT NULL,validated INTEGER NOT NULL DEFAULT 0);")?;
     let columns = db
@@ -145,7 +145,11 @@ pub(crate) fn validate_pending(db: &mut Connection) -> Result<usize> {
             Some(name) => Format::from_storage(name)
                 .and_then(|format| screenshots::sanitize(&encoded, Some(format))),
         };
-        let tx = db.transaction().map_err(storage_error)?;
+        // Reserve the writer before taking the epoch snapshot so SQLite can
+        // use the connection's busy timeout when the WAL writer is active.
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage_error)?;
         let current: i64 = tx
             .query_row("SELECT epoch FROM journal_meta", [], |r| r.get(0))
             .map_err(storage_error)?;
@@ -168,8 +172,53 @@ pub(crate) fn validate_pending(db: &mut Connection) -> Result<usize> {
 }
 
 #[cfg(test)]
-mod capacity_tests {
+mod tests {
     use super::*;
+
+    #[test]
+    fn validation_uses_the_busy_handler_when_a_wal_writer_is_active() {
+        thread_local! {
+            static WRITER: std::cell::Cell<Option<Connection>> = const { std::cell::Cell::new(None) };
+        }
+
+        let path = std::env::temp_dir().join(format!(
+            "pocketlog-replay-{:016x}.sqlite",
+            getrandom::u64().unwrap()
+        ));
+        let (result, remaining) = {
+            let mut db = Connection::open(&path).unwrap();
+            db.execute_batch(
+                "PRAGMA journal_mode=WAL;
+                 CREATE TABLE journal_meta(epoch INTEGER NOT NULL);
+                 INSERT INTO journal_meta VALUES(0);",
+            )
+            .unwrap();
+            migrate(&db).unwrap();
+            insert(&db, "corrupt", now_ms(), "org.example", "AAAA", None).unwrap();
+
+            let writer = Connection::open(&path).unwrap();
+            writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+            WRITER.with(|slot| slot.set(Some(writer)));
+            db.busy_handler(Some(|_| {
+                // Release from the callback so the lock is held at the first attempt,
+                // regardless of how quickly validation reaches the write.
+                WRITER.with(|slot| {
+                    slot.take()
+                        .is_some_and(|writer| writer.execute_batch("ROLLBACK").is_ok())
+                })
+            }))
+            .unwrap();
+            let result = validate_pending(&mut db);
+            WRITER.with(|slot| slot.take());
+            let remaining: i64 = db
+                .query_row("SELECT COUNT(*) FROM image_replay", [], |row| row.get(0))
+                .unwrap();
+            (result, remaining)
+        };
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(result.unwrap(), 0);
+        assert_eq!(remaining, 0);
+    }
 
     #[test]
     fn full_archive_keeps_newest_frames_without_rejecting_observations() {
