@@ -37,6 +37,17 @@ pub(super) fn migrate(db: &Connection) -> rusqlite::Result<()> {
             PRIMARY KEY(card_id,start_ms), CHECK(start_ms<end_ms));
          CREATE TRIGGER IF NOT EXISTS screen_card_gap_cleanup AFTER DELETE ON screen_cards
             BEGIN DELETE FROM screen_card_gaps WHERE card_id=OLD.id; END;
+         CREATE TABLE IF NOT EXISTS screen_card_replay(
+            card_id TEXT NOT NULL, image_id TEXT NOT NULL, PRIMARY KEY(card_id,image_id));
+         CREATE TABLE IF NOT EXISTS screen_card_replay_scope(card_id TEXT PRIMARY KEY);
+         CREATE INDEX IF NOT EXISTS screen_card_replay_image ON screen_card_replay(image_id);
+         CREATE TRIGGER IF NOT EXISTS screen_card_replay_card_cleanup AFTER DELETE ON screen_cards
+            BEGIN
+                DELETE FROM screen_card_replay WHERE card_id=OLD.id;
+                DELETE FROM screen_card_replay_scope WHERE card_id=OLD.id;
+            END;
+         CREATE TRIGGER IF NOT EXISTS screen_card_replay_image_cleanup AFTER DELETE ON image_replay
+            BEGIN DELETE FROM screen_card_replay WHERE image_id=OLD.id; END;
          CREATE TABLE IF NOT EXISTS screen_jobs(
             batch_ms INTEGER PRIMARY KEY, epoch INTEGER NOT NULL,
             attempts INTEGER NOT NULL, next_ms INTEGER NOT NULL);
@@ -844,21 +855,22 @@ fn insert_cards_in(
     let mut previous_batch = None;
     let mut next_ordinal = 0;
     for card in cards {
-        let first = &frames[card.first_frame];
-        let last = &frames[card.last_frame];
+        let evidence = &frames[card.first_frame..=card.last_frame];
+        let first = &evidence[0];
+        let last = evidence
+            .last()
+            .expect("validated card includes at least one frame");
         let end = frames
             .get(card.last_frame + 1)
             .map_or(bounds.end, |f| f.at_ms)
             .min(last.at_ms + FRAME_LENGTH)
             .max(last.at_ms + 1);
-        let gaps: Vec<_> = frames[card.first_frame..=card.last_frame]
+        let gaps: Vec<_> = evidence
             .windows(2)
             .filter(|pair| pair[1].at_ms - pair[0].at_ms > MAX_GAP)
             .map(|pair| (pair[0].at_ms + FRAME_LENGTH, pair[1].at_ms))
             .collect();
-        let protected = frames[card.first_frame..=card.last_frame]
-            .iter()
-            .any(|f| f.protected_screen);
+        let protected = evidence.iter().any(|f| f.protected_screen);
         let card_batch = if dayflow {
             first.at_ms
         } else {
@@ -901,6 +913,7 @@ fn insert_cards_in(
             for (from, to) in gaps {
                 insert_gap(db, &previous.id, from, to)?;
             }
+            link_replay(db, &previous.id, evidence)?;
             continue;
         }
         let key = if dayflow {
@@ -944,9 +957,12 @@ fn insert_cards_in(
             ],
         )
         .map_err(storage_error)?;
+        db.execute("INSERT INTO screen_card_replay_scope VALUES (?)", [&id])
+            .map_err(storage_error)?;
         for (from, to) in gaps {
             insert_gap(db, &id, from, to)?;
         }
+        link_replay(db, &id, evidence)?;
     }
     db.execute(
         "UPDATE screen_projection SET revision=revision+1 WHERE slot=1",
@@ -954,6 +970,32 @@ fn insert_cards_in(
     )
     .map_err(storage_error)?;
     Ok(true)
+}
+
+fn link_replay(db: &Connection, card: &str, evidence: &[Frame]) -> Result<()> {
+    let linked: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM screen_card_replay_scope WHERE card_id=?)",
+            [card],
+            |row| row.get(0),
+        )
+        .map_err(storage_error)?;
+    if !linked {
+        return Ok(());
+    }
+    let mut link = db
+        .prepare_cached(
+            "INSERT OR IGNORE INTO screen_card_replay
+         SELECT ?1,id FROM image_replay WHERE id=?2",
+        )
+        .map_err(storage_error)?;
+    // An opted-in image can still be awaiting sanitization. The replay API
+    // independently checks validation, and image deletion removes the link.
+    for frame in evidence {
+        link.execute(params![card, frame.id])
+            .map_err(storage_error)?;
+    }
+    Ok(())
 }
 
 fn insert_gap(db: &Connection, id: &str, from: i64, to: i64) -> Result<()> {
@@ -1963,7 +2005,21 @@ mod tests {
         .unwrap();
         let db = state.db.lock().unwrap();
         let before = [frame(MINUTE)];
-        let after = [frame(5 * MINUTE), frame(8 * MINUTE)];
+        let mut after = [frame(5 * MINUTE), frame(8 * MINUTE)];
+        after[0].app = "org.example.second".into();
+        for evidence in before.iter().chain(&after) {
+            db.execute(
+                "INSERT INTO image_replay(id,at_ms,app,jpeg,validated) VALUES (?,?,?,'AAAA',1)",
+                params![evidence.id, evidence.at_ms, evidence.app],
+            )
+            .unwrap();
+        }
+        db.execute(
+            "INSERT INTO image_replay(id,at_ms,app,jpeg,validated)
+             VALUES ('unrelated',?,'org.example.second','AAAA',1)",
+            [after[0].at_ms],
+        )
+        .unwrap();
         let earlier = CaptureBatch {
             start: before[0].at_ms,
             end: before[0].at_ms + FRAME_LENGTH,
@@ -2023,6 +2079,7 @@ mod tests {
             .unwrap();
         assert_eq!(duration, 3 * FRAME_LENGTH);
         let serialized = serde_json::to_value(journal::cards(&db, &cards).unwrap()).unwrap();
+        assert_eq!(serialized[0]["replay_linked"], true);
         assert_eq!(
             serialized[0]["capture_gaps"],
             json!([
@@ -2030,8 +2087,28 @@ mod tests {
                 {"start_ms": later.start + FRAME_LENGTH, "end_ms": after[1].at_ms},
             ])
         );
+        let linked_ids = || {
+            db.prepare("SELECT image_id FROM screen_card_replay WHERE card_id=? ORDER BY image_id")
+                .unwrap()
+                .query_map([&previous.id], |row| row.get::<_, String>(0))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap()
+        };
+        let mut expected = before
+            .iter()
+            .chain(&after)
+            .map(|frame| frame.id.clone())
+            .collect::<Vec<_>>();
+        expected.sort();
+        assert_eq!(linked_ids(), expected);
+        db.execute("DELETE FROM image_replay WHERE id=?", [&before[0].id])
+            .unwrap();
+        expected.retain(|id| id != &before[0].id);
+        assert_eq!(linked_ids(), expected);
         db.execute("DELETE FROM screen_cards WHERE id=?", [&previous.id])
             .unwrap();
+        assert!(linked_ids().is_empty());
         let gaps: i64 = db
             .query_row("SELECT COUNT(*) FROM screen_card_gaps", [], |row| {
                 row.get(0)

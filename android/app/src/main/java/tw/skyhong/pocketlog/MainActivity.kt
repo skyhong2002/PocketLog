@@ -463,13 +463,22 @@ class MainActivity : Activity() {
     private fun badgeKind(text: String) = when (text) { "AI 整理中" -> Ui.Badge.ACCENT; "受保護畫面" -> Ui.Badge.AMBER; else -> Ui.Badge.NEUTRAL }
     private fun badges(card: JSONObject): List<String> = listOfNotNull(when {
         card.optBoolean("pending_context") -> "AI 整理中"
+        CardCapture.gaps(card).isNotEmpty() -> "中間無擷取"
         card.optBoolean("protected_screen") -> "受保護畫面"
         else -> sourceException(card)
     })
     private fun cardSummary(card: JSONObject): String =
         card.optString("summary").takeUnless { card.optString("source") == "app_only" }.orEmpty()
     /** `01:26–01:40 · 14 分`, or `01:26 · 不到 1 分` for a zero-length range. */
-    private fun timeRange(start: Long, end: Long): String = TimelineMath.rangeLabel(clock(start), clock(end), end - start)
+    private fun cardTime(card: JSONObject): String {
+        val start = card.getLong("start_ms")
+        val end = card.getLong("end_ms")
+        if (CardCapture.gaps(card).isEmpty()) return TimelineMath.rangeLabel(clock(start), clock(end), end - start)
+        val recorded = CardCapture.intervals(card).sumOf { it.end - it.start }
+        return "${clock(start)}–${clock(end)} · 已擷取 ${CardCapture.duration(recorded)}"
+    }
+    private fun sourceClock(ms: Long): String = Instant.ofEpochMilli(ms).atZone(zone)
+        .format(DateTimeFormatter.ofPattern("HH:mm:ss"))
     private fun lastSyncText(ms: Long): String = when {
         ms <= 0 -> "還沒同步"
         Instant.ofEpochMilli(ms).atZone(zone).toLocalDate() == LocalDate.now(zone) -> "上次同步 ${clock(ms)}"
@@ -533,8 +542,8 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun intervals(list: List<JSONObject>) = list.map { TimelineMath.Interval(it.getLong("start_ms"), it.getLong("end_ms")) }
-    private fun categoryIntervals(list: List<JSONObject>) = TimelineMath.categoryIntervals(list.map { card ->
+    private fun intervals(list: List<JSONObject>) = list.flatMap(CardCapture::intervals)
+    private fun categoryIntervals(list: List<JSONObject>) = TimelineMath.categoryIntervals(list.flatMap { card ->
         val source = card.optString("source")
         val priority = when {
             source == "user" -> 3
@@ -542,7 +551,9 @@ class MainActivity : Activity() {
             source == "ai" || source == "local_excerpt" -> 1
             else -> 0
         }
-        TimelineMath.CategoryInterval(card.getLong("start_ms"), card.getLong("end_ms"), card.getString("category"), priority, card.getString("id"))
+        CardCapture.intervals(card).map {
+            TimelineMath.CategoryInterval(it.start, it.end, card.getString("category"), priority, card.getString("id"))
+        }
     })
     private fun totals(list: List<JSONObject>): List<Pair<String, Long>> =
         categoryIntervals(list).groupBy { it.category }
@@ -947,7 +958,7 @@ class MainActivity : Activity() {
         fun draw(waiting: Int) {
             val pending = if (day == journalDay()) cardsOf(loaded).count { it.optBoolean("pending_context") } else 0
             val inputs = StatusLine.Inputs(s.isAuthRejected(credentials), s.remotePaused, s.hasUsageGrant, s.hasUsagePermission(), s.contextEnabled,
-                accessibilityServiceOn(), aiConfigured, aiAutomatic, waiting, pending)
+                accessibilityServiceOn(), aiConfigured, aiAutomatic, waiting, pending, day == journalDay() && loaded?.optBoolean("context_pending") == true)
             val state = StatusLine.select(inputs)
             parent.removeAllViews()
             val warn = StatusLine.needsAction(state)
@@ -1036,7 +1047,7 @@ class MainActivity : Activity() {
                 val preserve = slot.top + box.top < scroll.scrollY
                 val outerY = scroll.scrollY
                 message.text = when (next) {
-                    TimelineUpdateWatch.State.UPDATED -> "AI 整理好新的活動了。"
+                    TimelineUpdateWatch.State.UPDATED -> "活動或整理狀態有更新。"
                     TimelineUpdateWatch.State.FAILED -> "暫時無法檢查新活動，目前內容仍保留。"
                     TimelineUpdateWatch.State.ROLLOVER -> "新的一天開始了。"
                     TimelineUpdateWatch.State.CURRENT -> ""
@@ -1091,7 +1102,7 @@ class MainActivity : Activity() {
         if (data.optBoolean("truncated")) ui.banner(slot, "這天的資料太多，只顯示一部分，統計可能不完整。", Kind.WARN)
         if (data.optBoolean("pending_card_edits")) ui.banner(slot, "你的修改已存在手機，正在等待上傳。", Kind.INFO)
         val list = cardsOf(data)
-        if (list.isEmpty()) emptyDay(slot)
+        if (list.isEmpty()) emptyDay(slot, data.optBoolean("context_pending"))
 
         // Day summary: recorded time and one stacked category bar labelled by its top categories.
         if (list.isNotEmpty()) ui.card(slot).apply {
@@ -1212,8 +1223,7 @@ class MainActivity : Activity() {
         val badge = cards.firstOrNull { it.optBoolean("pending_context") }?.let { "AI 整理中" }
             ?: if (single) badges(first).firstOrNull() else if (cards.any { it.optBoolean("protected_screen") }) "受保護畫面" else null
         val meta = listOfNotNull(
-            "${clock(start)}–${clock(end)}",
-            if (single) TimelineMath.duration(end - start) else "${cards.size} 筆",
+            if (single) cardTime(first) else "${clock(start)}–${clock(end)} · ${cards.size} 筆",
             category?.takeUnless { it == "unsorted" }?.let(::label),
             badge,
         ).joinToString(" · ")
@@ -1260,16 +1270,21 @@ class MainActivity : Activity() {
         ui.heading(content, hour)
         lateinit var detail: android.app.Dialog
         cards.forEach { card ->
-            val range = timeRange(card.getLong("start_ms"), card.getLong("end_ms"))
+            val range = cardTime(card)
             ui.row(content, cardTitle(card), range) { detail.dismiss(); cardDetail(card) }
         }
         detail = sheet(content)
     }
 
-    private fun emptyDay(slot: LinearLayout) {
+    private fun emptyDay(slot: LinearLayout, contextPending: Boolean) {
         val s = RecordingSettings(this)
         ui.card(slot).apply {
             gravity = Gravity.CENTER_HORIZONTAL
+            if (contextPending) {
+                ui.text(this, "畫面已收到，活動卡待整理", 17f, bold = true, bottom = 6).gravity = Gravity.CENTER
+                ui.meta(this, "整理完成後，可重新載入時間軸查看活動卡。").gravity = Gravity.CENTER
+                return@apply
+            }
             if (day != journalDay()) {
                 ui.text(this, "這天沒有記錄", 17f, bold = true, bottom = 6).gravity = Gravity.CENTER
                 ui.meta(this, "空白的時間不會被補上虛構的活動。").gravity = Gravity.CENTER
@@ -1290,7 +1305,6 @@ class MainActivity : Activity() {
 
     /** App identity has a stable stripe and icon. The chip shows the activity category. */
     private fun cardRow(parent: LinearLayout, c: JSONObject) {
-        val start = c.getLong("start_ms"); val end = c.getLong("end_ms")
         val title = cardTitle(c)
         val app = c.optString("app")
         val category = c.getString("category")
@@ -1304,7 +1318,7 @@ class MainActivity : Activity() {
         val column = ui.column(row).apply { layoutParams = ui.lp(0, weight = 1f); setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(10)) }
         // Row 1: time · duration, soft category chip and at most one badge.
         val meta = ui.flow(column, 6).apply { (layoutParams as LinearLayout.LayoutParams).apply { topMargin = 0; bottomMargin = ui.dp(4) } }
-        val time = timeRange(start, end)
+        val time = cardTime(c)
         ui.text(meta, time, 13f, Palette.MUTED).layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         if (showCategory) categoryChip(meta, category)
         val badges = badges(c)
@@ -1334,22 +1348,32 @@ class MainActivity : Activity() {
      */
     private fun cardDetail(card: JSONObject) {
         val content = ui.column(null).apply { setPadding(ui.dp(20), 0, ui.dp(20), ui.dp(8)) }
-        val start = card.getLong("start_ms"); val end = card.getLong("end_ms")
         val app = card.optString("app")
         val title = cardTitle(card)
         val appName = appNames.name(app)
         appTitle(content, app, title, card.getString("category"), 19f, bold = true)
-        ui.text(content, listOfNotNull(appName.takeIf { app.isNotBlank() && it != title }, timeRange(start, end)).joinToString(" · "), 14f, Palette.INK, top = 4)
+        ui.text(content, listOfNotNull(appName.takeIf { app.isNotBlank() && it != title }, cardTime(card)).joinToString(" · "), 14f, Palette.INK, top = 4)
+        val gaps = CardCapture.gaps(card)
+        if (gaps.isNotEmpty()) {
+            ui.text(content, "無擷取時段（${gaps.size} 段）", 13f, Palette.MUTED, top = 4).isAccessibilityHeading = true
+            for (gap in gaps) {
+                ui.meta(content, "${sourceClock(gap.start)}–${sourceClock(gap.end)}（${CardCapture.duration(gap.end - gap.start)}）")
+            }
+        }
         val summary = card.optString("summary")
         cardSummary(card).takeIf { it.isNotBlank() }?.let { ui.body(content, it, top = 8) }
         lateinit var detail: android.app.Dialog
-        val note = when {
-            card.optBoolean("pending_context") -> "AI 整理中：還有新的截圖或文字等 AI 整理，稍後再看。"
-            card.optBoolean("protected_screen") -> "受保護的畫面只依 App 名稱與畫面文字整理。"
-            card.optString("source") in setOf("ai", "local_excerpt") -> "AI 整理，可能有誤，請核對。"
-            else -> null
+        if (card.optBoolean("pending_context")) {
+            ui.meta(content, "AI 整理中｜伺服器已收到畫面，仍有資料待整理。", top = 4)
         }
-        note?.let { ui.text(content, it, 13f, Palette.MUTED, top = 4) }
+        when (card.optString("source")) {
+            "ai" -> ui.meta(content, "AI 整理，可能有誤，請核對。", top = 4)
+            "local_excerpt" -> ui.meta(content, "來源為畫面文字摘錄。", top = 4)
+            "user" -> ui.meta(content, "你改過這張卡片。", top = 4)
+        }
+        if (card.optBoolean("protected_screen")) {
+            ui.meta(content, "受保護的畫面只依 App 名稱與畫面文字整理。", top = 4)
+        }
         val replay = ui.column(content).apply {
             (layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(14)
         }
@@ -1432,7 +1456,7 @@ class MainActivity : Activity() {
 
     /** Replay loads only saved thumbnails for the lifetime of this activity detail. */
     private fun showActivityReplay(panel: LinearLayout, owner: android.app.Dialog, card: JSONObject): () -> Unit {
-        ui.heading(panel, "畫面")
+        ui.heading(panel, if (card.optBoolean("replay_linked")) "來源截圖" else "同時段截圖")
         val slot = ui.column(panel)
         val connection = credentials
         val window = ReplayFrames.window(card, System.currentTimeMillis())
@@ -1482,6 +1506,8 @@ class MainActivity : Activity() {
             clearImage()
             slot.removeAllViews()
             val item = items[index]
+            val app = appNames.name(item.getString("app"))
+            val at = sourceClock(item.getLong("at_ms"))
             val previewHeight = minOf(ui.dp(220), resources.displayMetrics.heightPixels / 3)
             val photoRow = ui.column(slot).apply {
                 minimumHeight = previewHeight
@@ -1495,7 +1521,7 @@ class MainActivity : Activity() {
                     isEnabled = index > 0
                 }
             }
-            ui.text(meta, "${clock(item.getLong("at_ms"))}" + if (items.size > 1) " · ${index + 1}/${items.size}" else "",
+            ui.text(meta, "$at" + if (items.size > 1) " · ${index + 1}/${items.size}" else "",
                 13f, Palette.MUTED).apply { gravity = Gravity.CENTER; layoutParams = ui.lp(0, weight = 1f) }
             if (items.size > 1) {
                 ui.button(meta, "下一張", Tone.TEXT) { showAt(items, index + 1) }.apply {
@@ -1503,6 +1529,7 @@ class MainActivity : Activity() {
                     isEnabled = index + 1 < items.size
                 }
             }
+            ui.text(slot, app, 13f, Palette.MUTED).gravity = Gravity.CENTER
 
             read({ loadReplayBitmap(replay, item) }, Bitmap::recycle) { result ->
                 photoRow.removeAllViews()
@@ -1512,7 +1539,7 @@ class MainActivity : Activity() {
                         background = ui.shape(Palette.CANVAS, 12f, Palette.BORDER)
                         scaleType = ImageView.ScaleType.FIT_CENTER
                         setImageBitmap(image)
-                        contentDescription = "放大 ${clock(item.getLong("at_ms"))} 的截圖"
+                        contentDescription = "放大 $app $at 的截圖"
                         isFocusable = true
                         setOnClickListener {
                             if (!busy && !image.isRecycled) {

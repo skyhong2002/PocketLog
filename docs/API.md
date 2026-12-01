@@ -121,6 +121,9 @@ not mean active generation, AI consent or a successful phone capture. False only
 means no matching server-pending evidence; excluded/offline/expired context is
 not inferred. Older servers may omit the field. Timeline clipping does not change
 this association. No extra collection or polling is introduced. See [analysis](ANALYSIS.md).
+`GET /v1/timeline` also returns `context_pending` when its requested time range
+contains any unprocessed capture, including captures without an app session.
+It reports queued work independently of whether a card already exists.
 
 SQLite is plaintext inside the private volume. Use encrypted host storage and
 backups. SQL deletion cannot erase provider copies, exports, SSD history or
@@ -324,6 +327,11 @@ management, which requires owner token/browser session. Body limit remains 64 Ki
   `/v1/replay/{id}` returns `{screenshot: {format, base64}}` for new captures or
   `{jpeg_base64}` for legacy captures. GET `/v1/replay/{id}/image` serves the
   authenticated WebP or JPEG. DELETE `/v1/replay/{id}` removes the archive copy.
+  Cards with `replay_linked:true` support `&card_id=…` on the same list endpoint.
+  The result then includes only archived images assigned to that card, even
+  when it spans multiple apps. The range still clips results and normal
+  validation and expiry apply. For legacy cards, clients label replay
+  results as captures from the same time range.
   Ordinary analysis-only images remain unreadable. No images in ordinary exports.
 - `GET/POST /v1/devices`, `DELETE /v1/devices/{id}`: owner only. POST body
   `{label,scope:"journal"|"collector",days:1..90}`; returns one-time `{id,token,scope,expires_ms}`.

@@ -25,4 +25,27 @@ class ReplayFramesTest {
         assertEquals("/v1/replay?from_ms=1000&to_ms=2000",
             ReplayFrames.window(card, 2000 + 86_460_000L))
     }
+
+    @Test fun linkedReplaySpansAppsAndLegacyReplayExcludesGaps() {
+        val card = JSONObject()
+            .put("id", "screen-fixture")
+            .put("start_ms", 0)
+            .put("end_ms", 190_000)
+            .put("app", "org.example.first")
+            .put("screen_derived", true)
+            .put("capture_gaps", JSONArray().put(JSONObject().put("start_ms", 10_000).put("end_ms", 180_000)))
+        val replay = JSONObject().put("images", JSONArray(listOf(
+            JSONObject().put("id", "first").put("at_ms", 0).put("app", "org.example.first"),
+            JSONObject().put("id", "gap").put("at_ms", 10_000).put("app", "org.example.first"),
+            JSONObject().put("id", "second").put("at_ms", 180_000).put("app", "org.example.second"),
+        )))
+        val captured = CardCapture.intervals(card)
+        assertEquals(20_000L, TimelineMath.covered(captured))
+        assertEquals("20 秒", CardCapture.duration(TimelineMath.covered(captured)))
+        assertEquals(listOf("first", "second"), ReplayFrames.matching(replay, card).map { it.getString("id") })
+        card.put("replay_linked", true)
+        assertEquals("/v1/replay?from_ms=0&to_ms=190000&card_id=screen-fixture", ReplayFrames.window(card, 190_000))
+        val linked = JSONObject().put("images", JSONArray().put(replay.getJSONArray("images").getJSONObject(2)))
+        assertEquals(listOf("second"), ReplayFrames.matching(linked, card).map { it.getString("id") })
+    }
 }

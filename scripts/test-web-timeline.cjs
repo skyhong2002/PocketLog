@@ -359,6 +359,13 @@ console.log('Journal exports retain activity/review completeness without changin
   assert.equal(cardTimes({ start_ms: at, end_ms: at }), '01:26');
   assert.equal(cardLength({ start_ms: at, end_ms: at + 56 * 60000 }), '56 分');
   assert.equal(cardLength({ start_ms: at, end_ms: at + 64 * 60000 }), '1 小時 4 分');
+  const gapped = {
+    start_ms: at, end_ms: at + 190_000, source: 'ai',
+    capture_gaps: [{ start_ms: at + 10_000, end_ms: at + 180_000 }],
+  };
+  assert.equal(cardLength(gapped), '已擷取 20 秒');
+  assert.deepEqual(cardBadges(gapped, false), ['AI 整理']);
+  assert.equal(captureStatus({ now: at, contextPending: true }).kind, 'processing');
   assert.deepEqual(cardBadges({ source: 'ai' }), [], 'normal AI cards carry no label');
   // Compact rows show one exception; AI 整理中 never appears with 只有 app.
   assert.deepEqual(cardBadges({ source: 'app_only', pending_context: true, protected_screen: true }), ['AI 整理中']);

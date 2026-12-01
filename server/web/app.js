@@ -454,8 +454,19 @@ function stamp(ms) {
 }
 /* A zero-length card reads 01:26 · 不到 1 分; a collapsed group reads 3 次 · 不到 1 分. */
 function cardLength(c) {
-  if (c.members) return `${c.members.length} 次 · ${duration(Math.max(1, c.members.reduce((n, m) => n + Math.max(0, m.end_ms - m.start_ms), 0)))}`;
+  if (c.members) return `${c.members.length} 次 · ${duration(Math.max(1, mergedTime(c.members.flatMap(m => capturedIntervals(m))).total))}`;
+  if (c.capture_gaps?.length) return `已擷取 ${captureLength(mergedTime(capturedIntervals(c)).total)}`;
   return duration(Math.max(1, c.end_ms - c.start_ms));
+}
+function captureLength(ms) {
+  const seconds = Math.floor(ms / 1000);
+  if (ms > 0 && !seconds) return "不到 1 秒";
+  const minutes = Math.floor(seconds / 60);
+  return [minutes ? `${minutes} 分` : "", seconds % 60 || !minutes ? `${seconds % 60} 秒` : ""].filter(Boolean).join(" ");
+}
+function sourceTime(ms) {
+  const seconds = new Date(ms).getSeconds();
+  return `${time(ms)}:${String(seconds).padStart(2, "0")}`;
 }
 function cardTimes(c) {
   const from = time(c.start_ms), to = time(c.end_ms);
@@ -1053,7 +1064,7 @@ function deviceConnectionState(devices, now) {
    are server facts: collection pause, device keys (with last authentication),
    AI settings and how many loaded cards still have evidence waiting for AI.
    null means "could not read"; an unknown fact never produces a warning. */
-function captureStatus({ paused, devices, ai: config, pending = 0, now }) {
+function captureStatus({ paused, devices, ai: config, pending = 0, contextPending = false, now }) {
   if (paused === true) return { kind: "paused", text: "已暫停", target: "record" };
   if (devices) {
     const journal = devices.filter((d) => d.scope === "journal");
@@ -1073,6 +1084,8 @@ function captureStatus({ paused, devices, ai: config, pending = 0, now }) {
     return { kind: "ai-off", text: "AI 自動整理已關閉", target: "ai" };
   if (pending > 0)
     return { kind: "processing", text: `AI 整理中（${pending} 張）`, target: "record" };
+  if (contextPending)
+    return { kind: "processing", text: "AI 整理中", target: "record" };
   return { kind: "ok", text: "記錄中", target: "record" };
 }
 function openStatusTarget(target) {
@@ -1312,9 +1325,10 @@ function visibleDates() {
 
 /* ---------- timeline ---------- */
 function watchTimeline(parent, days, seq) {
-  const date = journalDate(), snapshot = days.find(d => d.date === date);
+  const date = day, watchToday = date === journalDate();
+  const snapshot = days.find(d => d.date === date);
   if (!snapshot) return;
-  const fingerprint = data => JSON.stringify([data.cards, data.truncated === true]);
+  const fingerprint = data => JSON.stringify([data.cards, data.truncated === true, data.context_pending === true]);
   const baseline = fingerprint(snapshot);
   const banner = el("div", null, "callout");
   banner.hidden = true;
@@ -1330,7 +1344,7 @@ function watchTimeline(parent, days, seq) {
     ]);
     if (!current()) return;
     prefs = nextPrefs; ai = nextAi;
-    const sameDay = date === journalDate();
+    const sameDay = !watchToday || date === journalDate();
     const viewport = root.querySelector(".timeline-panel .timeline-window");
     const position = { x: scrollX, y: scrollY, top: viewport?.scrollTop, left: viewport?.scrollLeft };
     if (!sameDay) day = journalDate();
@@ -1351,6 +1365,10 @@ function watchTimeline(parent, days, seq) {
     banner.className = warning ? "callout warn" : "callout";
     banner.hidden = !message;
   };
+  const pendingMessage = snapshot.context_pending === true
+    ? (snapshot.cards.length ? "還有畫面待整理，可稍後載入更新。" : "畫面已收到，活動卡待整理") : "";
+  show(pendingMessage);
+  if (!watchToday) return;
   mounted.push(() => {
     timelineWatch = setInterval(async () => {
       if (!current() || reading || document.visibilityState !== "visible" ||
@@ -1365,7 +1383,7 @@ function watchTimeline(parent, days, seq) {
         const latest = await api(pathFor(date), null, undefined, current);
         if (!current()) return;
         show(fingerprint(latest) !== baseline
-          ? "有新的活動卡或更新。準備好時按「載入更新」。" : "");
+          ? "有新的活動卡或更新。準備好時按「載入更新」。" : pendingMessage);
       } catch (error) {
         if (current()) show("暫時無法檢查新的活動；畫面保留先前的內容。可稍後按「載入更新」重試。", true);
       } finally { reading = false; }
@@ -1387,6 +1405,7 @@ async function timelinePage(parent, seq) {
     devices: devices ? devices.devices : null,
     ai,
     pending,
+    contextPending: data.context_pending === true,
     now: Date.now(),
   });
   add(parent, statusLine(status));
@@ -1434,7 +1453,6 @@ async function timelinePage(parent, seq) {
   if (cards.length || search) add(parent, tools);
   if (search) searchPanel(parent);
   truncatedNote(parent, days);
-  watchTimeline(parent, days, seq);
   const grid = el("div", null, "dashboard"),
     left = el("section", null, "timeline-panel"),
     aside = el("aside");
@@ -1442,6 +1460,13 @@ async function timelinePage(parent, seq) {
   left.tabIndex = -1;
   left.setAttribute("aria-label", "活動時間軸");
   aside.setAttribute("aria-label", "活動詳情");
+  if (!cards.length && data.context_pending === true) {
+    inspectedCard = null;
+    watchTimeline(left, days, seq);
+    add(parent, left);
+    return;
+  }
+  watchTimeline(parent, days, seq);
   add(grid, left, aside);
   add(parent, grid);
   const shown = cards.filter((c) => !filter || c.category === filter);
@@ -1635,7 +1660,7 @@ function contentSource(source) {
   }
 }
 const PENDING_LABEL = "AI 整理中";
-const PENDING_HELP = "伺服器還有這段時間的截圖等著整理，通常在活動結束十幾分鐘後完成。";
+const PENDING_HELP = "伺服器已收到這段活動的畫面，仍有資料待整理。稍後可載入時間軸更新。";
 const PROTECTED_HELP = "這個 app 不允許截圖，所以只用 app 名稱和畫面文字整理。";
 /* Only exceptions are labelled; the normal AI 整理 source has no label. Compact
    rows show at most one, by priority; AI 整理中 replaces 只有 app. */
@@ -1643,9 +1668,9 @@ function cardBadges(c, compact = true) {
   const pending = c.pending_context === true;
   const all = [
     pending ? PENDING_LABEL : null,
-    c.capture_gaps?.length ? "中間無擷取" : null,
+    compact && c.capture_gaps?.length ? "中間無擷取" : null,
     c.protected_screen === true ? (compact ? "受保護畫面" : "受保護畫面（無截圖）") : null,
-    c.source && c.source !== "ai" && !(pending && c.source === "app_only") ? contentSource(c.source).label : null,
+    c.source && (!compact || c.source !== "ai") && !(pending && c.source === "app_only") ? contentSource(c.source).label : null,
   ].filter(Boolean);
   return compact ? all.slice(0, 1) : all;
 }
@@ -1759,6 +1784,7 @@ function track(data) {
         if (height >= 80 && cardSummary(c)) add(b, el("span", cardSummary(c), "event-summary"));
       } else {
         b.classList.add("compact");
+        if (c.capture_gaps?.length) b.classList.add("has-capture-gaps");
         const wide = lanes === 1;
         const badge = cardBadges(c)[0];
         if (badge) {
@@ -1773,7 +1799,7 @@ function track(data) {
         }
         add(b, el("strong", cardTitle(c)));
         if (wide && c.pending_context !== true) add(b, catChip(category));
-        if (height >= 18) add(b, el("small", `${cardTimes(c)} · ${cardLength(c)}`));
+        if (height >= 18) add(b, el("small", c.capture_gaps?.length ? cardLength(c) : `${cardTimes(c)} · ${cardLength(c)}`));
       }
       add(lane, b);
     }
@@ -1994,9 +2020,12 @@ function cardDetail(box, c, { current, saved, heading = true, closer = null }) {
   add(meta, document.createTextNode(`${appName(c.app)} · `), el("span", `${cardTimes(c)} · ${cardLength(c)}`, "nowrap"));
   add(box, meta);
   if (c.capture_gaps?.length) {
-    const recorded = mergedTime(capturedIntervals(c)).total;
-    const gaps = c.capture_gaps.map(gap => `${cardTimes(gap)}（${duration(gap.end_ms - gap.start_ms)}）`).join("、");
-    add(box, el("p", `有擷取的時間：${duration(recorded)}。無擷取時段：${gaps}，不計入這張卡片的已記錄時間。`, "hint"));
+    const gaps = el("details", null, "card-gaps");
+    const list = el("ul", null, "hint");
+    for (const gap of c.capture_gaps) {
+      add(list, el("li", `${sourceTime(gap.start_ms)}–${sourceTime(gap.end_ms)}（${captureLength(gap.end_ms - gap.start_ms)}）`));
+    }
+    add(box, add(gaps, el("summary", `無擷取時段（${c.capture_gaps.length} 段）`), list));
   }
   const badges = cardBadges(c, false);
   if (badges.length) add(box, add(el("div", null, "badges"), ...badges.map((x) => el("span", x, badgeClass(x)))));
@@ -2014,9 +2043,10 @@ function cardDetail(box, c, { current, saved, heading = true, closer = null }) {
     add(box, visits);
   }
   add(box, el("p", cardSummary(c) || "這張卡片還沒有摘要。", c.summary ? "detail-summary" : "detail-summary muted"));
-  if (c.source === "ai" || c.source === "local_excerpt") add(box, el("p", DISCLAIMER, "hint"));
+  if (c.source === "ai") add(box, el("p", DISCLAIMER, "hint"));
   if (c.protected_screen === true) add(box, el("p", PROTECTED_HELP, "hint"));
   if (c.pending_context === true) add(box, el("p", PENDING_HELP, "hint"));
+  if (!c.members) add(box, cardReplay(c, current));
   const picker = el("div", null, "category-picker");
   picker.setAttribute("role", "group");
   picker.setAttribute("aria-label", "分類，點一下就會儲存");
@@ -2069,32 +2099,105 @@ function cardDetail(box, c, { current, saved, heading = true, closer = null }) {
   add(toggle, icon("edit"), el("span", "修改文字"));
   // A collapsed group has no single text to edit; each visit opens its own detail.
   if (!c.members) add(box, toggle, editor);
-  const thumbs = el("div", null, "thumbs");
-  add(box, thumbs);
-  cardThumbs(thumbs, c, current).catch(() => {});
   return title;
 }
 /* Replay images exist only when the phone separately kept them (24 hours). */
-async function cardThumbs(holder, c, current) {
-  const now = Date.now();
-  const from = c.start_ms, to = Math.min(c.end_ms, now);
-  if (to <= from || now - from > 23.5 * 3600000) return;
-  const list = await api(`/v1/replay?from_ms=${from}&to_ms=${to}`, null, undefined, current);
-  const images = (list.images || []).filter((i) => i.app === c.app).slice(0, 6);
-  if (!images.length || !current()) return;
-  const grid = el("div", null, "thumb-grid");
-  images.forEach((i) => {
-    const link = el("a");
-    link.href = `/v1/replay/${encodeURIComponent(i.id)}/image`;
-    link.target = "_blank";
-    link.rel = "noopener";
-    const img = el("img");
-    img.src = link.href;
-    img.alt = `${appName(i.app)} ${time(i.at_ms)} 的截圖`;
-    img.loading = "lazy";
-    add(grid, add(link, img));
-  });
-  add(holder, el("h3", "截圖"), grid, el("p", "點選截圖可在新分頁查看完整尺寸。截圖保留 24 小時。", "hint"));
+function cardReplay(c, current) {
+  const holder = el("details", null, "card-replay");
+  const label = c.replay_linked ? "查看來源截圖" : "查看同時段截圖";
+  const status = el("p", "", "hint");
+  status.setAttribute("role", "status");
+  const results = el("div");
+  const retry = el("button", "重新檢查截圖", "quiet");
+  retry.type = "button";
+  retry.onclick = () => load();
+  retry.hidden = true;
+  add(holder, el("summary", label), el("p", "截圖需另行開啟保存，最多保留 24 小時。", "hint"), status, results, retry);
+  let loaded = false, reading = false;
+  async function load() {
+    if (reading || !current()) return;
+    reading = true;
+    retry.setAttribute("aria-disabled", "true");
+    status.textContent = "正在查找截圖…";
+    const now = Date.now();
+    const from = Math.max(c.start_ms, now - 24 * 3600000), to = Math.min(c.end_ms, now);
+    try {
+      if (to <= from) {
+        status.textContent = c.end_ms <= now - 24 * 3600000
+          ? "這段活動已超過截圖保存期限。" : "這段活動沒有可回看的時間範圍。";
+        hideRetry();
+        loaded = true;
+        return;
+      }
+      const scope = c.replay_linked ? `&card_id=${encodeURIComponent(c.id)}` : "";
+      const list = await api(`/v1/replay?from_ms=${from}&to_ms=${to}${scope}`, null, undefined, current);
+      if (!current()) return;
+      const ranges = capturedIntervals(c);
+      const images = (list.images || []).filter(i => c.replay_linked ||
+        ((c.screen_derived || i.app === c.app) && ranges.some(r => i.at_ms >= r.start_ms && i.at_ms < r.end_ms)));
+      results.replaceChildren();
+      if (!images.length) {
+        status.textContent = c.pending_context ? "目前沒有可回看的截圖。剛保存的畫面可能仍在處理。" : "這段活動沒有可回看的截圖。";
+        retry.hidden = false;
+      } else {
+        let first = 0;
+        const size = 6;
+        const grid = el("div", null, "thumb-grid");
+        const previous = el("button", "上一組", "quiet");
+        const next = el("button", "下一組", "quiet");
+        previous.type = next.type = "button";
+        previous.onclick = () => show(first - size, true);
+        next.onclick = () => show(first + size, true);
+        const show = (offset, focus = false) => {
+          first = offset;
+          grid.replaceChildren(...images.slice(first, first + size).map(i => {
+            const caption = `${appName(i.app)} · ${sourceTime(i.at_ms)}`;
+            const link = el("a");
+            link.href = `/v1/replay/${encodeURIComponent(i.id)}/image`;
+            link.target = "_blank";
+            link.rel = "noopener";
+            const img = el("img");
+            img.alt = "";
+            img.loading = "lazy";
+            const name = el("span", caption);
+            const item = add(el("div"), add(link, img, name, el("span", "（在新分頁開啟）", "sr-only")));
+            img.onerror = () => {
+              if (!current() || !img.isConnected) return;
+              const focused = document.activeElement === link;
+              const unavailable = el("p", `${caption} · 截圖暫時無法顯示`, "hint");
+              item.replaceChildren(unavailable);
+              retry.hidden = false;
+              if (focused) retry.focus();
+            };
+            img.src = link.href;
+            return item;
+          }));
+          status.textContent = `截圖 ${first + 1}–${Math.min(first + size, images.length)}，共 ${images.length} 張`;
+          previous.disabled = first === 0;
+          next.disabled = first + size >= images.length;
+          if (focus) grid.querySelector("a")?.focus();
+        };
+        add(results, grid, images.length > size ? add(el("div", null, "actions"), previous, next) : null);
+        show(0);
+        hideRetry();
+      }
+      loaded = true;
+    } catch {
+      if (current()) {
+        status.textContent = "暫時無法讀取截圖。請稍後重試。";
+        retry.hidden = false;
+      }
+    } finally {
+      reading = false;
+      retry.removeAttribute("aria-disabled");
+    }
+  }
+  function hideRetry() {
+    if (document.activeElement === retry) (results.querySelector("a") || holder.querySelector("summary")).focus();
+    retry.hidden = true;
+  }
+  holder.ontoggle = () => { if (holder.open && !loaded) load(); };
+  return holder;
 }
 function editCard(c) {
   modal(cardTitle(c), (p) => {

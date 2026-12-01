@@ -246,12 +246,23 @@ pub(super) struct Card {
     /// was understood from app and screen text without screenshots.
     protected_screen: bool,
     screen_derived: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    replay_linked: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     capture_gaps: Vec<CaptureGap>,
 }
 impl Card {
     pub(super) fn is_app_only(&self) -> bool {
         self.source == "app_only"
+    }
+
+    pub(super) fn covers(&self, other: &Self) -> bool {
+        self.start_ms <= other.start_ms
+            && self.end_ms >= other.end_ms
+            && !self
+                .capture_gaps
+                .iter()
+                .any(|gap| gap.start_ms < other.end_ms && gap.end_ms > other.start_ms)
     }
 }
 
@@ -268,16 +279,18 @@ pub(super) fn cards(db: &Connection, activities: &[Activity]) -> Result<Vec<Card
         .map(|a| {
             // Timeline activities may be clipped to the requested window. Match
             // pending raw evidence against the stored activity's full interval.
-            let (pending_context, protected_screen, screen_derived) = db
+            let (pending_context, protected_screen, screen_derived, replay_linked) = db
                 .query_row(
-                    "SELECT COALESCE(MAX(pending),0),COALESCE(MAX(protected),0),COALESCE(MAX(derived),0) FROM (
-                        SELECT o.processed=0 AS pending,o.protected_screen AS protected,0 AS derived
+                    "SELECT COALESCE(MAX(pending),0),COALESCE(MAX(protected),0),COALESCE(MAX(derived),0),COALESCE(MAX(linked),0) FROM (
+                        SELECT o.processed=0 AS pending,o.protected_screen AS protected,0 AS derived,0 AS linked
                         FROM activities a JOIN observations o ON o.app=a.app AND o.at_ms>=a.start_ms AND o.at_ms<a.end_ms
                         WHERE a.id=?1
-                        UNION ALL SELECT 0,protected_screen,1 FROM screen_cards WHERE id=?1
+                        UNION ALL SELECT 0,protected_screen,1,
+                            EXISTS(SELECT 1 FROM screen_card_replay_scope WHERE card_id=?1)
+                        FROM screen_cards WHERE id=?1
                      )",
                     [&a.id],
-                    |r| Ok((r.get::<_, i64>(0)? != 0, r.get::<_, i64>(1)? != 0, r.get::<_, i64>(2)? != 0)),
+                    |r| Ok((r.get::<_, bool>(0)?, r.get::<_, bool>(1)?, r.get::<_, bool>(2)?, r.get::<_, bool>(3)?)),
                 )
                 .map_err(storage_error)?;
             let note: Option<(String, String, String, i64)> = db
@@ -322,6 +335,7 @@ pub(super) fn cards(db: &Connection, activities: &[Activity]) -> Result<Vec<Card
                 pending_context,
                 protected_screen,
                 screen_derived,
+                replay_linked,
                 capture_gaps,
             })
         })

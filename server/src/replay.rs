@@ -49,20 +49,60 @@ pub(super) fn routes() -> Router<AppState> {
 }
 async fn list(
     State(state): State<AppState>,
-    Query(w): Query<Window>,
+    Query(w): Query<ReplayWindow>,
 ) -> Result<Json<serde_json::Value>> {
     let now = now_ms();
     if w.from_ms < 0
         || w.to_ms <= w.from_ms
         || w.to_ms > w.from_ms + RETENTION
         || w.to_ms > now + 60_000
+        || w.card_id.as_deref().is_some_and(|id| !valid_id(id))
     {
         return Err(invalid());
     }
-    state.database(move|db|{super::prune(db,now)?;
-        let rows:Vec<serde_json::Value>=db.prepare("SELECT id,at_ms,app FROM image_replay WHERE validated=1 AND at_ms>=? AND at_ms<? ORDER BY at_ms LIMIT 256").map_err(storage_error)?.query_map([w.from_ms,w.to_ms],|r|Ok(serde_json::json!({"id":r.get::<_,String>(0)?,"at_ms":r.get::<_,i64>(1)?,"app":r.get::<_,String>(2)?}))).map_err(storage_error)?.collect::<std::result::Result<_,_>>().map_err(storage_error)?;
-        Ok(Json(serde_json::json!({"images":rows,"retention_hours":24})))
-    }).await
+    state
+        .database(move |db| {
+            super::prune(db, now)?;
+            let mut statement = db
+                .prepare_cached(
+                    "SELECT i.id,i.at_ms,i.app FROM image_replay i
+                     WHERE i.validated=1 AND i.at_ms>=?1 AND i.at_ms<?2
+                       AND (?3 IS NULL OR EXISTS(
+                           SELECT 1 FROM screen_card_replay
+                           WHERE card_id=?3 AND image_id=i.id))
+                     ORDER BY i.at_ms,i.id LIMIT 256",
+                )
+                .map_err(storage_error)?;
+            let rows = statement
+                .query_map(params![w.from_ms, w.to_ms, w.card_id], |row| {
+                    Ok(ReplayImage {
+                        id: row.get(0)?,
+                        at_ms: row.get(1)?,
+                        app: row.get(2)?,
+                    })
+                })
+                .map_err(storage_error)?
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(storage_error)?;
+            Ok(Json(
+                serde_json::json!({"images":rows,"retention_hours":24}),
+            ))
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+struct ReplayWindow {
+    from_ms: i64,
+    to_ms: i64,
+    card_id: Option<String>,
+}
+
+#[derive(Serialize)]
+struct ReplayImage {
+    id: String,
+    at_ms: i64,
+    app: String,
 }
 async fn bytes(state: AppState, id: String) -> Result<(String, Option<String>)> {
     if !valid_id(&id) {

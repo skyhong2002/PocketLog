@@ -20,6 +20,7 @@ object StatusLine {
         val aiAutomatic: Boolean?,
         val waitingCaptures: Int,
         val pendingCards: Int,
+        val contextPending: Boolean = false,
     )
 
     fun select(i: Inputs): State = when {
@@ -31,7 +32,7 @@ object StatusLine {
         i.aiConfigured == false -> State.AI_MISSING
         i.aiConfigured == true && i.aiAutomatic == false -> State.AI_OFF
         i.waitingCaptures > 0 -> State.WAITING_FOR_CHARGER
-        i.pendingCards > 0 -> State.AI_PENDING
+        i.pendingCards > 0 || i.contextPending -> State.AI_PENDING
         else -> State.RECORDING
     }
 
@@ -44,7 +45,7 @@ object StatusLine {
         State.AI_MISSING -> "AI 未設定，只顯示應用程式名稱"
         State.AI_OFF -> "AI 自動整理已關閉"
         State.WAITING_FOR_CHARGER -> "等待充電時上傳截圖（${inputs.waitingCaptures} 張）"
-        State.AI_PENDING -> "AI 整理中（${inputs.pendingCards} 張）"
+        State.AI_PENDING -> if (inputs.pendingCards > 0) "AI 整理中（${inputs.pendingCards} 張）" else "AI 整理中"
         State.RECORDING -> "記錄中"
     }
 

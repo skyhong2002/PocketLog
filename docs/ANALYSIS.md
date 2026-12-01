@@ -107,6 +107,12 @@ and labels the unobserved intervals, which do not count toward its recorded
 duration or category totals. Independently recorded app usage in those intervals
 remains visible. Existing capture limits and privacy rules still apply.
 
+New screen-derived cards link to the separately approved replay copies of their
+source frames. Continuations add sources and batch replacements rebuild those
+links. Archive expiry, eviction and explicit deletion remove the links. Old
+cards without recorded links can show same-period replay captures from their
+observed intervals. Analysis-only images and raw text remain private to the server.
+
 Without owner automation, the existing per-session, legacy-consent or local
 text excerpt workflow still runs. Images alone have no semantic local fallback.
 
