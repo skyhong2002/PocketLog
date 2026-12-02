@@ -655,8 +655,11 @@ function modal(title, build, { back = null, activityDetail = false } = {}) {
   } else heading.focus();
 }
 function restoreModalFocus() {
-  if (document.activeElement === document.body)
-    restoreFocus($("#modal").dataset.returnKey, true);
+  const key = $("#modal").dataset.returnKey;
+  const active = document.activeElement;
+  // Native dialog dismissal can restore a card's focus under the sticky header.
+  if (active === document.body || (key?.startsWith("card-") && active?.dataset.key === key))
+    restoreFocus(key, true);
 }
 function close() {
   $("#modal").close();
@@ -1125,8 +1128,17 @@ function restoreFocus(key, complete = false) {
     n.focus({ preventScroll: true, focusVisible: document.documentElement.dataset.modality === "keyboard" });
     // Rebuilding the shell can reset document scrolling. Keep restored controls
     // visible, including horizontal chips and phone bottom-bar clearance.
-    if (n !== $("#main"))
-      n.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (n === $("#main")) return;
+    n.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (n.matches(".activity")) {
+      const header = $(".main-timeline .top");
+      if (header) {
+        const headerBottom = header.getBoundingClientRect().bottom;
+        const clearance = 5; // The focus outline extends beyond the card.
+        const overlap = headerBottom + clearance - n.getBoundingClientRect().top;
+        if (overlap > 0) window.scrollBy(0, -Math.ceil(overlap));
+      }
+    }
   }
 }
 function go(next, key) {

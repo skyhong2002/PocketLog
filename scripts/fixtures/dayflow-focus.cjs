@@ -138,8 +138,33 @@ async function check(browser, width, height) {
       assert.ok(await focused(group));
       groupFocusRing = await hasFocusRing(group);
       if (!mobile) assert.equal(groupFocusRing, !reproduceRing, "keyboard group close must show restored focus");
-      await page.evaluate(() => window.scrollTo(0, 0));
       await shot("group-focus");
+      if (mobile) {
+        // This short fixture otherwise stops scrolling before the fourth card reaches the header.
+        await group.evaluate(card => {
+          const main = document.querySelector("#main");
+          main.style.paddingBottom = '100vh';
+          const header = document.querySelector(".main-timeline .top");
+          const cardTop = card.getBoundingClientRect().top + scrollY;
+          window.scrollTo(0, cardTop - header.offsetHeight + 16);
+        });
+        const headerClearance = () => group.evaluate(card =>
+          card.getBoundingClientRect().top - document.querySelector(".main-timeline .top").getBoundingClientRect().bottom);
+        assert.ok(await headerClearance() < 0, "precondition: the sticky header partly covers the focused card");
+        await key("Enter");
+        await detail.waitFor();
+        await close(width === 390);
+        await detail.waitFor({ state: "hidden" });
+        assert.ok(await focused(group));
+        assert.ok(await hasFocusRing(group), "the restored card keeps its keyboard focus ring");
+        // Native dialog focus returns before the queued close event that clears the header.
+        await page.waitForFunction(card => {
+          const header = document.querySelector(".main-timeline .top");
+          return card.getBoundingClientRect().top - header.getBoundingClientRect().bottom >= 4;
+        }, await group.elementHandle(), { timeout: 1_000 });
+        await shot("group-focus-after-sticky-header");
+        await page.locator("#main").evaluate(main => main.style.removeProperty("padding-bottom"));
+      }
       await key("Tab");
       assert.ok(await focused(cards.nth(4)), "the following card must remain a separate entry");
       await key("Enter");
