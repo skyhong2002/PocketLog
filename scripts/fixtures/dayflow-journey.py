@@ -266,6 +266,8 @@ def seed_focus(request, clock):
         ("music-second", "org.example.music", "rest", 240, 30),
         ("mail", "org.example.mail", "work", 300, 25),
     ]
+    samples.extend((f"dense-{index}", f"org.example.dense{index}", "work", 326 + index, 1)
+                   for index in range(24))
     request("/v1/activities", "POST", {"activities": [{
         "id": sample, "app": app, "category": category,
         "start_ms": start + offset * 1000, "end_ms": start + (offset + duration) * 1000,

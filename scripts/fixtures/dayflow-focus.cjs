@@ -33,7 +33,7 @@ async function check(browser, width, height) {
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     const key = name => page.keyboard.press(name);
-    const shot = name => page.screenshot({ path: path.join(output, `${width}-${name}.png`), animations: "disabled" });
+    const shot = name => page.screenshot({ path: path.join(output, `${width}x${height}-${name}.png`), animations: "disabled" });
     await page.clock.setFixedTime(clock);
     await page.goto(origin);
     await page.locator('input[name="owner-key"]').fill(fs.readFileSync(keyFile, "utf8"));
@@ -42,7 +42,7 @@ async function check(browser, width, height) {
     const cards = timeline.locator(".activity-list .activity");
     if (!mobile) {
       const grid = timeline.getByRole("group", { name: /的時間軸/ });
-      const fallback = grid.getByRole("button", { name: /5 筆活動 · 改用清單/ });
+      const fallback = grid.getByRole("button", { name: /29 筆活動 · 改用清單/ });
       await fallback.waitFor();
       await shot("fallback");
       await grid.focus();
@@ -51,7 +51,7 @@ async function check(browser, width, height) {
       await key("Enter");
     }
     await cards.first().waitFor();
-    assert.equal(await cards.count(), 5);
+    assert.equal(await cards.count(), 29);
     const labels = await cards.evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label")));
     const expected = [
       [0, /Reader/i, "工作"], [60, /Maps/i, "學習"], [120, /Notes/i, "休息"],
@@ -75,8 +75,15 @@ async function check(browser, width, height) {
         await key("Enter");
       }
     }
-    if (mobile) await cards.first().focus();
-    assert.ok(await focused(cards.first()), "the fallback must focus the first list entry");
+    let tabsToList = 0;
+    if (mobile) {
+      while (tabsToList < 24 && !(await focused(cards.first()))) {
+        await key("Tab");
+        tabsToList++;
+      }
+      assert.ok(tabsToList > 0, "the phone list must be reached using ordinary Tab");
+    }
+    assert.ok(await focused(cards.first()), "focus must reach the first list entry");
     const listFocusRing = await hasFocusRing(cards.first());
     if (!mobile) assert.equal(listFocusRing, !reproduceRing, "keyboard fallback must show the restored focus");
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -89,7 +96,7 @@ async function check(browser, width, height) {
       assert.match(await detail.locator(".detail-meta").innerText(), new RegExp(at(index * 60)));
       await close();
       await detail.waitFor({ state: "hidden" });
-      assert.ok(await focused(card), "a list entry must receive focus on close");
+      assert.ok(await focused(card), `${width}×${height} list entry ${index + 1} must receive focus on close (focused: ${await page.evaluate(() => document.activeElement?.dataset.key || document.activeElement?.tagName)})`);
       if (!mobile) assert.equal(await hasFocusRing(card), !reproduceRing, "keyboard close must show restored focus");
       await key("Tab");
     }
@@ -140,10 +147,7 @@ async function check(browser, width, height) {
       if (!mobile) assert.equal(groupFocusRing, !reproduceRing, "keyboard group close must show restored focus");
       await shot("group-focus");
       if (mobile) {
-        // This short fixture otherwise stops scrolling before the fourth card reaches the header.
         await group.evaluate(card => {
-          const main = document.querySelector("#main");
-          main.style.paddingBottom = '100vh';
           const header = document.querySelector(".main-timeline .top");
           const cardTop = card.getBoundingClientRect().top + scrollY;
           window.scrollTo(0, cardTop - header.offsetHeight + 16);
@@ -157,13 +161,11 @@ async function check(browser, width, height) {
         await detail.waitFor({ state: "hidden" });
         assert.ok(await focused(group));
         assert.ok(await hasFocusRing(group), "the restored card keeps its keyboard focus ring");
-        // Native dialog focus returns before the queued close event that clears the header.
         await page.waitForFunction(card => {
           const header = document.querySelector(".main-timeline .top");
           return card.getBoundingClientRect().top - header.getBoundingClientRect().bottom >= 4;
         }, await group.elementHandle(), { timeout: 1_000 });
         await shot("group-focus-after-sticky-header");
-        await page.locator("#main").evaluate(main => main.style.removeProperty("padding-bottom"));
       }
       await key("Tab");
       assert.ok(await focused(cards.nth(4)), "the following card must remain a separate entry");
@@ -187,7 +189,7 @@ async function check(browser, width, height) {
     assert.deepEqual(await cards.evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label"))), labels);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     assert.deepEqual(errors, []);
-    return { width, height, fallback: !mobile, labels, visitLabels, restored, scrollY, listFocusRing, groupFocusRing, pointerFocusRing };
+    return { width, height, fallback: !mobile, tabsToList, labels, visitLabels, restored, scrollY, listFocusRing, groupFocusRing, pointerFocusRing };
   } finally {
     await context.close();
   }
@@ -196,7 +198,7 @@ async function check(browser, width, height) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   try {
-    for (const [width, height] of [[1440, 1000], [390, 844], [320, 844]]) {
+    for (const [width, height] of [[1440, 1000], [390, 844], [320, 844], [320, 700]]) {
       console.log(JSON.stringify(await check(browser, width, height)));
     }
   } finally {

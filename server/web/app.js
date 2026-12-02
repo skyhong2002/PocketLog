@@ -629,12 +629,13 @@ function modal(title, build, { back = null, activityDetail = false } = {}) {
   modalEpoch++;
   const dialog = $("#modal");
   dialog.classList.toggle("activity-detail", activityDetail);
-  const returnToParent = back && ((event) => {
+  const dismiss = (back || activityDetail) ? (event) => {
     event.preventDefault();
-    back();
-  });
-  dialog.oncancel = returnToParent;
-  dialog.querySelector('form[method="dialog"]').onsubmit = returnToParent;
+    if (back) back();
+    else close(true);
+  } : null;
+  dialog.oncancel = dismiss;
+  dialog.querySelector('form[method="dialog"]').onsubmit = dismiss;
   const p = $("#modal-body");
   const content = el("div");
   const heading = el("h2", title);
@@ -654,18 +655,18 @@ function modal(title, build, { back = null, activityDetail = false } = {}) {
     heading.focus({ preventScroll: true });
   } else heading.focus();
 }
-function restoreModalFocus() {
+function restoreModalFocus(restoreOrigin = false) {
   const key = $("#modal").dataset.returnKey;
   const active = document.activeElement;
   // Native dialog dismissal can restore a card's focus under the sticky header.
-  if (active === document.body || (key?.startsWith("card-") && active?.dataset.key === key))
+  if (restoreOrigin || active === document.body || (key?.startsWith("card-") && active?.dataset.key === key))
     restoreFocus(key, true);
 }
-function close() {
+function close(restoreOrigin = false) {
   $("#modal").close();
   $("#modal-body").replaceChildren();
   // Save handlers can rebuild the shell before the asynchronous close event.
-  restoreModalFocus();
+  restoreModalFocus(restoreOrigin);
 }
 /* Specific confirmation; resolves false when dismissed with Escape or Cancel. */
 function ask(title, lines, action, danger) {
@@ -1115,6 +1116,14 @@ function statusLine(status) {
   return b;
 }
 /* ---------- application shell ---------- */
+function clearActivityHeader(card) {
+  const header = card.closest(".main-timeline")?.querySelector(".top");
+  if (!header) return;
+  const clearance = 5; // The focus outline extends beyond the card.
+  const overlap = header.getBoundingClientRect().bottom + clearance - card.getBoundingClientRect().top;
+  if (overlap > 0) window.scrollBy(0, -Math.ceil(overlap));
+}
+
 function restoreFocus(key, complete = false) {
   if (!key) return;
   let n = root.querySelector(`[data-key="${CSS.escape(key)}"]`);
@@ -1130,15 +1139,7 @@ function restoreFocus(key, complete = false) {
     // visible, including horizontal chips and phone bottom-bar clearance.
     if (n === $("#main")) return;
     n.scrollIntoView({ block: "nearest", inline: "nearest" });
-    if (n.matches(".activity")) {
-      const header = $(".main-timeline .top");
-      if (header) {
-        const headerBottom = header.getBoundingClientRect().bottom;
-        const clearance = 5; // The focus outline extends beyond the card.
-        const overlap = headerBottom + clearance - n.getBoundingClientRect().top;
-        if (overlap > 0) window.scrollBy(0, -Math.ceil(overlap));
-      }
-    }
+    if (n.matches(".activity")) clearActivityHeader(n);
   }
 }
 function go(next, key) {
@@ -1983,6 +1984,14 @@ function cardTitle(c) {
    row 2 title; row 3 one-line summary. */
 function activityList(parent, cards) {
   const list = el("ol", null, "activity-list");
+  list.addEventListener("focusin", ({ target }) => {
+    if (!target.matches(".activity:focus-visible")) return;
+    requestAnimationFrame(() => {
+      // Tab may scroll the page after the focus event. Preserve the native
+      // position unless it leaves the card under the sticky date header.
+      if (document.activeElement === target) clearActivityHeader(target);
+    });
+  });
   let divided = false;
   cards.forEach((c) => {
     // A journal day runs 04:00–04:00; mark where the next calendar day begins.
