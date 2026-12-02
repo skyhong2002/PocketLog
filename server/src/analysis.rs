@@ -820,7 +820,7 @@ mod pipeline_tests {
         replies: Vec<serde_json::Value>,
         erase_path: Option<std::path::PathBuf>,
     ) -> (Provider, std::thread::JoinHandle<()>) {
-        use std::io::Write;
+        use std::io::{BufRead, BufReader, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let handle = std::thread::spawn(move || {
@@ -829,8 +829,26 @@ mod pipeline_tests {
                 stream
                     .set_read_timeout(Some(std::time::Duration::from_secs(5)))
                     .unwrap();
-                let mut buffer = [0; 16384];
-                let _ = stream.read(&mut buffer).unwrap();
+                // Read the full request, since Dayflow prompts may arrive in several packets.
+                let mut request = BufReader::new(&mut stream);
+                let mut length = None;
+                loop {
+                    let mut line = String::new();
+                    assert_ne!(request.read_line(&mut line).unwrap(), 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                    if let Some((name, value)) = line.split_once(':')
+                        && name.eq_ignore_ascii_case("content-length")
+                    {
+                        length = Some(value.trim().parse::<u64>().unwrap());
+                    }
+                }
+                let length = length.unwrap();
+                assert_eq!(
+                    std::io::copy(&mut request.take(length), &mut std::io::sink()).unwrap(),
+                    length
+                );
                 if let Some(path) = &erase_path {
                     let db = Connection::open(path).unwrap();
                     crate::journal::erase(&db).unwrap();

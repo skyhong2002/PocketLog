@@ -6,6 +6,7 @@ FIXTURE_SOURCE_RUNS to time source expansion in fresh Chromium contexts.
 """
 import base64
 from datetime import datetime, timedelta, timezone
+import gzip
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -172,12 +173,18 @@ def check_legacy(request, upload, start_baseline_worker, switch_to_candidate, st
     later = 180_000
     window = f"from_ms={stamp - 1}&to_ms={now}"
 
-    def capture(name, app, at, color):
-        upload(f"{name}-{at - stamp}", at, app, name, color)
+    def capture(name, app, at, color, *, compressed=False):
+        upload(f"{name}-{at - stamp}", at, app, name, color, compressed=compressed)
 
     def cards():
         return request(f"/v1/timeline?{window}")["cards"]
 
+    assert "observation_gzip" not in request("/v1/status")["api"]["capabilities"]
+    try:
+        capture("legacy-auto", APPS[0], stamp, "blue", compressed=True)
+        raise AssertionError("baseline unexpectedly accepted gzip")
+    except HTTPError as error:
+        assert error.code == 400
     capture("legacy-auto", APPS[0], stamp, "blue")
     capture("legacy-auto", APPS[0], stamp + 30_000, "red")
     capture("legacy-manual", NEXT_APP, manual_at, "green")
@@ -199,7 +206,8 @@ def check_legacy(request, upload, start_baseline_worker, switch_to_candidate, st
     switch_to_candidate(lambda: capture("legacy-auto-next", APPS[1], stamp + later, "yellow"))
     eventually(lambda: request("/v1/status")["pending_context"] == 1, "candidate opens old database")
     assert cards() == [auto, manual], "upgrade changed a saved card before analysis"
-    capture("legacy-auto-next", APPS[1], stamp + later + 30_000, "orange")
+    assert "observation_gzip" in request("/v1/status")["api"]["capabilities"]
+    capture("legacy-auto-next", APPS[1], stamp + later + 30_000, "orange", compressed=True)
     capture("legacy-manual-next", NEXT_APP, manual_at + later, "purple")
     assert request("/v1/status")["pending_context"] == 3
     start_candidate_worker()
@@ -227,6 +235,7 @@ def check_legacy(request, upload, start_baseline_worker, switch_to_candidate, st
     assert separate["start_ms"] == manual_at + later and separate["app"] == manual["app"]
     assert image_ids(request(replay_path(separate, window))) == ["legacy-manual-next-900000"]
     print("Legacy upgrade passed: baseline worker saved both old cards; candidate drained old and new uploads.")
+    print("Old server rejected gzip with HTTP 400; upgraded server accepted both gzip and old-client JSON.")
     print("Auto card kept ID, 40 s stored coverage and 20 s new coverage, with 140 s and 20 s gaps.")
     print("Manual title, text, category, time and replay preserved; same-app capture got a separate card and scoped source.")
 
@@ -315,12 +324,15 @@ def run(image, output=None, baseline=None, focus=False, status_probes=False):
 
             start_api(baseline or image)
 
-            def request(path, method="GET", data=None, authorized=True, credential=token):
+            def request(path, method="GET", data=None, authorized=True, credential=token, compressed=False):
                 headers = {"Content-Type": "application/json"}
                 if authorized:
                     headers["Authorization"] = f"Bearer {credential}"
-                req = Request(origin + path, data=json.dumps(data).encode() if data is not None else None,
-                              headers=headers, method=method)
+                raw = json.dumps(data).encode() if data is not None else None
+                if compressed:
+                    headers["Content-Encoding"] = "gzip"
+                    raw = gzip.compress(raw)
+                req = Request(origin + path, data=raw, headers=headers, method=method)
                 with opener.open(req, timeout=3) as response:
                     raw = response.read()
                     return json.loads(raw) if raw else None
@@ -343,12 +355,12 @@ def run(image, output=None, baseline=None, focus=False, status_probes=False):
                 "label": "合成裝置", "scope": "journal", "days": 1,
             })["token"]
 
-            def upload(sample_id, at, app, sample, color):
+            def upload(sample_id, at, app, sample, color, *, compressed=False):
                 request("/v1/observations", "POST", {
                     "id": sample_id, "at_ms": at, "app": app, "text": sample,
                     "analysis_consent": True, "image_consent": True, "replay_consent": True,
                     "screenshot": {"format": "jpeg", "base64": synthetic_jpeg(color)},
-                }, credential=device_key)
+                }, credential=device_key, compressed=compressed)
 
             if baseline:
                 def switch_to_candidate(queue_before):

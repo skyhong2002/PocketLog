@@ -2,6 +2,7 @@ package tw.skyhong.pocketlog
 
 import org.junit.Assert.*
 import org.junit.Test
+import org.json.JSONArray
 import org.json.JSONObject
 
 class RecordingTest {
@@ -49,6 +50,76 @@ class RecordingTest {
         override fun read(name: String) = data[name]?.copyOf()
         override fun remove(name: String) { data.remove(name) }
     }
+    @Test fun offlineTimelineRetainsTextAfterTheFirstServerAcknowledgesTheScreenshot() {
+        val files = MemoryFiles()
+        val queue = JournalQueue(files) {}
+        val local = LocalTimeline(files)
+        val credentials = Credentials("https://example.com", "a".repeat(64))
+        val now = System.currentTimeMillis()
+        val capture = JSONObject().put("id", "shot").put("app", "org.example.reader").put("at_ms", now)
+            .put("text", "讀到這一頁").put("screenshot", "private image")
+        queue.enqueue(null, "/v1/observations", capture, now)
+        local.recordObservation(capture)
+        val first = queue.entries(credentials).single()
+        assertEquals("private image", first.data.getJSONObject("body").getString("screenshot"))
+        queue.acknowledge(first)
+        assertEquals(0, queue.pending(true))
+        val saved = local.render(now - 60_000, now + 1).getJSONArray("cards").getJSONObject(0)
+        assertEquals("讀到這一頁", saved.getString("summary"))
+        assertTrue(saved.getBoolean("local_record"))
+        assertFalse(saved.has("screenshot"))
+        assertFalse(files.data.values.any { String(it).contains("private image") })
+    }
+
+    @Test fun offlineTimelineUsesCachedCardsForCoveredTimeAndShowsNewLocalSessions() {
+        val local = LocalTimeline(MemoryFiles())
+        val now = System.currentTimeMillis()
+        fun activity(id: String, start: Long, end: Long) = JSONObject().put("id", id)
+            .put("app", "org.example.reader").put("start_ms", start).put("end_ms", end)
+        local.recordActivities(JSONArray().put(activity("old", now - 40, now - 20)).put(activity("new", now - 10, now)))
+        val cached = JSONObject().put("cards", JSONArray().put(activity("server", now - 45, now - 15)))
+        val cards = local.render(now - 60_000, now + 1, cached).getJSONArray("cards")
+        assertEquals(listOf("server", "usage-new"), (0 until cards.length()).map { cards.getJSONObject(it).getString("id") })
+    }
+
+    @Test fun currentUsageAppearsBeforeServerCardsAndOnlyTheirCoveredTimeIsReplaced() {
+        val local = LocalTimeline(MemoryFiles())
+        val now = System.currentTimeMillis()
+        val scan = SessionScan(emptyList(), "org.example.reader", now - 100)
+        val preview = scan.withOngoing(now)
+        assertTrue(scan.sessions.isEmpty())
+        val first = local.render(now - 200, now, preview = preview).getJSONArray("cards").getJSONObject(0)
+        assertEquals("app_only", first.getString("source"))
+        assertEquals(now, first.getLong("end_ms"))
+        val server = JSONObject().put("id", "ai").put("app", "org.example.reader")
+            .put("start_ms", now - 80).put("end_ms", now - 30)
+        val merged = local.render(now - 200, now, JSONObject().put("cards", JSONArray().put(server)),
+            preview = preview).getJSONArray("cards")
+        assertEquals(3, merged.length())
+        assertEquals(now - 80, merged.getJSONObject(0).getLong("end_ms"))
+        assertEquals("ai", merged.getJSONObject(1).getString("id"))
+        assertEquals(now - 30, merged.getJSONObject(2).getLong("start_ms"))
+        assertEquals(now, merged.getJSONObject(2).getLong("end_ms"))
+    }
+
+    @Test fun dayflowCaptureGapsKeepLocalAppUsageVisible() {
+        val local = LocalTimeline(MemoryFiles())
+        val now = System.currentTimeMillis()
+        val server = JSONObject().put("id", "dayflow").put("app", "org.example.reader")
+            .put("start_ms", now - 100).put("end_ms", now)
+            .put("capture_gaps", JSONArray().put(JSONObject().put("start_ms", now - 70).put("end_ms", now - 20)))
+        val day = JSONObject().put("cards", JSONArray().put(server))
+        val preview = SessionScan(emptyList(), "org.example.reader", now - 100).withOngoing(now)
+        val cards = local.render(now - 200, now, day, preview = preview).getJSONArray("cards")
+        assertEquals(2, cards.length())
+        assertEquals(server, cards.getJSONObject(0))
+        val gap = cards.getJSONObject(1)
+        assertEquals(now - 70, gap.getLong("start_ms"))
+        assertEquals(now - 20, gap.getLong("end_ms"))
+        assertEquals("app_only", gap.getString("source"))
+        assertTrue(gap.getBoolean("local_record"))
+    }
+
     @Test fun queuesAreDestinationBoundQuarantinedAndExpireOnFailure() {
         val files = MemoryFiles(); var dropped = 0
         val queue = JournalQueue(files) { dropped++ }
