@@ -345,11 +345,10 @@ function shift(date, n) {
   d.setDate(d.getDate() + n);
   return dateKey(d);
 }
-function windowFor(date) {
-  const start = new Date(date + "T04:00:00");
-  const next = new Date(start);
-  next.setDate(next.getDate() + 1);
-  return [start.getTime(), Math.min(next.getTime(), Date.now())];
+function windowFor(date, now = Date.now()) {
+  const [start, end] = fullDayBounds(date);
+  // The API requires a nonempty range, even at the instant the day begins.
+  return [start, Math.min(end, now === start ? start + 1 : now)];
 }
 function fullDayBounds(date) {
   return [new Date(date + "T04:00:00").getTime(), new Date(shift(date, 1) + "T04:00:00").getTime()];
@@ -4014,7 +4013,7 @@ const pages = {
 };
 if (typeof module !== "undefined")
   module.exports = {
-    searchActivities, timelineGroups, metrics, layoutLanes, duration, shift, dateKey, fullDayBounds,
+    searchActivities, timelineGroups, metrics, layoutLanes, duration, shift, dateKey, fullDayBounds, windowFor,
     timelineTicks, deviceConnectionState, loadDays, classificationRecovery, exportSnapshot,
     captureStatus, providerSettings, presetFor, aiLabel, appName, cardTitle, AI_PROVIDERS,
     timeAxis, isPrivateHost, originHints, proxyBase, collapseAppOnly, aiSummary, providerName, recordState, deviceStatus, storageLine, weekAverage, askDisclosure, badgeClass, modelsRequest, parseModels, topicsVisible,

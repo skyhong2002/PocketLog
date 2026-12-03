@@ -60,9 +60,12 @@ object TimelineMath {
     fun dayFraction(day: LocalDate, zone: ZoneId, at: Long): Float =
         ((at - dayStart(day, zone)).toDouble() / dayLength(day, zone)).coerceIn(0.0, 1.0).toFloat()
 
-    /** Journal window [04:00, next 04:00) clipped to now, so future time is never requested. */
-    fun window(first: LocalDate, days: Long, zone: ZoneId, now: Long): Pair<Long, Long> =
-        dayStart(first, zone) to minOf(dayStart(first.plusDays(days), zone), now)
+    /** Journal window [04:00, next 04:00) clipped to now. At rollover the API requires at least 1 ms. */
+    fun window(first: LocalDate, days: Long, zone: ZoneId, now: Long): Pair<Long, Long> {
+        val start = dayStart(first, zone)
+        val exclusiveNow = if (now == start) start + 1 else now
+        return start to minOf(dayStart(first.plusDays(days), zone), exclusiveNow)
+    }
 
     /** zh-TW day label, e.g. `11月16日（週一）`. */
     fun dayLabel(day: LocalDate): String = "${day.monthValue}月${day.dayOfMonth}日（${WEEKDAYS[day.dayOfWeek.value - 1]}）"

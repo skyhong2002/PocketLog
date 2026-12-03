@@ -33,6 +33,8 @@ class TimelineMathTest {
         assertEquals(LocalDate.of(2026, 11, 14), TimelineMath.journalDay(ZonedDateTime.of(2026, 11, 15, 3, 59, 0, 0, taipei)))
         assertEquals(LocalDate.of(2026, 11, 15), TimelineMath.journalDay(ZonedDateTime.of(2026, 11, 15, 4, 0, 0, 0, taipei)))
         val start = ZonedDateTime.of(2026, 11, 15, 4, 0, 0, 0, taipei).toInstant().toEpochMilli()
+        assertEquals(start to start + 1, TimelineMath.window(LocalDate.of(2026, 11, 15), 1, taipei, start))
+        assertEquals(start, TimelineMath.window(LocalDate.of(2026, 11, 14), 1, taipei, start).second)
         val now = start + 3_600_000
         assertEquals(start to now, TimelineMath.window(LocalDate.of(2026, 11, 15), 1, taipei, now))
         val full = TimelineMath.window(LocalDate.of(2026, 11, 14), 1, taipei, now)

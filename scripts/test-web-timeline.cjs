@@ -2,7 +2,7 @@
 'use strict';
 // Every interval that shares visible time must occupy a different column.
 const assert = require('node:assert/strict');
-const { layoutLanes, fullDayBounds, timelineTicks } = require('../server/web/app.js');
+const { layoutLanes, fullDayBounds, timelineTicks, windowFor } = require('../server/web/app.js');
 const { customOutputLanguage } = require('../server/web/app.js');
 assert.equal(customOutputLanguage('  Spanish  '), 'Spanish');
 assert.throws(() => customOutputLanguage('  '), /請輸入語言名稱/);
@@ -53,6 +53,9 @@ try {
   const [start,end]=fullDayBounds('2026-10-03'); assert.equal(end-start,23.5*3600000);
   process.env.TZ = 'Asia/Taipei';
   assert.equal(timelineTicks('2026-10-31').length,24);
+  const [rollover] = fullDayBounds('2026-12-03');
+  assert.deepEqual(windowFor('2026-12-03', rollover), [rollover, rollover + 1]);
+  assert.equal(windowFor('2026-12-02', rollover)[1], rollover);
 } finally { if (originalZone === undefined) delete process.env.TZ; else process.env.TZ=originalZone; }
 console.log('Web 04:00 DST labels, offsets and half-hour transition checks passed');
 
