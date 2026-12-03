@@ -23,6 +23,9 @@ class StatusLineTest {
         i = i.copy(aiAutomatic = true)
         assertEquals("AI 整理中（2 張）", text(i))
     }
+    @Test fun pendingContextIsVisibleBeforeTheFirstCardExists() {
+        assertEquals("AI 整理中", text(good.copy(contextPending = true)))
+    }
     @Test fun missingScreenTextOrAccessibilityIsARealProblemEvenWhileRecording() {
         // Regression: 記錄中 was shown while 輔助使用 was off and 畫面文字 was off.
         assertEquals("需要權限：輔助使用", text(good.copy(screenTextOn = false, accessibilityOn = false)))

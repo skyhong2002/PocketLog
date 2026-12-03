@@ -30,8 +30,11 @@ class PocketLogApi(private val credentials: Credentials) {
             try {
                 return send(path, compressed, method, gzip = true)
             } catch (failure: ApiFailure) {
-                if (failure.status != 415) throw failure
-                observationGzip = false
+                // Older servers can parse compressed bytes as JSON and respond with 400.
+                // A successful plain retry confirms that the original observation is valid.
+                if (failure.status != 400 && failure.status != 415) throw failure
+                if (failure.status == 415) observationGzip = false
+                return send(path, bytes, method, gzip = false).also { observationGzip = false }
             }
         }
         return send(path, bytes, method, gzip = false)

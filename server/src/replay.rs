@@ -2,7 +2,7 @@
 use super::*;
 use crate::screenshots::{self, Format};
 use base64::Engine;
-use rusqlite::OptionalExtension;
+use rusqlite::{OptionalExtension, TransactionBehavior};
 pub(super) fn migrate(db: &Connection) -> rusqlite::Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS image_replay(id TEXT PRIMARY KEY,at_ms INTEGER NOT NULL,app TEXT NOT NULL,jpeg TEXT NOT NULL,validated INTEGER NOT NULL DEFAULT 0);")?;
     let columns = db
@@ -22,18 +22,21 @@ pub(super) fn insert(
     encoded: &str,
     format: Option<&str>,
 ) -> Result<()> {
-    let count: i64 = db
-        .query_row("SELECT COUNT(*) FROM image_replay", [], |r| r.get(0))
-        .map_err(storage_error)?;
-    if count >= 256 {
-        return Err(ApiError(
-            StatusCode::INSUFFICIENT_STORAGE,
-            "replay capacity reached",
-        ));
+    // The replay archive is a bounded copy. Its capacity must not stop the
+    // main observation transaction or block the phone's FIFO upload queue.
+    if at <= now_ms() - DAY {
+        return Ok(());
     }
     db.execute(
         "INSERT INTO image_replay(id,at_ms,app,jpeg,image_format) VALUES(?,?,?,?,?)",
         params![id, at, app, encoded, format],
+    )
+    .map_err(storage_error)?;
+    db.execute(
+        "DELETE FROM image_replay WHERE id IN (
+            SELECT id FROM image_replay ORDER BY at_ms DESC,id DESC LIMIT -1 OFFSET 256
+        )",
+        [],
     )
     .map_err(storage_error)?;
     Ok(())
@@ -46,20 +49,60 @@ pub(super) fn routes() -> Router<AppState> {
 }
 async fn list(
     State(state): State<AppState>,
-    Query(w): Query<Window>,
+    Query(w): Query<ReplayWindow>,
 ) -> Result<Json<serde_json::Value>> {
     let now = now_ms();
     if w.from_ms < 0
         || w.to_ms <= w.from_ms
         || w.to_ms > w.from_ms + RETENTION
         || w.to_ms > now + 60_000
+        || w.card_id.as_deref().is_some_and(|id| !valid_id(id))
     {
         return Err(invalid());
     }
-    state.database(move|db|{super::prune(db,now)?;
-        let rows:Vec<serde_json::Value>=db.prepare("SELECT id,at_ms,app FROM image_replay WHERE validated=1 AND at_ms>=? AND at_ms<? ORDER BY at_ms LIMIT 256").map_err(storage_error)?.query_map([w.from_ms,w.to_ms],|r|Ok(serde_json::json!({"id":r.get::<_,String>(0)?,"at_ms":r.get::<_,i64>(1)?,"app":r.get::<_,String>(2)?}))).map_err(storage_error)?.collect::<std::result::Result<_,_>>().map_err(storage_error)?;
-        Ok(Json(serde_json::json!({"images":rows,"retention_hours":24})))
-    }).await
+    state
+        .database(move |db| {
+            super::prune(db, now)?;
+            let mut statement = db
+                .prepare_cached(
+                    "SELECT i.id,i.at_ms,i.app FROM image_replay i
+                     WHERE i.validated=1 AND i.at_ms>=?1 AND i.at_ms<?2
+                       AND (?3 IS NULL OR EXISTS(
+                           SELECT 1 FROM screen_card_replay
+                           WHERE card_id=?3 AND image_id=i.id))
+                     ORDER BY i.at_ms,i.id LIMIT 256",
+                )
+                .map_err(storage_error)?;
+            let rows = statement
+                .query_map(params![w.from_ms, w.to_ms, w.card_id], |row| {
+                    Ok(ReplayImage {
+                        id: row.get(0)?,
+                        at_ms: row.get(1)?,
+                        app: row.get(2)?,
+                    })
+                })
+                .map_err(storage_error)?
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(storage_error)?;
+            Ok(Json(
+                serde_json::json!({"images":rows,"retention_hours":24}),
+            ))
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+struct ReplayWindow {
+    from_ms: i64,
+    to_ms: i64,
+    card_id: Option<String>,
+}
+
+#[derive(Serialize)]
+struct ReplayImage {
+    id: String,
+    at_ms: i64,
+    app: String,
 }
 async fn bytes(state: AppState, id: String) -> Result<(String, Option<String>)> {
     if !valid_id(&id) {
@@ -142,7 +185,11 @@ pub(crate) fn validate_pending(db: &mut Connection) -> Result<usize> {
             Some(name) => Format::from_storage(name)
                 .and_then(|format| screenshots::sanitize(&encoded, Some(format))),
         };
-        let tx = db.transaction().map_err(storage_error)?;
+        // Reserve the writer before taking the epoch snapshot so SQLite can
+        // use the connection's busy timeout when the WAL writer is active.
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage_error)?;
         let current: i64 = tx
             .query_row("SELECT epoch FROM journal_meta", [], |r| r.get(0))
             .map_err(storage_error)?;
@@ -162,4 +209,73 @@ pub(crate) fn validate_pending(db: &mut Connection) -> Result<usize> {
         tx.commit().map_err(storage_error)?;
     }
     Ok(count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validation_uses_the_busy_handler_when_a_wal_writer_is_active() {
+        thread_local! {
+            static WRITER: std::cell::Cell<Option<Connection>> = const { std::cell::Cell::new(None) };
+        }
+
+        let path = std::env::temp_dir().join(format!(
+            "pocketlog-replay-{:016x}.sqlite",
+            getrandom::u64().unwrap()
+        ));
+        let (result, remaining) = {
+            let mut db = Connection::open(&path).unwrap();
+            db.execute_batch(
+                "PRAGMA journal_mode=WAL;
+                 CREATE TABLE journal_meta(epoch INTEGER NOT NULL);
+                 INSERT INTO journal_meta VALUES(0);",
+            )
+            .unwrap();
+            migrate(&db).unwrap();
+            insert(&db, "corrupt", now_ms(), "org.example", "AAAA", None).unwrap();
+
+            let writer = Connection::open(&path).unwrap();
+            writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+            WRITER.with(|slot| slot.set(Some(writer)));
+            db.busy_handler(Some(|_| {
+                // Release from the callback so the lock is held at the first attempt,
+                // regardless of how quickly validation reaches the write.
+                WRITER.with(|slot| {
+                    slot.take()
+                        .is_some_and(|writer| writer.execute_batch("ROLLBACK").is_ok())
+                })
+            }))
+            .unwrap();
+            let result = validate_pending(&mut db);
+            WRITER.with(|slot| slot.take());
+            let remaining: i64 = db
+                .query_row("SELECT COUNT(*) FROM image_replay", [], |row| row.get(0))
+                .unwrap();
+            (result, remaining)
+        };
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(result.unwrap(), 0);
+        assert_eq!(remaining, 0);
+    }
+
+    #[test]
+    fn full_archive_keeps_newest_frames_without_rejecting_observations() {
+        let db = Connection::open_in_memory().unwrap();
+        migrate(&db).unwrap();
+        let now = now_ms();
+        for i in 0..256 {
+            let id = format!("fixture-{i:03}");
+            insert(&db, &id, now - 1000 + i, "org.example", "AAAA", None).unwrap();
+        }
+        insert(&db, "newest", now, "org.example", "AAAA", None).unwrap();
+        insert(&db, "late", now - 2000, "org.example", "AAAA", None).unwrap();
+        let actual: (i64, i64, i64) = db.query_row(
+            "SELECT count(*),sum(id='newest'),sum(id IN ('fixture-000','late')) FROM image_replay",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        ).unwrap();
+        assert_eq!(actual, (256, 1, 0));
+    }
 }

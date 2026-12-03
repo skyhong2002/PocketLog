@@ -66,7 +66,9 @@ internal class LocalTimeline(private val files: JournalFiles) {
             matching.forEach { used.add(it.getString("id")) }
             matching.lastOrNull { it.optString("summary").isNotBlank() }?.let { session.put("summary", it.getString("summary")) }
         }
-        val serverByApp = server.groupBy { it.optString("app") }
+        val coverageByApp = server.groupBy { it.optString("app") }.mapValues { (_, cards) ->
+            cards.flatMap(CardCapture::intervals).sortedBy { it.start }
+        }
         val grouped = mutableListOf<JSONObject>()
         for (capture in captures.filterNot { it.getString("id") in used }) {
             val previous = grouped.lastOrNull()
@@ -80,16 +82,14 @@ internal class LocalTimeline(private val files: JournalFiles) {
             if (card.optString("summary").isBlank()) card.put("source", "app_only")
             val start = card.getLong("start_ms")
             val end = card.getLong("end_ms")
-            val covered = serverByApp[card.getString("app")].orEmpty()
-                .filter { it.getLong("start_ms") < end && it.getLong("end_ms") > start }
-                .sortedBy { it.getLong("start_ms") }
+            val covered = coverageByApp[card.getString("app")].orEmpty()
+                .filter { it.start < end && it.end > start }
             if (covered.isEmpty()) return@flatMap listOf(card)
             val gaps = mutableListOf<Pair<Long, Long>>()
             var cursor = start
-            for (serverCard in covered) {
-                val next = serverCard.getLong("start_ms")
-                if (cursor < next) gaps += cursor to next
-                cursor = maxOf(cursor, serverCard.getLong("end_ms"))
+            for (coverage in covered) {
+                if (cursor < coverage.start) gaps += cursor to coverage.start
+                cursor = maxOf(cursor, coverage.end)
             }
             if (cursor < end) gaps += cursor to end
             gaps.map { (left, right) ->

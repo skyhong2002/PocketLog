@@ -344,6 +344,7 @@ pub enum Category {
     Learning,
     Communication,
     Entertainment,
+    Distraction,
     LifeAdmin,
     Rest,
     SocialMedia,
@@ -360,6 +361,7 @@ impl TryFrom<String> for Category {
             "learning" => Self::Learning,
             "communication" => Self::Communication,
             "entertainment" => Self::Entertainment,
+            "distraction" => Self::Distraction,
             "life_admin" => Self::LifeAdmin,
             "rest" => Self::Rest,
             "social_media" => Self::SocialMedia,
@@ -385,6 +387,7 @@ impl From<Category> for String {
             Category::Learning => "learning",
             Category::Communication => "communication",
             Category::Entertainment => "entertainment",
+            Category::Distraction => "distraction",
             Category::LifeAdmin => "life_admin",
             Category::Rest => "rest",
             Category::SocialMedia => "social_media",
@@ -504,6 +507,7 @@ struct Timeline {
     truncated: bool,
     cards: Vec<journal::Card>,
     reflections: Vec<journal::Reflection>,
+    context_pending: bool,
 }
 async fn timeline(
     State(state): State<AppState>,
@@ -519,6 +523,9 @@ async fn timeline(
     }
     state.database(move |db| {
         prune(db, now)?;
+        // Keep queued captures and their projected cards on one read snapshot.
+        let snapshot = db.unchecked_transaction().map_err(storage_error)?;
+        let db = &*snapshot;
         let mut statement = db.prepare("SELECT id, MAX(start_ms, ?1), MIN(end_ms, ?2), app, category FROM activities WHERE end_ms > ?1 AND start_ms < ?2 ORDER BY start_ms, id LIMIT 1001").map_err(storage_error)?;
         let mut activities = statement.query_map([w.from_ms,w.to_ms], |r| {
             let category: String = r.get(4)?;
@@ -530,15 +537,19 @@ async fn timeline(
         activities.truncate(1000); checkins.truncate(1000);
         let mut cards = journal::cards(db, &activities)?;
         let screen = screen_cards::timeline(db, w.from_ms, w.to_ms)?;
+        let screen_cards = journal::cards(db, &screen)?;
         // Keep the separate raw activities response for usage statistics and legacy clients.
-        cards.retain(|card| !card.is_app_only() || !screen.iter().any(|item|
-            item.start_ms <= card.start_ms && item.end_ms >= card.end_ms));
-        cards.extend(journal::cards(db, &screen)?);
+        cards.retain(|card| !card.is_app_only() || !screen_cards.iter().any(|item| item.covers(card)));
+        cards.extend(screen_cards);
         cards.sort_by(|a, b| (a.start_ms, &a.id).cmp(&(b.start_ms, &b.id)));
         truncated |= cards.len() > 1000 || screen.len() > 1000;
         cards.truncate(1000);
         let reflections = journal::reflections(db, w.from_ms, w.to_ms)?;
-        let mut result = Timeline { activities, checkins, truncated, cards, reflections };
+        let context_pending = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM observations WHERE processed=0 AND at_ms>=?1 AND at_ms<?2)",
+            [w.from_ms,w.to_ms], |row| row.get(0),
+        ).map_err(storage_error)?;
+        let mut result = Timeline { activities, checkins, truncated, cards, reflections, context_pending };
         // Bound serialized responses to the client limit even for multibyte user notes.
         while serde_json::to_vec(&result).map_err(storage_error)?.len() > 480 * 1024 {
             result.truncated = true;

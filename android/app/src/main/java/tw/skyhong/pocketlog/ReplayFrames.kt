@@ -12,7 +12,9 @@ internal object ReplayFrames {
         val end = card.getLong("end_ms")
         // Let the server decide around the expiry boundary when the phone clock differs.
         if (end < now - DAY_MS - 60_000 || end <= start) return null
-        return "/v1/replay?from_ms=$start&to_ms=$end"
+        val id = card.optString("id")
+        val scope = if (card.optBoolean("replay_linked") && validId.matches(id)) "&card_id=$id" else ""
+        return "/v1/replay?from_ms=$start&to_ms=$end$scope"
     }
 
     fun matching(data: JSONObject, card: JSONObject): List<JSONObject> {
@@ -20,10 +22,14 @@ internal object ReplayFrames {
         val start = card.getLong("start_ms")
         val end = card.getLong("end_ms")
         val app = card.optString("app")
+        val exact = card.optBoolean("replay_linked")
+        val crossApp = card.optBoolean("screen_derived")
+        val ranges = CardCapture.intervals(card)
         return (0 until minOf(256, rows.length())).mapNotNull(rows::optJSONObject).filter {
             val at = it.optLong("at_ms", -1)
             validId.matches(it.optString("id")) && at in start until end &&
-                (app.isBlank() || it.optString("app") == app)
+                (exact || ((crossApp || app.isBlank() || it.optString("app") == app) &&
+                    ranges.any { range -> at in range.start until range.end }))
         }.distinctBy { it.getString("id") }.sortedBy { it.getLong("at_ms") }
     }
 }

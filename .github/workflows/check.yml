@@ -42,5 +42,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: docker build -t pocketlog:implementation-check .
+      - run: docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t pocketlog:implementation-check .
       - run: python3 scripts/smoke-private.py
+      - name: Check gzip roll-forward and rollback with a cached client
+        env:
+          GZIP_MAIN: 3aa9b3cabcb54530627dce2878bcbef76d6ccc68
+          PRE_GZIP: 72e9a54943c7d5b9d2743f2f0690a35186ec370e
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$GZIP_MAIN" "$PRE_GZIP"
+          source=$(mktemp -d)
+          trap 'rm -rf "$source"' EXIT
+          for revision in "$GZIP_MAIN" "$PRE_GZIP"; do
+            mkdir "$source/$revision"
+            git archive "$revision" | tar -x -C "$source/$revision"
+            docker build --label "org.opencontainers.image.revision=$revision" -t "pocketlog:gzip-$revision" "$source/$revision"
+          done
+          python3 scripts/fixtures/observation-gzip-rollout.py \
+            "pocketlog:gzip-$GZIP_MAIN" pocketlog:implementation-check "pocketlog:gzip-$PRE_GZIP"

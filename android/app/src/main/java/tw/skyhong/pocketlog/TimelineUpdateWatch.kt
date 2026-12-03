@@ -38,6 +38,7 @@ internal class TimelineUpdateWatch(
                 .sortedWith(compareBy({ it.optLong("start_ms") }, { it.optString("id") }))
             val shown = JSONObject().put("cards", JSONArray(serverCards))
                 .put("truncated", data.optBoolean("truncated"))
+                .put("context_pending", data.optBoolean("context_pending"))
             return MessageDigest.getInstance("SHA-256").digest(stable(shown).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
         }
     }

@@ -68,6 +68,8 @@ A server that advertises `observation_gzip` in `GET /v1/status` also accepts
 compressed body and the decoded JSON are limited to 512 KiB. Authentication still
 runs first, and the same observation ID can be retried with plain JSON. All other
 routes continue to use their existing formats.
+During a rolling switch, Android retries that observation as plain JSON if the
+compressed request returns HTTP 400 or 415.
 
 ## Routes
 
@@ -88,7 +90,7 @@ routes continue to use their existing formats.
 
 Timestamps are Unix milliseconds. Android uses local 04:00 boundaries, including
 DST. Categories: `unsorted`, `work`, `learning`, `communication`, `social_media`,
-`entertainment`, `news_reading`, `life_admin`, `rest`, `idle`.
+`entertainment`, `distraction`, `news_reading`, `life_admin`, `rest`, `idle`.
 `app` is a package identifier (≤200 ASCII identifier characters). Unknown fields
 are rejected; raw screenshots do not belong on `/v1/activities`.
 
@@ -129,6 +131,9 @@ not mean active generation, AI consent or a successful phone capture. False only
 means no matching server-pending evidence; excluded/offline/expired context is
 not inferred. Older servers may omit the field. Timeline clipping does not change
 this association. No extra collection or polling is introduced. See [analysis](ANALYSIS.md).
+`GET /v1/timeline` also returns `context_pending` when its requested time range
+contains any unprocessed capture, including captures without an app session.
+It reports queued work independently of whether a card already exists.
 
 SQLite is plaintext inside the private volume. Use encrypted host storage and
 backups. SQL deletion cannot erase provider copies, exports, SSD history or
@@ -236,8 +241,12 @@ No tokens belong in URLs or localStorage. The scope matrix above applies to the
 API routes below; creating a browser session itself requires the owner key.
 
 - `GET /v1/workspace`: `revision`, `onboarding_version` (0/1), `focus_minutes`,
-  `distraction_minutes` (0–1440), and ten category styles `{id,name,color,role}`.
+  `distraction_minutes` (0–1440), `output_language` and eleven category styles `{id,name,color,role}`.
   Names max40 characters; color #RRGGBB; role focus/neutral/distraction.
+  `output_language` is the free-text language (default `Traditional Chinese`, 1–40
+  characters, trimmed) the model writes cards, summaries and answers in, applied through
+  Dayflow's language instruction. A workspace saved before `distraction` or
+  `output_language` existed gets them when read; `distraction` is inserted before `unsorted`.
 - `PUT /v1/workspace`: full strict schema, including current revision; 409 on
   stale revision. Returns incremented revision. Completing onboarding never
   enables collection or authorizes AI. These preferences survive journal deletion.
@@ -328,6 +337,11 @@ management, which requires owner token/browser session. Body limit remains 64 Ki
   `/v1/replay/{id}` returns `{screenshot: {format, base64}}` for new captures or
   `{jpeg_base64}` for legacy captures. GET `/v1/replay/{id}/image` serves the
   authenticated WebP or JPEG. DELETE `/v1/replay/{id}` removes the archive copy.
+  Cards with `replay_linked:true` support `&card_id=…` on the same list endpoint.
+  The result then includes only archived images assigned to that card, even
+  when it spans multiple apps. The range still clips results and normal
+  validation and expiry apply. For legacy cards, clients label replay
+  results as captures from the same time range.
   Ordinary analysis-only images remain unreadable. No images in ordinary exports.
 - `GET/POST /v1/devices`, `DELETE /v1/devices/{id}`: owner only. POST body
   `{label,scope:"journal"|"collector",days:1..90}`; returns one-time `{id,token,scope,expires_ms}`.

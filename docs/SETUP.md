@@ -178,6 +178,14 @@ table counts through the existing private HTTPS origin. Preserve the project,
 volumes, owner key and model configuration. Rollback uses the saved image tag and
 the same recreate command, subject to schema compatibility; never use `down -v`.
 
+Check `GET /v1/status` on each image eligible to serve Android uploads. Images
+that advertise `observation_gzip` accept requests from v0.4.44 clients that have
+already cached that capability. An older image without gzip support can return
+HTTP 400 to those clients. Keep a gzip-capable rollback image while v0.4.44 clients
+are in use. In v0.4.45, Android extends its plain-JSON retry for the same observation
+to HTTP 400 as well as HTTP 415. The container checks exercise both rollback targets
+with a disposable journal and verify that replay keeps one receipt per observation.
+
 The worker receives no owner-token secret. Do not enable a provider by merely
 adding a key; the owner must turn on 自動摘要 for the saved provider. The upgrade
 adds `processed`/`jpeg_bytes` observation columns and stops 30-day journal and

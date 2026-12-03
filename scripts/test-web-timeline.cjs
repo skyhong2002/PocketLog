@@ -3,6 +3,13 @@
 // Every interval that shares visible time must occupy a different column.
 const assert = require('node:assert/strict');
 const { layoutLanes, fullDayBounds, timelineTicks } = require('../server/web/app.js');
+const { customOutputLanguage } = require('../server/web/app.js');
+assert.equal(customOutputLanguage('  Spanish  '), 'Spanish');
+assert.throws(() => customOutputLanguage('  '), /請輸入語言名稱/);
+assert.throws(() => customOutputLanguage('Spanish\u0085Thai'), /控制字元/);
+assert.equal(customOutputLanguage('𠀀'.repeat(40)), '𠀀'.repeat(40));
+assert.throws(() => customOutputLanguage('𠀀'.repeat(41)), /最多 40 個字元/);
+console.log('Web custom output language validation checks passed');
 function check(intervals, minMs = 0) {
   const cards = intervals.map(([start_ms,end_ms],id) => ({id,start_ms,end_ms}));
   const copy = JSON.stringify(cards);
@@ -62,6 +69,11 @@ assert.equal(m.categoryTotal,195);
 assert.equal(JSON.stringify(cards),before);
 assert.equal(metrics([],()=> 'neutral').total,0);
 assert.equal(metrics([{start_ms:-30,end_ms:-10,category:'work'}],()=> 'focus').longest,20);
+const interrupted = { start_ms: 0, end_ms: 300, category: 'work', capture_gaps: [{start_ms: 60, end_ms: 240}] };
+assert.deepEqual(metrics([interrupted], () => 'focus'), {
+  totals: { work: 120 }, focus: 120, distraction: 0, longest: 60, total: 120, categoryTotal: 120,
+});
+assert.equal(metrics([interrupted, {start_ms: 100, end_ms: 120, category: 'rest'}], () => 'neutral').total, 140);
 console.log('Elapsed and role totals merge overlaps; category attribution remains explicit');
 
 // Key issuance, validation and capture readiness are distinct facts.
@@ -173,6 +185,14 @@ assert.deepEqual(mixed.map(g=>[g.collapsed,g.placed.length]),[[true,1000],[false
 assert.equal(new Set(mixed.flatMap(g=>g.placed.map(p=>p.card.id))).size,1001);
 assert.equal(timelineGroups([{id:1,start_ms:0,end_ms:100},{id:2,start_ms:10,end_ms:20}],0,4)[0].collapsed,false);
 assert.deepEqual(timelineGroups([],0,4),[]);
+// Short cards can collide on the rendered hourly axis even when their times do not.
+const shortCards = [0, 60_000, 240_000].map((start_ms, id) => ({ id, start_ms, end_ms: start_ms + 10_000 }));
+const [visual] = timelineGroups(shortCards, 48, 3, at => at * 96 / 3_600_000);
+assert.equal(visual.collapsed, false);
+assert.deepEqual(visual.placed.map(p => p.lane), [0, 1, 2]);
+assert.deepEqual(visual.placed.map(p => p.card), shortCards);
+assert.equal(visual.end, 250_000);
+assert.equal(visual.bottom, 54.4);
 console.log('Dense display groups preserve every record, true bounds and ordinary overlaps');
 
 const { duration } = require('../server/web/app.js');
@@ -347,6 +367,13 @@ console.log('Journal exports retain activity/review completeness without changin
   assert.equal(cardTimes({ start_ms: at, end_ms: at }), '01:26');
   assert.equal(cardLength({ start_ms: at, end_ms: at + 56 * 60000 }), '56 分');
   assert.equal(cardLength({ start_ms: at, end_ms: at + 64 * 60000 }), '1 小時 4 分');
+  const gapped = {
+    start_ms: at, end_ms: at + 190_000, source: 'ai',
+    capture_gaps: [{ start_ms: at + 10_000, end_ms: at + 180_000 }],
+  };
+  assert.equal(cardLength(gapped), '已擷取 20 秒');
+  assert.deepEqual(cardBadges(gapped, false), ['AI 整理']);
+  assert.equal(captureStatus({ now: at, contextPending: true }).kind, 'processing');
   assert.deepEqual(cardBadges({ source: 'ai' }), [], 'normal AI cards carry no label');
   // Compact rows show one exception; AI 整理中 never appears with 只有 app.
   assert.deepEqual(cardBadges({ source: 'app_only', pending_context: true, protected_screen: true }), ['AI 整理中']);

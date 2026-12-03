@@ -102,6 +102,24 @@ class RecordingTest {
         assertEquals(now, merged.getJSONObject(2).getLong("end_ms"))
     }
 
+    @Test fun dayflowCaptureGapsKeepLocalAppUsageVisible() {
+        val local = LocalTimeline(MemoryFiles())
+        val now = System.currentTimeMillis()
+        val server = JSONObject().put("id", "dayflow").put("app", "org.example.reader")
+            .put("start_ms", now - 100).put("end_ms", now)
+            .put("capture_gaps", JSONArray().put(JSONObject().put("start_ms", now - 70).put("end_ms", now - 20)))
+        val day = JSONObject().put("cards", JSONArray().put(server))
+        val preview = SessionScan(emptyList(), "org.example.reader", now - 100).withOngoing(now)
+        val cards = local.render(now - 200, now, day, preview = preview).getJSONArray("cards")
+        assertEquals(2, cards.length())
+        assertEquals(server, cards.getJSONObject(0))
+        val gap = cards.getJSONObject(1)
+        assertEquals(now - 70, gap.getLong("start_ms"))
+        assertEquals(now - 20, gap.getLong("end_ms"))
+        assertEquals("app_only", gap.getString("source"))
+        assertTrue(gap.getBoolean("local_record"))
+    }
+
     @Test fun queuesAreDestinationBoundQuarantinedAndExpireOnFailure() {
         val files = MemoryFiles(); var dropped = 0
         val queue = JournalQueue(files) { dropped++ }
