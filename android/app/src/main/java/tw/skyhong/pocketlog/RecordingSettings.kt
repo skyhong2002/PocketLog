@@ -15,7 +15,7 @@ class RecordingSettings(private val context: Context) {
     fun rejectCredentials(credentials: Credentials) = update(prefs.edit()
         .putString("rejected_destination", JournalQueue.destination(credentials))
         .putBoolean("enabled", false).putBoolean("context", false).putBoolean("analysis", false)
-        .putBoolean("images", false).putBoolean("replay", false).remove("continuous_context").also(::forgetLegacyAi)
+        .putBoolean("images", false).putBoolean("local_replay", false).putBoolean("replay", false).remove("continuous_context").also(::forgetLegacyAi)
         .putString("status", "金鑰已過期、撤銷或失效，已停止擷取；請重新設定連線"))
     // Per-capture model grants were replaced by the server's automatic summary switch.
     private fun forgetLegacyAi(editor: SharedPreferences.Editor) {
@@ -73,6 +73,9 @@ class RecordingSettings(private val context: Context) {
     var privacyShield: Boolean
         get() = prefs.getBoolean("privacy_shield", true)
         set(value) = update(prefs.edit().putBoolean("privacy_shield", value))
+    var localReplay: Boolean
+        get() = prefs.getBoolean("local_replay", false)
+        set(value) = update(prefs.edit().putBoolean("local_replay", value))
     var replayConsent: Boolean
         get() = imagesEnabled && hasReplayGrant
         set(value) = update(prefs.edit().putBoolean("replay", value))

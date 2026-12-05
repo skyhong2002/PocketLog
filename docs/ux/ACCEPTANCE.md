@@ -2263,3 +2263,27 @@ native timeline: keyword, 1/7/30-day range, optional category and exact-cursor
 continuation. The native implementation has unit coverage for query bounds and
 encoding; physical TalkBack/VoiceOver, 200% zoom and reduced-motion acceptance
 remain outstanding.
+
+### Android offline media preview · 2026-12-06
+
+An Android 16 emulator used three synthetic captures, a PNG and a five-second
+MP4. The first pass exposed two friction points. Enabling preview from an
+activity returned to the timeline, and the video player lacked seeking. The
+second pass kept the initiating view and added elapsed time, duration and a
+seek bar. Both an unpaired installation and a saved, unreachable loopback
+server displayed the captures in airplane mode.
+
+The implementer's acceptance score is 9.5/10, using four equally weighted
+groups and two points per verified check in each group.
+
+| Group | Checks | Score |
+| --- | --- | --- |
+| Finding screenshots | Unpaired timeline cover, unreachable-server cover, activity-specific preview, previous day's empty state, return to populated day | 10 |
+| Reviewing captures | Latest frame on open, previous frame, chronological playback, per-frame app and timestamp, disabled forward control at the last frame | 10 |
+| Album media | Selected photo, video poster before play, play/pause, seek with elapsed time, replay after completion | 10 |
+| Privacy and accessibility | Destination isolation, expiry/count limits, exclusion of protected captures, playback controls at enlarged system text size. Physical-device TalkBack remains untested. | 8 |
+
+The archive checks use unit fixtures. The UI checks used the normal timeline
+and system picker. The score covers these scenarios only.
+
+![Android timeline screenshot sequence and local video preview, both in airplane mode](screenshots/native-offline-media.png)

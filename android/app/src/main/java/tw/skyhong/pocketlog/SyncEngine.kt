@@ -165,6 +165,7 @@ object SyncEngine {
     internal fun stopForRejectedCredentials(context: Context, credentials: Credentials, failure: Throwable): Boolean = synchronized(lock) {
         if (!ConnectionRejection.isKnownFailure(failure)) return@synchronized false
         RecordingSettings(context).rejectCredentials(credentials)
+        LocalReplay(PrivateFiles(context)).clear()
         JournalQueue(context).clearCollected(); UsageCollector(context).reset()
         true
     }
@@ -297,6 +298,7 @@ object SyncEngine {
         synchronized(timelineLock) {
             timelineEpoch++
             LocalTimeline(context).clear()
+            LocalReplay(PrivateFiles(context)).clear()
             val files = PrivateFiles(context)
             files.names("cache_").forEach(files::remove)
         }
@@ -307,7 +309,7 @@ object SyncEngine {
         synchronized(timelineLock) {
             timelineEpoch++
             CaptureDiagnostics.clear()
-            RecordingSettings(context).apply { enabled = false; contextEnabled = false; imagesEnabled = false; replayConsent = false; analysisConsent = false; forgetLegacyAiGrant(); nextAttempt = 0 }
+            RecordingSettings(context).apply { enabled = false; contextEnabled = false; imagesEnabled = false; localReplay = false; replayConsent = false; analysisConsent = false; forgetLegacyAiGrant(); nextAttempt = 0 }
             WorkManager.getInstance(context).cancelAllWork()
             PrivateFiles(context).clear()
             afterClear()

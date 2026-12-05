@@ -99,7 +99,16 @@ report suspected vulnerabilities privately through the repository owner.
   timeline cache max 30 entries, roughly 2.5 MiB and 30 days. The phone also keeps
   recent app sessions and excerpts of captured text for its timeline, up to 30
   days or 48 MiB. No image is copied into that store or the timeline cache. An
-  acknowledged upload removes the image-bearing queue entry. With explicit
+  acknowledged upload removes the image-bearing queue entry. Android's separate,
+  default-off local preview switch allows the owner to view image-consented
+  captures still in the phone queue (including older uploads awaiting retry).
+  New captures made with local preview enabled also get an encrypted, destination-scoped
+  replay copy with just the image, app and capture time, limited to 256 copies
+  and 24 hours. Disabling local preview, clearing timeline copies, rejection of
+  the device key or resetting the phone journal erases these copies. The local
+  switch grants no server replay or model permission. The system photo picker
+  grants access to a user-selected photo or video for display only. PocketLog
+  neither copies it to the journal nor uploads it. With explicit
   recording consent the phone can record before pairing. Those queued captures
   may upload to the first verified server; changing servers resets the queue.
   Expiry runs while the app/workers execute, not while powered off. Key loss can make local records
