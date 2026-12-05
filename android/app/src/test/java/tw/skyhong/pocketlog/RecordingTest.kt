@@ -50,6 +50,52 @@ class RecordingTest {
         override fun read(name: String) = data[name]?.copyOf()
         override fun remove(name: String) { data.remove(name) }
     }
+    @Test fun localPreviewRetainsOnlyApprovedCopiesAndReadsLegacyPendingFramesInScope() {
+        val files = MemoryFiles()
+        val queue = JournalQueue(files) {}
+        val replay = LocalReplay(files)
+        val now = System.currentTimeMillis()
+        val owner = Credentials("https://example.com", "a".repeat(64))
+        val target = JournalQueue.destination(owner)
+        fun body(at: Long) = JSONObject().put("app", "reader").put("at_ms", at)
+            .put("image_consent", true).put("screenshot", JSONObject().put("format", "webp").put("base64", "test"))
+        queue.enqueue(owner, "/v1/observations", body(now - 10), now, true)
+        queue.enqueue(owner, "/v1/observations", body(now - 20), now - 1)
+        val legacy = files.names("q_").first()
+        files.data["q_${now}_old_ctx"] = files.data.remove(legacy)!!
+        val refs = replay.candidates(now - 20, now + 1, now)
+        assertEquals(2, refs.size)
+        val card = JSONObject().put("app", "reader").put("start_ms", now - 21).put("end_ms", now)
+            .put("capture_gaps", JSONArray().put(JSONObject().put("start_ms", now - 20).put("end_ms", now - 10)))
+        assertEquals(listOf(now - 10), refs.mapNotNull { replay.read(it, target, now - 20, now, card, now)?.at })
+        assertTrue(refs.all { replay.read(it, "other", now - 20, now, null, now) == null })
+        queue.entries(owner).forEach(queue::acknowledge)
+        val saved = replay.candidates(now - 20, now, now).single()
+        assertEquals(now - 10, replay.read(saved, target, now - 20, now, null, now)?.at)
+        assertNull(replay.read(saved, target, now - 20, now, null, now + RecordingRules.RAW_TTL))
+        replay.prune(now + RecordingRules.RAW_TTL)
+        assertTrue(files.names("preview_").isEmpty())
+    }
+
+    @Test fun localPreviewNeverIncludesProtectedOrTextOnlyFramesAndCapsSavedCopies() {
+        val files = MemoryFiles()
+        val replay = LocalReplay(files)
+        val now = System.currentTimeMillis()
+        val body = JSONObject().put("image_consent", true).put("jpeg_base64", "test")
+            .put("app", "reader").put("at_ms", now)
+        val entry = JSONObject().put("body", body).put("destination", "local")
+        body.put("protected_screen", true)
+        replay.save("q_${now}_private_ctx", entry)
+        assertTrue(files.data.isEmpty())
+        body.remove("protected_screen")
+        for (i in 0..256) replay.save("q_${now + i}_sample_${now + i}_ctx", entry)
+        replay.prune(now + 256)
+        assertEquals(256, files.data.size)
+        assertFalse(files.data.containsKey("preview_${now}_sample_${now}_ctx"))
+        replay.clear()
+        assertTrue(files.data.isEmpty())
+    }
+
     @Test fun offlineTimelineRetainsTextAfterTheFirstServerAcknowledgesTheScreenshot() {
         val files = MemoryFiles()
         val queue = JournalQueue(files) {}

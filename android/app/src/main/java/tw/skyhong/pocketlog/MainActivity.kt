@@ -88,6 +88,7 @@ class MainActivity : Activity() {
     private val statusExecutor = Executors.newSingleThreadExecutor()
     private val uploadStatusExecutor = Executors.newSingleThreadExecutor()
     private val timelinePreviewExecutor = Executors.newSingleThreadExecutor()
+    private val localMediaExecutor = Executors.newSingleThreadExecutor()
     private val replayExecutor = Executors.newSingleThreadExecutor()
     private val updateExecutor = Executors.newSingleThreadExecutor()
     private var updateChecking = false
@@ -120,6 +121,7 @@ class MainActivity : Activity() {
     private var day = TimelineMath.journalDay()
     private var loaded: JSONObject? = null
     private var replayDialog: AlertDialog? = null
+    private var albumDialog: AlertDialog? = null
     private var activityDetail: android.app.Dialog? = null
     private var reviewWeekly = false
     private var questionDrafts = EditorDrafts(20, 1000)
@@ -179,6 +181,7 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         visible = false
+        albumDialog?.dismiss()
         timelineWatch?.pause()
         super.onStop()
     }
@@ -857,6 +860,17 @@ class MainActivity : Activity() {
             })
         timelineDateBar.visibility = View.VISIBLE
         dateNav(timelineDateBar) { day = it; home() }
+        val mediaFrom = TimelineMath.dayStart(selected, zone)
+        val mediaTo = TimelineMath.dayStart(selected.plusDays(1), zone)
+        val media = ui.horizontal(timelineDateBar, 8).apply { gravity = Gravity.CENTER_VERTICAL }
+        val local = ui.column(media).apply { layoutParams = ui.lp(0, weight = 1f) }
+        localPreview(local, mediaFrom, mediaTo, compact = true)
+        ui.button(media, "手機相簿", Tone.TEXT) {
+            val picker = Intent(android.provider.MediaStore.ACTION_PICK_IMAGES)
+                .putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+            @Suppress("DEPRECATION")
+            runCatching { startActivityForResult(picker, 21) }.onFailure { notice("無法開啟系統相簿。", Kind.WARN) }
+        }.layoutParams = wrap()
         if (credentials != null) ui.button(body, "搜尋活動", Tone.OUTLINE) { openSearchDialog() }.apply {
             layoutParams = wrap(); setPadding(ui.dp(16), 0, ui.dp(16), 0)
         }
@@ -866,6 +880,8 @@ class MainActivity : Activity() {
         val token = generation
         val connection = credentials
         refreshOnResume = {
+            local.removeAllViews()
+            localPreview(local, mediaFrom, mediaTo, compact = true)
             statusLine(status)
             val previous = loaded
             if (previous != null && selected == journalDay()) {
@@ -1264,7 +1280,7 @@ class MainActivity : Activity() {
     private fun renderTimeline(slot: LinearLayout, data: JSONObject, jumpToActivity: Boolean) {
         loaded = data
         if (data.optBoolean("local_preview")) ui.banner(slot, "先顯示手機上的 App 使用紀錄", Kind.INFO).tag = "local-preview"
-        if (data.optBoolean("offline")) ui.banner(slot, "目前顯示手機上的時間軸。連線後可查看伺服器上的截圖與 AI 整理結果。", Kind.INFO)
+        if (data.optBoolean("offline")) ui.banner(slot, "目前顯示手機上的時間軸。連線後會更新伺服器的活動與 AI 整理結果。", Kind.INFO)
         if (data.optBoolean("truncated")) ui.banner(slot, "這天的資料太多，只顯示一部分，統計可能不完整。", Kind.WARN)
         if (data.optBoolean("pending_card_edits")) ui.banner(slot, "你的修改已存在手機，正在等待上傳。", Kind.INFO)
         val list = cardsOf(data)
@@ -1526,7 +1542,7 @@ class MainActivity : Activity() {
         val summary = card.optString("summary")
         if (card.optBoolean("local_record") || loaded?.optBoolean("offline") == true) {
             summary.takeIf { it.isNotBlank() }?.let { ui.body(content, it, top = 8) }
-            ui.meta(content, "目前可查看文字。截圖需要連線到伺服器。", top = 8)
+            localPreview(content, card.getLong("start_ms"), card.getLong("end_ms"), card)
             activityDetail?.dismiss()
             activityDetail = sheet(content)
             return
@@ -1544,6 +1560,7 @@ class MainActivity : Activity() {
         if (card.optBoolean("protected_screen")) {
             ui.meta(content, "受保護的畫面只依 App 名稱與畫面文字整理。", top = 4)
         }
+        if (RecordingSettings(this).localReplay) localPreview(content, card.getLong("start_ms"), card.getLong("end_ms"), card)
         val replay = ui.column(content).apply {
             (layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(14)
         }
@@ -1621,6 +1638,43 @@ class MainActivity : Activity() {
             if (titleError != null || summaryError != null) { (if (titleError != null) title else summary).requestFocus(); return@setOnClickListener }
             if (busy) { notice("上一個操作還在處理中，請稍後再儲存。", Kind.WARN); return@setOnClickListener }
             saveCard(card, t, s, card.getString("category")) { editor.dismiss() }
+        }
+    }
+
+    private fun localPreview(parent: LinearLayout, from: Long, to: Long, card: JSONObject? = null, compact: Boolean = false) {
+        val settings = RecordingSettings(this)
+        if (!settings.localReplay) {
+            ui.button(parent, "預覽手機截圖", Tone.OUTLINE) { button ->
+                toggleLocalReplay(settings, cancel = {}) {
+                    parent.removeView(button)
+                    localPreview(parent, from, to, card, compact)
+                }
+            }
+            return
+        }
+        val open: (() -> Unit)? = if (!compact) null else ({
+            val content = ui.column(null, padding = 16)
+            ui.heading(content, "手機截圖回看")
+            localPreview(content, from, to, card)
+            activityDetail?.dismiss()
+            activityDetail = sheet(content)
+        })
+        if (!compact && card != null) ui.heading(parent, "手機上的同時段截圖")
+        val target = credentials?.let(JournalQueue::destination)
+        parent.addView(LocalReplayView(this, ui, localMediaExecutor, from, to, card, target,
+            { app, time -> "${sourceClock(time)} · ${appNames.name(app)}" }, open), ui.lp(bottom = 4))
+    }
+
+    private fun toggleLocalReplay(settings: RecordingSettings, cancel: (() -> Unit)? = null, after: () -> Unit) {
+        val enabled = settings.localReplay
+        val title = if (enabled) "關閉手機截圖預覽？" else "開啟手機截圖預覽？"
+        val message = if (enabled) "會刪除手機上的回看副本。待上傳的擷取資料會保留。" else
+            "可以查看手機上仍待傳的截圖，並逐張或連續播放。之後擷取的截圖會在手機加密保留最多 24 小時、256 張，上傳後也能回看。"
+        confirm(title, message, if (enabled) "關閉並刪除" else "開啟預覽", cancel ?: after) {
+            task("更新手機預覽…", { synchronized(SyncEngine.lock) {
+                settings.localReplay = !enabled
+                if (enabled) LocalReplay(PrivateFiles(this)).clear()
+            } }, failed = { after() }) { after() }
         }
     }
 
@@ -1760,25 +1814,7 @@ class MainActivity : Activity() {
 
     private fun loadReplayBitmap(api: PocketLogApi, item: JSONObject): Bitmap {
         val response = api.request("/v1/replay/${item.getString("id")}")
-        val screenshot = response.optJSONObject("screenshot")
-        val encoded = screenshot?.getString("base64") ?: response.getString("jpeg_base64")
-        val mimeType = when (screenshot?.getString("format")) {
-            null, "jpeg" -> "image/jpeg"
-            "webp" -> "image/webp"
-            else -> error("Unsupported replay image format")
-        }
-        val maxBytes = if (screenshot == null) 24 * 1024 else RecordingRules.MAX_IMAGE_BYTES
-        require(encoded.length in 4..((maxBytes + 2) / 3 * 4))
-        val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
-        try {
-            require(bytes.size in 1..maxBytes)
-            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            require(bounds.outMimeType == mimeType)
-            require(if (screenshot == null) bounds.outWidth in 1..480 && bounds.outHeight in 1..480
-                else ContextImage.fitsDimensions(bounds.outWidth, bounds.outHeight))
-            return requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
-        } finally { bytes.fill(0) }
+        return ContextImage.decodeReplay(response)
     }
 
     /** A missing image is normal under expiry or deletion by another client. */
@@ -2298,7 +2334,7 @@ class MainActivity : Activity() {
             ui.switchRow(this, "防止截圖這個應用程式", "開啟後，PocketLog 的畫面無法被截圖或錄影", s.protectAppScreen) { on ->
                 task("更新…", { s.protectAppScreen = on }) { applyScreenProtection() }
             }
-            ui.row(this, "清除手機上的時間軸", "刪除本機保留的文字與時間軸快取") {
+            ui.row(this, "清除手機上的時間軸", "刪除本機保留的文字、回看副本與時間軸快取") {
                 confirm("清除手機上的時間軸？", "待上傳的記錄與伺服器上的資料會保留。", "清除") {
                     task("清除中…", { SyncEngine.clearTimelineCopies(this@MainActivity) }) {
                         settings(); notice("已清除手機上的時間軸")
@@ -2349,6 +2385,9 @@ class MainActivity : Activity() {
             ui.switchRow(this, "畫面文字", "關閉後只記錄 app 使用時段，也不會截圖", s.contextEnabled) { on ->
                 if (busy) { again(); return@switchRow }
                 toggleContext(s, again)
+            }.also(::pad)
+            ui.switchRow(this, "手機截圖預覽", "離線瀏覽與播放；新截圖在手機保留最多 24 小時、256 張", s.localReplay) { _ ->
+                if (!busy) toggleLocalReplay(s, after = again)
             }.also(::pad)
             ui.switchRow(this, "保存截圖供回看", "在伺服器另存 24 小時內的截圖，可從活動卡打開", s.replayConsent) { _ ->
                 if (busy) { again(); return@switchRow }
@@ -3206,9 +3245,128 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- document picker result
 
+    private fun showAlbumMedia(uri: android.net.Uri) {
+        albumDialog?.dismiss()
+        val panel = ui.column(null, padding = 12)
+        val preview = dialog().setTitle("手機相簿").setView(panel).setNegativeButton("關閉", null).create()
+        val status = ui.meta(panel, "正在開啟預覽…")
+        var video: android.widget.VideoView? = null
+        var photo: ImageView? = null
+        var pending: java.util.concurrent.Future<*>? = null
+        preview.setOnDismissListener {
+            pending?.cancel(true)
+            video?.stopPlayback()
+            photo?.setImageDrawable(null)
+            if (albumDialog === preview) albumDialog = null
+        }
+        protect(preview)
+        albumDialog = preview
+        preview.show()
+        val height = (resources.displayMetrics.heightPixels * .5f).toInt()
+        pending = localMediaExecutor.submit {
+            val media = runCatching {
+                val mime = contentResolver.getType(uri).orEmpty()
+                if (mime.startsWith("video/")) null else {
+                    require(mime.startsWith("image/"))
+                    android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(contentResolver, uri)) { decoder, info, _ ->
+                        val longest = maxOf(info.size.width, info.size.height)
+                        decoder.setTargetSampleSize(((longest.toLong() + 1599) / 1600).toInt().coerceAtLeast(1))
+                    }
+                }
+            }
+            runOnUiThread {
+                if (!preview.isShowing || albumDialog !== preview || isDestroyed) {
+                    media.getOrNull()?.recycle()
+                    return@runOnUiThread
+                }
+                media.onFailure { status.text = "無法讀取這個檔案，請從相簿重新選取。" }.onSuccess { image ->
+                    if (image != null) {
+                        status.visibility = View.GONE
+                        photo = ImageView(this).apply {
+                            scaleType = ImageView.ScaleType.FIT_CENTER
+                            contentDescription = "選取的相片"
+                            setImageBitmap(image)
+                            panel.addView(this, ui.lp(height = height))
+                        }
+                    } else {
+                        val player = android.widget.VideoView(this)
+                        video = player
+                        val frame = FrameLayout(this)
+                        frame.addView(player, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+                        panel.addView(frame, ui.lp(height = height))
+                        val time = ui.meta(panel, "").apply { gravity = Gravity.END }
+                        val seek = android.widget.SeekBar(this).apply {
+                            contentDescription = "影片進度"
+                            isEnabled = false
+                            panel.addView(this, ui.lp(height = ui.dp(48)))
+                        }
+                        fun timestamp(ms: Int) = android.text.format.DateUtils.formatElapsedTime(ms.coerceAtLeast(0) / 1000L)
+                        fun showTime(position: Int) {
+                            time.text = "${timestamp(position)} / ${timestamp(player.duration)}"
+                            seek.stateDescription = time.text
+                        }
+                        val progress = object : Runnable {
+                            override fun run() {
+                                if (!preview.isShowing || !player.isPlaying) return
+                                seek.progress = player.currentPosition
+                                showTime(seek.progress)
+                                seek.postDelayed(this, 500)
+                            }
+                        }
+                        seek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                            override fun onStartTrackingTouch(bar: android.widget.SeekBar) { bar.removeCallbacks(progress) }
+                            override fun onStopTrackingTouch(bar: android.widget.SeekBar) { bar.post(progress) }
+                            override fun onProgressChanged(bar: android.widget.SeekBar, value: Int, user: Boolean) {
+                                if (user) { player.seekTo(value); showTime(value) }
+                            }
+                        })
+                        val playback = ui.button(panel, "播放影片", Tone.PRIMARY) {
+                            if (player.isPlaying) player.pause() else player.start()
+                            (it as Button).text = if (player.isPlaying) "暫停影片" else "播放影片"
+                            seek.removeCallbacks(progress)
+                            seek.post(progress)
+                        }.apply { isEnabled = false }
+                        player.setOnPreparedListener { prepared ->
+                            if (prepared.videoWidth > 0) {
+                                val width = panel.width - panel.paddingLeft - panel.paddingRight
+                                if (width > 0) frame.layoutParams = ui.lp(height = (width.toLong() * prepared.videoHeight / prepared.videoWidth).coerceIn(1L, height.toLong()).toInt())
+                            }
+                            player.seekTo(1)
+                            status.visibility = View.GONE
+                            seek.max = player.duration.coerceAtLeast(1)
+                            showTime(0)
+                            seek.isEnabled = player.duration > 0
+                            playback.isEnabled = true
+                        }
+                        player.setOnCompletionListener {
+                            seek.progress = seek.max
+                            showTime(seek.max)
+                            playback.text = "重播影片"
+                        }
+                        player.setOnErrorListener { _, _, _ ->
+                            status.visibility = View.VISIBLE
+                            status.text = "這部影片無法播放，請選擇手機上可讀取的影片。"
+                            frame.visibility = View.GONE
+                            playback.visibility = View.GONE
+                            seek.visibility = View.GONE
+                            time.visibility = View.GONE
+                            true
+                        }
+                        player.setVideoURI(uri)
+                    }
+                }
+            }
+        }
+    }
+
     @Deprecated("Legacy result API for the platform Activity")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 21) {
+            val uri = data?.data
+            if (resultCode == RESULT_OK && uri?.scheme == "content") showAlbumMedia(uri)
+            return
+        }
         if (requestCode != 20) return
         val bytes = exportBytes ?: run {
             if (resultCode == RESULT_OK) notice("匯出內容因 app 重新啟動而移除，請再匯出一次。", Kind.WARN)
@@ -3224,11 +3382,12 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         timelineWatch?.close(); timelineWatch = null
+        albumDialog?.dismiss(); albumDialog = null
         replayDialog?.dismiss(); replayDialog = null
         activityDetail?.dismiss(); activityDetail = null
         handler.removeCallbacksAndMessages(null)
         if (backRegistered) onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backCallback)
-        executor.shutdown(); statusExecutor.shutdown(); uploadStatusExecutor.shutdown(); timelinePreviewExecutor.shutdown(); replayExecutor.shutdown(); updateExecutor.shutdown(); exportBytes?.fill(0); if (!isChangingConfigurations) clearDrafts(); pendingAsk = null; pendingBrief = null; credentials = null
+        executor.shutdown(); statusExecutor.shutdown(); uploadStatusExecutor.shutdown(); timelinePreviewExecutor.shutdown(); localMediaExecutor.shutdownNow(); replayExecutor.shutdown(); updateExecutor.shutdown(); exportBytes?.fill(0); if (!isChangingConfigurations) clearDrafts(); pendingAsk = null; pendingBrief = null; credentials = null
         super.onDestroy()
     }
 }

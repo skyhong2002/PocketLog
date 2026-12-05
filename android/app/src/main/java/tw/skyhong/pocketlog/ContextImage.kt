@@ -7,6 +7,32 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 
 object ContextImage {
+    fun decodeReplay(response: JSONObject, maxEdge: Int = RecordingRules.MAX_IMAGE_EDGE): Bitmap {
+        val screenshot = response.optJSONObject("screenshot")
+        val encoded = screenshot?.getString("base64") ?: response.getString("jpeg_base64")
+        val mimeType = when (screenshot?.getString("format")) {
+            null, "jpeg" -> "image/jpeg"
+            "webp" -> "image/webp"
+            else -> error("Unsupported replay image format")
+        }
+        val maxBytes = if (screenshot == null) 24 * 1024 else RecordingRules.MAX_IMAGE_BYTES
+        require(encoded.length in 4..((maxBytes + 2) / 3 * 4))
+        val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+        try {
+            require(bytes.size in 1..maxBytes)
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            require(bounds.outMimeType == mimeType)
+            require(if (screenshot == null) bounds.outWidth in 1..480 && bounds.outHeight in 1..480
+                else ContextImage.fitsDimensions(bounds.outWidth, bounds.outHeight))
+            val options = android.graphics.BitmapFactory.Options()
+            while (maxOf(bounds.outWidth, bounds.outHeight) / options.inSampleSize.coerceAtLeast(1) > maxEdge) {
+                options.inSampleSize = options.inSampleSize.coerceAtLeast(1) * 2
+            }
+            return requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options))
+        } finally { bytes.fill(0) }
+    }
+
     /** Bounded software copy (at most 34 MB) so the hardware buffer can be closed right away. */
     fun copy(result: AccessibilityService.ScreenshotResult): Bitmap? {
         val buffer = result.hardwareBuffer

@@ -13,14 +13,22 @@ class JournalQueue internal constructor(private val files: JournalFiles, private
         private const val LOCAL_DESTINATION = "local"
         private const val CONTEXT_SUFFIX = "_ctx"
     }
-    fun enqueue(credentials: Credentials?, path: String, body: JSONObject, now: Long = System.currentTimeMillis()) {
+    @JvmOverloads fun enqueue(credentials: Credentials?, path: String, body: JSONObject, now: Long = System.currentTimeMillis(), saveLocalReplay: Boolean = false) {
         require(path in setOf("/v1/activities", "/v1/checkins", "/v1/observations", "/v1/reflections", "/v1/cards"))
         require(body.toString().toByteArray().size <= RecordingRules.MAX_UPLOAD_BODY)
         val entry = JSONObject().put("destination", credentials?.let(::destination) ?: LOCAL_DESTINATION).put("created", now).put("path", path).put("body", body)
         // The name marks screen context so journal-edit reads never decrypt large thumbnails.
-        val name = "q_${now}_${UUID.randomUUID()}${if (path == CONTEXT_PATH) CONTEXT_SUFFIX else ""}"
+        val suffix = when {
+            path != CONTEXT_PATH -> ""
+            LocalReplay.hasImage(body) -> "_${body.getLong("at_ms")}$CONTEXT_SUFFIX"
+            else -> "_text$CONTEXT_SUFFIX"
+        }
+        val name = "q_${now}_${UUID.randomUUID()}$suffix"
         val clear = entry.toString().toByteArray()
         try { files.write(name, clear) } finally { clear.fill(0) }
+        if (saveLocalReplay && path == CONTEXT_PATH) {
+            try { LocalReplay(files).save(name, entry) } catch (_: Exception) { dropped() }
+        }
         prune(now)
     }
     /** Upload order; screen captures are left out while they wait for a charger. */
@@ -107,6 +115,7 @@ class JournalQueue internal constructor(private val files: JournalFiles, private
         }
     }
     fun prune(now: Long = System.currentTimeMillis()) {
+        LocalReplay(files).prune(now)
         val all = (files.names("q_") + files.names("r_")).sortedBy { it.substringAfter('_') }
         fun at(name: String) = name.split('_').getOrNull(1)?.toLongOrNull() ?: 0
         val kept = all.filterTo(mutableListOf()) { name ->

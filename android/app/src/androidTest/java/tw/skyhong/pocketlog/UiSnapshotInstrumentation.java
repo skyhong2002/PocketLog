@@ -24,10 +24,56 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
     private Activity activity;
     private File folder;
     @Override public void onCreate(Bundle arguments) { super.onCreate(arguments); args = arguments; start(); }
+    private void seedLocalReplay() throws Exception {
+        var context = getTargetContext();
+        var files = new PrivateFiles(context);
+        if ("yes".equals(args.getString("localReplayOutage"))) {
+            var store = new CredentialStore(context);
+            var token = new java.security.SecureRandom().generateSeed(32);
+            var unreachable = new Credentials("https://127.0.0.1:1", RecordingRules.INSTANCE.digest(android.util.Base64.encodeToString(token, android.util.Base64.NO_WRAP)));
+            var entries = new JournalQueue(context).entries(unreachable, 4, true, null);
+            if (store.load() != null || entries.size() != 3
+                    || entries.stream().anyMatch(e -> !e.getData().optJSONObject("body").optString("id").matches("synthetic-[012]")))
+                throw new IllegalStateException("Outage fixture requires the three unpaired synthetic observations");
+            store.save(unreachable);
+            return;
+        }
+        if (new CredentialStore(context).load() != null || !files.names("q_").isEmpty()
+                || !files.names("preview_").isEmpty() || !files.names("local_timeline_").isEmpty())
+            throw new IllegalStateException("Fixture requires an empty, unpaired emulator installation");
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < 3; i++) {
+            Bitmap bitmap = Bitmap.createBitmap(400, 640, Bitmap.Config.ARGB_8888);
+            var canvas = new Canvas(bitmap);
+            var paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            canvas.drawColor(0xfff6f4ea);
+            paint.setColor(0xff31584b);
+            canvas.drawRect(0, 0, 400, 140, paint);
+            paint.setTextSize(32);
+            paint.setColor(0xffffffff);
+            canvas.drawText("Field notes", 26, 80, paint);
+            paint.setColor(0xff31443a);
+            canvas.drawText(new String[]{"Garden map", "Seed inventory", "Watering plan"}[i], 26, 210, paint);
+            paint.setColor(0xffc9d7c1);
+            for (int row = 0; row <= i; row++) canvas.drawRoundRect(26, 260 + row * 85, 370, 320 + row * 85, 8, 8, paint);
+            long at = now - (3 - i) * 10_000;
+            var body = new JSONObject().put("app", "org.example.notes").put("at_ms", at)
+                    .put("id", "synthetic-" + i).put("text", "測試筆記").put("image_consent", true)
+                    .put("screenshot", ContextImage.INSTANCE.encode(bitmap));
+            bitmap.recycle();
+            new JournalQueue(context).enqueue(null, "/v1/observations", body, at, false);
+            new LocalTimeline(context).recordObservation(body);
+        }
+    }
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
             if (args == null || !"yes".equals(args.getString("synthetic"))) throw new IllegalStateException("Explicit synthetic=yes required");
+            if ("yes".equals(args.getString("localReplayFixture"))) {
+                seedLocalReplay();
+                result.putString("stream", "Three synthetic offline frames ready.\n");
+                finish(Activity.RESULT_OK,result); return;
+            }
             if ("yes".equals(args.getString("rejectedConnection"))) {
                 new RejectedConnectionChecks(this,args).run();
                 result.putString("stream", "yes".equals(args.getString("expectLegacy")) ? "Legacy exact post401 fixture shows generic capture-off and offers re-enable; support retains reason.\n" : "Synthetic credential-bound known rejection, consent stop, retained journal/cache and actionable secure recovery checks passed.\n");

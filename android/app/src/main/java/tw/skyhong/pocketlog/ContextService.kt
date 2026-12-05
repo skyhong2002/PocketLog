@@ -127,7 +127,7 @@ class ContextService : AccessibilityService() {
                     .put("text", text).put("analysis_consent", true)
                 if (image != null) { body.put("screenshot", image).put("image_consent", true); if (settings.replayConsent) body.put("replay_consent", true) }
                 if (protectedScreen) body.put("protected_screen", true)
-                JournalQueue(this@ContextService).enqueue(credentials, "/v1/observations", body)
+                JournalQueue(this@ContextService).enqueue(credentials, "/v1/observations", body, saveLocalReplay = settings.localReplay)
                 LocalTimeline(this@ContextService).recordObservation(body)
                 lastStored = fingerprint.copy(imageHash = if (image != null) hash else null)
                 report(when {

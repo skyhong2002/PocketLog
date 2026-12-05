@@ -58,6 +58,7 @@ to your own tools. Manual mood entry is no longer part of the app.
 | Battery and offline queue | AES-GCM queue/cache with retries and quarantine; screen captures upload while charging (or on unmetered networks above 256 MB) and are kept up to 72 h, other writes 24 h |
 | Export | Private JSON from 設定 › 資料 on both clients |
 | Device credentials | Owner-issued journal/collector keys, expiry and individual revocation; phone Keystore storage |
+| Android offline media preview | The timeline shows an on-device screenshot cover. Enable local preview to browse queued captures and play them in sequence. New encrypted replay copies survive upload for up to 24 hours / 256 images. The system photo picker also opens selected local photos and videos in PocketLog. |
 | Short-term image replay | Independent opt-in; worker-sanitized screenshots up to 300 KB, 24 hours / 256 images |
 | infovore publishing | Not enabled; PocketLog operates independently |
 
