@@ -2287,3 +2287,33 @@ The archive checks use unit fixtures. The UI checks used the normal timeline
 and system picker. The score covers these scenarios only.
 
 ![Android timeline screenshot sequence and local video preview, both in airplane mode](screenshots/native-offline-media.png)
+
+## Android 0.4.47 screenshot browsing
+
+A physical Pixel 7 running Android 16 used an isolated installation with three
+on-device captures and 33 distinct images served by the PocketLog Rust API.
+An initial grid cropped portrait screenshots into squares, making different
+pages look alike. The revised tiles fit the whole page and show the app and
+capture time. Selecting a tile opens that image at reader resolution.
+
+The earlier timeline grouped within fixed ten-minute buckets. The revised
+timeline balances contiguous runs around 15–30 minutes, shows recorded
+coverage and opens the original activities. In the synthetic run, the first
+21-minute card opened a gallery of 17 frames from its recorded intervals.
+
+The implementer's task score is **9.5/10**. Each row has five equally weighted
+checks. The physical pinch gesture is the one unverified check. The score is
+specific to these tasks and does not measure user satisfaction.
+
+| Area | Checks | Verified |
+| --- | --- | --- |
+| Find a screenshot | Enter from the day, distinguish phone and server, scroll beyond the initial viewport, pick a nonadjacent timestamp, open a period-specific set | 5/5 |
+| Read a screenshot | Fit the whole image, identify app and position, zoom with the button, navigate with a horizontal swipe, zoom with two fingers | 4/5 |
+| Review a sequence | Go to the previous frame, go to the next frame, play chronologically, pause on the current frame, finish on the newest frame | 5/5 |
+| Recover and navigate | Read locally with the server unreachable, recover the online grid with Retry, use Android Back to return to the grid, reach reader controls with extra-extra-large text, open original activities from a period | 5/5 |
+
+Enlarged text and the secure-window dismissal/recreation regression used an
+Android 16 emulator. Physical TalkBack speech and gestures remain unverified.
+The images below are synthetic captures from the Pixel test installation.
+
+![Pixel 7 screenshot grid and selected full-page screenshot](screenshots/android-screenshot-browser.png)

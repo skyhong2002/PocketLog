@@ -63,12 +63,12 @@ class TimelineMathTest {
         assertEquals(listOf(30, 96, 272), positions.blocks)
     }
 
-    @Test fun onlyShortNearbyAppRecordsAreGroupedInsideOneWindow() {
+    @Test fun nearbyEventsStayTogetherAcrossClockBoundaries() {
         fun record(minute: Int, group: Boolean = true) =
             TimelineMath.TimelineEntry(Interval(minute * 60_000L, minute * 60_000L + 20_000), group)
         val entries = listOf(record(1), record(2), record(6), record(7, false), record(8), record(9), record(10))
-        assertEquals(listOf(listOf(0, 1), listOf(2), listOf(3), listOf(4, 5), listOf(6)),
-            TimelineMath.displayGroups(entries, 0))
+        assertEquals(listOf(listOf(0, 1, 2), listOf(3), listOf(4, 5, 6)),
+            TimelineMath.displayGroups(entries))
     }
 
     @Test fun gapsKeepFollowingAppCardsPairedWithTheirOwnSpans() {
@@ -85,9 +85,28 @@ class TimelineMathTest {
         val entries = cards.map(CardCapture::timelineEntry)
         assertEquals(Interval(0, 190_000), entries.first().interval)
         assertEquals(
-            listOf(listOf(0), listOf(1), listOf(2, 3), listOf(4), listOf(5), listOf(6)),
-            TimelineMath.displayGroups(entries, 0),
+            listOf(listOf(0, 1, 2, 3, 4, 5), listOf(6)),
+            TimelineMath.displayGroups(entries),
         )
+    }
+
+    @Test fun readingPeriodsAimForFifteenToThirtyMinutesWithoutPaddingTime() {
+        fun card(start: Int, end: Int, app: String, source: String = "app_only") = CardCapture.timelineEntry(
+            JSONObject().put("start_ms", start * 60_000L).put("end_ms", end * 60_000L)
+                .put("app", app).put("source", source))
+        val records = listOf(card(53, 58, "notes"), card(58, 64, "notes"), card(64, 70, "mail"),
+            card(70, 74, "maps"), card(74, 84, "maps"), card(84, 94, "maps"), card(94, 102, "maps"),
+            card(102, 103, "maps", "user"), card(103, 104, "maps"), card(123, 124, "maps"))
+        assertEquals(listOf(listOf(0, 1, 2, 3), listOf(4, 5, 6), listOf(7), listOf(8), listOf(9)),
+            TimelineMath.displayGroups(records))
+    }
+
+    @Test fun periodGalleryUsesTheUnionOfOriginalRecordedInstants() {
+        fun span(start: Int, end: Int) = JSONObject().put("start_ms", start).put("end_ms", end)
+        val gapped = span(0, 100).put("capture_gaps", org.json.JSONArray().put(span(10, 50)))
+        val scope = requireNotNull(CardCapture.periodScope(listOf(span(110, 120), gapped, span(20, 30)), "test"))
+        assertEquals(listOf(Interval(0, 10), Interval(20, 30), Interval(50, 100), Interval(110, 120)),
+            CardCapture.intervals(scope))
     }
 
     @Test fun weeklyDurationClipsDateBoundariesAndMergesOverlap() {
