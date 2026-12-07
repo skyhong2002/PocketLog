@@ -12,8 +12,8 @@ android {
         minSdk = 34
         targetSdk = 36
         testInstrumentationRunner = "tw.skyhong.pocketlog.UiSnapshotInstrumentation"
-        versionCode = 54
-        versionName = "0.4.48"
+        versionCode = 55
+        versionName = "0.4.49"
         // In-app updates read GitHub releases of this repository; only release builds check.
         buildConfigField("String", "UPDATE_REPOSITORY", "\"skyhong2002/PocketLog\"")
         buildConfigField("boolean", "UPDATE_CHECK", "false")

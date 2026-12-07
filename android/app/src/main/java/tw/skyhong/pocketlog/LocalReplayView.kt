@@ -23,7 +23,8 @@ internal class LocalReplayView(
     private var pending: Future<*>? = null
     private var generation = 0
     private val cover = ImageView(context).apply {
-        scaleType = ImageView.ScaleType.CENTER_CROP
+        visibility = GONE
+        scaleType = ImageView.ScaleType.FIT_CENTER
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     private val caption: android.widget.TextView
@@ -31,12 +32,17 @@ internal class LocalReplayView(
         orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         background = ui.ripple(ui.shape(Palette.PAPER, 12f, Palette.BORDER))
         clipToOutline = true; isFocusable = true
-        addView(cover, ui.lp(ui.dp(56), ui.dp(56)))
+        minimumHeight = ui.dp(48)
+        setPadding(ui.dp(8), 0, ui.dp(8), 0)
+        addView(cover, ui.lp(ui.dp(36), ui.dp(40)))
         val info = ui.column(this, padding = 6)
         info.layoutParams = ui.lp(0, weight = 1f)
         info.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         ui.text(info, "手機截圖", 15f, bold = true)
-        caption = ui.meta(info, "讀取預覽…")
+        caption = ui.meta(info, "讀取預覽…").apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
         addView(ui.icon(R.drawable.ic_chevron, Palette.MUTED, 18))
         setOnClickListener { openViewer() }
     }
