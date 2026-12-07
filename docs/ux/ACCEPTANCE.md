@@ -2317,3 +2317,36 @@ Android 16 emulator. Physical TalkBack speech and gestures remain unverified.
 The images below are synthetic captures from the Pixel test installation.
 
 ![Pixel 7 screenshot grid and selected full-page screenshot](screenshots/android-screenshot-browser.png)
+
+## Android 0.4.48 physical pinch and TalkBack verification
+
+On a physical Pixel 7 running Android 16, the 0.4.47 reader opened the
+selected thumbnail but TalkBack lost its position. The same swipe and
+double-tap sequence in 0.4.48 focused the reader's caption, which includes
+the capture time, app and position. Returning to the grid restored
+accessibility focus to the thumbnail that opened the reader.
+
+| Exercise | Observed result |
+| --- | --- |
+| Two-contact spread and pinch | The image matrix reached 1.80× its fitted scale. Pinching inward restored the original scale and translation on the same decoded image. This passed through the server gallery and again through encrypted phone replay with the test server disconnected. |
+| TalkBack navigation | With TalkBack 17.2 and Android touch exploration active, swiping right moved accessibility focus from the first tile to the second. A double tap opened it and focused the caption for image 2. Returning to the grid focused the same tile. |
+| TalkBack controls and speech | TalkBack double taps activated zoom, fit, previous, next, play and pause. Android recorded successful speech output from TalkBack through Google TTS. These checks cover navigation and speech delivery. Pronunciation quality was not rated. |
+
+The device tests used three images already saved for replay on the owner's
+server, copied into an isolated loopback fixture with replacement app labels
+and timestamps. The tests opened the normal gallery, kept the reader window
+protected and recorded only pass conditions. Temporary copies were removed
+after testing. No production pixels or journal metadata are included here.
+
+This closes the remaining pinch check in the 0.4.47 **20-task browsing rubric**.
+The TalkBack results above are additional checks on this device and version.
+
+To repeat with synthetic data, build the debug app and androidTest with the
+debug application ID suffix set to `.sandbox.gallery`. Pair that disposable
+installation with a loopback fixture containing at least three same-day replay
+images. Run `UiSnapshotInstrumentation` with `-e galleryPinch yes`, or enable
+TalkBack and run with `-e galleryTalkBack yes`. The default source is the
+server. Add `-e gallerySource phone` to exercise a populated phone gallery.
+Release the device driver's own snapshot helper before running TalkBack
+instrumentation so Android can keep the screen reader bound. The test routes
+swipes and double taps through Android's accessibility input filter.

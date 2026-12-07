@@ -10,7 +10,10 @@ import android.util.LruCache
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.*
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
@@ -53,7 +56,12 @@ internal class ScreenshotBrowser(
     private var gridTop = 0
     private var gridOffset = 0
     private var gridVisible = 1
-    private val root = ui.column(null, padding = 10).apply { setBackgroundColor(Palette.PAPER) }
+    private var openedTileKey: String? = null
+    private val accessibility = activity.getSystemService(AccessibilityManager::class.java)
+    private val root = ui.column(null, padding = 10).apply {
+        setBackgroundColor(Palette.PAPER)
+        accessibilityPaneTitle = "$source · 截圖總覽"
+    }
     private val bar = ui.horizontal(root, 2)
     private val back = ui.button(bar, "關閉", Ui.Tone.TEXT) { leavePage() }.apply { layoutParams = ui.lp(-2) }
     private val title = ui.text(bar, "截圖總覽", 18f, bold = true).apply {
@@ -70,8 +78,14 @@ internal class ScreenshotBrowser(
     private val canvas: ScreenshotCanvas = ScreenshotCanvas(activity, { delta -> move(delta) }, { enlarged ->
         zoom.text = if (enlarged) "縮回" else "放大"
         if (enlarged) stop()
-    }).apply { setBackgroundColor(Palette.CANVAS) }
-    private val caption = ui.text(reader, "", 15f, bold = true).apply { gravity = Gravity.CENTER }
+    }).apply {
+        setBackgroundColor(Palette.CANVAS)
+        contentDescription = "截圖影像"
+    }
+    private val caption = ui.text(reader, "", 15f, bold = true).apply {
+        gravity = Gravity.CENTER
+        isAccessibilityHeading = true
+    }
     private val controls = ui.horizontal(reader, 4)
     private val prev = ui.button(controls, "上一張", Ui.Tone.OUTLINE, 1f) { move(-1) }
     private val play = ui.button(controls, "播放", Ui.Tone.TONAL, 1f) {
@@ -100,6 +114,7 @@ internal class ScreenshotBrowser(
         reader.addView(canvas, 0, ui.lp(height = 0, weight = 1f))
         grid.adapter = adapter
         grid.setOnItemClickListener { _, _, index, _ ->
+            openedTileKey = items.getOrNull(index)?.key
             gridVisible = grid.childCount.coerceAtLeast(1)
             gridTop = grid.firstVisiblePosition; gridOffset = grid.getChildAt(0)?.top ?: 0
             showFrame(index)
@@ -124,10 +139,11 @@ internal class ScreenshotBrowser(
     }
 
     private fun usable() = !closed && isShowing && !activity.isDestroyed && allowed()
-    private fun status(text: String = "", again: Boolean = false, indexError: Boolean = false) {
+    private fun status(text: String = "", again: Boolean = false, indexError: Boolean = false, error: Boolean = again) {
         retryIndex = indexError
-        message.text = text
+        message.accessibilityLiveRegion = if (error) View.ACCESSIBILITY_LIVE_REGION_POLITE else View.ACCESSIBILITY_LIVE_REGION_NONE
         message.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+        message.text = text
         retry.visibility = if (again) View.VISIBLE else View.GONE
     }
 
@@ -163,27 +179,53 @@ internal class ScreenshotBrowser(
         }
     }
 
-    private fun overview() {
+    private fun focusAfterLayout(target: () -> View?) {
+        if (accessibility?.isTouchExplorationEnabled != true) return
+        root.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                root.viewTreeObserver.removeOnPreDrawListener(this)
+                if (usable()) target()?.performAccessibilityAction(
+                    AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null,
+                )
+                return true
+            }
+        })
+    }
+
+    private fun overview(restoreFocus: Boolean = false) {
+        val returnKey = openedTileKey ?: items.getOrNull(current)?.key
+        openedTileKey = null
         stop(); pending?.cancel(true); requested++
         current = -1
         canvas.show(null)
         reader.visibility = View.GONE; zoom.visibility = View.GONE
         grid.visibility = View.VISIBLE; back.text = "關閉"; title.text = "截圖總覽"
+        title.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         status(if (items.isEmpty() && end) emptyHint else "")
         grid.setSelectionFromTop(gridTop.coerceAtMost(items.lastIndex).coerceAtLeast(0), gridOffset)
+        if (restoreFocus) focusAfterLayout {
+            if (current >= 0) null
+            else (0 until grid.childCount)
+                .mapNotNull { grid.getChildAt(it) as? Tile }
+                .firstOrNull { it.key == returnKey } ?: title
+        }
     }
 
-    private fun showFrame(index: Int) {
+    private fun showFrame(index: Int, manual: Boolean = false) {
         val item = items.getOrNull(index) ?: return
+        val entering = current < 0
         val generation = ++requested
         current = index
-        if (index !in gridTop until gridTop + gridVisible) { gridTop = index; gridOffset = 0 }
+        if (openedTileKey == null && index !in gridTop until gridTop + gridVisible) {
+            gridTop = index; gridOffset = 0
+        }
         pending?.cancel(true); main.removeCallbacks(advance)
         canvas.show(null)
         grid.visibility = View.GONE; reader.visibility = View.VISIBLE; zoom.visibility = View.VISIBLE
         back.text = "總覽"; title.text = item.time
-        updateCaption()
-        canvas.contentDescription = "${item.time} ${item.app} 的截圖"
+        title.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        updateCaption(announce = manual)
+        if (entering) focusAfterLayout { caption.takeIf { current >= 0 } }
         status("開啟截圖…")
         updateControls()
         pending = imageWorker.submit {
@@ -203,14 +245,18 @@ internal class ScreenshotBrowser(
         if (index >= items.lastIndex - 2 && !end) fetch()
     }
 
-    private fun updateCaption() {
+    private fun updateCaption(announce: Boolean = false) {
         val item = items.getOrNull(current) ?: return
+        caption.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_NONE
         caption.text = "${item.app}  ·  ${current + 1} / ${items.size}${if (end) "" else "+"}"
+        if (announce) caption.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        val total = if (end) "共 ${items.size} 張" else "目前已讀取 ${items.size} 張"
+        caption.contentDescription = "${item.time}，${item.app}，第 ${current + 1} 張，$total"
     }
 
     private fun move(direction: Int) {
         stop()
-        showFrame(current - direction)
+        showFrame(current - direction, manual = true)
     }
 
     private fun updateControls() {
@@ -222,7 +268,7 @@ internal class ScreenshotBrowser(
     }
 
     private fun stop() { if (startAtOldest) status(); startAtOldest = false; playing = false; main.removeCallbacks(advance); play.text = "播放" }
-    private fun leavePage() { if (current >= 0) overview() else dismiss() }
+    private fun leavePage() { if (current >= 0) overview(restoreFocus = true) else dismiss() }
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, navigateBack)
@@ -245,7 +291,7 @@ internal class ScreenshotBrowser(
                     val result = runCatching { action(item) }
                     main.post {
                         if (!usable()) return@post
-                        if (result.isFailure) { status("刪除未完成，請稍後再試。"); return@post }
+                        if (result.isFailure) { status("刪除未完成，請稍後再試。", error = true); return@post }
                         items.remove(item); cache.remove(item.key); onRemoved()
                         adapter.notifyDataSetChanged(); overview()
                     }
@@ -276,10 +322,13 @@ internal class ScreenshotBrowser(
         var key = ""
         init {
             orientation = VERTICAL
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
             background = ui.shape(Palette.CANVAS, 10f); clipToOutline = true
             addView(picture, ui.lp(height = ui.dp(142)))
             time = ui.text(this, "", 13f, Palette.INK, bold = true).apply { gravity = Gravity.CENTER; minHeight = ui.dp(22) }
             app = ui.meta(this, "", bottom = 4).apply { gravity = Gravity.CENTER; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+            time.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            app.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
     }
 
