@@ -1,0 +1,311 @@
+package tw.skyhong.pocketlog
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.Dialog
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.util.LruCache
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.*
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+
+/** Newest first in the gallery. Each handle rechecks availability when pixels are requested. */
+internal class ScreenshotFrame(val key: String, val time: String, val app: String, val read: (Int) -> Bitmap?)
+
+/** A session-scoped gallery for either source. Local indexes can yield verified rows incrementally. */
+internal class ScreenshotBrowser(
+    private val activity: Activity, private val source: String, private val allowed: () -> Boolean,
+    private val load: () -> Iterator<ScreenshotFrame>, private val initial: String? = null,
+    private val emptyHint: String, private val pageSize: Int = 24,
+    private val remove: ((ScreenshotFrame) -> Unit)? = null, private val onRemoved: () -> Unit = {},
+) : Dialog(activity, android.R.style.Theme_Material_Light_NoActionBar) {
+    private val ui = Ui(activity)
+    private val main = Handler(Looper.getMainLooper())
+    private val indexWorker = Executors.newSingleThreadExecutor()
+    private val imageWorker = Executors.newSingleThreadExecutor()
+    private val thumbs = java.util.concurrent.ThreadPoolExecutor(2, 2, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+        java.util.concurrent.LinkedBlockingQueue())
+    private val cache = object : LruCache<String, Bitmap>(3 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+    private val items = mutableListOf<ScreenshotFrame>()
+    private var iterator: Iterator<ScreenshotFrame>? = null // indexWorker only
+    private var fetching = false
+    private var end = false
+    private var closed = false
+    private var current = -1
+    private var requested = 0
+    private var retryIndex = false
+    private var initialKey = initial
+    private var playing = false
+    private var startAtOldest = false
+    private val navigateBack = OnBackInvokedCallback { leavePage() }
+    private var confirmation: AlertDialog? = null
+    private var pending: Future<*>? = null
+    private var gridTop = 0
+    private var gridOffset = 0
+    private var gridVisible = 1
+    private val root = ui.column(null, padding = 10).apply { setBackgroundColor(Palette.PAPER) }
+    private val bar = ui.horizontal(root, 2)
+    private val back = ui.button(bar, "關閉", Ui.Tone.TEXT) { leavePage() }.apply { layoutParams = ui.lp(-2) }
+    private val title = ui.text(bar, "截圖總覽", 18f, bold = true).apply {
+        gravity = Gravity.CENTER; layoutParams = ui.lp(0, weight = 1f); isAccessibilityHeading = true
+    }
+    private val zoom = ui.button(bar, "放大", Ui.Tone.TEXT) { stop(); canvas.toggleZoom() }.apply { layoutParams = ui.lp(-2) }
+    private val sourceLabel = ui.meta(root, source, bottom = 4)
+    private val grid = GridView(activity).apply {
+        numColumns = GridView.AUTO_FIT; columnWidth = ui.dp(96)
+        stretchMode = GridView.STRETCH_COLUMN_WIDTH
+        horizontalSpacing = ui.dp(6); verticalSpacing = ui.dp(8)
+    }
+    private val reader = ui.column(null)
+    private val canvas: ScreenshotCanvas = ScreenshotCanvas(activity, { delta -> move(delta) }, { enlarged ->
+        zoom.text = if (enlarged) "縮回" else "放大"
+        if (enlarged) stop()
+    }).apply { setBackgroundColor(Palette.CANVAS) }
+    private val caption = ui.text(reader, "", 15f, bold = true).apply { gravity = Gravity.CENTER }
+    private val controls = ui.horizontal(reader, 4)
+    private val prev = ui.button(controls, "上一張", Ui.Tone.OUTLINE, 1f) { move(-1) }
+    private val play = ui.button(controls, "播放", Ui.Tone.TONAL, 1f) {
+        if (playing) stop() else {
+            playing = true
+            if (current == 0 && !end) {
+                startAtOldest = true
+                updateControls()
+                status("正在尋找第一張截圖…")
+                fetch()
+            } else showFrame(if (current == 0) items.lastIndex else current - 1)
+        }
+    }
+    private val next = ui.button(controls, "下一張", Ui.Tone.OUTLINE, 1f) { move(1) }
+    private val delete = ui.button(reader, "刪除這張截圖", Ui.Tone.TEXT) { confirmRemoval() }
+    private val message = ui.meta(root, "").apply { gravity = Gravity.CENTER }
+    private val retry = ui.button(root, "重試", Ui.Tone.OUTLINE) {
+        if (retryIndex || current < 0) fetch() else showFrame(current)
+    }
+    private val adapter = Tiles()
+    private val advance = Runnable { if (playing && current > 0) showFrame(current - 1) }
+
+    init {
+        root.addView(grid, 2, ui.lp(height = 0, weight = 1f))
+        root.addView(reader, 3, ui.lp(height = 0, weight = 1f))
+        reader.addView(canvas, 0, ui.lp(height = 0, weight = 1f))
+        grid.adapter = adapter
+        grid.setOnItemClickListener { _, _, index, _ ->
+            gridVisible = grid.childCount.coerceAtLeast(1)
+            gridTop = grid.firstVisiblePosition; gridOffset = grid.getChildAt(0)?.top ?: 0
+            showFrame(index)
+        }
+        grid.setOnScrollListener(object : AbsListView.OnScrollListener {
+            override fun onScrollStateChanged(view: AbsListView, state: Int) {}
+            override fun onScroll(view: AbsListView, first: Int, visible: Int, total: Int) {
+                if (total > 0 && visible > 0 && first + visible >= total - 3 && !end && !fetching && !retryIndex && current < 0) fetch()
+            }
+        })
+        setContentView(root)
+        window?.apply {
+            if (RecordingSettings(activity).protectAppScreen) addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            setLayout(-1, -1)
+            decorView.setOnApplyWindowInsetsListener { view, insets ->
+                val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                insets
+            }
+        }
+        setOnShowListener { overview(); fetch() }
+    }
+
+    private fun usable() = !closed && isShowing && !activity.isDestroyed && allowed()
+    private fun status(text: String = "", again: Boolean = false, indexError: Boolean = false) {
+        retryIndex = indexError
+        message.text = text
+        message.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+        retry.visibility = if (again) View.VISIBLE else View.GONE
+    }
+
+    private fun fetch() {
+        if (fetching || end || !usable()) return
+        fetching = true
+        if (current < 0) status("正在讀取截圖…")
+        indexWorker.execute {
+            val page = runCatching {
+                val stream = iterator ?: load().also { iterator = it }
+                val batch = ArrayList<ScreenshotFrame>(pageSize)
+                while (batch.size < pageSize && !Thread.currentThread().isInterrupted && stream.hasNext()) batch += stream.next()
+                batch
+            }
+            main.post {
+                if (!usable()) return@post
+                fetching = false
+                page.onFailure { stop(); status("暫時無法讀取$source。請稍後再試。", true, indexError = true) }
+                    .onSuccess { batch ->
+                        end = batch.size < pageSize
+                        items.addAll(batch)
+                        adapter.notifyDataSetChanged()
+                        if (current < 0) {
+                            status(if (items.isEmpty()) emptyHint else "")
+                            val target = items.indexOfFirst { it.key == initialKey }
+                            if (target >= 0) { initialKey = null; showFrame(target) }
+                            else if (initialKey != null && !end) fetch()
+                        } else if (startAtOldest) {
+                            if (end) { startAtOldest = false; showFrame(items.lastIndex) } else fetch()
+                        } else { updateCaption(); updateControls() }
+                    }
+            }
+        }
+    }
+
+    private fun overview() {
+        stop(); pending?.cancel(true); requested++
+        current = -1
+        canvas.show(null)
+        reader.visibility = View.GONE; zoom.visibility = View.GONE
+        grid.visibility = View.VISIBLE; back.text = "關閉"; title.text = "截圖總覽"
+        status(if (items.isEmpty() && end) emptyHint else "")
+        grid.setSelectionFromTop(gridTop.coerceAtMost(items.lastIndex).coerceAtLeast(0), gridOffset)
+    }
+
+    private fun showFrame(index: Int) {
+        val item = items.getOrNull(index) ?: return
+        val generation = ++requested
+        current = index
+        if (index !in gridTop until gridTop + gridVisible) { gridTop = index; gridOffset = 0 }
+        pending?.cancel(true); main.removeCallbacks(advance)
+        canvas.show(null)
+        grid.visibility = View.GONE; reader.visibility = View.VISIBLE; zoom.visibility = View.VISIBLE
+        back.text = "總覽"; title.text = item.time
+        updateCaption()
+        canvas.contentDescription = "${item.time} ${item.app} 的截圖"
+        status("開啟截圖…")
+        updateControls()
+        pending = imageWorker.submit {
+            val result = runCatching { item.read(RecordingRules.MAX_IMAGE_EDGE) }
+            main.post {
+                val pixels = result.getOrNull()
+                if (!usable() || generation != requested) { pixels?.recycle(); return@post }
+                if (pixels == null) {
+                    stop()
+                    status(if (result.isFailure) "暫時無法載入這張截圖。" else "這張截圖已到期或移除。", true)
+                } else {
+                    canvas.show(pixels); status()
+                    if (playing && current > 0) main.postDelayed(advance, 1000) else stop()
+                }
+            }
+        }
+        if (index >= items.lastIndex - 2 && !end) fetch()
+    }
+
+    private fun updateCaption() {
+        val item = items.getOrNull(current) ?: return
+        caption.text = "${item.app}  ·  ${current + 1} / ${items.size}${if (end) "" else "+"}"
+    }
+
+    private fun move(direction: Int) {
+        stop()
+        showFrame(current - direction)
+    }
+
+    private fun updateControls() {
+        prev.isEnabled = current < items.lastIndex; next.isEnabled = current > 0
+        play.isEnabled = items.size > 1
+        play.text = if (playing) "暫停" else "播放"
+        for (button in listOf(prev, next, play)) button.alpha = if (button.isEnabled) 1f else .45f
+        delete.visibility = if (remove == null) View.GONE else View.VISIBLE
+    }
+
+    private fun stop() { if (startAtOldest) status(); startAtOldest = false; playing = false; main.removeCallbacks(advance); play.text = "播放" }
+    private fun leavePage() { if (current >= 0) overview() else dismiss() }
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, navigateBack)
+    }
+
+    override fun onDetachedFromWindow() {
+        onBackInvokedDispatcher.unregisterOnBackInvokedCallback(navigateBack)
+        super.onDetachedFromWindow()
+    }
+
+    private fun confirmRemoval() {
+        val action = remove ?: return
+        val item = items.getOrNull(current) ?: return
+        stop()
+        confirmation = AlertDialog.Builder(activity).setTitle("刪除這張截圖？")
+            .setMessage("從伺服器刪除 ${item.time} 的這張截圖，無法復原。")
+            .setNegativeButton("取消", null).setPositiveButton("刪除") { _, _ ->
+                if (!usable()) return@setPositiveButton
+                indexWorker.execute {
+                    val result = runCatching { action(item) }
+                    main.post {
+                        if (!usable()) return@post
+                        if (result.isFailure) { status("刪除未完成，請稍後再試。"); return@post }
+                        items.remove(item); cache.remove(item.key); onRemoved()
+                        adapter.notifyDataSetChanged(); overview()
+                    }
+                }
+            }.create().also {
+                if (RecordingSettings(activity).protectAppScreen) it.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                it.show()
+            }
+    }
+
+    override fun dismiss() {
+        if (!closed) {
+            closed = true; confirmation?.dismiss(); stop()
+            imageWorker.shutdownNow(); indexWorker.shutdownNow(); thumbs.shutdownNow()
+            canvas.show(null); grid.adapter = null; cache.evictAll()
+        }
+        super.dismiss()
+    }
+
+    private inner class Tile : LinearLayout(activity) {
+        val picture = ImageView(activity).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val time: TextView
+        val app: TextView
+        var job: Future<*>? = null
+        var key = ""
+        init {
+            orientation = VERTICAL
+            background = ui.shape(Palette.CANVAS, 10f); clipToOutline = true
+            addView(picture, ui.lp(height = ui.dp(142)))
+            time = ui.text(this, "", 13f, Palette.INK, bold = true).apply { gravity = Gravity.CENTER; minHeight = ui.dp(22) }
+            app = ui.meta(this, "", bottom = 4).apply { gravity = Gravity.CENTER; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        }
+    }
+
+    private inner class Tiles : BaseAdapter() {
+        override fun getCount() = items.size
+        override fun getItem(position: Int) = items[position]
+        override fun getItemId(position: Int) = position.toLong()
+        override fun getView(position: Int, reused: View?, parent: ViewGroup): View {
+            val tile = reused as? Tile ?: Tile()
+            val item = items[position]
+            if (tile.key == item.key) return tile
+            tile.job?.cancel(true)
+            thumbs.purge()
+            tile.key = item.key; tile.time.text = item.time; tile.app.text = item.app
+            tile.contentDescription = "${item.time}，${item.app}，開啟截圖"
+            val cached = cache.get(item.key)
+            tile.picture.setImageBitmap(cached)
+            if (cached == null && !closed) tile.job = thumbs.submit {
+                val pixels = runCatching { item.read(240) }.getOrNull()
+                main.post {
+                    if (!usable()) { pixels?.recycle(); return@post }
+                    if (pixels != null) cache.put(item.key, pixels)
+                    if (tile.key == item.key) tile.picture.setImageBitmap(pixels)
+                }
+            }
+            return tile
+        }
+    }
+}

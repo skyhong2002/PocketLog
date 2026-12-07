@@ -77,24 +77,42 @@ object TimelineMath {
         (if (ms < 60_000 || startClock == endClock) startClock else "$startClock–$endClock") + " · " + duration(ms)
     data class TimelineEntry(val interval: Interval, val canGroup: Boolean)
 
-    /** Bound short App-only groups to ten minutes. A gap or a summarized activity closes a group. */
-    fun displayGroups(entries: List<TimelineEntry>, from: Long): List<List<Int>> {
-        val groups = mutableListOf<MutableList<Int>>()
-        val window = 10 * 60_000L
-        var groupEnd = Long.MIN_VALUE
-        entries.forEachIndexed { index, entry ->
-            val start = entry.interval.start
-            val first = groups.lastOrNull()?.firstOrNull()?.let(entries::get)
-            if (entry.canGroup && first?.canGroup == true &&
-                (start - from) / window == (first.interval.start - from) / window &&
-                start - groupEnd <= 90_000
-            ) {
-                groups.last().add(index)
-                groupEnd = maxOf(groupEnd, entry.interval.end)
-            } else {
-                groups.add(mutableListOf(index))
-                groupEnd = entry.interval.end
+    /** Split each run into balanced reading periods, keeping whole original records and real gaps. */
+    fun displayGroups(entries: List<TimelineEntry>): List<List<Int>> {
+        val minute = 60_000L
+        val minimum = 15 * minute
+        val maximum = 30 * minute
+        val groups = mutableListOf<List<Int>>()
+        var start = 0
+        while (start < entries.size) {
+            var stop = start + 1
+            var runEnd = entries[start].interval.end
+            while (entries[start].canGroup && stop < entries.size && entries[stop].canGroup &&
+                entries[stop].interval.start - runEnd < minimum) {
+                runEnd = maxOf(runEnd, entries[stop].interval.end)
+                stop++
             }
+            var head = start
+            while (head < stop) {
+                val first = entries[head].interval
+                val span = runEnd - first.start
+                val parts = ((span + maximum - 1) / maximum).coerceAtLeast(1)
+                val target = span / parts
+                var end = first.end
+                var tail = head + 1
+                while (tail < stop) {
+                    val next = entries[tail].interval
+                    val combined = maxOf(end, next.end) - first.start
+                    if (combined > maximum) break
+                    if (parts > 1 && end - first.start >= minimum && runEnd - next.start >= minimum &&
+                        kotlin.math.abs(end - first.start - target) <= kotlin.math.abs(combined - target)) break
+                    end = maxOf(end, next.end)
+                    tail++
+                }
+                groups += (head until tail).toList()
+                head = tail
+            }
+            start = stop
         }
         return groups
     }

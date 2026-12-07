@@ -1,7 +1,7 @@
 package tw.skyhong.pocketlog;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.app.Instrumentation;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -18,7 +18,9 @@ import java.lang.reflect.Method;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import org.json.JSONObject;
+import android.view.ViewGroup;
+import android.widget.Button;
+import java.util.List;
 import kotlin.Unit;
 import kotlin.jvm.functions.Function0;
 import kotlin.jvm.functions.Function1;
@@ -32,18 +34,22 @@ final class ReplayOwnershipChecks {
     void run() throws Exception {
         if (!java.util.Set.of("ranchu","goldfish").contains(android.os.Build.HARDWARE)) throw new IllegalStateException("Disposable emulator required");
         if (new CredentialStore(test.getTargetContext()).load()!=null) throw new IllegalStateException("Refusing a connected installation");
+        RecordingSettings settings = new RecordingSettings(test.getTargetContext());
+        boolean protection = settings.getProtectAppScreen();
+        settings.setProtectAppScreen(true);
         try {
             activity=test.startActivitySync(new Intent(test.getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             settle();
             Bitmap first=syntheticBitmap();
             show(first); settle();
-            AlertDialog preview=preview();
+            ScreenshotBrowser preview=preview();
+            if(!imageAttached(preview)) throw new IllegalStateException("Reader did not load fixture");
             capture(preview,"viewer");
             test.runOnMainSync(preview::dismiss); test.waitForIdleSync();
-            if(!first.isRecycled() || preview()!=null) throw new IllegalStateException("Dismiss did not release bitmap/dialog");
+            if(imageAttached(preview) || preview()!=null) throw new IllegalStateException("Dismiss did not release bitmap/dialog");
             Bitmap second=syntheticBitmap(); show(second); settle();
-            AlertDialog oldDialog=preview();
-            test.runOnMainSync(()->oldDialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick());settle();
+            ScreenshotBrowser oldDialog=preview();
+            test.runOnMainSync(()->find(oldDialog.getWindow().getDecorView(), Button.class, "刪除這張截圖").performClick());settle();
             final View[] confirm={null};test.runOnMainSync(()->{
                 for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews())if(root!=activity.getWindow().getDecorView()&&root!=oldDialog.getWindow().getDecorView()&&root.isShown())confirm[0]=root;
                 if(confirm[0]==null||!(confirm[0].getLayoutParams() instanceof WindowManager.LayoutParams p)||(p.flags&WindowManager.LayoutParams.FLAG_SECURE)==0)throw new IllegalStateException("Secure confirmation absent");
@@ -53,7 +59,7 @@ final class ReplayOwnershipChecks {
             Activity next=test.waitForMonitorWithTimeout(monitor,10000);test.removeMonitor(monitor);
             if(next==null) throw new IllegalStateException("Activity not recreated");
             activity=next;settle();
-            if(oldDialog.isShowing() || !second.isRecycled() || preview()!=null) throw new IllegalStateException("Recreation leaked owned replay media");
+            if(oldDialog.isShowing() || imageAttached(oldDialog) || preview()!=null) throw new IllegalStateException("Recreation leaked owned replay media");
             if(confirm[0].isAttachedToWindow())throw new IllegalStateException("Recreation leaked confirmation window");
 
             CountDownLatch started=new CountDownLatch(1), release=new CountDownLatch(1), disposed=new CountDownLatch(1);
@@ -68,20 +74,41 @@ final class ReplayOwnershipChecks {
             test.runOnMainSync(finishing::finish);test.waitForIdleSync();
             release.countDown();
             if(!disposed.await(5,TimeUnit.SECONDS) || delivered.get()) throw new IllegalStateException("Undelivered result was not discarded");
-        } finally { if(activity!=null) test.runOnMainSync(activity::finish); }
+        } finally { if(activity!=null) test.runOnMainSync(activity::finish); settings.setProtectAppScreen(protection); }
     }
     private Bitmap syntheticBitmap() {
         Bitmap b=Bitmap.createBitmap(320,480,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);c.drawColor(Color.rgb(238,243,233));
         Paint p=new Paint();p.setColor(Color.rgb(52,91,67));p.setTextSize(18);c.drawText("Synthetic replay fixture",20,60,p);c.drawText("No personal data",20,100,p);return b;
     }
     private void show(Bitmap bitmap) throws Exception {
-        JSONObject item=new JSONObject().put("id","synthetic-owned-media").put("app","org.example.synthetic").put("at_ms",System.currentTimeMillis());
-        Method method=MainActivity.class.getDeclaredMethod("showReplayBitmap",Bitmap.class,JSONObject.class,Function0.class);method.setAccessible(true);
-        test.runOnMainSync(()->{try {method.invoke(activity,bitmap,item,(Function0<Unit>) () -> Unit.INSTANCE);}catch(Exception e){throw new RuntimeException(e);}});
+        Method method = MainActivity.class.getDeclaredMethod("openScreenshotBrowser", ScreenshotBrowser.class);
+        method.setAccessible(true);
+        test.runOnMainSync(() -> {
+            ScreenshotFrame frame = new ScreenshotFrame("fixture", "09:45", "Synthetic notes",
+                    edge -> edge == 240 ? syntheticBitmap() : bitmap);
+            ScreenshotBrowser browser = new ScreenshotBrowser(activity, "合成資料", () -> true,
+                    () -> List.of(frame).iterator(), "fixture", "無截圖", 24, ignored -> Unit.INSTANCE, () -> Unit.INSTANCE);
+            try { method.invoke(activity, browser); } catch (Exception e) { throw new RuntimeException(e); }
+        });
     }
-    private AlertDialog preview() throws Exception { Field f=MainActivity.class.getDeclaredField("replayDialog");f.setAccessible(true);return (AlertDialog)f.get(activity); }
+    private static <T extends View> T find(View root, Class<T> type, String label) {
+        if (type.isInstance(root) && (label == null || (root instanceof Button b && label.contentEquals(b.getText())))) return type.cast(root);
+        if (root instanceof ViewGroup group) for (int i = 0; i < group.getChildCount(); i++) {
+            T match = find(group.getChildAt(i), type, label);
+            if (match != null) return match;
+        }
+        return null;
+    }
+    private boolean imageAttached(Dialog dialog) {
+        return find(dialog.getWindow().getDecorView(), ScreenshotCanvas.class, null).getDrawable() != null;
+    }
+    private ScreenshotBrowser preview() throws Exception {
+        Field f = MainActivity.class.getDeclaredField("replayDialog");
+        f.setAccessible(true);
+        return (ScreenshotBrowser) f.get(activity);
+    }
     private void settle() throws Exception { test.waitForIdleSync();Thread.sleep(300);test.waitForIdleSync(); }
-    private void capture(AlertDialog preview,String name) throws Exception {
+    private void capture(Dialog preview,String name) throws Exception {
         String variant=args.getString("variant","phone");if(!variant.matches("[a-z0-9-]{1,40}"))throw new IllegalArgumentException("Bad variant");
         File folder=new File(test.getTargetContext().getExternalFilesDir(null),"ux-replay");if(!folder.isDirectory()&&!folder.mkdirs())throw new IllegalStateException("No snapshot directory");
         test.runOnMainSync(()-> {

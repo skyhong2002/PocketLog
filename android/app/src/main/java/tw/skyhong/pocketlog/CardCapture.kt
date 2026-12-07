@@ -5,8 +5,8 @@ import org.json.JSONObject
 internal object CardCapture {
     fun timelineEntry(card: JSONObject): TimelineMath.TimelineEntry {
         val span = TimelineMath.Interval(card.getLong("start_ms"), card.getLong("end_ms"))
-        val canGroup = card.optString("source") == "app_only" &&
-            !card.optBoolean("pending_edit") && span.end - span.start <= 120_000
+        val canGroup = card.optString("source") != "user" && !card.optBoolean("pending_edit") &&
+            gaps(card).none { it.end - it.start >= 15 * 60_000 } && span.end - span.start <= 30 * 60_000
         return TimelineMath.TimelineEntry(span, canGroup)
     }
 
@@ -30,6 +30,20 @@ internal object CardCapture {
         }
         val end = card.getLong("end_ms")
         if (start < end) add(TimelineMath.Interval(start, end))
+    }
+
+    /** A period gallery covers recorded instants only. Activity-specific source links stay on each record. */
+    fun periodScope(cards: List<JSONObject>, title: String): JSONObject? {
+        val ranges = cards.flatMap(::intervals).sortedBy { it.start }
+        val first = ranges.firstOrNull() ?: return null
+        var end = first.end
+        val gaps = org.json.JSONArray()
+        for (range in ranges.drop(1)) {
+            if (end < range.start) gaps.put(JSONObject().put("start_ms", end).put("end_ms", range.start))
+            end = maxOf(end, range.end)
+        }
+        return JSONObject().put("start_ms", first.start).put("end_ms", end).put("capture_gaps", gaps)
+            .put("screen_derived", true).put("title", title)
     }
 
     fun duration(ms: Long): String {
