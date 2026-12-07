@@ -9,6 +9,8 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import java.io.File;
@@ -20,6 +22,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.SeekBar;
 import java.util.List;
 import kotlin.Unit;
 import kotlin.jvm.functions.Function0;
@@ -44,6 +47,7 @@ final class ReplayOwnershipChecks {
             show(first); settle();
             ScreenshotBrowser preview=preview();
             if(!imageAttached(preview)) throw new IllegalStateException("Reader did not load fixture");
+            checkScrubbing(preview);
             capture(preview,"viewer");
             test.runOnMainSync(preview::dismiss); test.waitForIdleSync();
             if(imageAttached(preview) || preview()!=null) throw new IllegalStateException("Dismiss did not release bitmap/dialog");
@@ -86,10 +90,53 @@ final class ReplayOwnershipChecks {
         test.runOnMainSync(() -> {
             ScreenshotFrame frame = new ScreenshotFrame("fixture", "09:45", "Synthetic notes",
                     edge -> edge == 240 ? syntheticBitmap() : bitmap);
+            ScreenshotFrame missing = new ScreenshotFrame("missing", "09:44", "Synthetic notes", edge -> null);
+            ScreenshotFrame oldest = new ScreenshotFrame("oldest", "09:41", "Synthetic notes", edge -> syntheticBitmap());
             ScreenshotBrowser browser = new ScreenshotBrowser(activity, "合成資料", () -> true,
-                    () -> List.of(frame).iterator(), "fixture", "無截圖", 24, ignored -> Unit.INSTANCE, () -> Unit.INSTANCE);
+                    () -> List.of(frame, missing, oldest).iterator(), null, "無截圖", 1, ignored -> Unit.INSTANCE, () -> Unit.INSTANCE);
             try { method.invoke(activity, browser); } catch (Exception e) { throw new RuntimeException(e); }
         });
+    }
+    private void checkScrubbing(ScreenshotBrowser dialog) throws Exception {
+        View root = dialog.getWindow().getDecorView();
+        SeekBar bar = find(root, SeekBar.class, null);
+        ScreenshotCanvas canvas = find(root, ScreenshotCanvas.class, null);
+        int[] track = new int[3];
+        test.runOnMainSync(() -> {
+            if (!bar.isEnabled() || bar.getMax() != 2 || bar.getProgress() != 2)
+                throw new IllegalStateException("Player did not open at the latest frame with the full range");
+            int[] pos = new int[2];
+            bar.getLocationOnScreen(pos);
+            track[0] = pos[0] + bar.getPaddingLeft();
+            track[1] = pos[0] + bar.getWidth() - bar.getPaddingRight();
+            track[2] = pos[1] + bar.getHeight() / 2;
+        });
+        long start = SystemClock.uptimeMillis();
+        touch(start, MotionEvent.ACTION_DOWN, track[1], track[2]);
+        touch(start, MotionEvent.ACTION_MOVE, (track[0] + track[1]) / 2, track[2]);
+        settle();
+        test.runOnMainSync(() -> {
+            if (bar.getProgress() != 1 || canvas.getVisibility() != View.GONE || canvas.getDrawable() != null)
+                throw new IllegalStateException("Missing frame kept an empty image area or stale pixels");
+        });
+        touch(start, MotionEvent.ACTION_MOVE, track[0], track[2]);
+        settle();
+        test.runOnMainSync(() -> {
+            if (bar.getProgress() != 0 || !imageAttached(dialog))
+                throw new IllegalStateException("Dragging did not preview the oldest image before release");
+        });
+        touch(start, MotionEvent.ACTION_UP, track[0], track[2]);
+        touch(start = SystemClock.uptimeMillis(), MotionEvent.ACTION_DOWN, track[1], track[2]);
+        touch(start, MotionEvent.ACTION_UP, track[1], track[2]);
+        settle();
+        test.runOnMainSync(() -> {
+            if (bar.getProgress() != 2 || !imageAttached(dialog))
+                throw new IllegalStateException("Tap to seek did not restore the newest image");
+        });
+    }
+    private void touch(long down, int action, float x, float y) {
+        MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0);
+        try { test.sendPointerSync(event); } finally { event.recycle(); }
     }
     private static <T extends View> T find(View root, Class<T> type, String label) {
         if (type.isInstance(root) && (label == null || (root instanceof Button b && label.contentEquals(b.getText())))) return type.cast(root);

@@ -57,6 +57,8 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         var activity: Activity? = null
         try {
             activity = test.startActivitySync(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            val dayReplay = waitFor { views().filterIsInstance<Button>().firstOrNull { it.text == "全天回放" } }
+            onMain { dayReplay.performClick() }
             val entry = waitFor {
                 views().firstOrNull {
                     if (phone) it.contentDescription?.startsWith("瀏覽手機截圖，") == true
@@ -64,6 +66,8 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
                 }
             }
             onMain { entry.performClick() }
+            val overview = waitFor { views().filterIsInstance<Button>().firstOrNull { it.text == "總覽" } }
+            onMain { overview.performClick() }
             val grid = waitFor { views().filterIsInstance<GridView>().firstOrNull { it.childCount >= 3 } }
             if (talkBack) return verifyTalkBack(grid)
             onMain { grid.performItemClick(grid.getChildAt(1), 1, grid.adapter.getItemId(1)) }

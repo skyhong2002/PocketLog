@@ -219,7 +219,10 @@ class MainActivity : Activity() {
             setPadding(ui.dp(8), ui.dp(6), ui.dp(12), ui.dp(6))
         }
         shell.addView(header, ui.lp())
-        timelineDateBar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        timelineDateBar = ui.column().apply {
+            setPadding(ui.dp(16), 0, ui.dp(16), 0)
+            visibility = View.GONE
+        }
         shell.addView(timelineDateBar, ui.lp())
         // A divider appears once content scrolls under the header, so text is never visually cut.
         headerDivider = View(this@MainActivity).apply { setBackgroundColor(Palette.BORDER); visibility = View.INVISIBLE }
@@ -863,23 +866,25 @@ class MainActivity : Activity() {
         dateNav(timelineDateBar) { day = it; home() }
         val mediaFrom = TimelineMath.dayStart(selected, zone)
         val mediaTo = TimelineMath.dayStart(selected.plusDays(1), zone)
-        val media = ui.horizontal(timelineDateBar, 8).apply { gravity = Gravity.CENTER_VERTICAL }
-        val local = ui.column(media).apply { layoutParams = ui.lp(0, weight = 1f) }
-        localPreview(local, mediaFrom, mediaTo)
-        if (credentials != null) {
-            ui.button(media, "伺服器截圖", Tone.TONAL) {
+        val tools = ui.flow(body, 4)
+        ui.button(tools, "全天回放", Tone.TEXT) {
+            val sources = ui.column().apply { setPadding(ui.dp(20), 0, ui.dp(20), ui.dp(8)) }
+            localPreview(sources, mediaFrom, mediaTo)
+            if (credentials != null) ui.button(sources, "伺服器截圖", Tone.TEXT) {
                 val now = System.currentTimeMillis()
-                val scope = JSONObject().put("start_ms", maxOf(mediaFrom, now - RecordingRules.RAW_TTL)).put("end_ms", minOf(mediaTo, now))
+                val scope = JSONObject().put("start_ms", maxOf(mediaFrom, now - RecordingRules.RAW_TTL))
+                    .put("end_ms", minOf(mediaTo, now))
                 serverBrowser(scope)
             }.layoutParams = wrap()
-        }
-        ui.button(body, "手機相簿", Tone.TEXT) {
+            sheet(sources)
+        }.layoutParams = wrap()
+        ui.button(tools, "手機相簿", Tone.TEXT) {
             val picker = Intent(android.provider.MediaStore.ACTION_PICK_IMAGES)
                 .putExtra(Intent.EXTRA_LOCAL_ONLY, true)
             @Suppress("DEPRECATION")
             runCatching { startActivityForResult(picker, 21) }.onFailure { notice("無法開啟系統相簿。", Kind.WARN) }
         }.layoutParams = wrap()
-        if (credentials != null) ui.button(body, "搜尋活動", Tone.OUTLINE) { openSearchDialog() }.apply {
+        if (credentials != null) ui.button(tools, "搜尋活動", Tone.OUTLINE) { openSearchDialog() }.apply {
             layoutParams = wrap(); setPadding(ui.dp(16), 0, ui.dp(16), 0)
         }
         val status = ui.column(body)
@@ -888,8 +893,6 @@ class MainActivity : Activity() {
         val token = generation
         val connection = credentials
         refreshOnResume = {
-            local.removeAllViews()
-            localPreview(local, mediaFrom, mediaTo)
             statusLine(status)
             val previous = loaded
             if (previous != null && selected == journalDay()) {
@@ -1438,17 +1441,67 @@ class MainActivity : Activity() {
                 ellipsize = TextUtils.TruncateAt.END
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
+            val scope = if (single) first else CardCapture.periodScope(cards, "時段 ${clock(start)}–${clock(end)}")
             ui.text(this, meta, 12f, Palette.MUTED).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             if (summary.isNotBlank()) ui.text(this, summary, 13f, Palette.MUTED, top = 2).apply {
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
+            if (scope != null && ReplayFrames.window(scope, System.currentTimeMillis()) != null) {
+                bindPeriodReplay(this, row, scope)
+            }
             setOnClickListener {
                 if (!busy) {
                     if (single) cardDetail(first) else hourDetails("${clock(start)}–${clock(end)}", cards)
                 }
             }
+        }
+    }
+
+    private fun bindPeriodReplay(card: LinearLayout, row: LinearLayout, scope: JSONObject) {
+        val settings = RecordingSettings(this)
+        val start = scope.getLong("start_ms")
+        val end = scope.getLong("end_ms")
+        val host = ui.column(card)
+        val actionLabel = "回放 ${clock(start)} 至 ${clock(end)} 的截圖"
+        var active: ScreenshotBrowser? = null
+        lateinit var button: Button
+        fun open(phone: Boolean) {
+            if (!host.isAttachedToWindow) return
+            val connection = credentials
+            val browser = if (phone) phoneBrowser(start, end, scope)
+                else serverPlayer(connection ?: return, scope)
+            replayDialog?.dismiss()
+            active = browser
+            replayDialog = browser
+            button.text = "收合"
+            button.contentDescription = "收合時段回放"
+            browser.showIn(host) {
+                if (replayDialog === browser) replayDialog = null
+                active = null
+                host.removeAllViews()
+                button.text = "回放"
+                button.contentDescription = actionLabel
+            }
+            if (connection != null) ui.button(host, if (phone) "改看伺服器截圖" else "改看手機截圖", Tone.TEXT) {
+                if (!phone && !settings.localReplay) toggleLocalReplay(settings, cancel = {}) { open(true) }
+                else open(!phone)
+            }.layoutParams = wrap()
+        }
+        button = ui.button(row, "回放", Tone.TEXT) {
+            val current = active
+            when {
+                current != null -> current.dismiss()
+                credentials != null && (!settings.localReplay ||
+                    (loaded?.optBoolean("offline") != true && loaded?.optBoolean("local_preview") != true)) -> open(false)
+                settings.localReplay -> open(true)
+                else -> toggleLocalReplay(settings, cancel = {}) { open(true) }
+            }
+        }.apply {
+            layoutParams = wrap()
+            setPadding(ui.dp(8), 0, ui.dp(8), 0)
+            contentDescription = actionLabel
         }
     }
 
@@ -1671,23 +1724,29 @@ class MainActivity : Activity() {
             return
         }
         val target = credentials?.let(JournalQueue::destination)
-        val store = LocalReplay(PrivateFiles(this))
         parent.addView(LocalReplayView(this, ui, localMediaExecutor, from, to, card, target,
             { app, time -> "${sourceClock(time)} · ${appNames.name(app)}" }) {
-            val browser = ScreenshotBrowser(this, if (card == null) "手機 · ${dateTitle(day)}" else "手機 · ${cardTitle(card)}",
-                allowed = { !isFinishing && settings.localReplay }, load = {
-                    store.candidates(from, to, System.currentTimeMillis()).asReversed().asSequence().mapNotNull { ref ->
-                        if (Thread.currentThread().isInterrupted) throw InterruptedException()
-                        fun read() = if (settings.localReplay)
-                            store.read(ref, target, from, to, card, System.currentTimeMillis()) else null
-                        val frame = runCatching { read() }.getOrNull() ?: return@mapNotNull null
-                        ScreenshotFrame(ref.name, sourceClock(frame.at), appNames.name(frame.app)) { edge ->
-                            read()?.let { ContextImage.decodeReplay(it.body, edge) }
-                        }
-                    }.iterator()
-                }, emptyHint = "這段時間沒有手機截圖。手機回看會保留最近 24 小時內最多 256 張。")
-            openScreenshotBrowser(browser)
+            openScreenshotBrowser(phoneBrowser(from, to, card))
         }, ui.lp(bottom = 4))
+    }
+
+    private fun phoneBrowser(from: Long, to: Long, card: JSONObject?): ScreenshotBrowser {
+        val settings = RecordingSettings(this)
+        val connection = credentials
+        val target = connection?.let(JournalQueue::destination)
+        val store = LocalReplay(PrivateFiles(this))
+        return ScreenshotBrowser(this, "手機 · ${card?.let(::cardTitle) ?: dateTitle(day)}",
+            allowed = { !isFinishing && settings.localReplay && credentials == connection }, load = {
+                store.candidates(from, to, System.currentTimeMillis()).asReversed().asSequence().mapNotNull { ref ->
+                    if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                    fun read() = if (settings.localReplay)
+                        store.read(ref, target, from, to, card, System.currentTimeMillis()) else null
+                    val frame = runCatching { read() }.getOrNull() ?: return@mapNotNull null
+                    ScreenshotFrame(ref.name, sourceClock(frame.at), appNames.name(frame.app)) { edge ->
+                        read()?.let { ContextImage.decodeReplay(it.body, edge) }
+                    }
+                }.iterator()
+            }, emptyHint = "這段時間沒有手機截圖。")
     }
 
     private fun openScreenshotBrowser(browser: ScreenshotBrowser) {
@@ -1699,8 +1758,13 @@ class MainActivity : Activity() {
 
     private fun serverBrowser(card: JSONObject, selected: String? = null, onRemoved: () -> Unit = {}) {
         val connection = credentials ?: return
+        openScreenshotBrowser(serverPlayer(connection, card, selected, onRemoved))
+    }
+
+    private fun serverPlayer(connection: Credentials, card: JSONObject, selected: String? = null,
+                             onRemoved: () -> Unit = {}): ScreenshotBrowser {
         val replay = PocketLogApi(connection)
-        openScreenshotBrowser(ScreenshotBrowser(this, "伺服器 · ${card.optString("title").ifBlank { dateTitle(day) }}", allowed = { credentials == connection && !isFinishing },
+        return ScreenshotBrowser(this, "伺服器 · ${card.optString("title").ifBlank { dateTitle(day) }}", allowed = { credentials == connection && !isFinishing },
             load = {
                 val window = ReplayFrames.window(card, System.currentTimeMillis())
                 val items = if (window == null) emptyList() else ReplayFrames.matching(replay.request(window), card)
@@ -1711,7 +1775,7 @@ class MainActivity : Activity() {
                     }
                 }.iterator()
             }, initial = selected, emptyHint = "伺服器沒有保存這段時間的截圖。可回到時間軸查看手機截圖。", pageSize = 257, remove = { frame -> replay.request("/v1/replay/${frame.key}", method = "DELETE") },
-            onRemoved = onRemoved))
+            onRemoved = onRemoved)
     }
 
     private fun toggleLocalReplay(settings: RecordingSettings, cancel: (() -> Unit)? = null, after: () -> Unit) {
@@ -1778,15 +1842,18 @@ class MainActivity : Activity() {
             val at = sourceClock(item.getLong("at_ms"))
             val app = appNames.name(item.getString("app"))
             val row = ui.horizontal(slot, 8).apply {
+                minimumHeight = ui.dp(48)
+                setPadding(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(4))
                 background = ui.ripple(ui.shape(Palette.PAPER, 12f, Palette.BORDER))
                 clipToOutline = true; isFocusable = true
                 contentDescription = "瀏覽伺服器截圖，共 ${items.size} 張，最近一張 $at"
                 setOnClickListener { serverBrowser(card, item.getString("id")) { refresh(null) } }
             }
             val image = ImageView(this).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
+                visibility = View.GONE
+                scaleType = ImageView.ScaleType.FIT_CENTER
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                row.addView(this, ui.lp(ui.dp(64), ui.dp(64)))
+                row.addView(this, ui.lp(ui.dp(40), ui.dp(40)))
             }
             cover = image
             val info = ui.column(row).apply { layoutParams = ui.lp(0, weight = 1f) }
@@ -1794,7 +1861,7 @@ class MainActivity : Activity() {
             ui.meta(info, "$app · $at")
             row.addView(ui.icon(R.drawable.ic_chevron, Palette.MUTED, 18))
             read({ ContextImage.decodeReplay(replay.request("/v1/replay/${item.getString("id")}"), 160) }, Bitmap::recycle) { result ->
-                result.onSuccess { image.setImageBitmap(it) }.onFailure { image.visibility = View.GONE }
+                result.onSuccess { image.setImageBitmap(it); image.visibility = View.VISIBLE }
             }
         }
 

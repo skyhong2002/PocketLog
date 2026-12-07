@@ -2350,3 +2350,28 @@ server. Add `-e gallerySource phone` to exercise a populated phone gallery.
 Release the device driver's own snapshot helper before running TalkBack
 instrumentation so Android can keep the screen reader bound. The test routes
 swipes and double taps through Android's accessibility input filter.
+
+## Android 0.4.49 period replay
+
+A collapsed timeline period has a replay action beside its title. Opening it
+loads that period's captures in the card. Drag the progress bar left for older
+captures or right for newer ones. The labels show capture times. The playback
+sequence skips unrecorded intervals. Only one period loads media at a time.
+Day-wide replay remains available from the timeline toolbar.
+
+On an Android 16 emulator, 0.4.48 and 0.4.49 read the same isolated copy of
+12 production activities and 31 replay images spanning 24.5 minutes.
+The copy retained the original times and app associations and used a separate
+development credential. The 0.4.48 day grid opened an image but had no scrubber.
+In 0.4.49 the timeline rendered two replayable periods. The test opened both
+from their own cards, selected and decoded every one of the 31 positions,
+played the sequence, and collapsed each card. The private test window used
+Android screen protection. No production images or activity labels are published.
+
+A separate unpaired installation opened three local captures through the normal
+timeline consent flow. A synthetic missing middle frame exercised touch-down,
+drag through the missing frame, drag to the oldest frame before lifting, and tap
+to return to the newest frame. Missing pixels collapsed the image area and the
+next valid position displayed its image.
+
+![A timeline period with the scrubber on the middle of three synthetic captures](screenshots/android-period-replay.png)
