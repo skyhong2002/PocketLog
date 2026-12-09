@@ -79,8 +79,10 @@ internal class ScreenshotBrowser(
         horizontalSpacing = ui.dp(6); verticalSpacing = ui.dp(8)
     }
     private val reader = ui.column(null)
+    private var inlineZoom: android.widget.Button? = null
     private val canvas: ScreenshotCanvas = ScreenshotCanvas(activity, { delta -> move(delta) }, { enlarged ->
         zoom.text = if (enlarged) "縮回" else "放大"
+        inlineZoom?.text = if (enlarged) "顯示全圖" else "放大預覽"
         if (enlarged) stop()
     }).apply {
         setBackgroundColor(Palette.CANVAS)
@@ -166,23 +168,16 @@ internal class ScreenshotBrowser(
         inlineClosed = onClose
         bar.visibility = View.GONE
         sourceLabel.visibility = View.GONE
-        prev.visibility = View.GONE
-        next.visibility = View.GONE
         val inset = ui.dp(8)
         root.setPadding(inset, inset, inset, inset)
         root.background = ui.shape(Palette.PAPER, 10f)
         reader.removeView(controls)
         reader.addView(controls, reader.indexOfChild(range))
-        play.layoutParams = ui.lp(-2)
         reader.layoutParams = ui.lp()
         val compactHeight = ui.dp(minOf(280, activity.resources.configuration.screenHeightDp / 3))
         canvas.layoutParams = ui.lp(height = compactHeight)
-        var enlarged = false
-        ui.button(reader, "放大預覽", Ui.Tone.TEXT) {
-            enlarged = !enlarged
-            canvas.layoutParams = ui.lp(height = if (enlarged) ui.dp(activity.resources.configuration.screenHeightDp * 2 / 3) else compactHeight)
-            (reader.getChildAt(reader.childCount - 1) as? android.widget.Button)?.text = if (enlarged) "縮小預覽" else "放大預覽"
-        }.apply { layoutParams = ui.lp(-2) }
+        inlineZoom = ui.button(reader, "放大預覽", Ui.Tone.TEXT) { stop(); canvas.toggleZoom() }.apply { layoutParams = ui.lp(-2) }
+        ui.meta(reader, "放大後可拖移畫面；進度與上一張／下一張仍可使用。")
         root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {}
             override fun onViewDetachedFromWindow(v: View) {

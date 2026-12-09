@@ -42,8 +42,10 @@
     await click('search-submit');
     await until(() => document.querySelector('.search-results'));
     assert(document.querySelector('.search-results')?.innerText.includes('核對出貨'), 'Existing bounded activity search failed');
+    const found = document.querySelector('.search-results .activity-title')?.textContent;
     await click('search-toggle');
     assert(Math.abs(scrollY - originalY) < 2, 'Closing search lost timeline position');
+    evidence.search = { query: '核對出貨', found, before: originalY, after: scrollY, passed: Math.abs(scrollY - originalY) < 2 };
     evidence.checks.push('日期往返與搜尋返回維持原閱讀位置');
     await click('nav-review'); await click('review-mode-week');
     const daily = document.querySelector('.week-day-list'); assert(daily, 'Week date list missing');

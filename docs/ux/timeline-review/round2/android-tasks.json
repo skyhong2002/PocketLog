@@ -1,0 +1,78 @@
+{
+  "date-task": {
+    "task": "Android 日期往返",
+    "anchor": "核對出貨清單與下週排程卡片上緣，螢幕px",
+    "before": 1474,
+    "after": 1474,
+    "passed": true
+  },
+  "search-task": {
+    "task": "Android 搜尋往返",
+    "query": "核對出貨",
+    "found": "核對出貨清單與下週排程",
+    "anchor": "目標活動卡片上緣，螢幕px",
+    "before": 1474,
+    "after": 1474,
+    "passed": true
+  },
+  "replay-task": {
+    "task": "Android 第7張→放大內容→顯示全圖→收合",
+    "anchor": "目標活動卡片上緣，螢幕px",
+    "before": 1474,
+    "after": 1474,
+    "passed": true
+  },
+  "week-task": {
+    "task": "Android 週→日時間軸→週",
+    "anchor": "部分載入日期列上緣，螢幕px",
+    "before": 1617,
+    "after": 1617,
+    "passed": true
+  },
+  "image-recovery": {
+    "task": "Android 截圖503→重試→成功影像",
+    "retry": "重試",
+    "image_visible": true,
+    "failure_message_removed": true,
+    "passed": true
+  },
+  "state-transitions": {
+    "passed": true,
+    "transitions": [
+      {
+        "task": "載入→有結果",
+        "pending_evidence": "loading-success-pending.json",
+        "loading_explicit": true,
+        "premature_empty": false,
+        "visible_result": "核對出貨清單與下週排程"
+      },
+      {
+        "task": "載入→空結果",
+        "premature_empty": false,
+        "result": "這天沒有記錄"
+      },
+      {
+        "task": "載入→503離線→重試成功",
+        "offline_explicit": true,
+        "retry_label": "重試連線",
+        "result": "這天沒有記錄"
+      }
+    ],
+    "test_note": "Initial wait for an offscreen summary timed out; verified visible target card instead. See operations.jsonl."
+  },
+  "large-text-task": {
+    "task": "Android accessibility-large：日期、搜尋及回放進度",
+    "date_before": 452,
+    "date_after": 452,
+    "search_found": "核對出貨清單與下週排程",
+    "search_return_y": 452,
+    "replay_position": "7 / 12",
+    "passed": true,
+    "test_note": "First search was on Dec7, which lacks the target; selected Dec9 and reran."
+  },
+  "limits": [
+    "Synthetic fixture and sandbox only; no production data or capture.",
+    "System accessibility-large on Android 16 emulator; no new physical TalkBack study.",
+    "No full-day battery or Doze claims."
+  ]
+}

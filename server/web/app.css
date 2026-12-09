@@ -3573,3 +3573,17 @@ button.week-chart-day:hover {
   .main-review .date-button { white-space: normal; overflow-wrap: anywhere; }
 }
 .week-chart-day > strong { white-space: nowrap; }
+
+/* Reading surfaces keep collection/setup controls secondary to the selected day. */
+.axis-gap > span { position: absolute; left: 64px; top: 0; color: var(--muted); font-size: 11px; background: var(--panel); padding: 0 6px; }
+.brief-card.brief-setup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 14px 18px; }
+.brief-setup h2, .brief-setup p, .brief-setup .row { margin: 0; }
+.brief-setup h2 { font-size: 16px; }
+.brief-setup .row { margin-left: auto; }
+.weekly-activity { order: 2; }
+.activity-summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; }
+@media (max-width: 600px) {
+  .week-day-link { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10em), 1fr)); padding: 12px 6px; }
+  .week-day-link > .badge { grid-column: auto; }
+}
+.axis-gap > span { display: inline-block; }

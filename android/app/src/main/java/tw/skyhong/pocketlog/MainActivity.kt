@@ -900,24 +900,26 @@ class MainActivity : Activity() {
         dateNav(timelineDateBar) { day = it; home() }
         val mediaFrom = TimelineMath.dayStart(selected, zone)
         val mediaTo = TimelineMath.dayStart(selected.plusDays(1), zone)
-        val tools = ui.flow(body, 4)
-        ui.button(tools, "全天回放", Tone.TEXT) {
-            val sources = ui.column().apply { setPadding(ui.dp(20), 0, ui.dp(20), ui.dp(8)) }
-            localPreview(sources, mediaFrom, mediaTo)
-            if (credentials != null) ui.button(sources, "伺服器截圖", Tone.TEXT) {
-                val now = System.currentTimeMillis()
-                val scope = JSONObject().put("start_ms", maxOf(mediaFrom, now - RecordingRules.RAW_TTL))
-                    .put("end_ms", minOf(mediaTo, now))
-                serverBrowser(scope)
-            }.layoutParams = wrap()
-            sheet(sources)
-        }.layoutParams = wrap()
-        ui.button(tools, "手機相簿", Tone.TEXT) {
-            val picker = Intent(android.provider.MediaStore.ACTION_PICK_IMAGES)
-                .putExtra(Intent.EXTRA_LOCAL_ONLY, true)
-            @Suppress("DEPRECATION")
-            runCatching { startActivityForResult(picker, 21) }.onFailure { notice("無法開啟系統相簿。", Kind.WARN) }
-        }.layoutParams = wrap()
+        header.addView(iconButton(R.drawable.ic_more, "截圖與媒體") {
+            dialog().setTitle("截圖與媒體").setItems(arrayOf("全天回放", "手機相簿")) { _, which ->
+                if (which == 0) {
+                    val sources = ui.column().apply { setPadding(ui.dp(20), 0, ui.dp(20), ui.dp(8)) }
+                    localPreview(sources, mediaFrom, mediaTo)
+                    if (credentials != null) ui.button(sources, "伺服器截圖", Tone.TEXT) {
+                        val now = System.currentTimeMillis()
+                        val scope = JSONObject().put("start_ms", maxOf(mediaFrom, now - RecordingRules.RAW_TTL))
+                            .put("end_ms", minOf(mediaTo, now))
+                        serverBrowser(scope)
+                    }.layoutParams = wrap()
+                    sheet(sources)
+                } else {
+                    val picker = Intent(android.provider.MediaStore.ACTION_PICK_IMAGES)
+                        .putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                    @Suppress("DEPRECATION")
+                    runCatching { startActivityForResult(picker, 21) }.onFailure { notice("無法開啟系統相簿。", Kind.WARN) }
+                }
+            }.setNegativeButton("取消", null).showSecure()
+        })
         val status = ui.column(body)
         uploadPanel(ui.column(body))
         val slot = ui.column(body)
@@ -1108,7 +1110,7 @@ class MainActivity : Activity() {
                 setOnClickListener { if (!busy) openStatus(state) }
             }
             row.addView(View(this).apply { background = ui.shape(if (warn) Palette.WARN_INK else Palette.ACCENT, 5f) }, LinearLayout.LayoutParams(ui.dp(10), ui.dp(10)).apply { marginEnd = ui.dp(10) })
-            val text = StatusLine.text(state, inputs)
+            val text = "目前：${StatusLine.text(state, inputs)}"
             ui.text(row, text, 14f, if (warn) Palette.WARN_INK else Palette.ACCENT_DARK).layoutParams = ui.lp(0, weight = 1f)
             row.addView(ui.icon(R.drawable.ic_chevron, Palette.MUTED, 20))
             row.contentDescription = text
@@ -1136,7 +1138,7 @@ class MainActivity : Activity() {
     }
 
     private fun uploadPanel(parent: LinearLayout) {
-        val card = ui.card(parent)
+        val card = ui.card(parent).apply { visibility = View.GONE }
         val message = ui.body(card, "")
         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             card.addView(this, ui.lp(height = ui.dp(8), top = 6, bottom = 6))
@@ -1182,6 +1184,8 @@ class MainActivity : Activity() {
                     val result = progress?.takeIf { !it.running && connection != null }?.let {
                         if (it.total > 0 && it.sent < it.total) "已送達 ${it.sent} / ${it.total} 筆 · ${it.message}" else it.message
                     }
+                    card.visibility = if (running || queued.isNotEmpty() || !result.isNullOrBlank()) View.VISIBLE else View.GONE
+                    action.visibility = if (queued.isEmpty() && !running) View.GONE else View.VISIBLE
                     message.text = if (running) uploading else listOfNotNull(result?.takeIf { it.isNotBlank() }, pending).joinToString("\n")
                     bar.visibility = if (running) View.VISIBLE else View.GONE
                     bar.isIndeterminate = progress?.total == 0
@@ -1322,12 +1326,20 @@ class MainActivity : Activity() {
 
     private fun renderTimeline(slot: LinearLayout, data: JSONObject, jumpToActivity: Boolean) {
         loaded = data
-        if (data.optBoolean("local_preview")) ui.banner(slot, "先顯示手機上的 App 使用紀錄", Kind.INFO).tag = "local-preview"
-        if (data.optBoolean("offline")) ui.banner(slot, "目前顯示手機上的時間軸。連線後會更新伺服器的活動與 AI 整理結果。", Kind.INFO)
+        val preview = data.optBoolean("local_preview")
+        val offline = data.optBoolean("offline") && !preview
+        if (preview) ui.banner(slot, "正在載入伺服器記錄 · 暫時顯示手機資料", Kind.INFO).apply {
+            tag = "local-preview"; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        if (offline) callout(slot, "目前離線：暫時無法連接伺服器，以下僅顯示手機上的記錄。", Kind.WARN, "重試連線") { home() }
         if (data.optBoolean("truncated")) ui.banner(slot, "這天的資料太多，只顯示一部分，統計可能不完整。", Kind.WARN)
         if (data.optBoolean("pending_card_edits")) ui.banner(slot, "你的修改已存在手機，正在等待上傳。", Kind.INFO)
         val list = cardsOf(data)
-        if (list.isEmpty()) emptyDay(slot, data.optBoolean("context_pending"))
+        if (list.isEmpty()) when {
+            preview -> ui.empty(slot, "正在確認這一天的記錄…", "伺服器仍在載入。完成後才會顯示活動或空白結果。")
+            offline -> ui.empty(slot, "手機上沒有這天的記錄", "伺服器尚未連線，無法確認當天的完整結果。可重試連線或切換日期。")
+            else -> emptyDay(slot, data.optBoolean("context_pending"))
+        }
 
         // Day summary: recorded time and one stacked category bar labelled by its top categories.
         if (list.isNotEmpty()) ui.card(slot).apply {
@@ -1482,7 +1494,7 @@ class MainActivity : Activity() {
         ).joinToString(" · ")
         val categoryColor = category?.let(::colorFor) ?: Palette.FALLBACK_CATEGORY
         val fill = Palette.tint(categoryColor, .20f)
-        val stripe = if (app.isNotBlank()) appColor(app, category ?: "unsorted") else categoryColor
+        val stripe = categoryColor
         val surface = LayerDrawable(arrayOf(ui.shape(stripe, 9f), InsetDrawable(ui.shape(fill, 7f), ui.dp(4), 0, 0, 0)))
         return ui.column(null).apply {
             background = ui.ripple(surface, 9f)
@@ -1608,7 +1620,7 @@ class MainActivity : Activity() {
             }
             if (day != journalDay()) {
                 ui.text(this, "這天沒有記錄", 17f, bold = true, bottom = 6).gravity = Gravity.CENTER
-                ui.meta(this, "空白的時間不會被補上虛構的活動。").gravity = Gravity.CENTER
+                ui.meta(this, "這天沒有收到記錄，不代表沒有活動。可切換日期，或使用上方搜尋找其他天。").gravity = Gravity.CENTER
                 return@apply
             }
             ui.text(this, promise, 17f, bold = true, bottom = 10).gravity = Gravity.CENTER
@@ -2020,12 +2032,11 @@ class MainActivity : Activity() {
         }.filter { it.second > 0 }
         // AI 回顧
         ui.card(slot).apply {
-            ui.heading(this, "AI 回顧")
+            if (aiOn || ai == null) ui.heading(this, "AI 回顧")
             when {
                 ai == null -> ui.text(this, "目前讀不到 AI 設定（可能離線）。", 14f, Palette.MUTED)
                 !aiOn -> {
-                    ui.body(this, "設定 AI 之後，可以一鍵整理這段時間。")
-                    ui.button(this, "先設定 AI", Tone.TONAL) { aiSettings { review() } }.layoutParams = wrap().apply { topMargin = ui.dp(8) }
+                    ui.row(this, "AI 回顧", "尚未設定 AI，點此設定", divider = false) { aiSettings { review() } }
                 }
                 else -> {
                     val kind = if (weekly) "weekly" else "daily"
@@ -2062,7 +2073,9 @@ class MainActivity : Activity() {
         }
 
         ui.card(slot).apply {
-            ui.heading(this, "時間分配")
+            ui.heading(this, "記錄的時間分配")
+            ui.meta(this, "僅計算收到的活動卡，未記錄時段不在比例中。", bottom = 8)
+            if (data.days.any { it.second?.optBoolean("truncated") == true }) ui.meta(this, "本週含部分載入日，比例可能改變。", bottom = 8)
             if (rows.isEmpty()) ui.body(this, "這段時間沒有收到活動記錄；不代表沒有活動。") else categoryDistribution(this, rows)
         }
         ui.card(slot).apply {
@@ -2220,8 +2233,9 @@ class MainActivity : Activity() {
     private fun weekBars(parent: LinearLayout, days: List<Pair<LocalDate, JSONObject?>>) {
         val today = journalDay()
         ui.meta(parent, "只比較收到的記錄，不代表全天活動。空白是未記錄，不等於零活動。點選日期開啟時間軸。", top = 4, bottom = 8)
-        val chartDays = days.map { (date, data) -> WeekDurationDay(date, data != null, intervals(cardsOf(data))) }
+        val chartDays = days.map { (date, data) -> WeekDurationDay(date, data != null, intervals(cardsOf(data)), data?.optBoolean("truncated") == true) }
         parent.addView(WeekDurationChart(this, chartDays, today, zone), ui.lp(top = 4))
+        if (chartDays.any { it.partial }) ui.meta(parent, "斜線：部分載入，只能確認至少記錄的時間。", top = 4, bottom = 4)
         val list = ui.column(parent)
         for (entry in chartDays) {
             val ms = TimelineMath.coveredInDay(entry.date, zone, entry.intervals)

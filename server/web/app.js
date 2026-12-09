@@ -1138,7 +1138,7 @@ function openStatusTarget(target) {
 }
 function statusLine(status) {
   const b = keyed(btn("", () => openStatusTarget(status.target), `status-line status-${status.kind}`), "status-line");
-  add(b, el("i", null, "dot"), el("span", status.text), el("span", "›", "status-go"));
+  add(b, el("i", null, "dot"), el("span", `目前：${status.text}`), el("span", "›", "status-go"));
   b.setAttribute("aria-label", `${status.text}。開啟${status.target === "start" ? "連接手機的步驟" : "設定"}`);
   return b;
 }
@@ -1501,7 +1501,7 @@ async function timelinePage(parent, seq) {
     filterSelect,
     add(
       el("div", null, "tool-buttons"),
-      segmented("呈現方式", [["grid", "時間表"], ["list", "清單"]], currentView(), async (id) => {
+      segmented("呈現方式", [["list", "清單"], ["grid", "時間表"]], currentView(), async (id) => {
         view = id;
         await shell();
       }, "view"),
@@ -1673,7 +1673,7 @@ function installTimelineInspector(aside, left, cards) {
     aside.classList.remove("inspecting");
     aside.replaceChildren(
       add(el("div", null, "inspector-hint"),
-        el("p", cards.length ? "點一張活動卡，在這裡查看摘要、改分類或修改文字。" : "活動卡出現後，點一下就能在這裡查看與修改。", "muted")),
+        el("p", cards.length ? "選擇活動卡，查看摘要與截圖。" : "有活動卡時，可在這裡查看與修改。", "muted")),
     );
     if (focus) restoreFocus(origin, true);
   };
@@ -1801,7 +1801,8 @@ function track(data) {
     const gap = el("div", null, "axis-gap");
     gap.style.setProperty("--y", `${seg.top}px`);
     gap.style.setProperty("--h", `${seg.height}px`);
-    gap.title = `${time(seg.from)}–${time(seg.to)} 沒有記錄`;
+    gap.title = `${time(seg.from)}–${time(seg.to)} 未記錄（此空白區段已縮短）`;
+    add(gap, el("span", `${time(seg.from)}–${time(seg.to)} 未記錄 · 已縮短`));
     gap.setAttribute("role", "img");
     gap.setAttribute("aria-label", gap.title);
     add(lane, gap);
@@ -2314,7 +2315,7 @@ async function reviewPage(parent, seq) {
   add(parent, layout);
   briefCard(main, saved, from, to);
   if (week) add(main, weeklyActivityPanel(week.days));
-  timeSplit(side, overview);
+  timeSplit(side, overview, week?.days.some(d => d.truncated));
   if (week) add(side, weeklyAppsPanel(overview?.apps));
   else topApps(side, overview);
   topics(side, overview);
@@ -2341,10 +2342,11 @@ function briefCard(parent, saved, from, to) {
   add(box, head);
   const brief = saved?.briefs.find((b) => b.kind === kind && b.from_ms < to && b.to_ms > from);
   if (!ai.enabled) {
+    if (!brief) box.classList.add("brief-setup");
     add(
       box,
-      el("p", brief ? brief.text : `設定 AI 之後，它會幫你把${periodWord()}寫成一段回顧。`, brief ? "brief-text" : "muted"),
-      row(keyed(btn("先設定 AI", () => go("settings", "settings-ai"), "primary"), "brief-setup")),
+      el("p", brief ? brief.text : "尚未設定 AI", brief ? "brief-text" : "muted"),
+      row(keyed(btn("設定 AI", () => go("settings", "settings-ai")), "brief-setup")),
     );
     return;
   }
@@ -2395,9 +2397,11 @@ function briefCard(parent, saved, from, to) {
   }
   add(box, el("p", `會把這段時間的活動卡送到 ${providerHost()}`, "disclosure"));
 }
-function timeSplit(parent, overview) {
-  const box = panel("時間分配", "split-card");
+function timeSplit(parent, overview, partial = false) {
+  const box = panel("記錄的時間分配", "split-card");
   add(parent, box);
+  add(box, el("p", "僅計算收到的活動卡，未記錄時段不在比例中。", "hint"));
+  if (partial) add(box, el("p", "本週含部分載入日，比例可能改變。", "hint"));
   if (!overview) return failed(box, "時間分配");
   const rows = overview.categories.filter((c) => c.duration_ms > 0).sort((a, b) => b.duration_ms - a.duration_ms);
   const total = rows.reduce((n, c) => n + c.duration_ms, 0);

@@ -1,0 +1,189 @@
+{
+  "web": [
+    {
+      "passed": true,
+      "width": 1280,
+      "checks": [
+        "找到固定活動→展開回放→定位並解碼全部12張截圖",
+        "日期往返與搜尋返回維持原閱讀位置",
+        "週回顧辨識部分載入與持續累積→日期時間軸→返回週原位置",
+        "空白日不等於零活動，仍可搜尋其他日"
+      ],
+      "datePosition": {
+        "before": 1144,
+        "after": 1144
+      },
+      "search": {
+        "query": "核對出貨",
+        "found": "核對出貨清單與下週排程",
+        "before": 1144,
+        "after": 1144,
+        "passed": true
+      },
+      "weekPosition": {
+        "before": 439.5,
+        "after": 439.5
+      }
+    },
+    {
+      "passed": true,
+      "width": 390,
+      "checks": [
+        "找到固定活動→展開回放→定位並解碼全部12張截圖",
+        "日期往返與搜尋返回維持原閱讀位置",
+        "週回顧辨識部分載入與持續累積→日期時間軸→返回週原位置",
+        "空白日不等於零活動，仍可搜尋其他日"
+      ],
+      "datePosition": {
+        "before": 1455.5,
+        "after": 1455.5
+      },
+      "search": {
+        "query": "核對出貨",
+        "found": "核對出貨清單與下週排程",
+        "before": 1455.5,
+        "after": 1455.5,
+        "passed": true
+      },
+      "weekPosition": {
+        "before": 667,
+        "after": 667
+      }
+    },
+    {
+      "passed": true,
+      "width": 320,
+      "checks": [
+        "找到固定活動→展開回放→定位並解碼全部12張截圖",
+        "日期往返與搜尋返回維持原閱讀位置",
+        "週回顧辨識部分載入與持續累積→日期時間軸→返回週原位置",
+        "空白日不等於零活動，仍可搜尋其他日"
+      ],
+      "datePosition": {
+        "before": 1507.5,
+        "after": 1507.5
+      },
+      "search": {
+        "query": "核對出貨",
+        "found": "核對出貨清單與下週排程",
+        "before": 1507.5,
+        "after": 1507.5,
+        "passed": true
+      },
+      "weekPosition": {
+        "before": 783.5,
+        "after": 783.5
+      }
+    }
+  ],
+  "contrast": [
+    {
+      "selector": "h1",
+      "foreground": [
+        48,
+        58,
+        50,
+        1
+      ],
+      "background": [
+        242,
+        245,
+        239,
+        1
+      ],
+      "ratio": 10.739045746269905
+    },
+    {
+      "selector": ".activity-title",
+      "foreground": [
+        48,
+        58,
+        50,
+        1
+      ],
+      "background": [
+        252,
+        253,
+        249,
+        1
+      ],
+      "ratio": 11.568723408027196
+    },
+    {
+      "selector": ".activity-summary",
+      "foreground": [
+        70,
+        82,
+        74,
+        1
+      ],
+      "background": [
+        252,
+        253,
+        249,
+        1
+      ],
+      "ratio": 8.010664583935931
+    },
+    {
+      "selector": ".activity-time",
+      "foreground": [
+        79,
+        91,
+        81,
+        1
+      ],
+      "background": [
+        252,
+        253,
+        249,
+        1
+      ],
+      "ratio": 6.973941930092905
+    },
+    {
+      "selector": ".status-line",
+      "foreground": [
+        48,
+        58,
+        50,
+        1
+      ],
+      "background": [
+        246,
+        239,
+        220,
+        1
+      ],
+      "ratio": 10.29773881339359
+    },
+    {
+      "selector": "nav button.active",
+      "foreground": [
+        64,
+        96,
+        76,
+        1
+      ],
+      "background": [
+        234,
+        240,
+        230,
+        1
+      ],
+      "ratio": 6.044104124210333
+    }
+  ],
+  "loading": {
+    "task": "Web 載入→成功",
+    "finalCards": 24,
+    "loadingGone": true
+  },
+  "recovery": {
+    "task": "Web 503→重試成功",
+    "error": "這個畫面暫時無法載入\n\n伺服器暫時忙碌，請稍後再試\n\n已保存的記錄沒有受到影響。可以重試，或先切換到其他頁面。\n\n重試\n查看說明",
+    "retryFocused": true,
+    "finalCards": 24,
+    "errorGone": true
+  }
+}

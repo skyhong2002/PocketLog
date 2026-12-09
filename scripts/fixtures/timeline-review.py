@@ -31,9 +31,9 @@ class Handler(BaseHTTPRequestHandler):
   u=urlsplit(self.path); q=parse_qs(u.query); p=u.path; code=200
   if p.startswith('/v1/'):
    mode=(BASE/'mode').read_text().strip() if (BASE/'mode').exists() else 'normal'
-   if mode=='error' and p in ('/v1/timeline','/v1/overview'):
+   if mode.startswith('loading') and p in ('/v1/timeline','/v1/overview'): time.sleep(4)
+   if (mode in ('error','loading-error') and p in ('/v1/timeline','/v1/overview')) or (mode=='image-error' and p.startswith('/v1/replay/')):
     self.send_response(503);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(b'{}');return
-   if mode=='loading' and p in ('/v1/timeline','/v1/overview'): time.sleep(4)
    lo=int(q.get('from_ms',[0])[0]); hi=int(q.get('to_ms',[NOW+1])[0]); cards=[c for c in allcards if c['start_ms']<hi and c['end_ms']>lo]
    if p=='/v1/workspace': data=workspace
    elif p=='/v1/status': data=dict(schema_version=1,analysis='disabled',pending_context=0,api=dict(version=1,capabilities=['timeline']),status='ok')
