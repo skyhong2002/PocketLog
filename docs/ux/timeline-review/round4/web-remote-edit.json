@@ -1,0 +1,15 @@
+{
+  "before": 1889.5,
+  "after": 1889.5,
+  "focus": "pick-learning",
+  "card": [
+    {
+      "id": "d0-c12",
+      "title": "核對出貨清單與下週排程｜已核對",
+      "category": "learning"
+    }
+  ],
+  "confirmation": true,
+  "returnY": 1889.5,
+  "returnFocus": "search-card-d0-c12-1796786640000"
+}

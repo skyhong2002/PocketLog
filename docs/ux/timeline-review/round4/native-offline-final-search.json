@@ -1,0 +1,86 @@
+{
+  "source": "saved-cache;wifi-off;mobile-off;api-unreachable",
+  "rows": [
+    {
+      "selectedDay": "2026-12-10",
+      "query": "核對出貨",
+      "range": "最近7天 rolling now, Asia/Taipei",
+      "visibleScope": "以現在為準，不受時間軸日期影響。\n2026/12/3 04:04 至 2026/12/10 04:04\n結果使用實際日期；時間軸以 04:00 換日。",
+      "submittedAt": 1796846668.3483794,
+      "expectedIDs": [
+        "d0-c12"
+      ],
+      "actualIDs": [
+        "d0-c12"
+      ],
+      "before": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "after": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "passed": true
+    },
+    {
+      "selectedDay": "2026-12-10",
+      "query": "沒有這項合成活動",
+      "range": "最近7天 rolling now, Asia/Taipei",
+      "visibleScope": "以現在為準，不受時間軸日期影響。\n2026/12/3 04:04 至 2026/12/10 04:04\n結果使用實際日期；時間軸以 04:00 換日。",
+      "submittedAt": 1796846673.9975708,
+      "expectedIDs": [],
+      "actualIDs": [],
+      "before": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "after": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "passed": true
+    },
+    {
+      "selectedDay": "2026-12-07",
+      "query": "核對出貨",
+      "range": "最近7天 rolling now, Asia/Taipei",
+      "visibleScope": "以現在為準，不受時間軸日期影響。\n2026/12/3 04:04 至 2026/12/10 04:04\n結果使用實際日期；時間軸以 04:00 換日。",
+      "submittedAt": 1796846683.5660312,
+      "expectedIDs": [
+        "d0-c12"
+      ],
+      "actualIDs": [
+        "d0-c12"
+      ],
+      "before": {
+        "label": "整理花園改造提案與採買清單，08:00–08:12 · 12 分 · 工作 · Notes，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。，開啟活動詳情",
+        "y": 1696
+      },
+      "after": {
+        "label": "整理花園改造提案與採買清單，08:00–08:12 · 12 分 · 工作 · Notes，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。，開啟活動詳情",
+        "y": 1696
+      },
+      "passed": true
+    },
+    {
+      "selectedDay": "2026-12-07",
+      "query": "沒有這項合成活動",
+      "range": "最近7天 rolling now, Asia/Taipei",
+      "visibleScope": "以現在為準，不受時間軸日期影響。\n2026/12/3 04:04 至 2026/12/10 04:04\n結果使用實際日期；時間軸以 04:00 換日。",
+      "submittedAt": 1796846689.6771328,
+      "expectedIDs": [],
+      "actualIDs": [],
+      "before": {
+        "label": "整理花園改造提案與採買清單，08:00–08:12 · 12 分 · 工作 · Notes，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。，開啟活動詳情",
+        "y": 1696
+      },
+      "after": {
+        "label": "整理花園改造提案與採買清單，08:00–08:12 · 12 分 · 工作 · Notes，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。，開啟活動詳情",
+        "y": 1696
+      },
+      "passed": true
+    }
+  ],
+  "passed": true
+}

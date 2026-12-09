@@ -1,0 +1,8 @@
+{
+  "beforeY": 1413,
+  "wifi": "off",
+  "mobileData": "off",
+  "apiEndpoint": "127.0.0.1:18794",
+  "ownedTunnel": "stopped; curl connect refused",
+  "source": "encrypted saved cache + local media"
+}

@@ -1,0 +1,19 @@
+{
+  "target": "d0-c12",
+  "replay": {
+    "beforeY": 1321,
+    "afterY": 1321,
+    "index": 7,
+    "total": 12,
+    "at": "11:25:00"
+  },
+  "date": {
+    "beforeY": 1321,
+    "afterY": 1321
+  },
+  "search": {
+    "query": "核對出貨",
+    "count": 1,
+    "scanned": 53
+  }
+}

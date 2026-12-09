@@ -73,6 +73,11 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
                 finish(Activity.RESULT_OK, result); return;
             }
             if (args == null || !"yes".equals(args.getString("synthetic"))) throw new IllegalStateException("Explicit synthetic=yes required");
+            if ("yes".equals(args.getString("paritySeed"))) {
+                new ParityFixtureSeeder(this, args).run();
+                result.putString("stream", "Synthetic destination-scoped snapshots and offline media provisioned; no UI operations or capture grants.\n");
+                finish(Activity.RESULT_OK, result); return;
+            }
             if ("yes".equals(args.getString("localReplayFixture"))) {
                 seedLocalReplay();
                 result.putString("stream", "Three synthetic offline frames ready.\n");

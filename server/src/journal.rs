@@ -294,6 +294,9 @@ pub(super) struct Card {
     pub(super) id: String,
     pub(super) start_ms: i64,
     pub(super) end_ms: i64,
+    /// Stable keyset order when a day snapshot clipped the activity's beginning.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stored_start_ms: Option<i64>,
     pub(super) app: String,
     pub(super) title: String,
     pub(super) summary: String,
@@ -375,6 +378,9 @@ pub(super) fn cards(db: &Connection, activities: &[Activity]) -> Result<Vec<Card
                 None => (a.app.clone(), String::new(), a.category.clone(), "app_only"),
             };
             let category = preferences.classify(category, &a.app, &title, source == "user", source == "app_only");
+            let stored_start: i64 = db.query_row(
+                "SELECT start_ms FROM journal_activities WHERE id=? LIMIT 1", [&a.id], |r| r.get(0),
+            ).map_err(storage_error)?;
             let capture_gaps = if screen_derived {
                 gaps.query_map(params![a.id,a.start_ms,a.end_ms], |row| Ok(CaptureGap {
                     start_ms: row.get(0)?,
@@ -387,6 +393,7 @@ pub(super) fn cards(db: &Connection, activities: &[Activity]) -> Result<Vec<Card
                 id: a.id.clone(),
                 start_ms: a.start_ms,
                 end_ms: a.end_ms,
+                stored_start_ms: (stored_start != a.start_ms).then_some(stored_start),
                 app: a.app.clone(),
                 title,
                 summary,

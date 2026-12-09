@@ -194,6 +194,7 @@ async fn pages_return_every_activity_once_including_tied_timestamps() {
         first["activities"][0]["start_ms"], t,
         "intervals are clipped like /v1/timeline"
     );
+    assert_eq!(first["cards"][0]["stored_start_ms"], t - 10_000);
     assert_eq!(
         first["next_cursor"]["after_start_ms"],
         t - 10_000,

@@ -197,6 +197,8 @@ start. Returns `{activities,cards,next_cursor,journal_epoch,scanned}`: the same
 clipped activity intervals and derived cards for the paged projection, ordered by **stored**
 `start_ms` then `id`. `limit` 1–500, default 200. `next_cursor` is
 `{after_start_ms,after_id}` or null; pass it back with `epoch=journal_epoch`.
+Clipped cards may also include `stored_start_ms`, the original stable ordering key
+for encrypted offline copies; displayed `start_ms`/`end_ms` remain clipped to the request.
 
 - **Completeness:** activities are immutable after ingest and removed only by
   `DELETE /v1/journal`. Paging until `next_cursor` is null returns every activity

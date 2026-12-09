@@ -34,6 +34,10 @@ function currentView() {
   return narrowMedia?.matches ? "list" : view || "list";
 }
 let timelineInspector = null, inspectedCard = null;
+const stickyHeaderObserver = inBrowser ? new ResizeObserver(entries => {
+  for (const { target } of entries) if (target.isConnected)
+    target.parentElement.style.setProperty('--sticky-top-offset', `${getComputedStyle(target).position === 'sticky' ? target.getBoundingClientRect().height + 8 : 0}px`);
+}) : null;
 // Reading positions live only in this tab, never in persistent browser storage.
 const readingPositions = new Map();
 let displayedReadingKey = null;
@@ -607,11 +611,32 @@ function weekActivityRows(days, today) {
       const intervals = cards.flatMap(c => capturedIntervals(c, at, to));
       return { label, offset, ms: future ? 0 : mergedTime(intervals).total, capacity: to - at };
     });
-    const totals = metrics(cards, () => "neutral").totals;
+    const totals = attributedCategoryTotals(cards, start, end);
     const ranked = Object.entries(totals).filter(([, ms]) => ms > 0).sort((a, b) => b[1] - a[1]);
     const topCategories = ranked.filter(([, ms]) => ms === ranked[0]?.[1]).map(([id]) => id);
     return { date, total, future, truncated, buckets, topCategories };
   });
+}
+
+/* Same correction / screen evidence / latest-start / stable-id precedence as the API. */
+function attributedCategoryTotals(cards, from, to) {
+  const ranked = cards.flatMap(c => capturedIntervals(c, from, to).map(range => ({
+    ...range, category: c.category, id: c.id || "",
+    priority: c.source === "user" ? 3 : c.screen_derived ? 2 : ["ai", "local_excerpt"].includes(c.source) ? 1 : 0,
+  }))).sort((a,b) => b.priority-a.priority || b.start_ms-a.start_ms || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+  const edges = ranked.flatMap((c,index) => [{ at:c.start_ms,index,starts:true },{ at:c.end_ms,index,starts:false }]).sort((a,b)=>a.at-b.at);
+  const active = new Set(), totals = {};
+  let previous = from, winner = Infinity;
+  for (const edge of edges) {
+    if (edge.at > previous && winner !== Infinity) {
+      const category = ranked[winner].category;
+      totals[category] = (totals[category] || 0) + edge.at-previous;
+    }
+    if (edge.starts) { active.add(edge.index); winner = Math.min(winner, edge.index); }
+    else { active.delete(edge.index); if (winner === edge.index) winner = Math.min(...active); }
+    previous = edge.at;
+  }
+  return totals;
 }
 
 /* Bounded search over GET /v1/activities. A page can hold few or no matches while
@@ -1216,6 +1241,7 @@ function setDay(next) {
   return shell();
 }
 async function shell() {
+  stickyHeaderObserver?.disconnect();
   rememberReadingPosition();
   displayedReadingKey = null;
   const positionKey = readingKey();
@@ -1322,6 +1348,7 @@ async function shell() {
   body.setAttribute("aria-busy", "true");
   add(body, loadingPanel());
   add(main, head, body);
+  stickyHeaderObserver?.observe(head);
   restoreFocus(key);
   const content = el("div", null, `page page-${page}`);
   try {
@@ -1518,6 +1545,7 @@ async function timelinePage(parent, seq) {
     if (search.ran || search.error) return;
   }
   add(parent, el("p", "一天從 04:00 開始；空白時段是未記錄，不代表沒有活動。點選活動可讀完整內容與回放。", "timeline-reading-hint hint"));
+  if (view === "grid") add(parent, el("p", "時間表按開始時間定位；短卡會分欄避免文字重疊，不表示活動同時進行。以卡上的起訖時間為準。", "hint"));
   truncatedNote(parent, days);
   const grid = el("div", null, "dashboard"),
     left = el("section", null, "timeline-panel"),
@@ -1678,6 +1706,7 @@ function installTimelineInspector(aside, left, cards) {
     inspectedCard = null;
     mark(null);
     aside.classList.remove("inspecting");
+    aside.parentElement?.classList.remove("has-inspection");
     aside.replaceChildren(
       add(el("div", null, "inspector-hint"),
         el("p", cards.length ? "選擇活動卡，查看摘要與截圖。" : "有活動卡時，可在這裡查看與修改。", "muted")),
@@ -1689,6 +1718,7 @@ function installTimelineInspector(aside, left, cards) {
     inspectedCard = { key, context };
     mark(key);
     aside.classList.add("inspecting");
+    aside.parentElement?.classList.add("has-inspection");
     const box = el("section", null, "activity-inspector");
     box.id = "activity-inspector";
     box.style.setProperty("--cat", styleFor(c.category).color);
@@ -1866,7 +1896,7 @@ function track(data) {
         const signal = badge === PENDING_LABEL ? "clock" : badge?.startsWith("受保護畫面") ? "shield" : null;
         add(b, add(el("span", null, "event-title"),
           el("strong", cardTitle(c)), signal ? icon(signal) : null));
-        add(b, el("small", `${cardTimes(c)} · ${cardLength(c)}`));
+        add(b, el("small", `${category.name} · ${cardTimes(c)} · ${cardLength(c)}`));
       }
       add(lane, b);
     }
@@ -1892,7 +1922,7 @@ function searchPanel(parent) {
   const q = keyed(field(cell("search-query"), "關鍵字", search.q, "search"), "search-q");
   q.maxLength = 100;
   q.required = true;
-  const hint = el("p", "搜尋卡片標題、摘要和 app；不搜尋截圖或畫面原文。", "hint");
+  const hint = el("p", "搜尋卡片標題、摘要和 app；不搜尋截圖或畫面原文。結果使用實際日期，時間軸以 04:00 換日。", "hint");
   hint.id = q.id + "-hint";
   q.setAttribute("aria-describedby", hint.id);
   const days = keyed(select(cell(), "期間", [["1", "最近 24 小時"], ["7", "最近 7 天"], ["30", "最近 30 天"]], String(search.days)), "search-days");
@@ -1973,6 +2003,7 @@ function searchPanel(parent) {
             el("span", `${shortDate(dateKey(new Date(c.start_ms)), false)} ${cardTimes(c)} · ${cardLength(c)}`, "activity-time"),
             catChip(style),
             ...cardBadges(c).map((x) => el("span", x, badgeClass(x))),
+            c.app ? el("span", appName(c.app), "activity-app") : null,
           ),
           el("strong", cardTitle(c), "activity-title"),
           cardSummary(c) ? el("span", cardSummary(c), "activity-summary") : null,
@@ -2065,6 +2096,7 @@ function activityList(parent, cards) {
       el("strong", cardTitle(c), "activity-title"),
       summary ? el("span", summary, "activity-summary") : null,
     );
+    if (c.app) add(b.querySelector('.activity-head'), el("span", appName(c.app), "activity-app"));
     const item = el("li", null, "activity-item");
     item.style.setProperty("--cat", category.color);
     add(item, b);
@@ -2079,8 +2111,10 @@ function activityList(parent, cards) {
         focusKey = toggle.dataset.key;
         if (!host.hidden) { collapse(true); return; }
         closeReplay?.(false);
-        const returnY = scrollY, seq = renderSeq;
+        const returnTop = item.getBoundingClientRect().top, seq = renderSeq;
+        const returnHeaderHeight = document.querySelector('.main-timeline .top')?.getBoundingClientRect().height || 0;
         collapse = (restore) => {
+          item.classList.remove("is-replaying");
           host.replaceChildren(); host.hidden = true;
           toggle.textContent = "回放";
           toggle.setAttribute("aria-label", `回放${cardTitle(c)}的截圖`);
@@ -2088,21 +2122,36 @@ function activityList(parent, cards) {
           if (closeReplay === collapse) closeReplay = null;
           if (restore) {
             toggle.focus({ preventScroll: true });
-            window.scrollTo(0, returnY);
+            const header = document.querySelector('.main-timeline .top');
+            const safeTop = header && getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().bottom + 8 : 0;
+            const reflowed = Math.abs((header?.getBoundingClientRect().height || 0) - returnHeaderHeight) > 1;
+            window.scrollBy(0, item.getBoundingClientRect().top - (reflowed ? Math.max(returnTop, safeTop) : returnTop));
           }
         };
         closeReplay = collapse;
-        const header = document.querySelector('.main-timeline .top');
-        host.style.setProperty('--replay-offset', `${header && getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().height + 8 : 0}px`);
-        const replay = cardReplay(c, () => seq === renderSeq && !host.hidden && host.isConnected, { onClose: () => collapse(true) });
+        const title = btn(cardTitle(c) + " ›", () => openCard(c), "replay-detail-title");
+        title.setAttribute("aria-label", `查看完整活動：${cardTitle(c)}`);
+        const close = btn("收合", () => collapse(true), "replay-collapse");
+        close.setAttribute("aria-label", `收合${cardTitle(c)}的截圖回放`);
+        const heading = add(el("div", null, "replay-heading"), title, close);
+        const replay = cardReplay(c, () => seq === renderSeq && !host.hidden && host.isConnected, heading);
         host.hidden = false;
-        add(host, replay);
+        item.classList.add("is-replaying");
+        add(host, heading, replay);
+        host.tabIndex = -1;
+        host.setAttribute("aria-label", `${cardTitle(c)}，截圖回放`);
+        host.focus({ preventScroll: true });
         replay.open = true;
         toggle.textContent = "收合";
         toggle.setAttribute("aria-label", `收合${cardTitle(c)}的截圖回放`);
         toggle.setAttribute("aria-expanded", "true");
       }, toggle);
       let collapse = () => {};
+      host.addEventListener("keydown", event => {
+        if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+        event.preventDefault();
+        if (!event.repeat) collapse(true);
+      });
       toggle.className = "activity-replay-toggle";
       toggle.setAttribute("aria-label", `回放${cardTitle(c)}的截圖`);
       toggle.setAttribute("aria-controls", host.id);
@@ -2219,23 +2268,27 @@ function cardDetail(box, c, { current, saved, openVisit }) {
   if (!c.members) add(box, toggle, editor);
 }
 /* Replay images exist only when the phone separately kept them (24 hours). */
-function cardReplay(c, current, { onClose = null } = {}) {
+function cardReplay(c, current, inlineHeading = null) {
   const holder = el("details", null, "card-replay");
   const label = c.replay_linked ? "查看來源截圖" : "查看同時段截圖";
   const status = el("p", "", "hint");
   status.setAttribute("role", "status");
+  const error = el("p", "", "replay-error");
+  error.setAttribute("role", "alert"); error.hidden = true;
   const results = el("div");
   const retry = el("button", "重新檢查截圖", "quiet");
   retry.type = "button";
   retry.onclick = () => load();
   retry.hidden = true;
-  add(holder, el("summary", label), el("p", "手機需先開啟「保存截圖」；保存期限最多 24 小時。", "hint"), status, results, retry);
+  add(holder, el("summary", label), el("p", "截圖保留期限：24 小時", "hint"), status, error, retry, results);
   let loaded = false, reading = false, selectedId = null, enlarged = false;
   async function load() {
     if (reading || !current()) return;
     reading = true;
     retry.setAttribute("aria-disabled", "true");
-    holder.insertBefore(status, results);
+    if (inlineHeading) holder.before(inlineHeading);
+    for (const node of [status, error, retry]) holder.insertBefore(node, results);
+    error.hidden = true;
     status.textContent = "正在查找截圖…";
     const now = Date.now();
     const from = Math.max(c.start_ms, now - 24 * 3600000), to = Math.min(c.end_ms, now);
@@ -2268,7 +2321,7 @@ function cardReplay(c, current, { onClose = null } = {}) {
         img.alt = "";
         const caption = el("span");
         add(frame, add(link, img, caption, el("span", "（在新分頁開啟原圖）", "sr-only")));
-        const progressLabel = el("label", "截圖進度", "replay-progress");
+        const progressLabel = el("label", "回放進度", "replay-progress");
         const progress = el("input");
         progress.type = "range"; progress.min = "0"; progress.max = String(images.length - 1); progress.step = "1";
         progress.disabled = images.length < 2;
@@ -2301,23 +2354,28 @@ function cardReplay(c, current, { onClose = null } = {}) {
           caption.textContent = "在新分頁開啟原圖";
           img.alt = `第 ${selected + 1} 張來源截圖`;
           link.href = `/v1/replay/${encodeURIComponent(item.id)}/image`;
+          error.hidden = true;
+          frame.hidden = false;
+          enlarge.disabled = true;
           img.hidden = false;
+          img.onload = () => {
+            if (!current() || !img.isConnected) return;
+            error.hidden = true; frame.hidden = false; enlarge.disabled = false;
+            retry.hidden = true;
+          };
           img.onerror = () => {
             if (!current() || !img.isConnected) return;
             img.hidden = true;
-            status.textContent = "這張截圖已到期或暫時無法顯示。可切換其他張，或重新檢查截圖。";
+            frame.hidden = true; enlarge.disabled = true;
+            error.textContent = "這張截圖已到期或暫時無法顯示。可切換其他張，或重新檢查截圖。";
+            error.hidden = false;
             retry.hidden = false;
           };
           img.src = link.href;
           status.textContent = `${selected + 1} / ${images.length} · ${description}`;
         };
         const controls = el("div", null, "replay-controls");
-        if (onClose) {
-          const collapse = btn("收合", onClose);
-          collapse.setAttribute("aria-label", `收合${cardTitle(c)}的截圖回放`);
-          add(controls, add(el("div", null, "replay-heading"), el("strong", cardTitle(c)), collapse));
-        }
-        add(controls, status, progressLabel, add(el("div", null, "actions"), previous, next, enlarge),
+        add(controls, inlineHeading, status, error, retry, progressLabel, add(el("div", null, "actions"), previous, next, enlarge),
           add(el("div", null, "replay-ends"), el("span", sourceTime(images[0].at_ms)), el("span", sourceTime(images.at(-1).at_ms))));
         add(results, controls, frame);
         show(selected);
@@ -2326,7 +2384,9 @@ function cardReplay(c, current, { onClose = null } = {}) {
       loaded = true;
     } catch {
       if (current()) {
-        status.textContent = "暫時無法讀取截圖。請稍後重試。";
+        status.textContent = "";
+        error.textContent = "暫時無法讀取截圖。請稍後重試。";
+        error.hidden = false;
         retry.hidden = false;
       }
     } finally {
@@ -2335,7 +2395,7 @@ function cardReplay(c, current, { onClose = null } = {}) {
     }
   }
   function hideRetry() {
-    if (document.activeElement === retry) (results.querySelector("a") || holder.querySelector("summary")).focus();
+    if (document.activeElement === retry) (results.querySelector("a") || holder.closest('.inline-card-replay')?.querySelector('.replay-collapse') || holder.querySelector("summary")).focus();
     retry.hidden = true;
   }
   holder.ontoggle = () => { if (holder.open && !loaded) load(); };
@@ -2556,102 +2616,57 @@ function topics(parent, overview) {
 function weeklyActivityPanel(days) {
   const rows = weekActivityRows(days, journalDate());
   const scale = Math.max(3600000, ...rows.map(row => Math.ceil(row.total / 3600000) * 3600000));
-  const panelEl = panel("每日記錄比較", "weekly-activity");
-  add(panelEl, el("p", "只比較收到的記錄，不代表全天活動。空白時段是未記錄，沒有資料的日子不計為零活動。點選日期回到時間軸。", "hint"));
-  const dayList = el("ol", null, "week-day-list");
-  const charts = el("div", null, "week-visuals");
-  const durationChart = el("section", null, "week-visual");
-  const hourChart = el("section", null, "week-visual");
-  const bars = el("div", null, "week-chart");
-  const axis = el("div", null, "week-chart-axis");
-  axis.setAttribute("aria-hidden", "true");
-  for (const value of [scale, scale / 2, 0]) add(axis, el("span", duration(value)));
-  const points = el("div", null, "week-chart-points");
-  const heatmap = el("div", null, "week-hours");
-  const columns = Math.max(...rows.map(row => row.buckets.length), 24);
-  heatmap.style.setProperty("--week-hours", columns);
-  const hourLabels = el("div", null, "week-hours-labels");
-  const typical = rows.find(row => row.buckets.length === 24 && !row.buckets.some(bucket => bucket.offset));
-  if (typical) {
-    for (const index of [0, 6, 12, 18]) {
-      const caption = el("span", typical.buckets[index].label);
-      caption.style.gridColumn = index + 1;
-      add(hourLabels, caption);
-    }
-  }
-  add(heatmap, hourLabels);
+  const box = panel("每日記錄比較", "weekly-activity");
+  add(box, el("p", "只比較收到的記錄，不代表全天活動。沒有記錄不等於零活動。點選日期開啟時間軸。", "hint"));
+  if (rows.some(row => row.truncated)) add(box, el("p", "斜線：部分載入，數字為至少已記錄的時間。", "hint"));
+  const list = el("ol", null, "week-day-list week-comparison-list");
   for (const row of rows) {
-    const date = row.date.slice(5).replace("-", "/");
-    const status = row.future ? "尚未到來" : row.total ? `${row.truncated ? "至少" : ""}記錄 ${duration(row.total)}` : "沒有記錄";
-    const label = `${shortDate(row.date)}，${status}${row.truncated ? "，資料未完整載入" : ""}`;
-    const open = row.future ? el("div") : btn("", async () => {
-      day = row.date;
-      await go("timeline", "timeline-content");
-    });
-    open.className = "week-chart-day";
-    open.setAttribute("aria-label", row.future ? label : `${label}，開啟時間軸`);
-    if (row.future) open.setAttribute("role", "img");
-    open.title = label;
-    const band = el("span", null, row.total ? `week-chart-bar${row.truncated ? " is-partial" : ""}` : "week-chart-bar is-empty");
-    band.setAttribute("aria-hidden", "true");
-    band.style.setProperty("--week-height", `${row.total / scale * 100}%`);
-    const compactDuration = duration(row.total).replace(/ 小時/g, "時").replace(/ 分/g, "分");
-    const value = el("span", row.future ? "未到" : row.total ? `${row.truncated ? "≥ " : ""}${compactDuration}` : "無資料", "week-chart-value");
-    if (row.total) {
-      value.replaceChildren();
-      if (row.truncated) add(value, el("span", "≥"));
-      for (const unit of compactDuration.split(" ")) add(value, el("span", unit));
+    const detail = row.future ? el("div") : keyed(btn("", async () => {
+      day = row.date; await go("timeline", "timeline-content");
+    }), `week-day-${row.date}`);
+    detail.className = "week-day-link week-comparison-row";
+    const state = row.future ? "尚未到來" : row.truncated ? "部分載入" : row.date === journalDate() ? "持續累積" : row.total ? "已載入記錄" : "未收到記錄";
+    const amount = row.future ? "尚未到來" : row.total ? `${row.truncated ? "至少" : ""}記錄 ${duration(row.total).replaceAll(" 小時", "\u00a0小時").replaceAll(" 分", "\u00a0分")}` : "沒有記錄";
+    const names = row.topCategories.map(id => styleFor(id).name).join("、");
+    const category = row.future ? "" : names ? `${row.topCategories.length > 1 ? names + "並列最多" : "主要為" + names}` : "不代表零活動";
+    add(detail, add(el("div", null, "week-day-heading"), el("strong", shortDate(row.date)), el("span", amount)),
+      category ? el("span", category, "muted") : null,
+      row.future ? null : el("small", state, row.truncated ? "badge warn" : "badge"));
+    const track = el("span", null, "week-horizontal-track");
+    track.setAttribute("aria-hidden", "true");
+    if (row.total && !row.future) {
+      const fill = el("i", null, row.truncated ? "is-partial" : "");
+      fill.style.width = `${row.total / scale * 100}%`;
+      add(track, fill);
     }
-    add(open, add(el("span", null, "week-chart-track"), band), el("strong", `${Number(row.date.slice(8))}日`), value);
-    add(points, open);
-    if (!row.future) {
-      const detail = keyed(btn("", async () => {
-        day = row.date;
-        await go("timeline", "timeline-content");
-      }, "week-day-link"), `week-day-${row.date}`);
-      const state = row.truncated ? "部分載入" : row.date === journalDate() ? "持續累積" : row.total ? "已載入記錄" : "未收到記錄";
-      const names = row.topCategories.slice(0, 2).map(id => styleFor(id).name).join("、");
-      const category = row.topCategories.length > 1 ? `${names}${row.topCategories.length > 2 ? `等 ${row.topCategories.length} 類` : ""}並列最多` : names ? `主要為${names}` : "不代表零活動";
-      add(detail, el("strong", shortDate(row.date)), el("span", status),
-        el("span", category, "muted"),
-        el("small", state, row.truncated ? "badge warn" : "badge"));
-      add(dayList, add(el("li"), detail));
-    }
-
+    add(detail, track);
+    add(list, add(el("li"), detail));
+  }
+  add(box, list);
+  const recorded = rows.filter(row => !row.future && row.total > 0 && !row.truncated);
+  if (recorded.length) add(box, el("p", `納入平均的 ${recorded.length} 天，平均記錄 ${duration(recorded.reduce((sum, row) => sum + row.total, 0) / recorded.length)}；不含未記錄及部分載入日。`, "week-average"));
+  const more = el("details", null, "week-hours-disclosure");
+  add(more, el("summary", "查看一週活動時段"));
+  const heatmap = el("div", null, "week-hours");
+  heatmap.style.setProperty("--week-hours", Math.max(...rows.map(row => row.buckets.length), 24));
+  const summaries = el("ul", null, "week-hour-details");
+  for (const row of rows) {
     const strip = el("div", null, "week-hours-row");
-    strip.setAttribute("role", "img");
-    const logged = row.buckets.filter(bucket => bucket.ms > 0);
-    strip.setAttribute("aria-label", `${label}${logged.map(({ label, offset, ms }) =>
-      `，${label}${offset ? " " + offset : ""} ${duration(ms)}`).join("")}`);
-    add(strip, el("span", date, "week-hours-day"));
-    for (const { label: hour, offset, ms, capacity } of row.buckets) {
+    strip.setAttribute("aria-hidden", "true");
+    add(strip, el("span", row.date.slice(5).replace("-", "/"), "week-hours-day"));
+    for (const bucket of row.buckets) {
       const cell = el("span", null, row.future ? "week-hours-cell is-future" : "week-hours-cell");
-      const intensity = ms ? 18 + Math.round(72 * ms / capacity) : 0;
-      cell.style.setProperty("--week-intensity", `${intensity}%`);
-      cell.title = `${date} ${hour}${offset ? " " + offset : ""} · ${row.future ? "尚未到來" : ms ? duration(ms) : "沒有紀錄"}`;
+      cell.style.setProperty("--week-intensity", `${bucket.ms ? 18 + Math.round(72 * bucket.ms / bucket.capacity) : 0}%`);
       add(strip, cell);
     }
     add(heatmap, strip);
+    const text = row.future ? "尚未到來" : row.buckets.filter(bucket => bucket.ms > 0)
+      .map(bucket => `${bucket.label}${bucket.offset ? " " + bucket.offset : ""}（${duration(bucket.ms)}）`).join("、") || "沒有收到記錄，不代表零活動";
+    add(summaries, el("li", `${shortDate(row.date)}：${text}`));
   }
-  add(durationChart, el("h3", "每日記錄時間"), add(bars, axis, points));
-  if (rows.some(row => row.truncated)) add(durationChart, el("p", "斜線與 ≥：部分載入，只能確認至少記錄的時間。", "hint"));
-  add(hourChart, el("h3", "一週活動時段"), heatmap);
-  const legend = el("div", null, "week-hours-legend");
-  add(legend, el("span", "沒有紀錄"));
-  for (const intensity of [0, 28, 49, 70, 90]) {
-    const swatch = el("i", null, "week-hours-cell");
-    swatch.style.setProperty("--week-intensity", `${intensity}%`);
-    add(legend, swatch);
-  }
-  add(legend, el("span", "該時段大部分有紀錄"));
-  add(hourChart, legend);
-  if (rows.some(row => row.buckets.some(bucket => bucket.offset)))
-    add(hourChart, el("p", "本週有時區切換。格子依各日實際經過的時間排列。", "muted"));
-  add(panelEl, add(charts, durationChart, hourChart));
-  add(panelEl, dayList);
-  const recorded = rows.filter(row => !row.future && row.total > 0 && !row.truncated);
-  if (recorded.length) add(panelEl, el("p", `納入平均的 ${recorded.length} 天，平均記錄 ${duration(recorded.reduce((sum, row) => sum + row.total, 0) / recorded.length)}；不含未記錄及部分載入日。`, "week-average"));
-  return panelEl;
+  add(more, heatmap, summaries);
+  add(box, more);
+  return box;
 }
 
 function weekAverage(sum, elapsed) {

@@ -9,6 +9,7 @@ without an acceptance target or other reviewers’ scores.
 | --- | --- | --- | --- |
 | 4925e4564380cfb3e813dc17f2a94c9d5f881dea | [449/60](round1-gpt.md) | [434/60](round1-claude.md) | 883/120 = 7.358333… |
 | 61795f36eca4292192f384b373081cb0e5fda014 | [979/120](round2-gpt.md) | [147/20](round2-claude.md) | 1861/240 = 7.754166… |
+| 84d1c3cd1f9c5fdf085f08a6c3bb6887af7fabbb | [617/75](round3-gpt.md) | [911/120](round3-claude.md) | 9491/1200 = 7.909166… |
 
 These historical scores do not apply to subsequent UI changes. No score was
 excluded or rounded into an acceptance result.

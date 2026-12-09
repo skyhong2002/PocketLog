@@ -1,0 +1,6 @@
+{
+  "id": "d0-c12",
+  "title": "核對出貨清單與下週排程｜已核對 2",
+  "category": "learning",
+  "method": "automatic queue ACK while original offline view retained; API then stopped before any explicit timeline refresh"
+}

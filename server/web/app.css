@@ -1291,19 +1291,19 @@ main [data-key] { scroll-margin-block: 8px; }
 }
 .status-paused,
 .status-expired,
-.status-stale,
-.status-not-started {
+.status-stale {
   background: var(--warn-bg);
   border-color: var(--warn-edge);
 }
 .status-paused .dot,
 .status-expired .dot,
 .status-stale .dot,
-.status-not-started .dot,
 .status-no-ai .dot,
 .status-ai-off .dot {
   --cat: #c7902f;
 }
+.status-not-started { color: var(--muted); }
+.status-not-started .dot { --cat: var(--muted); }
 .day-summary {
   padding: 18px 22px;
 }
@@ -3314,6 +3314,10 @@ nav button {
   max-height: calc(100dvh - 112px);
   padding-block-start: 8px;
 }
+@media (min-width: 1100px) {
+  .dashboard:not(.has-inspection) { grid-template-columns: minmax(0, 1fr); }
+  .dashboard:not(.has-inspection) aside { display: none; }
+}
 .inspector-actions {
   flex: none;
   display: flex;
@@ -3597,18 +3601,41 @@ button.week-chart-day:hover {
 .search-heading h2 { margin: 0; }
 .activity-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; border: 1px solid var(--edge); border-left: 4px solid var(--cat); border-radius: 12px; background: var(--panel); }
 .activity-item > .activity { border: 0; box-shadow: none; min-width: 0; background: transparent; }
+.activity-item.is-replaying { grid-template-columns: minmax(0, 1fr); }
+.activity-item.is-replaying > .activity, .activity-item.is-replaying > .activity-replay-toggle { display: none; }
 .activity-replay-toggle { margin: 8px 8px 0 0; min-height: 44px; }
 .inline-card-replay { grid-column: 1 / -1; padding: 0 12px 12px; min-width: 0; }
 .inline-card-replay[hidden] { display: none; }
 .inline-card-replay .card-replay { margin: 0; }
 .inline-card-replay .card-replay > summary { display: none; }
-.inline-card-replay .replay-controls { top: var(--replay-offset, 0px); }
+.inline-card-replay .replay-controls { top: var(--sticky-top-offset, 0px); }
+.inline-card-replay > .replay-heading { margin-top: 12px; position: sticky; top: var(--sticky-top-offset, 0px); z-index: 2; background: var(--panel); padding-block: 6px; }
+.replay-detail-title { flex: 1; min-width: 0; text-align: left; font-size: 15px; font-weight: 600; padding: 0; border: 0; background: transparent; }
+.replay-error { color: #8b3c35; font-size: 14px; }
+.replay-frame[hidden] { display: none; }
 .replay-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .replay-heading strong { flex: 1; min-width: 0; font-size: 15px; overflow-wrap: anywhere; }
 .replay-heading button { flex: none; }
+.replay-heading .replay-detail-title { flex: 1; overflow-wrap: anywhere; }
 .replay-controls .actions button { padding-inline: 8px; }
 .replay-controls > .hint { margin-block: 6px; }
 .replay-ends { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; margin-top: 6px; }
+.week-day-link.week-comparison-row { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 14px 6px; }
+.week-day-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; }
+.week-day-heading > * { min-width: 0; overflow-wrap: anywhere; }
+.week-comparison-row > .muted { overflow-wrap: anywhere; }
+.week-horizontal-track { display: block; height: 9px; margin-top: 3px; border-radius: 4px; background: var(--wash); }
+.week-horizontal-track i { display: block; height: 100%; border-radius: 4px; background: var(--accent-deep); }
+.week-horizontal-track i.is-partial { background: repeating-linear-gradient(135deg, var(--accent-deep) 0 5px, var(--panel) 5px 8px); border: 1px solid var(--accent-deep); }
+.week-hours-disclosure { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--edge); }
+.week-hours-disclosure > summary { cursor: pointer; min-height: 44px; padding-block: 8px; }
+.week-hour-details { margin: 14px 0 0; padding-left: 1.3em; color: var(--muted); font-size: 13px; }
+.week-hour-details li { margin-bottom: 8px; }
+.activity-head .activity-time { white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
+.stack-legend { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10em), 1fr)); }
+.stack-legend li { flex-wrap: wrap; min-width: 0; }
+.stack-legend li > span { white-space: nowrap; }
+.stack-legend li small { white-space: normal; }
 .search-field select { min-height: 3em; }
 .week-chart-value { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 3px; }
 .week-chart-value > span { white-space: nowrap; }

@@ -539,11 +539,17 @@ console.log('Weekly charts use clipped interval unions and distinguish future da
   const hour = 3600000;
   const tied = weekActivityRows([{ date: '2026-11-16', cards: [
     { category: 'work', start_ms: start, end_ms: start + hour },
-    { category: 'learning', start_ms: start, end_ms: start + hour },
+    { category: 'learning', start_ms: start + hour, end_ms: start + 2 * hour },
     { category: 'rest', start_ms: start, end_ms: start },
   ] }], '2026-11-16')[0];
-  assert.equal(tied.total, hour, 'overlapping attribution is not extra elapsed time');
+  assert.equal(tied.total, 2 * hour, 'separate equal categories retain an actual tie');
   assert.deepEqual(tied.topCategories, ['work', 'learning'], 'equal categories must not become a single dominant category');
   assert.deepEqual(weekActivityRows([{ date: '2026-11-16', cards: [] }], '2026-11-16')[0].topCategories, []);
+  const corrected = weekActivityRows([{ date: '2026-11-16', cards: [
+    {id:'raw',category:'work',source:'app_only',start_ms:start,end_ms:start+20*60000},
+    {id:'corrected',category:'learning',source:'user',screen_derived:true,start_ms:start,end_ms:start+14*60000},
+  ] }], '2026-11-16')[0];
+  assert.equal(corrected.total, 20*60000);
+  assert.deepEqual(corrected.topCategories, ['learning'], 'user correction owns its overlapping instants, matching Android/API');
 }
 console.log('Week leading categories retain ties and ignore zero-duration attribution');

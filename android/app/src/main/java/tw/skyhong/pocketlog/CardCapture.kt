@@ -3,6 +3,21 @@ package tw.skyhong.pocketlog
 import org.json.JSONObject
 
 internal object CardCapture {
+    fun categoryIntervals(cards: List<JSONObject>, from: Long = Long.MIN_VALUE, to: Long = Long.MAX_VALUE) =
+        TimelineMath.categoryIntervals(cards.flatMap { card ->
+            val source = card.optString("source")
+            val priority = when {
+                source == "user" -> 3
+                card.optBoolean("screen_derived") -> 2
+                source == "ai" || source == "local_excerpt" -> 1
+                else -> 0
+            }
+            intervals(card).mapNotNull {
+                val start = maxOf(from, it.start); val end = minOf(to, it.end)
+                if (start >= end) null else TimelineMath.CategoryInterval(start, end, card.getString("category"), priority, card.getString("id"))
+            }
+        })
+
     fun timelineEntry(card: JSONObject): TimelineMath.TimelineEntry {
         val span = TimelineMath.Interval(card.getLong("start_ms"), card.getLong("end_ms"))
         val canGroup = card.optString("source") != "user" && !card.optBoolean("pending_edit") &&

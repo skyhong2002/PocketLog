@@ -6,7 +6,10 @@ import android.os.BatteryManager
 import android.net.NetworkCapabilities
 import androidx.work.*
 import org.json.JSONObject
+import org.json.JSONArray
 import java.io.IOException
+import java.time.Instant
+import java.time.ZoneId
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -14,6 +17,7 @@ object SyncEngine {
     val lock = Any()
     private val timelineLock = Any()
     private var timelineEpoch = 0L
+    private var acceptedCardRevision = 0L
     @Volatile private var lastCaptureSchedule = 0L
     data class UploadProgress(val sent: Int = 0, val total: Int = 0, val running: Boolean = true, val message: String = "")
     private val manualExecutor = Executors.newSingleThreadExecutor()
@@ -249,6 +253,12 @@ object SyncEngine {
                 }
                 try {
                     api.request(entry.data.getString("path"), entry.data.getJSONObject("body"))
+                    if (entry.data.getString("path") == "/v1/cards") synchronized(timelineLock) {
+                        if (CredentialStore(context).load() == credentials) {
+                            JournalSnapshotCache(PrivateFiles(context), JournalQueue.destination(credentials)).acceptedEdit(entry.data.getJSONObject("body"))
+                            acceptedCardRevision++
+                        }
+                    }
                     queue.acknowledge(entry); count++; acknowledged(entry)
                 } catch (failure: ApiFailure) {
                     if (failure.status == 423 && entry.data.getString("path") in setOf("/v1/activities", "/v1/observations")) {
@@ -320,11 +330,12 @@ object SyncEngine {
         val store = CredentialStore(context)
         val files = PrivateFiles(context)
         val scope = TimelineCacheScope.forPath(path)
-        val (credentials, epoch) = synchronized(timelineLock) {
+        val (credentials, epoch, cardRevision) = synchronized(timelineLock) {
             val saved = requireNotNull(store.load())
-            saved to timelineEpoch
+            Triple(saved, timelineEpoch, acceptedCardRevision)
         }
-        val name = "cache_" + RecordingRules.digest(JournalQueue.destination(credentials) + scope.key)
+        val copies = JournalSnapshotCache(files, JournalQueue.destination(credentials))
+        val name = copies.name(scope)
         val timeline = path.startsWith("/v1/timeline?")
         val queue = JournalQueue(context)
         val pendingBefore = if (timeline) queue.pendingJournalEdits(credentials) else emptyList()
@@ -338,9 +349,7 @@ object SyncEngine {
             val cachedNames = files.names("cache_")
             cachedNames.filter { now - files.modifiedAt(it) >= 30L * RecordingRules.RAW_TTL }.forEach(files::remove)
             val base = result.fold({ fresh ->
-                val bytes = JSONObject().put("at", now).put("data", fresh)
-                    .apply { scope.to?.let { put("requested_to_ms", it) } }.toString().toByteArray()
-                try { files.write(name, bytes) } finally { bytes.fill(0) }
+                val response = copies.completeRead(fresh, scope, now, cardRevision != acceptedCardRevision && path != "/v1/workspace")
                 val names = files.names("cache_").sortedBy(files::modifiedAt)
                 var size = names.sumOf(files::size)
                 var count = names.size
@@ -351,28 +360,65 @@ object SyncEngine {
                     count--
                     files.remove(old)
                 }
-                fresh
+                response
             }, { failure ->
                 // Authentication errors must never silently fall back to a cached journal.
-                if (failure is ApiFailure) throw failure
-                val cached = try {
-                    val bytes = files.read(name) ?: throw failure
-                    try { JSONObject(String(bytes)) } finally { bytes.fill(0) }
-                } catch (_: Exception) {
-                    files.remove(name)
-                    throw failure
-                }
-                val cachedTo = cached.optLong("requested_to_ms").takeIf { cached.has("requested_to_ms") }
-                val data = cached.optJSONObject("data")
-                if (now - cached.optLong("at") >= 30L * RecordingRules.RAW_TTL || !scope.accepts(cachedTo) || data == null) throw failure
-                data.put("offline", true)
+                if (failure is ApiFailure && RetryPolicy.permanent(failure.status)) throw failure
+                copies.read(scope, now) ?: throw failure
             })
+            if (path == "/v1/workspace") for (field in listOf("offline", "cached_at", "cached_to_ms", "cached_edits")) base.remove(field)
             // Preserve local edits spanning the GET, including uploads acknowledged during the read.
             if (!timeline) return@synchronized base
             val pendingAfter = queue.pendingJournalEdits(credentials)
             val edits = (pendingBefore + pendingAfter).distinctBy { it.name }
             if (edits.isEmpty()) base else PendingCardEdits.overlay(PendingReflections.overlay(base, path, edits), path, edits)
         }
+    }
+
+    /** Search/review reuse the same encrypted daily copies, never a second unbounded journal store. */
+    internal fun cachedCards(context: Context, from: Long, to: Long): JSONObject = synchronized(timelineLock) {
+        require(from >= 0 && to > from && to - from <= 30L * RecordingRules.RAW_TTL)
+        val credentials = requireNotNull(CredentialStore(context).load())
+        val epoch = timelineEpoch
+        val files = PrivateFiles(context)
+        val copies = JournalSnapshotCache(files, JournalQueue.destination(credentials))
+        val pendingBefore = JournalQueue(context).pendingJournalEdits(credentials)
+        val now = System.currentTimeMillis()
+        val zone = ZoneId.systemDefault()
+        var date = TimelineMath.journalDay(Instant.ofEpochMilli(from).atZone(zone))
+        val last = TimelineMath.journalDay(Instant.ofEpochMilli(to - 1).atZone(zone))
+        val cards = mutableMapOf<String, Pair<Long, JSONObject>>()
+        var savedDays = 0
+        var complete = true
+        while (date <= last) {
+            val start = TimelineMath.dayStart(date, zone)
+            val end = minOf(TimelineMath.dayStart(date.plusDays(1), zone), now)
+            if (end <= start) break
+            val path = "/v1/timeline?from_ms=$start&to_ms=$end"
+            val saved = copies.read(TimelineCacheScope.forPath(path, zone, now), now)
+            if (saved == null) complete = false else {
+                savedDays++
+                if (saved.optBoolean("truncated") || saved.optLong("cached_to_ms") < minOf(end, to)) complete = false
+            }
+            val merged = LocalTimeline(files).render(start, end, saved, offline = true)
+            val rows = merged.getJSONArray("cards")
+            for (i in 0 until rows.length()) {
+                val card = rows.getJSONObject(i)
+                if (card.getLong("end_ms") <= from || card.getLong("start_ms") >= to) continue
+                val id = card.getString("id")
+                val at = saved?.optLong("cached_at") ?: 0
+                val previous = cards[id]
+                val mergedCard = if (previous == null) card else JournalSnapshotCache.merge(previous.second, card, at >= previous.first)
+                if (mergedCard.optBoolean("cached_partial")) complete = false
+                cards[id] = maxOf(at, previous?.first ?: 0) to mergedCard
+            }
+            date = date.plusDays(1)
+        }
+        check(epoch == timelineEpoch && CredentialStore(context).load() == credentials)
+        val base = JSONObject().put("cards", JSONArray(cards.values.map { it.second }))
+            .put("offline", true).put("saved_days", savedDays).put("cache_complete", complete)
+        val pendingAfter = JournalQueue(context).pendingJournalEdits(credentials)
+        PendingCardEdits.overlay(base, "/v1/timeline?from_ms=$from&to_ms=$to", (pendingBefore + pendingAfter).distinctBy { it.name })
     }
 
 }

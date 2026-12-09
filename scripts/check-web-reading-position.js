@@ -34,7 +34,7 @@
       assert(image.naturalWidth > 0 && progress.getAttribute('aria-valuetext').startsWith(`第 ${index + 1} 張`), 'Screenshot position/label mismatch');
     }
     evidence.checks.push('找到固定活動→展開回放→定位並解碼全部12張截圖');
-    inlineToggle.click();
+    detail.querySelector('.replay-collapse').click();
     assert(inlineToggle.getAttribute('aria-expanded') === 'false' && detail.hidden, 'Inline replay did not collapse');
     assert(Math.abs(scrollY - originalY) < 2, 'Closing detail lost reading position');
     evidence.replay = { inline: true, decoded: 12, before: originalY, after: scrollY, focusRestored: document.activeElement === inlineToggle };
@@ -93,5 +93,6 @@
     assert(document.documentElement.scrollWidth <= innerWidth, 'Horizontal overflow');
     evidence.checks.push('空白日不等於零活動，仍可搜尋其他日');
     return { passed: true, ...evidence };
-  } finally { delete window.POCKETLOG_SYNTHETIC_READING_CHECK; }
+  } catch (error) { return { passed: false, ...evidence, error: error.message }; }
+  finally { delete window.POCKETLOG_SYNTHETIC_READING_CHECK; }
 })()
