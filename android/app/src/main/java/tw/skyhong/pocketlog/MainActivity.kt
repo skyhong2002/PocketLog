@@ -110,6 +110,7 @@ class MainActivity : Activity() {
     private var tab = Tab.TIMELINE
     private var restoreTab: Tab? = null
     private var categoryFilter: String? = null
+    private var timelineList = true
 
     private var credentials: Credentials? = null
     private var workspace: JSONObject? = null
@@ -130,8 +131,8 @@ class MainActivity : Activity() {
     private var pendingAsk: JSONObject? = null
     private var pendingBrief: JSONObject? = null
     private var exportBytes: ByteArray? = null
-    private data class RetainedEditors(val questions: EditorDrafts, val conversations: LinkedHashMap<String, String>, val weekly: Boolean, val ask: JSONObject?, val brief: JSONObject?, val export: ByteArray?)
-    private fun clearDrafts() { questionDrafts.clear(); conversations.clear(); categoryFilter = null; exportBytes?.fill(0); exportBytes = null }
+    private data class RetainedEditors(val questions: EditorDrafts, val conversations: LinkedHashMap<String, String>, val weekly: Boolean, val ask: JSONObject?, val brief: JSONObject?, val export: ByteArray?, val positions: Map<String, Int>)
+    private fun clearDrafts() { questionDrafts.clear(); conversations.clear(); categoryFilter = null; readingPositions.clear(); readingKey = null; readingReady = false; exportBytes?.fill(0); exportBytes = null }
     private val baseCategories = listOf("unsorted", "work", "learning", "communication", "social_media", "entertainment", "news_reading", "life_admin", "rest", "idle", "distraction")
     private val categoryLabels = listOf("未分類", "工作", "學習", "溝通", "社群", "娛樂", "新聞／閱讀", "生活事務", "休息", "閒置", "分心")
     // Server defaults (server/src/workspace.rs) so offline pages still distinguish categories by color.
@@ -147,6 +148,7 @@ class MainActivity : Activity() {
         (lastNonConfigurationInstance as? RetainedEditors)?.let {
             questionDrafts = it.questions; conversations = it.conversations; reviewWeekly = it.weekly
             pendingAsk = it.ask; pendingBrief = it.brief; exportBytes = it.export
+            readingPositions.putAll(it.positions)
         }
         applyScreenProtection()
         window.setDecorFitsSystemWindows(false)
@@ -155,6 +157,7 @@ class MainActivity : Activity() {
         state?.getString("day")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.takeIf { TimelineMath.inHistory(it, journalDay()) }?.let { day = it }
         reviewWeekly = state?.getBoolean("review_weekly", reviewWeekly) ?: reviewWeekly
         categoryFilter = state?.getString("category_filter")?.take(80)
+        timelineList = state?.getBoolean("timeline_list", true) ?: true
         buildShell()
         boot()
     }
@@ -162,7 +165,8 @@ class MainActivity : Activity() {
     override fun onRetainNonConfigurationInstance(): Any {
         // Transfer the confirmed snapshot in memory only; the old Activity must not wipe it.
         val pendingExport = exportBytes; exportBytes = null
-        return RetainedEditors(questionDrafts, conversations, reviewWeekly, pendingAsk, pendingBrief, pendingExport)
+        rememberReadingPosition()
+        return RetainedEditors(questionDrafts, conversations, reviewWeekly, pendingAsk, pendingBrief, pendingExport, readingPositions.toMap())
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -170,6 +174,7 @@ class MainActivity : Activity() {
         // Only navigation state; never journal content or credentials.
         out.putString("tab", tab.name); out.putString("day", day.toString()); out.putBoolean("review_weekly", reviewWeekly)
         categoryFilter?.let { out.putString("category_filter", it) }
+        out.putBoolean("timeline_list", timelineList)
     }
 
     override fun onStart() {
@@ -306,8 +311,36 @@ class MainActivity : Activity() {
      * Starts a new page. Bumping [generation] discards results of loads started by the previous page.
      * Root tabs return to the timeline on Back; sub-pages pass their own [back].
      */
+    private val readingPositions = linkedMapOf<String, Int>()
+    private var readingKey: String? = null
+    private var readingReady = false
+
+    private fun rememberReadingPosition() {
+        if (readingReady) readingKey?.let { key ->
+            readingPositions.remove(key)
+            readingPositions[key] = scroll.scrollY
+            if (readingPositions.size > 40) readingPositions.remove(readingPositions.keys.first())
+        }
+    }
+
+    private fun restoreReadingPosition() {
+        if (readingReady) return
+        val token = generation
+        val key = readingKey ?: return
+        val position = readingPositions[key]
+        scroll.post {
+            if (token == generation && key == readingKey) {
+                if (position != null) scroll.scrollTo(0, position)
+                readingReady = true
+            }
+        }
+    }
+
     private fun screen(title: String, subtitle: String? = null, tab: Tab? = null, back: (() -> Unit)? = null, nav: Boolean = true, logo: Boolean = false,
-                       action: Triple<Int, String, () -> Unit>? = null, refresh: (() -> Unit)? = null): LinearLayout {
+                       action: Triple<Int, String, () -> Unit>? = null, refresh: (() -> Unit)? = null, positionKey: String? = null): LinearLayout {
+        rememberReadingPosition()
+        readingKey = positionKey
+        readingReady = false
         generation++
         timelineWatch?.close(); timelineWatch = null
         if (tab != null) this.tab = tab
@@ -408,7 +441,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (token != generation || isDestroyed || isFinishing) return@runOnUiThread
                 slot.removeAllViews()
-                result.mapCatching { render(it) }.onFailure { error ->
+                result.mapCatching { render(it); if (token == generation) restoreReadingPosition() }.onFailure { error ->
                     slot.removeAllViews()
                     ui.empty(slot, "無法載入", describe(error), "重試") { load(slot, message, work, render) }
                 }
@@ -861,7 +894,8 @@ class MainActivity : Activity() {
             action = Triple(R.drawable.ic_sync, "重新整理") {
                 SyncEngine.schedule(this@MainActivity)
                 home()
-            })
+            }, positionKey = "timeline:$selected:$timelineList")
+        if (credentials != null) header.addView(iconButton(R.drawable.ic_search, "搜尋活動") { openSearchDialog() }, header.childCount - 1)
         timelineDateBar.visibility = View.VISIBLE
         dateNav(timelineDateBar) { day = it; home() }
         val mediaFrom = TimelineMath.dayStart(selected, zone)
@@ -884,9 +918,6 @@ class MainActivity : Activity() {
             @Suppress("DEPRECATION")
             runCatching { startActivityForResult(picker, 21) }.onFailure { notice("無法開啟系統相簿。", Kind.WARN) }
         }.layoutParams = wrap()
-        if (credentials != null) ui.button(tools, "搜尋活動", Tone.OUTLINE) { openSearchDialog() }.apply {
-            layoutParams = wrap(); setPadding(ui.dp(16), 0, ui.dp(16), 0)
-        }
         val status = ui.column(body)
         uploadPanel(ui.column(body))
         val slot = ui.column(body)
@@ -998,7 +1029,7 @@ class MainActivity : Activity() {
         val today = journalDay()
         val from = TimelineMath.dayStart(today.minusDays(days - 1), zone)
         val to = minOf(TimelineMath.dayStart(today.plusDays(1), zone), System.currentTimeMillis())
-        val body = screen("搜尋活動", query, Tab.TIMELINE, back = { home() })
+        val body = screen("搜尋活動", query, Tab.TIMELINE, back = { home() }, positionKey = "search:$query:$days:$category")
         val slot = ui.column(body)
         load(slot, if (existing.isEmpty()) "搜尋中…" else "繼續搜尋…", {
             fetchSearch(from, to, TimelineSearch.Request(query, category, cursor), existing, scanned)
@@ -1274,15 +1305,16 @@ class MainActivity : Activity() {
     private fun replaceTimeline(slot: LinearLayout, data: JSONObject, watch: () -> Unit) {
         val oldY = scroll.scrollY
         val oldAxis = slot.findViewWithTag<DayTimelineView>("day-axis")
-        val anchor = oldAxis?.scrollAnchor(oldY - slot.top - oldAxis.top)
+        val anchor = oldAxis?.scrollAnchor(oldY - slot.top - (oldAxis.parent as View).top - oldAxis.top)
         slot.removeAllViews()
         renderTimeline(slot, data, false)
         watch()
         slot.post {
             if (!slot.isAttachedToWindow) return@post
             val axis = slot.findViewWithTag<DayTimelineView>("day-axis")
-            val y = if (axis != null && anchor != null) slot.top + axis.top + axis.scrollPosition(anchor) else oldY
+            val y = if (axis != null && anchor != null) slot.top + (axis.parent as View).top + axis.top + axis.scrollPosition(anchor) else oldY
             scroll.scrollTo(0, y)
+            restoreReadingPosition()
         }
     }
 
@@ -1316,6 +1348,16 @@ class MainActivity : Activity() {
         }
 
         val present = list.map { it.getString("category") }.distinct()
+        if (list.isEmpty()) {
+            // A temporary empty offline copy cannot replace the saved server reading position.
+            if (!data.optBoolean("local_preview") && !data.optBoolean("offline")) restoreReadingPosition()
+            return
+        }
+        ui.segmented(slot, listOf("清單", "時間表"), if (timelineList) 0 else 1, "時間軸呈現方式") {
+            timelineList = it == 0
+            home()
+        }
+        ui.meta(slot, "一天從 04:00 開始 · 空白時段是未記錄", top = 8, bottom = 8)
         if (categoryFilter.let { it != null && it !in present }) categoryFilter = null
         val head = ui.horizontal(slot, 8).apply { (layoutParams as LinearLayout.LayoutParams).bottomMargin = ui.dp(12) }
         val count = ui.text(head, "", 16f, bold = true).apply { layoutParams = ui.lp(0, weight = 1f) }
@@ -1323,6 +1365,7 @@ class MainActivity : Activity() {
         val from = TimelineMath.dayStart(day, zone)
         val to = TimelineMath.dayStart(day.plusDays(1), zone)
         val axis = DayTimelineView(this).apply { tag = "day-axis" }
+        val content = ui.column(slot)
         var shown = emptyList<JSONObject>()
         val hourMs = 3_600_000L
         for (at in generateSequence(from) { (it + hourMs).takeIf { next -> next < to } } + sequenceOf(to)) {
@@ -1340,7 +1383,11 @@ class MainActivity : Activity() {
         fun draw() {
             shown = list.filter { categoryFilter == null || it.getString("category") == categoryFilter }
             val entries = shown.map(CardCapture::timelineEntry)
-            val groups = TimelineMath.displayGroups(entries).map { members -> members.map(shown::get) }
+            val periods = TimelineMath.displayGroups(entries).map { members -> members.map(shown::get) }
+            val groups = if (timelineList) periods.flatMap { cards ->
+                if (cards.all { it.optString("source") == "app_only" } && cards.map { it.optString("app") }.distinct().size == 1) listOf(cards)
+                else cards.map { listOf(it) }
+            } else periods
             count.text = "${groups.size} 張活動卡"
             count.contentDescription = "${groups.size} 張活動卡，包含 ${shown.size} 筆紀錄"
             filter.text = "篩選：${categoryFilter?.let(::label) ?: "全部"} ▾"
@@ -1348,7 +1395,23 @@ class MainActivity : Activity() {
                 TimelineMath.Interval(cards.first().getLong("start_ms").coerceAtMost(to - 1),
                     cards.maxOf { it.getLong("end_ms") })
             }
-            axis.setBlocks(windows, groups.map(::timelineBlock))
+            content.removeAllViews()
+            if (timelineList) {
+                var previousHour: Long? = null
+                groups.forEach { cards ->
+                    val at = cards.first().getLong("start_ms")
+                    val hour = from + ((at - from).coerceAtLeast(0) / hourMs) * hourMs
+                    if (hour != previousHour) {
+                        ui.text(content, (if (hour >= TimelineMath.dayStart(day.plusDays(1), zone) - 4 * hourMs) "隔天 " else "") + clock(hour), 14f, Palette.MUTED, bold = true, top = 12, bottom = 6).isAccessibilityHeading = true
+                        previousHour = hour
+                    }
+                    content.addView(timelineBlock(cards), ui.lp(bottom = 8))
+                }
+            } else {
+                axis.setBlocks(windows, groups.map(::timelineBlock))
+                content.addView(axis, ui.lp())
+            }
+            if (shown.isEmpty()) ui.empty(content, "這個分類沒有活動卡", "其他分類仍有記錄。", "顯示全部分類") { categoryFilter = null; draw() }
         }
         filter = ui.button(head, "", Tone.CHIP) {
             val options = listOf<String?>(null) + present
@@ -1356,20 +1419,20 @@ class MainActivity : Activity() {
                 .setSingleChoiceItems(options.map { it?.let(::label) ?: "全部" }.toTypedArray(), options.indexOf(categoryFilter).coerceAtLeast(0)) { d, which ->
                     categoryFilter = options[which]; d.dismiss(); draw()
                 }.setNegativeButton("取消", null).showSecure()
-        }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(38)); minHeight = ui.dp(38); minimumHeight = ui.dp(38); setPadding(ui.dp(14), 0, ui.dp(14), 0); textSize = 13f }
+        }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT); minHeight = ui.dp(48); minimumHeight = ui.dp(48); setPadding(ui.dp(14), 0, ui.dp(14), 0); textSize = 13f }
         draw()
-        slot.addView(axis, ui.lp())
-        if (jumpToActivity && list.isNotEmpty() && page.indexOfChild(slot) >= 0) {
+        if (!timelineList && jumpToActivity && list.isNotEmpty() && page.indexOfChild(slot) >= 0) {
             val anchor = if (day == journalDay()) list.last() else list.first()
             val start = anchor.getLong("start_ms")
             val hour = from + ((start - from).coerceAtLeast(0) / hourMs) * hourMs
             val token = generation
             axis.post {
                 if (token == generation && axis.isAttachedToWindow && scroll.scrollY == 0) {
-                    scroll.scrollTo(0, slot.top + axis.top + axis.y(hour) - ui.dp(24))
+                    scroll.scrollTo(0, slot.top + content.top + axis.top + axis.y(hour) - ui.dp(24))
                 }
             }
         }
+        if (jumpToActivity && !data.optBoolean("local_preview")) restoreReadingPosition()
     }
 
     private fun timelineIcon(app: String, category: String): Bitmap? {
@@ -1423,10 +1486,10 @@ class MainActivity : Activity() {
         val surface = LayerDrawable(arrayOf(ui.shape(stripe, 9f), InsetDrawable(ui.shape(fill, 7f), ui.dp(4), 0, 0, 0)))
         return ui.column(null).apply {
             background = ui.ripple(surface, 9f)
-            setPadding(ui.dp(13), ui.dp(7), ui.dp(9), ui.dp(7))
+            setPadding(ui.dp(13), ui.dp(10), ui.dp(10), ui.dp(10))
             gravity = Gravity.CENTER_VERTICAL
             isFocusable = true
-            contentDescription = listOf(title, meta, summary).filter { it.isNotBlank() }.joinToString("，")
+            contentDescription = listOf(title, meta, RecordingRules.cap(summary, 160), "開啟活動詳情").filter { it.isNotBlank() }.joinToString("，")
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
             val row = ui.horizontal(this, 6)
             timelineIcon(app, category ?: "unsorted")?.let { bitmap ->
@@ -1435,7 +1498,7 @@ class MainActivity : Activity() {
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, LinearLayout.LayoutParams(ui.dp(17), ui.dp(17)))
             }
-            ui.text(row, title, 15f, bold = true).apply {
+            ui.text(row, title, 16f, bold = true).apply {
                 layoutParams = ui.lp(0, weight = 1f)
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
@@ -1443,7 +1506,7 @@ class MainActivity : Activity() {
             }
             val scope = if (single) first else CardCapture.periodScope(cards, "時段 ${clock(start)}–${clock(end)}")
             ui.text(this, meta, 12f, Palette.MUTED).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            if (summary.isNotBlank()) ui.text(this, summary, 13f, Palette.MUTED, top = 2).apply {
+            if (summary.isNotBlank()) ui.text(this, summary, 14f, Palette.INK, top = 4).apply {
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -1469,6 +1532,9 @@ class MainActivity : Activity() {
         lateinit var button: Button
         fun open(phone: Boolean) {
             if (!host.isAttachedToWindow) return
+            val returnY = scroll.scrollY
+            val token = generation
+            val returnAccessibilityFocus = button.isAccessibilityFocused
             val connection = credentials
             val browser = if (phone) phoneBrowser(start, end, scope)
                 else serverPlayer(connection ?: return, scope)
@@ -1483,6 +1549,12 @@ class MainActivity : Activity() {
                 host.removeAllViews()
                 button.text = "回放"
                 button.contentDescription = actionLabel
+                scroll.post {
+                    if (token == generation && host.isAttachedToWindow && active == null) {
+                        if (returnAccessibilityFocus) button.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+                        scroll.scrollTo(0, returnY)
+                    }
+                }
             }
             if (connection != null) ui.button(host, if (phone) "改看伺服器截圖" else "改看手機截圖", Tone.TEXT) {
                 if (!phone && !settings.localReplay) toggleLocalReplay(settings, cancel = {}) { open(true) }
@@ -1909,7 +1981,7 @@ class MainActivity : Activity() {
         val weekly = reviewWeekly
         val first = if (weekly) TimelineMath.weekStart(day) else day
         val span = if (weekly) TimelineMath.weekLabel(first) else dateTitle(day)
-        val body = screen("回顧", null, Tab.REVIEW)
+        val body = screen("回顧", null, Tab.REVIEW, positionKey = "review:$first:$weekly")
         stickyPeriod = span
         ui.segmented(body, listOf("日", "週"), if (weekly) 1 else 0, "回顧範圍") { reviewWeekly = it == 1; review() }
         View(this).also { body.addView(it, ui.lp(height = ui.dp(12))) }
@@ -1946,15 +2018,6 @@ class MainActivity : Activity() {
         val rows = (0 until categoryTotals.length()).map {
             categoryTotals.getJSONObject(it).let { total -> total.getString("category") to total.getLong("duration_ms") }
         }.filter { it.second > 0 }
-        ui.card(slot).apply {
-            ui.heading(this, "時間分配")
-            if (rows.isEmpty()) ui.body(this, "這段時間沒有活動。") else categoryDistribution(this, rows)
-        }
-        ui.card(slot).apply {
-            ui.heading(this, if (weekly) "這週的活動時段" else "當天的活動時段")
-            activityTracks(this, data.days, weekly)
-        }
-
         // AI 回顧
         ui.card(slot).apply {
             ui.heading(this, "AI 回顧")
@@ -1991,11 +2054,20 @@ class MainActivity : Activity() {
         if (weekly) ui.card(slot).apply {
             ui.heading(this, "這週每天")
             weekBars(this, data.days)
-            val started = data.days.filter { it.first <= journalDay() }
-            if (started.isNotEmpty() && started.all { (_, data) -> data != null && !data.optBoolean("truncated") }) {
-                val average = started.sumOf { TimelineMath.covered(intervals(cardsOf(it.second))) } / started.size
-                ui.text(this, "平均每天 ${TimelineMath.duration(average)}", 14f, Palette.INK, top = 8)
+            val recorded = data.days.filter { (d, data) -> d <= journalDay() && data != null && !data.optBoolean("truncated") && TimelineMath.covered(intervals(cardsOf(data))) > 0 }
+            if (recorded.isNotEmpty()) {
+                val average = recorded.sumOf { TimelineMath.covered(intervals(cardsOf(it.second))) } / recorded.size
+                ui.text(this, "有記錄的 ${recorded.size} 天，平均記錄 ${TimelineMath.duration(average)}；不含未記錄及部分載入日。", 14f, Palette.INK, top = 8)
             }
+        }
+
+        ui.card(slot).apply {
+            ui.heading(this, "時間分配")
+            if (rows.isEmpty()) ui.body(this, "這段時間沒有收到活動記錄；不代表沒有活動。") else categoryDistribution(this, rows)
+        }
+        ui.card(slot).apply {
+            ui.heading(this, if (weekly) "這週的活動時段" else "當天的活動時段")
+            activityTracks(this, data.days, weekly)
         }
 
         // 常用 app and 主題
@@ -2147,19 +2219,34 @@ class MainActivity : Activity() {
 
     private fun weekBars(parent: LinearLayout, days: List<Pair<LocalDate, JSONObject?>>) {
         val today = journalDay()
+        ui.meta(parent, "只比較收到的記錄，不代表全天活動。空白是未記錄，不等於零活動。點選日期開啟時間軸。", top = 4, bottom = 8)
         val chartDays = days.map { (date, data) -> WeekDurationDay(date, data != null, intervals(cardsOf(data))) }
         parent.addView(WeekDurationChart(this, chartDays, today, zone), ui.lp(top = 4))
         val list = ui.column(parent)
         for (entry in chartDays) {
             val ms = TimelineMath.coveredInDay(entry.date, zone, entry.intervals)
+            val data = days.first { it.first == entry.date }.second
+            val state = when {
+                data?.optBoolean("truncated") == true -> "部分載入 · 至少 "
+                entry.date == today -> "持續累積 · "
+                else -> "已載入記錄 · "
+            }
+            val ranked = totals(cardsOf(data)).filter { it.second > 0 }
+            val tied = ranked.filter { it.second == ranked.firstOrNull()?.second }
+            val names = tied.take(2).joinToString("、") { label(it.first) }
+            val category = when {
+                tied.size > 1 -> " · $names${if (tied.size > 2) "等 ${tied.size} 類" else ""}並列最多"
+                names.isNotEmpty() -> " · 主要為$names"
+                else -> ""
+            }
             val detail = when {
                 entry.date > today -> "尚未到來"
                 !entry.available -> "暫時讀不到這天的記錄"
-                ms == 0L -> "沒有記錄"
-                else -> TimelineMath.duration(ms)
+                ms == 0L -> "未收到記錄，不代表零活動"
+                else -> state + TimelineMath.duration(ms) + category
             }
             ui.row(list, md(entry.date), detail, onClick = if (entry.available && entry.date <= today) ({
-                if (!busy) { day = entry.date; reviewWeekly = false; review() }
+                if (!busy) { day = entry.date; home() }
             }) else null)
         }
     }

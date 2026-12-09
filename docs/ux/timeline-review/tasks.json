@@ -1,0 +1,77 @@
+{
+  "web": [
+    {
+      "width": 1280,
+      "date": {
+        "before": 1134.5,
+        "after": 1134.5
+      },
+      "week": {
+        "before": 530.5,
+        "after": 530.5
+      },
+      "screenshots_decoded": 12,
+      "passed": true
+    },
+    {
+      "width": 390,
+      "date": {
+        "before": 1228,
+        "after": 1228
+      },
+      "week": {
+        "before": 575,
+        "after": 575
+      },
+      "screenshots_decoded": 12,
+      "passed": true
+    },
+    {
+      "width": 320,
+      "date": {
+        "before": 1280,
+        "after": 1280
+      },
+      "week": {
+        "before": 649.5,
+        "after": 649.5
+      },
+      "screenshots_decoded": 12,
+      "passed": true
+    }
+  ],
+  "android": [
+    {
+      "task": "replay select7 enlarge shrink collapse",
+      "before": 1143,
+      "after": 1143,
+      "passed": true
+    },
+    {
+      "task": "search→back to timeline",
+      "before": 1143,
+      "after": 1143,
+      "passed": true
+    },
+    {
+      "task": "week→day timeline→week",
+      "before": 1358,
+      "after": 1358,
+      "passed": true
+    }
+  ],
+  "keyboard": {
+    "progress": {
+      "before": 0,
+      "after_ArrowRight": 1
+    },
+    "escape_closes_detail": true,
+    "focus_restored_to_card": true
+  },
+  "limits": [
+    "Synthetic UI fixture; no real capture or external model calls.",
+    "Android offline fixture contains no locally captured records.",
+    "Text-only Web 200% reflow is separate from browser zoom.",
+    "Android emulator checks are not full-day battery/Doze/physical TalkBack acceptance."
+  ]
+}

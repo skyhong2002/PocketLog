@@ -533,3 +533,17 @@ console.log('Journal exports retain activity/review completeness without changin
   assert.equal(rows[2].future, true);
 }
 console.log('Weekly charts use clipped interval unions and distinguish future days');
+{
+  const { weekActivityRows } = require('../server/web/app.js');
+  const [start] = fullDayBounds('2026-11-16');
+  const hour = 3600000;
+  const tied = weekActivityRows([{ date: '2026-11-16', cards: [
+    { category: 'work', start_ms: start, end_ms: start + hour },
+    { category: 'learning', start_ms: start, end_ms: start + hour },
+    { category: 'rest', start_ms: start, end_ms: start },
+  ] }], '2026-11-16')[0];
+  assert.equal(tied.total, hour, 'overlapping attribution is not extra elapsed time');
+  assert.deepEqual(tied.topCategories, ['work', 'learning'], 'equal categories must not become a single dominant category');
+  assert.deepEqual(weekActivityRows([{ date: '2026-11-16', cards: [] }], '2026-11-16')[0].topCategories, []);
+}
+console.log('Week leading categories retain ties and ignore zero-duration attribution');

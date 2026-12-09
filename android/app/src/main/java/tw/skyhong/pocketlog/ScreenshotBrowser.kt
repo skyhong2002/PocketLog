@@ -171,13 +171,18 @@ internal class ScreenshotBrowser(
         val inset = ui.dp(8)
         root.setPadding(inset, inset, inset, inset)
         root.background = ui.shape(Palette.PAPER, 10f)
-        reader.removeView(seek)
         reader.removeView(controls)
         reader.addView(controls, reader.indexOfChild(range))
         play.layoutParams = ui.lp(-2)
-        controls.addView(seek, ui.lp(0, ui.dp(48), weight = 1f))
         reader.layoutParams = ui.lp()
-        canvas.layoutParams = ui.lp(height = ui.dp(180))
+        val compactHeight = ui.dp(minOf(280, activity.resources.configuration.screenHeightDp / 3))
+        canvas.layoutParams = ui.lp(height = compactHeight)
+        var enlarged = false
+        ui.button(reader, "放大預覽", Ui.Tone.TEXT) {
+            enlarged = !enlarged
+            canvas.layoutParams = ui.lp(height = if (enlarged) ui.dp(activity.resources.configuration.screenHeightDp * 2 / 3) else compactHeight)
+            (reader.getChildAt(reader.childCount - 1) as? android.widget.Button)?.text = if (enlarged) "縮小預覽" else "放大預覽"
+        }.apply { layoutParams = ui.lp(-2) }
         root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {}
             override fun onViewDetachedFromWindow(v: View) {
@@ -323,11 +328,11 @@ internal class ScreenshotBrowser(
     private fun updateCaption(announce: Boolean = false) {
         val item = items.getOrNull(current) ?: return
         caption.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_NONE
-        caption.text = if (inlineClosed != null) "${source.substringBefore(" · ")} · ${item.time} · ${item.app}" else
+        caption.text = if (inlineClosed != null) "${item.time} · ${items.size - current} / ${items.size}${if (end) "" else "+"} · ${item.app}" else
             "${item.app}  ·  ${current + 1} / ${items.size}${if (end) "" else "+"}"
         if (announce) caption.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         val total = if (end) "共 ${items.size} 張" else "目前已讀取 ${items.size} 張"
-        caption.contentDescription = "${item.time}，${item.app}，第 ${current + 1} 張，$total"
+        caption.contentDescription = "${item.time}，${item.app}，第 ${if (inlineClosed != null) items.size - current else current + 1} 張，$total"
     }
 
     private fun move(direction: Int) {
