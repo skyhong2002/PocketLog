@@ -575,7 +575,7 @@ class MainActivity : Activity() {
         return Color.HSVToColor(floatArrayOf((hash shr 16).toFloat() * (360f / 65536f), .53f, .70f))
     }
 
-    private fun appTitle(parent: LinearLayout, app: String, title: String, category: String, size: Float, bold: Boolean) {
+    private fun appTitle(parent: LinearLayout, app: String, title: String, category: String, size: Float, bold: Boolean, titleLines: Int = 2) {
         val row = ui.horizontal(parent, 8).apply {
             if (parent.orientation == LinearLayout.HORIZONTAL) layoutParams = ui.lp(0, weight = 1f)
         }
@@ -593,7 +593,7 @@ class MainActivity : Activity() {
             row.addView(icon, LinearLayout.LayoutParams(ui.dp(24), ui.dp(24)))
         }
         ui.text(row, title, size, bold = bold).apply {
-            maxLines = 2
+            maxLines = titleLines
             ellipsize = TextUtils.TruncateAt.END
             layoutParams = ui.lp(0, weight = 1f)
         }
@@ -1008,7 +1008,14 @@ class MainActivity : Activity() {
         val form = ui.column(null, 20)
         val query = ui.field(form, "關鍵字", "應用程式、標題或摘要")
         val ranges = listOf("最近 1 天", "最近 7 天", "最近 30 天")
-        val range = ui.spinner(form, "搜尋範圍", ranges)
+        val range = ui.spinner(form, "搜尋範圍", ranges).apply { setSelection(1) }
+        val scope = ui.meta(form, searchScope(7))
+        range.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                scope.text = searchScope(listOf(1L, 7L, 30L)[position.coerceIn(0, 2)])
+            }
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+        }
         val categoryIds = listOf<String?>(null) + categories
         val category = ui.spinner(form, "分類（可選）", categoryIds.map { it?.let(::label) ?: "全部分類" })
         val dialog = dialog().setTitle("搜尋活動").setView(ScrollView(this).apply { addView(form) })
@@ -1027,6 +1034,13 @@ class MainActivity : Activity() {
         dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
     }
 
+    private fun searchScope(days: Long, requestFrom: Long? = null, requestTo: Long? = null): String {
+        val today = journalDay()
+        val from = requestFrom ?: TimelineMath.dayStart(today.minusDays(days - 1), zone)
+        val to = requestTo ?: minOf(TimelineMath.dayStart(today.plusDays(1), zone), System.currentTimeMillis())
+        return "以今天為準，不受時間軸日期影響。\n${stamp(from)} 至 ${stamp(to)}（一天從 04:00 開始）"
+    }
+
     private fun startSearch(query: String, days: Long, category: String?, existing: List<JSONObject> = emptyList(), cursor: TimelineSearch.Cursor? = null, scanned: Int = 0) {
         val today = journalDay()
         val from = TimelineMath.dayStart(today.minusDays(days - 1), zone)
@@ -1035,7 +1049,7 @@ class MainActivity : Activity() {
         val slot = ui.column(body)
         load(slot, if (existing.isEmpty()) "搜尋中…" else "繼續搜尋…", {
             fetchSearch(from, to, TimelineSearch.Request(query, category, cursor), existing, scanned)
-        }) { result -> renderSearch(slot, result, query, days, category) }
+        }) { result -> renderSearch(slot, result, query, days, category, from, to) }
     }
 
     private fun fetchSearch(from: Long, to: Long, request: TimelineSearch.Request, existing: List<JSONObject>, scannedBefore: Int): SearchResult {
@@ -1057,9 +1071,10 @@ class MainActivity : Activity() {
         return SearchResult(found, scanned, cursor)
     }
 
-    private fun renderSearch(slot: LinearLayout, result: SearchResult, query: String, days: Long, category: String?) {
+    private fun renderSearch(slot: LinearLayout, result: SearchResult, query: String, days: Long, category: String?, from: Long, to: Long) {
         val rangeLabel = when (days) { 1L -> "最近 1 天"; 7L -> "最近 7 天"; else -> "最近 30 天" }
         ui.meta(slot, "$rangeLabel · ${category?.let(::label) ?: "全部分類"}", bottom = 4)
+        ui.meta(slot, searchScope(days, from, to), bottom = 8)
         if (result.cards.isEmpty() && result.cursor == null) {
             ui.empty(slot, "沒有找到符合的活動", "只搜尋應用程式名稱、標題和摘要；原始畫面文字與截圖不會被搜尋。")
             return
@@ -1328,7 +1343,7 @@ class MainActivity : Activity() {
         loaded = data
         val preview = data.optBoolean("local_preview")
         val offline = data.optBoolean("offline") && !preview
-        if (preview) ui.banner(slot, "正在載入伺服器記錄 · 暫時顯示手機資料", Kind.INFO).apply {
+        if (preview) ui.banner(slot, "正在載入伺服器記錄", Kind.INFO).apply {
             tag = "local-preview"; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         if (offline) callout(slot, "目前離線：暫時無法連接伺服器，以下僅顯示手機上的記錄。", Kind.WARN, "重試連線") { home() }
@@ -1491,6 +1506,7 @@ class MainActivity : Activity() {
             if (single) cardTime(first) else "${clock(start)}–${clock(end)} · 已記錄 ${CardCapture.duration(TimelineMath.covered(intervals(cards)))} · ${cards.size} 筆",
             category?.takeUnless { it == "unsorted" }?.let(::label),
             badge,
+            app.takeIf { it.isNotBlank() && appNames.name(it) != title }?.let(appNames::name),
         ).joinToString(" · ")
         val categoryColor = category?.let(::colorFor) ?: Palette.FALLBACK_CATEGORY
         val fill = Palette.tint(categoryColor, .20f)
@@ -1637,7 +1653,7 @@ class MainActivity : Activity() {
         }
     }
 
-    /** App identity has a stable stripe and icon. The chip shows the activity category. */
+    /** Category stripes stay consistent with timeline cards; icons identify apps. */
     private fun cardRow(parent: LinearLayout, c: JSONObject) {
         val title = cardTitle(c)
         val app = c.optString("app")
@@ -1648,7 +1664,7 @@ class MainActivity : Activity() {
             isClickable = true; isFocusable = true; clipToOutline = true
             background = ui.ripple(ui.shape(Palette.PAPER, 14f, Palette.BORDER), 14f); setOnClickListener { if (!busy) cardDetail(c) }
         }
-        row.addView(View(this).apply { setBackgroundColor(appColor(app, category)) }, LinearLayout.LayoutParams(ui.dp(4), ViewGroup.LayoutParams.MATCH_PARENT))
+        row.addView(View(this).apply { setBackgroundColor(colorFor(category)) }, LinearLayout.LayoutParams(ui.dp(4), ViewGroup.LayoutParams.MATCH_PARENT))
         val column = ui.column(row).apply { layoutParams = ui.lp(0, weight = 1f); setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(10)) }
         // Row 1: time · duration, soft category chip and at most one badge.
         val meta = ui.flow(column, 6).apply { (layoutParams as LinearLayout.LayoutParams).apply { topMargin = 0; bottomMargin = ui.dp(4) } }
@@ -1685,7 +1701,7 @@ class MainActivity : Activity() {
         val app = card.optString("app")
         val title = cardTitle(card)
         val appName = appNames.name(app)
-        appTitle(content, app, title, card.getString("category"), 19f, bold = true)
+        appTitle(content, app, title, card.getString("category"), 19f, bold = true, titleLines = Int.MAX_VALUE)
         ui.text(content, listOfNotNull(appName.takeIf { app.isNotBlank() && it != title }, cardTime(card)).joinToString(" · "), 14f, Palette.INK, top = 4)
         val gaps = CardCapture.gaps(card)
         if (gaps.isNotEmpty()) {
@@ -2030,6 +2046,16 @@ class MainActivity : Activity() {
         val rows = (0 until categoryTotals.length()).map {
             categoryTotals.getJSONObject(it).let { total -> total.getString("category") to total.getLong("duration_ms") }
         }.filter { it.second > 0 }
+        if (weekly) ui.card(slot).apply {
+            ui.heading(this, "每日記錄比較")
+            weekBars(this, data.days)
+            val recorded = data.days.filter { (d, data) -> d <= journalDay() && data != null && !data.optBoolean("truncated") && TimelineMath.covered(intervals(cardsOf(data))) > 0 }
+            if (recorded.isNotEmpty()) {
+                val average = recorded.sumOf { TimelineMath.covered(intervals(cardsOf(it.second))) } / recorded.size
+                ui.text(this, "納入平均的 ${recorded.size} 天，平均記錄 ${TimelineMath.duration(average)}；不含未記錄及部分載入日。", 14f, Palette.INK, top = 8)
+            }
+        }
+
         // AI 回顧
         ui.card(slot).apply {
             if (aiOn || ai == null) ui.heading(this, "AI 回顧")
@@ -2062,15 +2088,6 @@ class MainActivity : Activity() {
             }
         }
 
-        if (weekly) ui.card(slot).apply {
-            ui.heading(this, "這週每天")
-            weekBars(this, data.days)
-            val recorded = data.days.filter { (d, data) -> d <= journalDay() && data != null && !data.optBoolean("truncated") && TimelineMath.covered(intervals(cardsOf(data))) > 0 }
-            if (recorded.isNotEmpty()) {
-                val average = recorded.sumOf { TimelineMath.covered(intervals(cardsOf(it.second))) } / recorded.size
-                ui.text(this, "有記錄的 ${recorded.size} 天，平均記錄 ${TimelineMath.duration(average)}；不含未記錄及部分載入日。", 14f, Palette.INK, top = 8)
-            }
-        }
 
         ui.card(slot).apply {
             ui.heading(this, "記錄的時間分配")

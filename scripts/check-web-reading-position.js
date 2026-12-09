@@ -13,13 +13,16 @@
   try {
     await date(journalDate());
     await click('nav-timeline');
+    if (document.querySelector('[data-key=search-toggle]')?.getAttribute('aria-pressed') === 'true') await click('search-toggle');
     if (innerWidth > 860) await click('view-list');
     const card = [...document.querySelectorAll('.activity')].find(n => n.textContent.includes('核對出貨'));
     assert(card, 'Fixed long-content activity missing');
     card.scrollIntoView({ block: 'center' });
     const originalY = scrollY, originalDay = day;
-    card.click(); await until(() => document.querySelector('#modal').open || document.querySelector('#activity-inspector')?.innerText.includes('核對出貨'));
-    const detail = document.querySelector('#modal').open ? document.querySelector('#modal-body') : document.querySelector('#activity-inspector');
+    const inlineToggle = card.parentElement.querySelector('.activity-replay-toggle');
+    assert(inlineToggle, 'Visible in-card replay action missing');
+    inlineToggle.click();
+    const detail = card.parentElement.querySelector('.inline-card-replay');
     const replay = detail.querySelector('.card-replay'); assert(replay, 'Replay action missing');
     replay.open = true;
     await until(() => replay.querySelector('input[type=range]'));
@@ -31,8 +34,11 @@
       assert(image.naturalWidth > 0 && progress.getAttribute('aria-valuetext').startsWith(`第 ${index + 1} 張`), 'Screenshot position/label mismatch');
     }
     evidence.checks.push('找到固定活動→展開回放→定位並解碼全部12張截圖');
-    if (document.querySelector('#modal').open) close();
+    inlineToggle.click();
+    assert(inlineToggle.getAttribute('aria-expanded') === 'false' && detail.hidden, 'Inline replay did not collapse');
     assert(Math.abs(scrollY - originalY) < 2, 'Closing detail lost reading position');
+    evidence.replay = { inline: true, decoded: 12, before: originalY, after: scrollY, focusRestored: document.activeElement === inlineToggle };
+    assert(evidence.replay.focusRestored, 'Collapsing replay lost its control focus');
     await date(shift(originalDay, -1)); await date(originalDay);
     assert(Math.abs(scrollY - originalY) < 2, 'Date round trip lost reading position');
     evidence.datePosition = { before: originalY, after: scrollY };
@@ -47,6 +53,30 @@
     assert(Math.abs(scrollY - originalY) < 2, 'Closing search lost timeline position');
     evidence.search = { query: '核對出貨', found, before: originalY, after: scrollY, passed: Math.abs(scrollY - originalY) < 2 };
     evidence.checks.push('日期往返與搜尋返回維持原閱讀位置');
+    evidence.searchCases = [];
+    for (const selectedDay of [originalDay, shift(originalDay, -2)]) {
+      await date(selectedDay);
+      window.scrollTo(0, 600);
+      for (const term of ['核對出貨', '沒有這項合成活動']) {
+        const before = scrollY;
+        await click('search-toggle');
+        const input = document.querySelector('[data-key=search-q]');
+        input.value = term; input.dispatchEvent(new Event('input'));
+        await click('search-submit');
+        await until(() => document.querySelector('.search-results'));
+        const count = document.querySelectorAll('.search-results .activity').length;
+        assert(count === (term === '核對出貨' ? 1 : 0), 'Global search changed with selected timeline date');
+        assert(!document.querySelector('.dashboard'), 'Ordinary timeline mixed into search results');
+        assert(document.querySelector('.search-scope').innerText.includes('不受時間軸日期影響'), 'Search anchor must be visible');
+        const scope = { from_ms: search.fromMs, to_ms: search.toMs, text: document.querySelector('.search-scope').innerText };
+        assert(scope.to_ms - scope.from_ms === 7 * 86400000, 'Search range changed');
+        await click('search-close');
+        assert(day === selectedDay && Math.abs(scrollY - before) < 2, 'Search return changed selected day or position');
+        evidence.searchCases.push({ selectedDay, query: term, count, scope, before, after: scrollY, returnedDay: day, passed: true });
+      }
+    }
+    await date(originalDay);
+    evidence.checks.push('今天與舊日期真正送出命中／未命中搜尋，範圍明示且返回日期與位置不變');
     await click('nav-review'); await click('review-mode-week');
     const daily = document.querySelector('.week-day-list'); assert(daily, 'Week date list missing');
     daily.scrollIntoView({ block: 'center' });

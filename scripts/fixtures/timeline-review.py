@@ -51,7 +51,7 @@ class Handler(BaseHTTPRequestHandler):
    elif p.startswith('/v1/replay/') and not p.endswith('/image'):
     data=dict(screenshot=dict(format='webp' if args.image.suffix=='.webp' else 'jpeg',base64=base64.b64encode(args.image.read_bytes()).decode()))
    elif p.endswith('/image'):
-    body=args.image.read_bytes(); self.send_response(200); self.send_header('Content-Type',mimetypes.guess_type(args.image)[0] or 'image/jpeg');self.end_headers();self.wfile.write(body);return
+    body=args.image.read_bytes(); self.send_response(200); self.send_header('Content-Type',mimetypes.guess_type(args.image)[0] or 'image/jpeg');self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(body);return
    else: data={}
    body=json.dumps(data,ensure_ascii=False).encode(); mime='application/json'
   else:
