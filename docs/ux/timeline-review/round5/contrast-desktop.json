@@ -1,0 +1,1183 @@
+{
+  "view": "timeline",
+  "reviewMode": "day",
+  "source": "local-api",
+  "viewport": {
+    "width": 1280,
+    "height": 900
+  },
+  "method": "Viewport text only; computed solid sRGB/rgb foreground and alpha-composited backgrounds, disabled exempt. Not a complete WCAG audit.",
+  "rows": [
+    {
+      "text": "時間軸",
+      "foreground": "rgb(64, 96, 76)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "13px",
+      "fontWeight": "500",
+      "ratio": 6.044104124210333,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "回顧",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 6.142122347004846,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "設定",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 6.142122347004846,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "時間軸",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        242,
+        245,
+        239
+      ],
+      "fontSize": "27px",
+      "fontWeight": "400",
+      "ratio": 10.739045746269905,
+      "threshold": 3,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "12月9日",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "（週三）",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "今天",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "10:16–10:28 · 12 分",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "工作",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        240,
+        235,
+        251
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 10.110333320446651,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "Notes",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "整理花園改造提案與採買清單",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。",
+      "foreground": "rgb(70, 82, 74)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 8.010664583935931,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "回放",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "10:33–10:45 · 12 分",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "學習",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        229,
+        240,
+        238
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 10.159862749620542,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "Notes",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "研究台灣原生植物與排水設計",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。",
+      "foreground": "rgb(70, 82, 74)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 8.010664583935931,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "回放",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "10:50–11:02 · 12 分",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "休息",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        227,
+        240,
+        234
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 10.118738111780889,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "Notes",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "午間散步，整理今天的思緒",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。",
+      "foreground": "rgb(70, 82, 74)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 8.010664583935931,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "回放",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "11:07–11:19 · 12 分",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "溝通",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        249,
+        241,
+        226
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 10.510652473259366,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "Notes",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "與夥伴核對工作安排",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。",
+      "foreground": "rgb(70, 82, 74)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 8.010664583935931,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "回放",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "11:24–11:36 · 12 分",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "工作",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        240,
+        235,
+        251
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 10.110333320446651,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "你改過",
+      "foreground": "rgb(61, 74, 64)",
+      "background": [
+        238,
+        241,
+        236
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 8.183419749127491,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "Notes",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "核對出貨清單與下週排程",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。長內容測試：保留原文，回到卡片後繼續閱讀。長內",
+      "foreground": "rgb(70, 82, 74)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 8.010664583935931,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "回放",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "11:41–11:53 · 12 分",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "學習",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        229,
+        240,
+        238
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 10.159862749620542,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "Notes",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "研究台灣原生植物與排水設計",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。",
+      "foreground": "rgb(70, 82, 74)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 8.010664583935931,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "回放",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "11:58–12:10 · 12 分",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "休息",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        227,
+        240,
+        234
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 10.118738111780889,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "Notes",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "午間散步，整理今天的思緒",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。",
+      "foreground": "rgb(70, 82, 74)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 8.010664583935931,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "回放",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "12:15–12:27 · 12 分",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "溝通",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        249,
+        241,
+        226
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 10.510652473259366,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "Notes",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "與夥伴核對工作安排",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。",
+      "foreground": "rgb(70, 82, 74)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 8.010664583935931,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "回放",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "12:32–12:44 · 12 分",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "工作",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        240,
+        235,
+        251
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 10.110333320446651,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "Notes",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "整理花園改造提案與採買清單",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。",
+      "foreground": "rgb(70, 82, 74)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 8.010664583935931,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "回放",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "核對出貨清單與下週排程",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "21px",
+      "fontWeight": "600",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "Notes ·",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "11:24–11:36 · 12 分",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "你改過",
+      "foreground": "rgb(61, 74, 64)",
+      "background": [
+        238,
+        241,
+        236
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 8.183419749127491,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。長內容測試：保留原文，回到卡片後繼續閱讀。長內",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "查看來源截圖",
+      "foreground": "rgb(64, 96, 76)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "15px",
+      "fontWeight": "650",
+      "ratio": 6.862649227792179,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "截圖保留期限：24 小時",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "分類",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "15px",
+      "fontWeight": "600",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "你選的分類會優先於自動分類。點一下就會儲存。",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "工作",
+      "foreground": "rgb(64, 96, 76)",
+      "background": [
+        221,
+        233,
+        216
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 5.582217275972935,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "學習",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "溝通",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "社群",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "娛樂",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "分心",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "閱讀",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    }
+  ],
+  "failures": []
+}

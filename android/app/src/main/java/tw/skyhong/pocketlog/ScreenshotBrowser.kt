@@ -164,7 +164,7 @@ internal class ScreenshotBrowser(
     }
 
     /** Mount the same player inside one expanded timeline period. No media is read by collapsed cards. */
-    fun showIn(host: LinearLayout, onClose: () -> Unit) {
+    fun showIn(host: LinearLayout, sourceStatus: String, onClose: () -> Unit) {
         inlineClosed = onClose
         bar.visibility = View.GONE
         sourceLabel.visibility = View.GONE
@@ -173,6 +173,16 @@ internal class ScreenshotBrowser(
         root.background = ui.shape(Palette.PAPER, 10f)
         reader.removeView(controls)
         reader.addView(controls, reader.indexOfChild(range))
+        reader.removeView(canvas)
+        reader.addView(canvas, reader.indexOfChild(range) + 1)
+        val inlineHeader = ui.horizontal(reader, 8)
+        ui.meta(inlineHeader, sourceStatus).layoutParams = ui.lp(0, weight = 1f)
+        ui.button(inlineHeader, "收合", Ui.Tone.TEXT) { dismiss() }.apply {
+            layoutParams = ui.lp(-2)
+            contentDescription = "收合時段回放"
+        }
+        reader.removeView(inlineHeader)
+        reader.addView(inlineHeader, 0)
         reader.layoutParams = ui.lp()
         val compactHeight = ui.dp(minOf(280, activity.resources.configuration.screenHeightDp / 3))
         canvas.layoutParams = ui.lp(height = compactHeight)
@@ -314,6 +324,7 @@ internal class ScreenshotBrowser(
                     canvas.show(pixels); status()
                     if (playing && current > 0) main.postDelayed(advance, 1000) else stop()
                 }
+                updateControls()
                 if (dragging) seekToThumb()
             }
         }
@@ -346,7 +357,9 @@ internal class ScreenshotBrowser(
         seek.visibility = if (items.size > 1) View.VISIBLE else View.GONE
         controls.visibility = if (inlineClosed != null && end && items.size < 2) View.GONE else View.VISIBLE
         prev.isEnabled = current < items.lastIndex; next.isEnabled = current > 0
-        play.isEnabled = items.size > 1
+        play.isEnabled = items.size > 1 && (playing || !loadingFrame && canvas.drawable != null)
+        zoom.isEnabled = !loadingFrame && canvas.drawable != null
+        inlineZoom?.isEnabled = zoom.isEnabled
         play.text = if (playing) "暫停" else "播放"
         for (button in listOf(prev, next, play)) button.alpha = if (button.isEnabled) 1f else .45f
         delete.visibility = if (remove == null || inlineClosed != null) View.GONE else View.VISIBLE

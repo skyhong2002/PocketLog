@@ -13,3 +13,5 @@ without an acceptance target or other reviewers’ scores.
 
 These historical scores do not apply to subsequent UI changes. No score was
 excluded or rounded into an acceptance result.
+
+第四輪：SHA `84bc65d38083b994192410389c33a79f2f24e292`，GPT `1217/150 = 8.113333…`，Claude `469/60 = 7.816666…`；評審等權平均 `4779/600 = 7.965`。兩份完整60格與評語保留，沒有丟掉低分。

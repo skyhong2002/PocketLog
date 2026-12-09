@@ -1,0 +1,864 @@
+{
+  "actions": [
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": null,
+      "tag": "A",
+      "type": null,
+      "label": "跳到主要內容",
+      "value": null,
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": "nav-timeline",
+      "tag": "BUTTON",
+      "type": "button",
+      "label": "時間軸",
+      "value": "",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": "nav-review",
+      "tag": "BUTTON",
+      "type": "button",
+      "label": "回顧",
+      "value": "",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": "nav-settings",
+      "tag": "BUTTON",
+      "type": "button",
+      "label": "設定",
+      "value": "",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": "day-prev",
+      "tag": "BUTTON",
+      "type": "button",
+      "label": "前一天",
+      "value": "",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": "day-date",
+      "tag": "BUTTON",
+      "type": "button",
+      "label": "12月10日（週四），選擇日期",
+      "value": "",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": "refresh",
+      "tag": "BUTTON",
+      "type": "button",
+      "label": "重新整理",
+      "value": "",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": "status-line",
+      "tag": "BUTTON",
+      "type": "button",
+      "label": "目前：尚未開始記錄。開啟連接手機的步驟",
+      "value": "",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": "category-filter",
+      "tag": "SELECT",
+      "type": "select-one",
+      "label": "依分類篩選",
+      "value": "",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": "view-list",
+      "tag": "BUTTON",
+      "type": "button",
+      "label": "清單",
+      "value": "",
+      "pressed": "true",
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": "view-grid",
+      "tag": "BUTTON",
+      "type": "button",
+      "label": "時間表",
+      "value": "",
+      "pressed": "false",
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": "search-toggle",
+      "tag": "BUTTON",
+      "type": "button",
+      "label": "搜尋活動",
+      "value": "",
+      "pressed": "false",
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Enter",
+      "modifiers": [],
+      "key": "search-q",
+      "tag": "INPUT",
+      "type": "search",
+      "label": null,
+      "value": "",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": "search-days",
+      "tag": "SELECT",
+      "type": "select-one",
+      "label": "最近 24 小時\n最近 7 天\n最近 30 天",
+      "value": "7",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "ArrowDown",
+      "modifiers": [],
+      "key": "search-days",
+      "tag": "SELECT",
+      "type": "select-one",
+      "label": "最近 24 小時\n最近 7 天\n最近 30 天",
+      "value": "30",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "ArrowUp",
+      "modifiers": [],
+      "key": "search-days",
+      "tag": "SELECT",
+      "type": "select-one",
+      "label": "最近 24 小時\n最近 7 天\n最近 30 天",
+      "value": "7",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": "search-category",
+      "tag": "SELECT",
+      "type": "select-one",
+      "label": "全部分類\n工作\n學習\n溝通\n社群\n娛樂\n分心\n閱讀\n生活\n休息\n閒置\n未分類",
+      "value": "",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": "search-submit",
+      "tag": "BUTTON",
+      "type": "submit",
+      "label": "搜尋",
+      "value": "",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Enter",
+      "modifiers": [],
+      "key": null,
+      "tag": "BODY",
+      "type": null,
+      "label": "跳到主要內容\n時間軸\n回顧\n設定\n搜尋活動\n12月10日（週四）\n正在載入時間軸…",
+      "value": null,
+      "pressed": null,
+      "outline": "none",
+      "outlineWidth": "3px",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": "search-card-d0-c12-1796786640000",
+      "tag": "BUTTON",
+      "type": "button",
+      "label": "12月9日（週三） 11:24–11:36，核對出貨清單與下週排程，工作，12 分，你改過",
+      "value": "",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Enter",
+      "modifiers": [],
+      "key": null,
+      "tag": "H2",
+      "type": null,
+      "label": "核對出貨清單與下週排程",
+      "value": null,
+      "pressed": null,
+      "outline": "none",
+      "outlineWidth": "3px",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": null,
+      "tag": "BUTTON",
+      "type": "submit",
+      "label": "關閉",
+      "value": "",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": null,
+      "tag": "SUMMARY",
+      "type": null,
+      "label": "查看來源截圖",
+      "value": null,
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Enter",
+      "modifiers": [],
+      "key": null,
+      "tag": "SUMMARY",
+      "type": null,
+      "label": "查看來源截圖",
+      "value": null,
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": null,
+      "tag": "INPUT",
+      "type": "range",
+      "label": "第 1 張，共 12 張，11:24:00 · Notes",
+      "value": "0",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "ArrowRight",
+      "modifiers": [],
+      "key": null,
+      "tag": "INPUT",
+      "type": "range",
+      "label": "第 2 張，共 12 張，11:24:10 · Notes",
+      "value": "1",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "ArrowRight",
+      "modifiers": [],
+      "key": null,
+      "tag": "INPUT",
+      "type": "range",
+      "label": "第 3 張，共 12 張，11:24:20 · Notes",
+      "value": "2",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "ArrowRight",
+      "modifiers": [],
+      "key": null,
+      "tag": "INPUT",
+      "type": "range",
+      "label": "第 4 張，共 12 張，11:24:30 · Notes",
+      "value": "3",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "ArrowRight",
+      "modifiers": [],
+      "key": null,
+      "tag": "INPUT",
+      "type": "range",
+      "label": "第 5 張，共 12 張，11:24:40 · Notes",
+      "value": "4",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "ArrowRight",
+      "modifiers": [],
+      "key": null,
+      "tag": "INPUT",
+      "type": "range",
+      "label": "第 6 張，共 12 張，11:24:50 · Notes",
+      "value": "5",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "ArrowRight",
+      "modifiers": [],
+      "key": null,
+      "tag": "INPUT",
+      "type": "range",
+      "label": "第 7 張，共 12 張，11:25:00 · Notes",
+      "value": "6",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": null,
+      "tag": "BUTTON",
+      "type": "button",
+      "label": "上一張",
+      "value": "",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": null,
+      "tag": "BUTTON",
+      "type": "button",
+      "label": "下一張",
+      "value": "",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": null,
+      "tag": "BUTTON",
+      "type": "button",
+      "label": "放大截圖預覽",
+      "value": "",
+      "pressed": "false",
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Enter",
+      "modifiers": [],
+      "key": null,
+      "tag": "BUTTON",
+      "type": "button",
+      "label": "縮小截圖預覽",
+      "value": "",
+      "pressed": "true",
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Escape",
+      "modifiers": [],
+      "key": "search-card-d0-c12-1796786640000",
+      "tag": "BUTTON",
+      "type": "button",
+      "label": "12月9日（週三） 11:24–11:36，核對出貨清單與下週排程，工作，12 分，你改過",
+      "value": "",
+      "pressed": null,
+      "outline": "solid",
+      "outlineWidth": "1.5px",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": null,
+      "tag": "SUMMARY",
+      "label": "搜尋資料與日期說明",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "search-submit",
+      "tag": "BUTTON",
+      "label": "搜尋",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "search-category",
+      "tag": "SELECT",
+      "label": "全部分類\n工作\n學習\n溝通\n社群\n娛樂\n分心\n閱讀\n生活\n休息\n閒置\n未分類",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "search-days",
+      "tag": "SELECT",
+      "label": "最近 24 小時\n最近 7 天\n最近 30 天",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "search-q",
+      "tag": "INPUT",
+      "label": null,
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "search-close",
+      "tag": "BUTTON",
+      "label": "返回當日時間軸",
+      "scrollY": 0
+    },
+    {
+      "action": "Enter",
+      "modifiers": [],
+      "key": "search-toggle",
+      "tag": "BUTTON",
+      "label": "搜尋活動",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "view-grid",
+      "tag": "BUTTON",
+      "label": "時間表",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "view-list",
+      "tag": "BUTTON",
+      "label": "清單",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "category-filter",
+      "tag": "SELECT",
+      "label": "依分類篩選",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "status-line",
+      "tag": "BUTTON",
+      "label": "目前：尚未開始記錄。開啟連接手機的步驟",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "refresh",
+      "tag": "BUTTON",
+      "label": "重新整理",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "day-date",
+      "tag": "BUTTON",
+      "label": "12月10日（週四），選擇日期",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "day-prev",
+      "tag": "BUTTON",
+      "label": "前一天",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "nav-settings",
+      "tag": "BUTTON",
+      "label": "設定",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "nav-review",
+      "tag": "BUTTON",
+      "label": "回顧",
+      "scrollY": 0
+    },
+    {
+      "action": "Enter",
+      "modifiers": [],
+      "key": "nav-review",
+      "tag": "BUTTON",
+      "label": "回顧",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": "nav-settings",
+      "tag": "BUTTON",
+      "label": "設定",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": "review-mode-day",
+      "tag": "BUTTON",
+      "label": "日",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": "review-mode-week",
+      "tag": "BUTTON",
+      "label": "週",
+      "scrollY": 0
+    },
+    {
+      "action": "Enter",
+      "modifiers": [],
+      "key": "review-mode-week",
+      "tag": "BUTTON",
+      "label": "週",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": "day-prev",
+      "tag": "BUTTON",
+      "label": "前一週",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": "day-date",
+      "tag": "BUTTON",
+      "label": "12月7日 – 13日，選擇日期",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": "refresh",
+      "tag": "BUTTON",
+      "label": "重新整理",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": "week-day-2026-12-07",
+      "tag": "BUTTON",
+      "label": "12月7日（週一）\n記錄 2 小時 24 分\n工作、學習、休息、溝通並列最多\n已載入記錄",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [],
+      "key": "week-day-2026-12-08",
+      "tag": "BUTTON",
+      "label": "12月8日（週二）\n記錄 41 分\n主要為工作\n已載入記錄",
+      "scrollY": 0
+    },
+    {
+      "action": "Enter",
+      "modifiers": [],
+      "key": "timeline-content",
+      "tag": "SECTION",
+      "label": "活動時間軸",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "search-toggle",
+      "tag": "BUTTON",
+      "label": "搜尋活動",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "view-grid",
+      "tag": "BUTTON",
+      "label": "時間表",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "view-list",
+      "tag": "BUTTON",
+      "label": "清單",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "category-filter",
+      "tag": "SELECT",
+      "label": "依分類篩選",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "status-line",
+      "tag": "BUTTON",
+      "label": "目前：尚未開始記錄。開啟連接手機的步驟",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "refresh",
+      "tag": "BUTTON",
+      "label": "重新整理",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "day-today",
+      "tag": "BUTTON",
+      "label": "今天",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "day-next",
+      "tag": "BUTTON",
+      "label": "後一天",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "day-date",
+      "tag": "BUTTON",
+      "label": "12月8日（週二），選擇日期",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "day-prev",
+      "tag": "BUTTON",
+      "label": "前一天",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "nav-settings",
+      "tag": "BUTTON",
+      "label": "設定",
+      "scrollY": 0
+    },
+    {
+      "action": "Tab",
+      "modifiers": [
+        "Shift"
+      ],
+      "key": "nav-review",
+      "tag": "BUTTON",
+      "label": "回顧",
+      "scrollY": 0
+    },
+    {
+      "action": "Enter",
+      "modifiers": [],
+      "key": "nav-review",
+      "tag": "BUTTON",
+      "label": "回顧",
+      "scrollY": 0
+    }
+  ],
+  "week": {
+    "before": {
+      "action": "Tab",
+      "modifiers": [],
+      "key": "week-day-2026-12-08",
+      "tag": "BUTTON",
+      "label": "12月8日（週二）\n記錄 41 分\n主要為工作\n已載入記錄",
+      "scrollY": 0
+    },
+    "after": {
+      "page": "review",
+      "reviewMode": "week",
+      "scrollY": 0,
+      "active": "nav-review",
+      "weekRows": "12月7日（週一）\n記錄 2 小時 24 分\n工作、學習、休息、溝通並列最多\n已載入記錄\n12月8日（週二）\n記錄 41 分\n主要為工作\n已載入記錄\n12月9日（週三）\n記錄 4 小時 53 分\n主要為工作\n已載入記錄\n12月10日（週四）\n沒有記錄\n不代表零活動\n持續累積\n12月11日（週五）\n尚未到來\n12月12日（週六）\n尚未到來\n12月13日（週日）\n尚未到來"
+    }
+  },
+  "method": "actual Tab/Shift-Tab/Enter/arrows/Escape via preview_act"
+}

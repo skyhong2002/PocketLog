@@ -497,7 +497,8 @@ function sourceTime(ms) {
 }
 function cardTimes(c) {
   const from = time(c.start_ms), to = time(c.end_ms);
-  return c.end_ms > c.start_ms && from !== to ? `${from}–${to}` : from;
+  const continued = c.stored_start_ms < c.start_ms && fullDayBounds(dateKey(new Date(c.start_ms)))[0] === c.start_ms;
+  return (continued ? "接續前一天 · " : "") + (c.end_ms > c.start_ms && from !== to ? `${from}–${to}` : from);
 }
 function capturedIntervals(c, from = c.start_ms, to = c.end_ms) {
   let start = Math.max(from, c.start_ms);
@@ -1210,8 +1211,8 @@ function errorPanel(error) {
     el(
       "p",
       error.status === 0
-        ? "已保存的記錄仍在伺服器上，沒有遺失。恢復連線後按重試。"
-        : "已保存的記錄沒有受到影響。可以重試，或先切換到其他頁面。",
+        ? "目前無法連線。記錄儲存在伺服器，連線後可重試讀取。"
+        : "這次讀取沒有更改伺服器記錄。可以重試，或先切換頁面。",
       "muted",
     ),
     row(
@@ -1274,7 +1275,7 @@ async function shell() {
   add(root, nav, main);
   const head = el("header", null, "top");
   const heading = el("div", null, "top-title");
-  add(heading, el("h1", titles[page]));
+  add(heading, el("h1", page === "timeline" && search ? "搜尋活動" : titles[page]));
   const today = journalDate(),
     oldest = JOURNAL_START;
   add(head, heading);
@@ -1314,6 +1315,10 @@ async function shell() {
       }
     }, "date-button"), "day-date");
     date.setAttribute("aria-label", `${label}，選擇日期`);
+    if (!weekly) {
+      const match = label.match(/^(.*?)(（[^）]+）)$/);
+      if (match) date.replaceChildren(el("span", match[1], "date-day"), el("span", match[2], "date-weekday"));
+    }
     input.onchange = () =>
       safe(async () => {
         if (input.value >= input.min && input.value <= input.max) {
@@ -1487,6 +1492,7 @@ async function timelinePage(parent, seq) {
   live(seq);
   const days = [{ date: day, ...data }];
   const cards = data.cards;
+  if (search) { searchPanel(parent); return; }
   const pending = cards.filter((c) => c.pending_context === true).length;
   const status = captureStatus({
     paused: control ? control.paused : null,
@@ -1539,11 +1545,6 @@ async function timelinePage(parent, seq) {
   );
   // Older/empty days must still offer the bounded cross-day activity search.
   add(parent, tools);
-  if (search) {
-    searchPanel(parent);
-    // Keep results a distinct collection; closing search restores the selected day's position.
-    if (search.ran || search.error) return;
-  }
   add(parent, el("p", "一天從 04:00 開始；空白時段是未記錄，不代表沒有活動。點選活動可讀完整內容與回放。", "timeline-reading-hint hint"));
   if (view === "grid") add(parent, el("p", "時間表按開始時間定位；短卡會分欄避免文字重疊，不表示活動同時進行。以卡上的起訖時間為準。", "hint"));
   truncatedNote(parent, days);
@@ -1630,7 +1631,7 @@ function daySummary(cards) {
   const m = metrics(cards);
   const box = el("section", null, "day-summary");
   box.setAttribute("aria-label", "這一天的摘要");
-  add(box, rich("p", "day-total", "已記錄 ", el("strong", duration(m.total))));
+  add(box, rich("p", "day-total", "已記錄 ", el("strong", duration(m.total).replaceAll(" 小時", "\u00a0小時").replaceAll(" 分", "\u00a0分"))));
   const entries = Object.entries(m.totals).filter(([, ms]) => ms > 0).sort((a, b) => b[1] - a[1]);
   if (!entries.length) return box;
   const top = entries.slice(0, 4);
@@ -1970,7 +1971,9 @@ function searchPanel(parent) {
   const submit = keyed(el("button", "搜尋", "primary"), "search-submit");
   submit.type = "submit";
   add(form, submit);
-  add(box, form, scope, hint);
+  const help = el("details", null, "search-help");
+  add(help, el("summary", "搜尋資料與日期說明"), hint);
+  add(box, form, scope, help);
   if (search.error) {
     const error = el("p", search.error, "error");
     error.setAttribute("role", "alert");
@@ -2367,7 +2370,7 @@ function cardReplay(c, current, inlineHeading = null) {
             if (!current() || !img.isConnected) return;
             img.hidden = true;
             frame.hidden = true; enlarge.disabled = true;
-            error.textContent = "這張截圖已到期或暫時無法顯示。可切換其他張，或重新檢查截圖。";
+            error.textContent = "暫時讀不到這張截圖。可重試或切換其他張；重新檢查後若已到期，會顯示保存期限。";
             error.hidden = false;
             retry.hidden = false;
           };
@@ -2449,7 +2452,7 @@ async function reviewPage(parent, seq) {
   if (week) add(main, weeklyActivityPanel(week.days));
   briefCard(main, saved, from, to);
   timeSplit(side, overview, week?.days.some(d => d.truncated));
-  if (week) add(side, weeklyAppsPanel(overview?.apps));
+  if (week) add(side, weeklyAppsPanel(overview?.apps, week.days.some(d => d.truncated)));
   else topApps(side, overview);
   topics(side, overview);
   if (ai.enabled) askPanel(main, from, to);
@@ -2534,7 +2537,7 @@ function timeSplit(parent, overview, partial = false) {
   const box = panel("記錄的時間分配", "split-card");
   add(parent, box);
   add(box, el("p", "僅計算收到的活動卡，未記錄時段不在比例中。", "hint"));
-  if (partial) add(box, el("p", "本週含部分載入日，比例可能改變。", "hint"));
+  if (partial) add(box, el("p", "依期間彙總；每日卡片尚未載齊，不能與每日列的下限直接相加比較。", "hint"));
   if (!overview) return failed(box, "時間分配");
   const rows = overview.categories.filter((c) => c.duration_ms > 0).sort((a, b) => b.duration_ms - a.duration_ms);
   const total = rows.reduce((n, c) => n + c.duration_ms, 0);
@@ -2554,8 +2557,9 @@ function timeSplit(parent, overview, partial = false) {
   });
   add(box, chart);
 }
-function weeklyAppsPanel(apps) {
+function weeklyAppsPanel(apps, partial = false) {
   const top = panel("常用應用程式", "apps-card");
+  if (partial) add(top, el("p", "App 使用時間依期間彙總，不是每日已載入卡片的合計。", "hint"));
   if (!apps) {
     add(top, el("p", "目前無法載入 App 使用統計。", "muted"));
     return top;
@@ -2617,8 +2621,8 @@ function weeklyActivityPanel(days) {
   const rows = weekActivityRows(days, journalDate());
   const scale = Math.max(3600000, ...rows.map(row => Math.ceil(row.total / 3600000) * 3600000));
   const box = panel("每日記錄比較", "weekly-activity");
-  add(box, el("p", "只比較收到的記錄，不代表全天活動。沒有記錄不等於零活動。點選日期開啟時間軸。", "hint"));
-  if (rows.some(row => row.truncated)) add(box, el("p", "斜線：部分載入，數字為至少已記錄的時間。", "hint"));
+  add(box, el("p", "僅比較記錄；未記錄不等於零活動。", "hint"));
+  if (rows.some(row => row.truncated)) add(box, el("p", "斜線＝部分載入，顯示時間下限。", "hint"));
   const list = el("ol", null, "week-day-list week-comparison-list");
   for (const row of rows) {
     const detail = row.future ? el("div") : keyed(btn("", async () => {

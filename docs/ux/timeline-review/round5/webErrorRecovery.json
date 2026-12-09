@@ -1,0 +1,24 @@
+{
+  "before": {
+    "errorVisible": true,
+    "wording": "這個畫面暫時無法載入\n\n伺服器暫時忙碌，請稍後再試\n\n這次讀取沒有更改伺服器記錄。可以重試，或先切換頁面。\n\n重試\n查看說明",
+    "width": 320,
+    "overflow": false,
+    "retry": {
+      "x": 31,
+      "y": 603.2890625,
+      "width": 90,
+      "height": 57,
+      "top": 603.2890625,
+      "right": 121,
+      "bottom": 660.2890625,
+      "left": 31
+    }
+  },
+  "after": {
+    "recovered": true,
+    "errorVisible": false,
+    "cards": 4,
+    "day": "2026-12-08"
+  }
+}

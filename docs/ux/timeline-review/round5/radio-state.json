@@ -1,0 +1,19 @@
+{
+  "wifi": {
+    "success": true,
+    "data": {
+      "setting": "wifi",
+      "state": "off",
+      "message": "Updated setting: wifi"
+    }
+  },
+  "mobileData": {
+    "success": true,
+    "data": {
+      "setting": "mobile-data",
+      "state": "off",
+      "mobileData": "disabled",
+      "message": "Updated setting: mobile-data"
+    }
+  }
+}

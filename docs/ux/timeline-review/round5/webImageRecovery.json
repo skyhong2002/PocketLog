@@ -1,0 +1,15 @@
+{
+  "before": {
+    "error": "暫時讀不到這張截圖。可重試或切換其他張；重新檢查後若已到期，會顯示保存期限。",
+    "label": "第 8 張，共 12 張，11:25:10 · Notes",
+    "zoom": "true",
+    "retryVisible": true
+  },
+  "after": {
+    "recovered": true,
+    "label": "第 8 張，共 12 張，11:25:10 · Notes",
+    "zoom": "true",
+    "imageWidth": 420,
+    "errorHidden": true
+  }
+}

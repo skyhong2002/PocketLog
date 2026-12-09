@@ -1,0 +1,9 @@
+{
+  "fixtureHash": "811efc91b62fea4d8239719817c647ba6fc926450bd0e01f9e35d7d3408e68ac",
+  "source": "sky-server-isolated-real-api",
+  "connection": "online",
+  "selectedDay": "2026-12-08",
+  "beforeY": 1435,
+  "afterY": 1435,
+  "passed": true
+}

@@ -3654,3 +3654,23 @@ button.week-chart-day:hover {
   .main-timeline .date-button { overflow: visible; white-space: normal; }
   .main-timeline .refresh-btn { flex: 0 0 44px; }
 }
+
+/* Keep larger text readable without repeating the timeline controls in search. */
+.date-day, .date-weekday { display: inline-block; white-space: nowrap; }
+.search-help { margin-top: 8px; color: var(--muted); font-size: 13px; }
+.search-help > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.weekly-activity > .hint { margin-block: 6px; }
+.week-day-link.week-comparison-row { padding-block: 10px; gap: 4px; }
+@media (max-width: 860px) {
+  .main-timeline .top { display: grid; grid-template-columns: minmax(0, 1fr) auto 44px; gap: 8px; }
+  .main-timeline .top-title { grid-column: 1; grid-row: 1; }
+  .main-timeline .top-controls { display: contents; }
+  .main-timeline .top-controls .date-nav { grid-column: 1 / -1; grid-row: 2; width: 100%; }
+  .main-timeline .refresh-btn { grid-column: 3; grid-row: 1; align-self: center; }
+  .main-timeline [data-key="day-today"] { grid-column: 2; grid-row: 1; align-self: center; }
+  .main-timeline .date-button { overflow-wrap: normal; padding-inline: 6px; }
+}
+@media (max-width: 860px) {
+  .day-summary { padding: 12px 16px; }
+  .stack-legend { gap: 4px 12px; }
+}

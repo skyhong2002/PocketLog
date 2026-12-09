@@ -542,7 +542,8 @@ class MainActivity : Activity() {
     private fun cardTime(card: JSONObject): String {
         val start = card.getLong("start_ms")
         val end = card.getLong("end_ms")
-        if (CardCapture.gaps(card).isEmpty()) return TimelineMath.rangeLabel(clock(start), clock(end), end - start)
+        val continued = card.optLong("stored_start_ms", start) < start && range(TimelineSearch.resultDate(start, zone)).first == start
+        if (CardCapture.gaps(card).isEmpty()) return (if (continued) "接續前一天 · " else "") + TimelineMath.rangeLabel(clock(start), clock(end), end - start)
         val recorded = CardCapture.intervals(card).sumOf { it.end - it.start }
         return "${clock(start)}–${clock(end)} · 已擷取 ${CardCapture.duration(recorded)}"
     }
@@ -1038,6 +1039,7 @@ class MainActivity : Activity() {
         val ranges = listOf("最近 24 小時", "最近 7 天", "最近 30 天")
         val range = ui.spinner(form, "搜尋範圍", ranges).apply { setSelection(listOf(1L, 7L, 30L).indexOf(initialDays).coerceAtLeast(0)) }
         val scope = ui.meta(form, searchScope(initialDays))
+        ui.meta(form, "搜尋依實際日期分組；時間軸以 04:00 換日。", bottom = 4)
         range.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
                 scope.text = searchScope(listOf(1L, 7L, 30L)[position.coerceIn(0, 2)])
@@ -1067,7 +1069,7 @@ class MainActivity : Activity() {
         val from = requestFrom ?: to - days * 86_400_000L
         val format = DateTimeFormatter.ofPattern("yyyy/M/d HH:mm")
         fun date(at: Long) = Instant.ofEpochMilli(at).atZone(zone).format(format)
-        return "以現在為準，不受時間軸日期影響。\n${date(from)} 至 ${date(to)}\n結果使用實際日期；時間軸以 04:00 換日。"
+        return "以現在為準，不隨時間軸日期。\n${date(from)} 至 ${date(to)}"
     }
 
     private fun startSearch(query: String, days: Long, category: String?, existing: List<JSONObject> = emptyList(), cursor: TimelineSearch.Cursor? = null, scanned: Int = 0, rangeFrom: Long? = null, rangeTo: Long? = null) {
@@ -1130,14 +1132,16 @@ class MainActivity : Activity() {
         ui.meta(slot, "$rangeLabel · ${category?.let(::label) ?: "全部分類"}", bottom = 4)
         ui.meta(slot, searchScope(days, from, to), bottom = 8)
         quietAction(slot, "修改搜尋", Palette.ACCENT_DARK) { openSearchDialog(query, days, category) }
-        if (result.offline) ui.banner(slot, "離線中：僅搜尋手機已保存的 ${result.savedDays} 日資料；未下載或後續新增的記錄不在結果中。", Kind.INFO)
+        if (result.offline) ui.meta(slot, "離線 · 僅查手機已保存的 ${result.savedDays} 日；未下載的記錄不在結果中。", bottom = 4)
         if (result.cards.isEmpty() && result.cursor == null) {
             ui.empty(slot, "沒有找到符合的活動", "只搜尋應用程式名稱、標題和摘要；原始畫面文字與截圖不會被搜尋。")
             return
         }
         val status = if (result.cursor == null) "找到 ${result.cards.size} 張活動卡，已搜尋${if (result.offline) "手機已保存的記錄" else "完整期間"}。"
         else "已找到 ${result.cards.size} 張活動卡；還有記錄尚未檢查。"
-        ui.banner(slot, "$status（已檢查 ${result.scanned} 筆）", Kind.INFO)
+        ui.text(slot, "$status（已檢查 ${result.scanned} 筆）", 15f, bold = true, top = 8, bottom = 4).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
         var currentDay: LocalDate? = null
         result.cards.forEach { card ->
             val cardDay = TimelineSearch.resultDate(card.getLong("start_ms"), zone)
@@ -1406,7 +1410,11 @@ class MainActivity : Activity() {
         loaded = data
         val preview = data.optBoolean("local_preview")
         val offline = data.optBoolean("offline") && !preview
-        if (preview) ui.banner(slot, "正在載入伺服器記錄", Kind.INFO).apply {
+        headerSubtitle?.apply {
+            text = if (offline) "離線 · 手機已保存" else ""
+            visibility = if (offline) View.VISIBLE else View.GONE
+        }
+        if (preview && cardsOf(data).isNotEmpty()) ui.meta(slot, "正在載入伺服器記錄").apply {
             tag = "local-preview"; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         if (offline) callout(slot, "目前離線：暫時無法連接伺服器，以下僅顯示手機上的記錄。", Kind.WARN, "重試連線") { home() }
@@ -1637,13 +1645,16 @@ class MainActivity : Activity() {
             updateBackHandler()
             button.text = "收合"
             button.contentDescription = "收合時段回放"
-            browser.showIn(host) {
+            button.visibility = View.GONE
+            val offline = loaded?.optBoolean("offline") == true || SyncEngine.networkStatus(SyncEngine.activeNetwork(this), false) != null
+            browser.showIn(host, if (phone) "手機已保存的截圖${if (offline) " · 離線" else ""}" else "伺服器截圖") {
                 if (replayDialog === browser) replayDialog = null
                 if (inlineReplay === browser) { inlineReplay = null; updateBackHandler() }
                 active = null
                 host.removeAllViews()
                 button.text = "回放"
                 button.contentDescription = actionLabel
+                button.visibility = View.VISIBLE
                 scroll.post {
                     if (token == generation && host.isAttachedToWindow && active == null) {
                         button.requestFocusFromTouch()
@@ -1652,7 +1663,11 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            if (connection != null) ui.button(host, if (phone) "改看伺服器截圖" else "改看手機截圖", Tone.TEXT) {
+            if (connection != null) ui.button(host, if (phone && offline) "伺服器截圖（需連線）" else if (phone) "改看伺服器截圖" else "改看手機截圖", Tone.TEXT) {
+                if (phone && (offline || SyncEngine.networkStatus(SyncEngine.activeNetwork(this), false) != null)) {
+                    notice("目前離線，連線後可查看伺服器截圖。", Kind.INFO)
+                    return@button
+                }
                 if (!phone && !settings.localReplay) toggleLocalReplay(settings, cancel = {}) { open(true) }
                 else open(!phone)
             }.layoutParams = wrap()
@@ -1971,7 +1986,7 @@ class MainActivity : Activity() {
 
     /** Replay loads only saved thumbnails for the lifetime of this activity detail. */
     private fun showActivityReplay(panel: LinearLayout, owner: android.app.Dialog, card: JSONObject): () -> Unit {
-        ui.heading(panel, if (card.optBoolean("replay_linked")) "來源截圖" else "同時段截圖")
+        ui.heading(panel, if (card.optBoolean("replay_linked")) "伺服器來源截圖" else "伺服器同時段截圖")
         val slot = ui.column(panel)
         val connection = credentials
         val window = ReplayFrames.window(card, System.currentTimeMillis())
@@ -2171,7 +2186,7 @@ class MainActivity : Activity() {
         ui.card(slot).apply {
             ui.heading(this, "記錄的時間分配")
             ui.meta(this, "僅計算收到的活動卡，未記錄時段不在比例中。", bottom = 8)
-            if (data.days.any { it.second?.optBoolean("truncated") == true }) ui.meta(this, "本週含部分載入日，比例可能改變。", bottom = 8)
+            if (data.days.any { it.second?.optBoolean("truncated") == true }) ui.meta(this, "依期間彙總；每日卡片尚未載齊，不能與每日列的下限直接相加比較。", bottom = 8)
             if (rows.isEmpty()) ui.body(this, "這段時間沒有收到活動記錄；不代表沒有活動。") else categoryDistribution(this, rows)
         }
         ui.card(slot).apply {
@@ -2183,6 +2198,7 @@ class MainActivity : Activity() {
         val apps = data.overview.optJSONArray("apps") ?: JSONArray()
         if (apps.length() > 0) ui.card(slot).apply {
             ui.heading(this, "常用應用程式")
+            if (data.days.any { it.second?.optBoolean("truncated") == true }) ui.meta(this, "App 使用時間依期間彙總，不是每日已載入卡片的合計。", bottom = 8)
             for (i in 0 until minOf(5, apps.length())) {
                 val a = apps.getJSONObject(i)
                 val row = ui.horizontal(this, 8).apply { minimumHeight = ui.dp(36) }
@@ -2328,10 +2344,10 @@ class MainActivity : Activity() {
 
     private fun weekBars(parent: LinearLayout, days: List<Pair<LocalDate, JSONObject?>>) {
         val today = journalDay()
-        ui.meta(parent, "只比較收到的記錄，不代表全天活動。空白是未記錄，不等於零活動。點選日期開啟時間軸。", top = 4, bottom = 8)
+        ui.meta(parent, "僅比較記錄；未記錄不等於零活動。", top = 4, bottom = 8)
         val chartDays = days.map { (date, data) -> WeekDurationDay(date, data != null, intervals(cardsOf(data)), data?.optBoolean("truncated") == true) }
         parent.addView(WeekDurationChart(this, chartDays, today, zone), ui.lp(top = 4))
-        if (chartDays.any { it.partial }) ui.meta(parent, "斜線：部分載入，只能確認至少記錄的時間。", top = 4, bottom = 4)
+        if (chartDays.any { it.partial }) ui.meta(parent, "斜線＝部分載入，顯示時間下限。", top = 4, bottom = 4)
         val list = ui.column(parent)
         for (entry in chartDays) {
             val ms = TimelineMath.coveredInDay(entry.date, zone, entry.intervals)
@@ -2343,9 +2359,9 @@ class MainActivity : Activity() {
             }
             val ranked = totals(cardsOf(data)).filter { it.second > 0 }
             val tied = ranked.filter { it.second == ranked.firstOrNull()?.second }
-            val names = tied.take(2).joinToString("、") { label(it.first) }
+            val names = tied.joinToString("、") { label(it.first) }
             val category = when {
-                tied.size > 1 -> " · $names${if (tied.size > 2) "等 ${tied.size} 類" else ""}並列最多"
+                tied.size > 1 -> " · ${names}並列最多"
                 names.isNotEmpty() -> " · 主要為$names"
                 else -> ""
             }

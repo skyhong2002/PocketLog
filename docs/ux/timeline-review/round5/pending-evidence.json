@@ -1,0 +1,20 @@
+{
+  "status": "in progress; no new independent UX result",
+  "missingFixedImages": [
+    "after/android-replay-context.png",
+    "after/android-week-partial.png",
+    "after/android-replay-enlarged.png",
+    "after/android-empty.png",
+    "after/android-loading.png",
+    "after/android-image-recovered.png",
+    "after/android-replay-error.png",
+    "after/android-offline-search-old-hit.png",
+    "after/android-offline-search-old-miss.png",
+    "after/android-offline-search-today-hit.png",
+    "after/android-offline-search-today-miss.png"
+  ],
+  "extraRequiredOperations": [
+    "Android server date round trip with numeric position/focus"
+  ],
+  "reason": "Two agent-device scroll --until commands used visible text for a contentDescription. Device input stopped under the tool rule; corrected helper syntax checked but not run."
+}

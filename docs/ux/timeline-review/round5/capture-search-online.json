@@ -1,0 +1,37 @@
+{
+  "rows": [
+    {
+      "name": "today-hit",
+      "query": "核對出貨",
+      "expectedHit": true,
+      "actualHit": true,
+      "scope": "以現在為準，不隨時間軸日期。\n2026/12/3 04:57 至 2026/12/10 04:57",
+      "source": "online"
+    },
+    {
+      "name": "today-miss",
+      "query": "沒有這項合成活動",
+      "expectedHit": false,
+      "actualHit": false,
+      "scope": "以現在為準，不隨時間軸日期。\n2026/12/3 04:57 至 2026/12/10 04:57",
+      "source": "online"
+    },
+    {
+      "name": "old-hit",
+      "query": "核對出貨",
+      "expectedHit": true,
+      "actualHit": true,
+      "scope": "以現在為準，不隨時間軸日期。\n2026/12/3 04:58 至 2026/12/10 04:58",
+      "source": "online"
+    },
+    {
+      "name": "old-miss",
+      "query": "沒有這項合成活動",
+      "expectedHit": false,
+      "actualHit": false,
+      "scope": "以現在為準，不隨時間軸日期。\n2026/12/3 04:58 至 2026/12/10 04:58",
+      "source": "online"
+    }
+  ],
+  "passed": true
+}

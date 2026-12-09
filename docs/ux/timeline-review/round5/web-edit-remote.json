@@ -1,0 +1,13 @@
+{
+  "source": "sky-server-dev-api",
+  "fixture": "811efc91b62fea4d8239719817c647ba6fc926450bd0e01f9e35d7d3408e68ac",
+  "before": {
+    "y": 5653,
+    "focus": "card-d0-c12-1796786640000"
+  },
+  "after": {
+    "y": 5653,
+    "focus": "edit-text",
+    "confirmed": true
+  }
+}

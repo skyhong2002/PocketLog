@@ -365,6 +365,9 @@ console.log('Journal exports retain activity/review completeness without changin
   const at = new Date('2026-11-16T01:26:00').getTime();
   assert.equal(cardLength({ start_ms: at, end_ms: at }), '不到 1 分');
   assert.equal(cardTimes({ start_ms: at, end_ms: at }), '01:26');
+  const boundary = fullDayBounds('2026-12-09')[0];
+  assert.equal(cardTimes({ start_ms: boundary, end_ms: boundary + 300000, stored_start_ms: boundary - 300000 }), '接續前一天 · 04:00–04:05');
+  assert.equal(cardTimes({ start_ms: boundary + 3600000, end_ms: boundary + 3900000, stored_start_ms: boundary + 3500000 }), '05:00–05:05', 'rolling-search clipping is not a previous journal day');
   assert.equal(cardLength({ start_ms: at, end_ms: at + 56 * 60000 }), '56 分');
   assert.equal(cardLength({ start_ms: at, end_ms: at + 64 * 60000 }), '1 小時 4 分');
   const gapped = {

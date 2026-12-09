@@ -38,7 +38,7 @@ internal class LocalReplayView(
         val info = ui.column(this, padding = 6)
         info.layoutParams = ui.lp(0, weight = 1f)
         info.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        ui.text(info, "手機截圖", 15f, bold = true)
+        ui.text(info, "手機副本（離線可用）", 15f, bold = true)
         caption = ui.meta(info, "讀取預覽…").apply {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END

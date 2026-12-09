@@ -1,5 +1,7 @@
 # 時間軸／回顧：同資料、同操作的驗收證據
 
+歷史資料更正：下文 API 讀取數誤寫為 16，原始 JSON 實際為 14 筆 timeline／overview 讀取。來源矩陣另有七列連線／來源欄位誤標，已依原始搜尋 source 及離線畫面列出[更正表](../round5/round4-metadata-errata.json)；原始 JSON、圖及評分保留，不當作新版重跑結果。
+
 基準 main：`25d0e4c4a04b11450e1e7a7ab3ddcef3717a7a35`。原始碼經四輪 GPT-6.1 Sol High priority 審查；前三輪核對完整變更及修正，第四輪針對實際重現的 Android 卡內回放 Back 問題複查，結論 APPROVE。報告及 stable finding ledger 均在此目錄，沒有以 UX 分數替代 correctness 審查。
 
 ## 固定資料與來源

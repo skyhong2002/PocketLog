@@ -1,0 +1,329 @@
+{
+  "fixtureHash": "811efc91b62fea4d8239719817c647ba6fc926450bd0e01f9e35d7d3408e68ac",
+  "rows": [
+    {
+      "source": "saved-offline",
+      "selectedDay": "2026-12-10",
+      "days": 1,
+      "query": "核對出貨",
+      "category": "",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/12/9 04:37 至 2026/12/10 04:37",
+      "submittedAt": 1796848621.8814387,
+      "expectedIDs": [
+        "d0-c12"
+      ],
+      "actualIDs": [
+        "d0-c12"
+      ],
+      "resultStatus": "找到 1 張活動卡，已搜尋手機已保存的記錄。（已檢查 24 筆）",
+      "before": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "after": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "passed": true
+    },
+    {
+      "source": "saved-offline",
+      "selectedDay": "2026-12-10",
+      "days": 1,
+      "query": "沒有這項合成活動",
+      "category": "",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/12/9 04:37 至 2026/12/10 04:37",
+      "submittedAt": 1796848630.224653,
+      "expectedIDs": [],
+      "actualIDs": [],
+      "resultStatus": "沒有找到符合的活動",
+      "before": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "after": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "passed": true
+    },
+    {
+      "source": "saved-offline",
+      "selectedDay": "2026-12-10",
+      "days": 1,
+      "query": "核對出貨",
+      "category": "work",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/12/9 04:37 至 2026/12/10 04:37",
+      "submittedAt": 1796848640.9952855,
+      "expectedIDs": [
+        "d0-c12"
+      ],
+      "actualIDs": [
+        "d0-c12"
+      ],
+      "resultStatus": "找到 1 張活動卡，已搜尋手機已保存的記錄。（已檢查 24 筆）",
+      "before": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "after": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "passed": true
+    },
+    {
+      "source": "saved-offline",
+      "selectedDay": "2026-12-10",
+      "days": 1,
+      "query": "核對出貨",
+      "category": "learning",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/12/9 04:37 至 2026/12/10 04:37",
+      "submittedAt": 1796848651.548733,
+      "expectedIDs": [],
+      "actualIDs": [],
+      "resultStatus": "沒有找到符合的活動",
+      "before": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "after": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "passed": true
+    },
+    {
+      "source": "saved-offline",
+      "selectedDay": "2026-12-10",
+      "days": 7,
+      "query": "核對出貨",
+      "category": "",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/12/3 04:37 至 2026/12/10 04:37",
+      "submittedAt": 1796848657.0436597,
+      "expectedIDs": [
+        "d0-c12"
+      ],
+      "actualIDs": [
+        "d0-c12"
+      ],
+      "resultStatus": "找到 1 張活動卡，已搜尋手機已保存的記錄。（已檢查 53 筆）",
+      "before": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "after": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "passed": true
+    },
+    {
+      "source": "saved-offline",
+      "selectedDay": "2026-12-10",
+      "days": 7,
+      "query": "沒有這項合成活動",
+      "category": "",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/12/3 04:37 至 2026/12/10 04:37",
+      "submittedAt": 1796848662.7806928,
+      "expectedIDs": [],
+      "actualIDs": [],
+      "resultStatus": "沒有找到符合的活動",
+      "before": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "after": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "passed": true
+    },
+    {
+      "source": "saved-offline",
+      "selectedDay": "2026-12-10",
+      "days": 7,
+      "query": "核對出貨",
+      "category": "work",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/12/3 04:37 至 2026/12/10 04:37",
+      "submittedAt": 1796848671.2129068,
+      "expectedIDs": [
+        "d0-c12"
+      ],
+      "actualIDs": [
+        "d0-c12"
+      ],
+      "resultStatus": "找到 1 張活動卡，已搜尋手機已保存的記錄。（已檢查 53 筆）",
+      "before": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "after": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "passed": true
+    },
+    {
+      "source": "saved-offline",
+      "selectedDay": "2026-12-10",
+      "days": 7,
+      "query": "核對出貨",
+      "category": "learning",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/12/3 04:37 至 2026/12/10 04:37",
+      "submittedAt": 1796848679.3673973,
+      "expectedIDs": [],
+      "actualIDs": [],
+      "resultStatus": "沒有找到符合的活動",
+      "before": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "after": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "passed": true
+    },
+    {
+      "source": "saved-offline",
+      "selectedDay": "2026-12-10",
+      "days": 30,
+      "query": "核對出貨",
+      "category": "",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/11/10 04:38 至 2026/12/10 04:38",
+      "submittedAt": 1796848687.488369,
+      "expectedIDs": [
+        "d0-c12"
+      ],
+      "actualIDs": [
+        "d0-c12"
+      ],
+      "resultStatus": "找到 1 張活動卡，已搜尋手機已保存的記錄。（已檢查 53 筆）",
+      "before": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "after": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "passed": true
+    },
+    {
+      "source": "saved-offline",
+      "selectedDay": "2026-12-10",
+      "days": 30,
+      "query": "沒有這項合成活動",
+      "category": "",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/11/10 04:38 至 2026/12/10 04:38",
+      "submittedAt": 1796848696.2604988,
+      "expectedIDs": [],
+      "actualIDs": [],
+      "resultStatus": "沒有找到符合的活動",
+      "before": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "after": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "passed": true
+    },
+    {
+      "source": "saved-offline",
+      "selectedDay": "2026-12-10",
+      "days": 30,
+      "query": "核對出貨",
+      "category": "work",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/11/10 04:38 至 2026/12/10 04:38",
+      "submittedAt": 1796848707.4402502,
+      "expectedIDs": [
+        "d0-c12"
+      ],
+      "actualIDs": [
+        "d0-c12"
+      ],
+      "resultStatus": "找到 1 張活動卡，已搜尋手機已保存的記錄。（已檢查 53 筆）",
+      "before": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "after": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "passed": true
+    },
+    {
+      "source": "saved-offline",
+      "selectedDay": "2026-12-10",
+      "days": 30,
+      "query": "核對出貨",
+      "category": "learning",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/11/10 04:38 至 2026/12/10 04:38",
+      "submittedAt": 1796848719.1063535,
+      "expectedIDs": [],
+      "actualIDs": [],
+      "resultStatus": "沒有找到符合的活動",
+      "before": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "after": {
+        "label": "手機上沒有這天的記錄",
+        "y": 935
+      },
+      "passed": true
+    },
+    {
+      "source": "saved-offline",
+      "selectedDay": "2026-12-07",
+      "days": 7,
+      "query": "核對出貨",
+      "category": "",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/12/3 04:38 至 2026/12/10 04:38",
+      "submittedAt": 1796848731.2114234,
+      "expectedIDs": [
+        "d0-c12"
+      ],
+      "actualIDs": [
+        "d0-c12"
+      ],
+      "resultStatus": "找到 1 張活動卡，已搜尋手機已保存的記錄。（已檢查 53 筆）",
+      "before": {
+        "label": "整理花園改造提案與採買清單，08:00–08:12 · 12 分 · 工作 · Notes，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。，開啟活動詳情",
+        "y": 1696
+      },
+      "after": {
+        "label": "整理花園改造提案與採買清單，08:00–08:12 · 12 分 · 工作 · Notes，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。，開啟活動詳情",
+        "y": 1696
+      },
+      "passed": true
+    },
+    {
+      "source": "saved-offline",
+      "selectedDay": "2026-12-07",
+      "days": 7,
+      "query": "沒有這項合成活動",
+      "category": "",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/12/3 04:38 至 2026/12/10 04:38",
+      "submittedAt": 1796848738.8407452,
+      "expectedIDs": [],
+      "actualIDs": [],
+      "resultStatus": "沒有找到符合的活動",
+      "before": {
+        "label": "整理花園改造提案與採買清單，08:00–08:12 · 12 分 · 工作 · Notes，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。，開啟活動詳情",
+        "y": 1696
+      },
+      "after": {
+        "label": "整理花園改造提案與採買清單，08:00–08:12 · 12 分 · 工作 · Notes，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。，開啟活動詳情",
+        "y": 1696
+      },
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "method": "real device UI open dialog/fill/spinner select/submit/read result/return; no cache-file substitution"
+}
