@@ -428,12 +428,6 @@ object SyncEngine {
         PendingCardEdits.overlay(base, "/v1/timeline?from_ms=$from&to_ms=$to", (pendingBefore + pendingAfter).distinctBy { it.name })
     }
 
-}
-class JournalWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
-    override fun doWork(): Result = try {
-        if (SyncEngine.sync(applicationContext)) Result.success() else Result.retry()
-    } catch (_: Exception) { Result.retry() }
-
     /**
      * Card edits the server accepted while a read was in flight, to re-apply to its response.
      * emptyList: nothing to re-apply. null: keep the updated saved copy instead of the response —
@@ -447,4 +441,9 @@ class JournalWorker(context: Context, params: WorkerParameters) : Worker(context
         currentRevision - readRevision > remembered.size -> null
         else -> remembered.filter { it.first > readRevision }.map { it.second }
     }
+}
+class JournalWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
+    override fun doWork(): Result = try {
+        if (SyncEngine.sync(applicationContext)) Result.success() else Result.retry()
+    } catch (_: Exception) { Result.retry() }
 }
