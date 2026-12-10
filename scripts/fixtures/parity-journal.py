@@ -17,6 +17,21 @@ MARKER = 'pocketlog-synthetic-parity-v1'
 def day_start(day):
     return int(datetime.combine(day, datetime.min.time(), ZONE).timestamp() * 1000) + 4 * 3600000
 
+TARGET_END_MINUTES = 240 + 12 * 17 + 12  # d0-c12 ends at 11:36 after the 04:00 journal start.
+
+def anchored_day(now_ms, ttl_ms=24 * 3600000):
+    """Latest journal day whose target card has ended and is still inside the replay TTL.
+
+    Dates shift by whole days only, so every time of day, the 04:00 boundary and the
+    content hash rule stay identical; only the calendar anchor follows the real clock."""
+    now = datetime.fromtimestamp(now_ms / 1000, ZONE)
+    day = (now - timedelta(hours=4)).date()
+    while day_start(day) + TARGET_END_MINUTES * 60000 > now_ms:
+        day -= timedelta(days=1)
+    if day_start(day) + TARGET_END_MINUTES * 60000 < now_ms - ttl_ms:
+        raise ValueError('No anchor keeps the target inside the replay TTL')
+    return day
+
 def generate(day, image):
     cards = []
     for delta, count in [(0, 24), (-1, 3), (-2, 12), (-3, 8), (-5, 5)]:
@@ -66,12 +81,14 @@ def seed(db_path, payload):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--day', default='2026-12-09', type=lambda s: datetime.strptime(s, '%Y-%m-%d').date())
+    parser.add_argument('--day', default='2026-12-09',
+                        help="YYYY-MM-DD, or 'auto' for the latest day whose target replay is still inside the 24h TTL")
     parser.add_argument('--image', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--database', type=Path)
     args = parser.parse_args()
-    payload = generate(args.day, args.image)
+    day = anchored_day(int(datetime.now(ZONE).timestamp() * 1000)) if args.day == 'auto' else datetime.strptime(args.day, '%Y-%m-%d').date()
+    payload = generate(day, args.image)
     args.output.write_text(json.dumps(payload, ensure_ascii=False))
     if args.database:
         seed(args.database, payload)

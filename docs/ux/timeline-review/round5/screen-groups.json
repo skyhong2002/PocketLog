@@ -52,7 +52,7 @@
     },
     {
       "file": "after/android-replay-context.png",
-      "sha256": null
+      "sha256": "3908f275eba285a5ef750d59b1852d1f9a039265d58576a7db708aec6220fd32"
     },
     {
       "file": "after/android-replay.png",
@@ -74,7 +74,7 @@
     },
     {
       "file": "after/android-week-partial.png",
-      "sha256": null
+      "sha256": "6aca2375a1325ba0d5b4270b66fddada4ccf81f6d183c96bd637e7c1d551599b"
     },
     {
       "file": "after/android-week-to-timeline.png",
@@ -104,7 +104,7 @@
     },
     {
       "file": "after/android-replay-enlarged.png",
-      "sha256": null
+      "sha256": "d80a2a807c086be4f70c567a67b89e4b308f898d55676845ccfd9f34dbe1ecb9"
     },
     {
       "file": "after/android-replay-large.png",
@@ -134,7 +134,7 @@
   "S7": [
     {
       "file": "after/android-empty.png",
-      "sha256": null
+      "sha256": "da1f769f2d51eef228c2e977d4cde77d4c7fd7aaf471d32516eccaab35aaeb25"
     },
     {
       "file": "after/web-empty.png",
@@ -144,7 +144,7 @@
   "S8": [
     {
       "file": "after/android-loading.png",
-      "sha256": null
+      "sha256": "e51f6b40ed32e1f425735235e0bbecdfb75fe22b8c61503a8b0811946ca79d00"
     },
     {
       "file": "after/web-loading-large.png",
@@ -154,11 +154,11 @@
   "S9": [
     {
       "file": "after/android-image-recovered.png",
-      "sha256": null
+      "sha256": "d211e9192cad2abe866d230c87fff7be92e2ff28bc004498fdbcf72d3ea2b4e8"
     },
     {
       "file": "after/android-replay-error.png",
-      "sha256": null
+      "sha256": "451eb5e41d3c25544c725479fc1794c211c4f9419449630fb48d1e8365734ac7"
     },
     {
       "file": "after/web-error-large.png",
@@ -176,19 +176,19 @@
     },
     {
       "file": "after/android-offline-search-old-hit.png",
-      "sha256": null
+      "sha256": "0303023c41f12b883afe73bc054e2abb27940691f6050ec6e3a5e510bb31ed88"
     },
     {
       "file": "after/android-offline-search-old-miss.png",
-      "sha256": null
+      "sha256": "d9887b824e0e944d9b1348d2c4d7e0e5374dd3cb4c308280dd7f8234f2829ad9"
     },
     {
       "file": "after/android-offline-search-today-hit.png",
-      "sha256": null
+      "sha256": "0303023c41f12b883afe73bc054e2abb27940691f6050ec6e3a5e510bb31ed88"
     },
     {
       "file": "after/android-offline-search-today-miss.png",
-      "sha256": null
+      "sha256": "d9887b824e0e944d9b1348d2c4d7e0e5374dd3cb4c308280dd7f8234f2829ad9"
     },
     {
       "file": "after/android-search-form.png",

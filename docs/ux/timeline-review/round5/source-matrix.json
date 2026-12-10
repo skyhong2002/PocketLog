@@ -18604,6 +18604,159 @@
       "passed": true,
       "mutation": "M3: title suffix 來源一致核對（二）",
       "sourceVersion": "round5/source-fingerprint.json"
+    },
+    {
+      "fixtureHash": "811efc91…",
+      "client": "Android/normal text",
+      "source": "sky-server isolated dev API",
+      "connection": "online",
+      "operation": "online date 12/9→12/8→12/9",
+      "actual": {
+        "source": "sky-server isolated dev API",
+        "connection": "online",
+        "fixtureHash": "811efc91b62fea4d8239719817c647ba6fc926450bd0e01f9e35d7d3408e68ac",
+        "dateStart": "12月9日（週三）",
+        "dateMiddle": "12月8日（週二）",
+        "dateReturned": "12月9日（週三）",
+        "targetBeforeY": 946,
+        "targetAfterY": 946,
+        "targetVisibleAfter": true,
+        "passed": true
+      },
+      "evidence": "native-online-date.json",
+      "passed": true,
+      "anchor": "2026-12-09 anchor",
+      "mutation": "none"
+    },
+    {
+      "fixtureHash": "811efc91…",
+      "client": "Android/normal text",
+      "source": "encrypted-saved-cache",
+      "connection": "see evidence",
+      "operation": "offline search today/old hit/miss",
+      "actual": {
+        "today": "12月10日（週四）",
+        "todayHit": [
+          "返回",
+          "",
+          "最近 7 天 · 全部分類",
+          "以現在為準，不隨時間軸日期。\n2026/12/3 16:41 至 2026/12/10 16:41",
+          "修改搜尋",
+          "離線 · 僅查手機已保存的 8 日；未下載的記錄不在結果中。",
+          "找到 1 張活動卡，已搜尋手機已保存的記錄。（已檢查 53 筆）",
+          "12月9日（週三）",
+          "核對出貨清單與下週排程，11:24–11:36 · 12 分，工作，你改過，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。",
+          "11:24–11:36 · 12 分",
+          "工作",
+          "你改過",
+          "N",
+          "核對出貨清單與下週排程"
+        ],
+        "todayMiss": [
+          "返回",
+          "",
+          "最近 7 天 · 全部分類",
+          "以現在為準，不隨時間軸日期。\n2026/12/3 16:41 至 2026/12/10 16:41",
+          "修改搜尋",
+          "離線 · 僅查手機已保存的 8 日；未下載的記錄不在結果中。",
+          "沒有找到符合的活動",
+          "只搜尋應用程式名稱、標題和摘要；原始畫面文字與截圖不會被搜尋。",
+          "時間軸，目前頁面",
+          "時間軸",
+          "回顧",
+          "回顧",
+          "設定",
+          "設定"
+        ],
+        "old": "12月8日（週二）",
+        "oldHit": [
+          "返回",
+          "",
+          "最近 7 天 · 全部分類",
+          "以現在為準，不隨時間軸日期。\n2026/12/3 16:41 至 2026/12/10 16:41",
+          "修改搜尋",
+          "離線 · 僅查手機已保存的 8 日；未下載的記錄不在結果中。",
+          "找到 1 張活動卡，已搜尋手機已保存的記錄。（已檢查 53 筆）",
+          "12月9日（週三）",
+          "核對出貨清單與下週排程，11:24–11:36 · 12 分，工作，你改過，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。",
+          "11:24–11:36 · 12 分",
+          "工作",
+          "你改過",
+          "N",
+          "核對出貨清單與下週排程"
+        ],
+        "oldMiss": [
+          "返回",
+          "",
+          "最近 7 天 · 全部分類",
+          "以現在為準，不隨時間軸日期。\n2026/12/3 16:41 至 2026/12/10 16:41",
+          "修改搜尋",
+          "離線 · 僅查手機已保存的 8 日；未下載的記錄不在結果中。",
+          "沒有找到符合的活動",
+          "只搜尋應用程式名稱、標題和摘要；原始畫面文字與截圖不會被搜尋。",
+          "時間軸，目前頁面",
+          "時間軸",
+          "回顧",
+          "回顧",
+          "設定",
+          "設定"
+        ],
+        "afterReturn": [
+          "搜尋活動",
+          "重新整理",
+          "截圖與媒體",
+          "前一天",
+          "12月8日（週二）",
+          "後一天",
+          "今天",
+          ""
+        ]
+      },
+      "evidence": "native-offline-search-r5b.json",
+      "passed": true,
+      "anchor": "2026-12-09 anchor",
+      "mutation": "none"
+    },
+    {
+      "fixtureHash": "e62b69a1…",
+      "client": "Android/normal text",
+      "source": "sky-server isolated dev API (re-anchored fixture e62b69a1…, day 2026-12-10)",
+      "connection": "see evidence",
+      "operation": "expand / seek7 / enlarge / collapse",
+      "actual": {
+        "source": "sky-server isolated dev API (re-anchored fixture e62b69a1…, day 2026-12-10)",
+        "selectedFrame": 7,
+        "totalFrames": 12,
+        "replayBeforeY": 1061,
+        "afterCollapseY": 1061,
+        "replayButtonVisible": true,
+        "passed": true
+      },
+      "evidence": "native-online-replay-r5c.json",
+      "passed": true,
+      "anchor": "2026-12-10 anchor",
+      "mutation": "none"
+    },
+    {
+      "fixtureHash": "e62b69a1…",
+      "client": "Android/normal text",
+      "source": "sky-server isolated dev API behind loopback fault gateway on the app endpoint 127.0.0.1:18794",
+      "connection": "see evidence",
+      "operation": "image 503 / retry",
+      "actual": {
+        "source": "sky-server isolated dev API behind loopback fault gateway on the app endpoint 127.0.0.1:18794",
+        "injected": "HTTP 503 for /v1/replay/* (image-error mode)",
+        "errorShown": true,
+        "afterRetry": [
+          "11:25:50 · 12 / 12 · Notes"
+        ],
+        "imageVisibleAfterRetry": true,
+        "passed": true
+      },
+      "evidence": "native-image-recovery-r5c.json",
+      "passed": true,
+      "anchor": "2026-12-10 anchor",
+      "mutation": "none"
     }
   ],
   "limitations": [
@@ -18611,6 +18764,6 @@
     "Now-based searches ran sequentially; exact actual bounds are retained rather than claiming simultaneous requests.",
     "The 12 fixed synthetic frames share pixels; seek index/time changes do not prove distinct scene content.",
     "Explicit refresh after reconnect moved card Y1381 to985 as offline/pending panels disappeared. This is separate from successful save-return measurements.",
-    "Android server date numeric round trip and 11 fixed screen captures remain pending device-input authorization."
+    "Six Android fixed screens use the re-anchored 2026-12-10 fixture (same content, +1 day); see fixture-diff.json."
   ]
 }
