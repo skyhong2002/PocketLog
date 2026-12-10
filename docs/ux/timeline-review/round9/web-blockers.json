@@ -1,0 +1,674 @@
+{
+  "source": "local-real-api via fault gateway http://127.0.0.1:18796/ (synthetic fixture e62b69a1…c1832)",
+  "code": {
+    "before": "HEAD d1c4fb3 server/web (served temporarily from the worktree for measurement, then restored)",
+    "after": "working tree with the two round-8 blocker fixes"
+  },
+  "method": "Real headless Chrome via CDP; 200% = CSSOM doubles authored px font-size (not browser zoom). Clipping measurement (/tmp/pl-r9/clip.js): for every visible interactive element, its box and every visible descendant box (icon, label) are compared with the viewport (reaching or crossing x=0/x=innerWidth counts) and with every overflow hidden/clip ancestor; the old harness only compared document scrollWidth with the viewport and reported overflow:false. Replay: after the panel opens (first image laid out, trusted click on 回放), the control row and the 在新分頁開啟原圖 link are compared with the top of the fixed tab bar; linkHitTest = elementFromPoint at the link centre is inside the panel.",
+  "oldHarnessReported": {
+    "round8/webErrorRecovery.json before.overflow": false,
+    "round8/webLocal320Large.json overflow": false
+  },
+  "summary": {
+    "clippedControlStates": {
+      "before": 10,
+      "after": 0
+    },
+    "linkClear": {
+      "1280x900": {
+        "before": true,
+        "after": true
+      },
+      "390x844": {
+        "before": true,
+        "after": true
+      },
+      "390x844-200%": {
+        "before": false,
+        "after": true
+      },
+      "320x700-200%": {
+        "before": false,
+        "after": true
+      }
+    },
+    "axe": {
+      "runs": 16,
+      "violations": 0,
+      "states": [
+        "error page",
+        "loading",
+        "replay open",
+        "timeline"
+      ],
+      "viewports": [
+        "1280x900",
+        "320x700-200%",
+        "390x844",
+        "390x844-200%"
+      ]
+    },
+    "harnessFailures": {
+      "before": [],
+      "after": []
+    }
+  },
+  "states": [
+    {
+      "state": "timeline",
+      "viewport": "1280x900",
+      "before": {
+        "clippedControls": [],
+        "documentOverflow": false
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false
+      }
+    },
+    {
+      "state": "replay open",
+      "viewport": "1280x900",
+      "before": {
+        "clippedControls": [],
+        "documentOverflow": false,
+        "replay": {
+          "bottomLimit": 900,
+          "panelHeight": 602,
+          "controlsBottom": 829,
+          "linkTop": 835,
+          "linkBottom": 879,
+          "controlsClear": true,
+          "linkClear": true,
+          "linkHitTest": true
+        }
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false,
+        "replay": {
+          "bottomLimit": 900,
+          "panelHeight": 602,
+          "controlsBottom": 829,
+          "linkTop": 835,
+          "linkBottom": 879,
+          "controlsClear": true,
+          "linkClear": true,
+          "linkHitTest": true
+        }
+      }
+    },
+    {
+      "state": "search form",
+      "viewport": "1280x900",
+      "before": {
+        "clippedControls": [],
+        "documentOverflow": false
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false
+      }
+    },
+    {
+      "state": "week",
+      "viewport": "1280x900",
+      "before": {
+        "clippedControls": [],
+        "documentOverflow": false
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false
+      }
+    },
+    {
+      "state": "timeline",
+      "viewport": "390x844",
+      "before": {
+        "clippedControls": [],
+        "documentOverflow": false
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false
+      }
+    },
+    {
+      "state": "replay open",
+      "viewport": "390x844",
+      "before": {
+        "clippedControls": [],
+        "documentOverflow": false,
+        "replay": {
+          "bottomLimit": 779,
+          "panelHeight": 584,
+          "controlsBottom": 709,
+          "linkTop": 715,
+          "linkBottom": 759,
+          "controlsClear": true,
+          "linkClear": true,
+          "linkHitTest": true
+        }
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false,
+        "replay": {
+          "bottomLimit": 779,
+          "panelHeight": 584,
+          "controlsBottom": 709,
+          "linkTop": 715,
+          "linkBottom": 759,
+          "controlsClear": true,
+          "linkClear": true,
+          "linkHitTest": true
+        }
+      }
+    },
+    {
+      "state": "search form",
+      "viewport": "390x844",
+      "before": {
+        "clippedControls": [],
+        "documentOverflow": false
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false
+      }
+    },
+    {
+      "state": "week",
+      "viewport": "390x844",
+      "before": {
+        "clippedControls": [],
+        "documentOverflow": false
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false
+      }
+    },
+    {
+      "state": "timeline",
+      "viewport": "390x844-200%",
+      "before": {
+        "clippedControls": [
+          {
+            "control": "重新整理",
+            "key": "refresh",
+            "why": [
+              "content svg x 348–390 reaches/crosses the viewport edge (0–390)"
+            ]
+          }
+        ],
+        "documentOverflow": false
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false
+      }
+    },
+    {
+      "state": "replay open",
+      "viewport": "390x844-200%",
+      "before": {
+        "clippedControls": [
+          {
+            "control": "重新整理",
+            "key": "refresh",
+            "why": [
+              "content svg x 348–390 reaches/crosses the viewport edge (0–390)"
+            ]
+          }
+        ],
+        "documentOverflow": false,
+        "replay": {
+          "bottomLimit": 744,
+          "panelHeight": 779,
+          "controlsBottom": 736,
+          "linkTop": 742,
+          "linkBottom": 788,
+          "controlsClear": true,
+          "linkClear": false,
+          "linkHitTest": false
+        }
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false,
+        "replay": {
+          "bottomLimit": 744,
+          "panelHeight": 779,
+          "controlsBottom": 684,
+          "linkTop": 690,
+          "linkBottom": 736,
+          "controlsClear": true,
+          "linkClear": true,
+          "linkHitTest": true
+        }
+      }
+    },
+    {
+      "state": "search form",
+      "viewport": "390x844-200%",
+      "before": {
+        "clippedControls": [],
+        "documentOverflow": false
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false
+      }
+    },
+    {
+      "state": "week",
+      "viewport": "390x844-200%",
+      "before": {
+        "clippedControls": [],
+        "documentOverflow": false
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false
+      }
+    },
+    {
+      "state": "timeline",
+      "viewport": "320x700-200%",
+      "before": {
+        "clippedControls": [
+          {
+            "control": "重新整理",
+            "key": "refresh",
+            "why": [
+              "content svg x 278–320 reaches/crosses the viewport edge (0–320)"
+            ]
+          }
+        ],
+        "documentOverflow": false
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false,
+        "contentSpillsInformational": [
+          {
+            "control": "合成跨日界核對，接續前一天 · 04:00–04:05，5 分，Notes，工作",
+            "key": "card-boundary-0400-1796846400000",
+            "rect": [
+              18,
+              945,
+              153,
+              1364
+            ],
+            "why": [
+              "content span x 32–180 outside control x 18–153"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "state": "replay open",
+      "viewport": "320x700-200%",
+      "before": {
+        "clippedControls": [
+          {
+            "control": "重新整理",
+            "key": "refresh",
+            "why": [
+              "content svg x 278–320 reaches/crosses the viewport edge (0–320)"
+            ]
+          }
+        ],
+        "documentOverflow": false,
+        "replay": {
+          "bottomLimit": 600,
+          "panelHeight": 893,
+          "controlsBottom": 592,
+          "linkTop": 598,
+          "linkBottom": 643,
+          "controlsClear": true,
+          "linkClear": false,
+          "linkHitTest": false
+        }
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false,
+        "replay": {
+          "bottomLimit": 600,
+          "panelHeight": 893,
+          "controlsBottom": 540,
+          "linkTop": 546,
+          "linkBottom": 592,
+          "controlsClear": true,
+          "linkClear": true,
+          "linkHitTest": true
+        },
+        "contentSpillsInformational": [
+          {
+            "control": "合成跨日界核對，接續前一天 · 04:00–04:05，5 分，Notes，工作",
+            "key": "card-boundary-0400-1796846400000",
+            "rect": [
+              18,
+              -5005,
+              153,
+              -4586
+            ],
+            "why": [
+              "content span x 32–180 outside control x 18–153"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "state": "search form",
+      "viewport": "320x700-200%",
+      "before": {
+        "clippedControls": [],
+        "documentOverflow": false
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false
+      }
+    },
+    {
+      "state": "week",
+      "viewport": "320x700-200%",
+      "before": {
+        "clippedControls": [],
+        "documentOverflow": false
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false
+      }
+    },
+    {
+      "state": "loading",
+      "viewport": "1280x900",
+      "before": {
+        "clippedControls": [],
+        "documentOverflow": false
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false
+      }
+    },
+    {
+      "state": "loading",
+      "viewport": "390x844",
+      "before": {
+        "clippedControls": [],
+        "documentOverflow": false
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false
+      }
+    },
+    {
+      "state": "loading",
+      "viewport": "390x844-200%",
+      "before": {
+        "clippedControls": [
+          {
+            "control": "重新整理",
+            "key": "refresh",
+            "why": [
+              "content svg x 348–390 reaches/crosses the viewport edge (0–390)"
+            ]
+          }
+        ],
+        "documentOverflow": false
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false
+      }
+    },
+    {
+      "state": "loading",
+      "viewport": "320x700-200%",
+      "before": {
+        "clippedControls": [
+          {
+            "control": "重新整理",
+            "key": "refresh",
+            "why": [
+              "content svg x 278–320 reaches/crosses the viewport edge (0–320)"
+            ]
+          }
+        ],
+        "documentOverflow": false
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false
+      }
+    },
+    {
+      "state": "error page",
+      "viewport": "1280x900",
+      "before": {
+        "clippedControls": [],
+        "documentOverflow": false
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false
+      }
+    },
+    {
+      "state": "error page",
+      "viewport": "390x844",
+      "before": {
+        "clippedControls": [],
+        "documentOverflow": false
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false
+      }
+    },
+    {
+      "state": "error page",
+      "viewport": "390x844-200%",
+      "before": {
+        "clippedControls": [
+          {
+            "control": "重新整理",
+            "key": "refresh",
+            "why": [
+              "content svg x 348–390 reaches/crosses the viewport edge (0–390)"
+            ]
+          }
+        ],
+        "documentOverflow": false
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false
+      }
+    },
+    {
+      "state": "error page",
+      "viewport": "320x700-200%",
+      "before": {
+        "clippedControls": [
+          {
+            "control": "重新整理",
+            "key": "refresh",
+            "why": [
+              "content svg x 278–320 reaches/crosses the viewport edge (0–320)"
+            ]
+          }
+        ],
+        "documentOverflow": false
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false
+      }
+    },
+    {
+      "state": "error page (refresh on 12/8)",
+      "viewport": "320x700-200%",
+      "before": {
+        "clippedControls": [
+          {
+            "control": "重新整理",
+            "key": "refresh",
+            "why": [
+              "content svg x 278–320 reaches/crosses the viewport edge (0–320)"
+            ]
+          }
+        ],
+        "documentOverflow": false
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false
+      }
+    },
+    {
+      "state": "error recovered",
+      "viewport": "320x700-200%",
+      "before": {
+        "clippedControls": [
+          {
+            "control": "重新整理",
+            "key": "refresh",
+            "why": [
+              "content svg x 278–320 reaches/crosses the viewport edge (0–320)"
+            ]
+          }
+        ],
+        "documentOverflow": false
+      },
+      "after": {
+        "clippedControls": [],
+        "documentOverflow": false
+      }
+    }
+  ],
+  "axe": [
+    {
+      "state": "timeline",
+      "viewport": "1280x900",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "replay open",
+      "viewport": "1280x900",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "timeline",
+      "viewport": "390x844",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "replay open",
+      "viewport": "390x844",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "timeline",
+      "viewport": "390x844-200%",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "replay open",
+      "viewport": "390x844-200%",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "timeline",
+      "viewport": "320x700-200%",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "replay open",
+      "viewport": "320x700-200%",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "loading",
+      "viewport": "1280x900",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "loading",
+      "viewport": "390x844",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "loading",
+      "viewport": "390x844-200%",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "loading",
+      "viewport": "320x700-200%",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "error page",
+      "viewport": "1280x900",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "error page",
+      "viewport": "390x844",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "error page",
+      "viewport": "390x844-200%",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "error page",
+      "viewport": "320x700-200%",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    }
+  ]
+}

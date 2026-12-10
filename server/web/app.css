@@ -3939,3 +3939,9 @@ button.secondary:not(:disabled) {
 .save-status:empty { margin: 0; }
 .save-status:not(:empty)::before { content: "\2713"; content: "\2713" / ""; margin-inline-end: 0.35em; }
 .day-summary .day-replay-note { margin-top: 4px; }
+
+/* ---- Round 8 review: top-bar icons never overflow their buttons or the viewport ---- */
+/* A fixed 44 px basis let a 200%-text refresh icon spill past its button and the screen
+   edge. Icon buttons in the top row size to their icon (still ≥ 44 px) with slimmer
+   padding; if title and icons do not fit on one line, the icon group wraps below. */
+.top-actions .icon-btn, .main-timeline .top-actions .refresh-btn { flex: none; padding: 0.25em; }

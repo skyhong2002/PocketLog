@@ -842,8 +842,8 @@ function replayAvailable(c, now = Date.now()) {
   return Math.min(c.end_ms, now) > Math.max(c.start_ms, now - REPLAY_WINDOW_MS);
 }
 /* How far to scroll after a replay panel opens (positive = down), from viewport boxes.
-   The whole card when it fits between the bars; else the whole panel (its footer link
-   included); else at least the control row. Never scrolls up. */
+   The whole card when it fits between the bars; else the whole panel; else at least
+   the controls (the control row and the 在新分頁開啟原圖 link right under it). Never scrolls up. */
 function replayScroll({ card, panel, controls }, safeTop, limit) {
   const room = limit - safeTop;
   if (card.bottom <= limit) return 0;
@@ -2631,7 +2631,8 @@ function activityList(parent, cards) {
           const limit = nav && nav.getBoundingClientRect().top > innerHeight / 2 ? nav.getBoundingClientRect().top - 8 : innerHeight - 8;
           window.scrollBy(0, replayScroll({
             card: item.getBoundingClientRect(), panel: host.getBoundingClientRect(),
-            controls: host.querySelector('.replay-actions')?.getBoundingClientRect() || null,
+            // The control row and the open-original link under it clear the tab bar together.
+            controls: (host.querySelector('.replay-footer') || host.querySelector('.replay-actions'))?.getBoundingClientRect() || null,
           }, safeTop, limit));
         };
       }, toggle);

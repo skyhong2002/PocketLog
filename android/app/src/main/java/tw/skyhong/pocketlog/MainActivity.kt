@@ -2030,7 +2030,37 @@ class MainActivity : Activity() {
                     val bounds = android.graphics.Rect()
                     card.getDrawingRect(bounds)
                     scroll.offsetDescendantRectToMyCoords(card, bounds)
-                    scroll.smoothScrollTo(0, (bounds.top - ui.dp(8)).coerceAtLeast(0))
+                    val cardTop = (bounds.top - ui.dp(8)).coerceAtLeast(0)
+                    scroll.smoothScrollTo(0, cardTop)
+                    // With large text the panel can be taller than the viewport: once the control
+                    // row (上一張／播放／下一張／放大) exists, it must end clear of the bottom navigation.
+                    // The row is built after the screenshot index loads, so wait for it.
+                    val until = android.os.SystemClock.uptimeMillis() + 5_000
+                    var applied = cardTop
+                    host.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                        override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                            if (token != generation || active !== browser || android.os.SystemClock.uptimeMillis() > until) {
+                                host.removeOnLayoutChangeListener(this); return
+                            }
+                            // The panel keeps growing while the screenshot loads; re-check on every
+                            // layout for a few seconds and only ever scroll further down.
+                            val control = TimelineReading.lowestControl(host) ?: return
+                            host.post {
+                                if (token != generation || active !== browser || !control.isAttachedToWindow) return@post
+                                val row = android.graphics.Rect()
+                                control.getDrawingRect(row)
+                                scroll.offsetDescendantRectToMyCoords(control, row)
+                                // Visible bottom = the lower of the scroll view's bottom and the navigation
+                                // bar's top on screen (the bar can overlap the list at large text sizes).
+                                val scrollTop = IntArray(2).also(scroll::getLocationOnScreen)[1]
+                                val navTop = if (navBar.visibility == View.VISIBLE) IntArray(2).also(navBar::getLocationOnScreen)[1] else Int.MAX_VALUE
+                                val visibleHeight = minOf(scroll.height, navTop - scrollTop)
+                                val needed = row.bottom + ui.dp(12) - visibleHeight
+                                if (needed > applied) { applied = needed; scroll.smoothScrollTo(0, needed) }
+                            }
+                        }
+                    })
+                    host.requestLayout()
                 }
             }
             if (connection != null) ui.button(host, TimelineReading.replaySourceSwitch(phone, offline), Tone.TEXT) {

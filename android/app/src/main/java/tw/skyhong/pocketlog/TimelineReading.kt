@@ -260,4 +260,16 @@ object TimelineReading {
         phone -> unbreakable("手機已保存的截圖")
         else -> keepTokens("伺服器截圖", "保留 24 小時")
     }
+
+    /** The bottom-most visible control of the replay control row (放大／顯示全圖 sits there). */
+    fun lowestControl(root: android.view.View): android.view.View? {
+        var best: android.view.View? = null
+        fun walk(view: android.view.View) {
+            if (view.visibility != android.view.View.VISIBLE) return
+            if (view is android.widget.Button && plain(view.text?.toString().orEmpty()) in setOf("放大", "顯示全圖")) best = view
+            if (view is android.view.ViewGroup) for (i in 0 until view.childCount) walk(view.getChildAt(i))
+        }
+        walk(root)
+        return best
+    }
 }
