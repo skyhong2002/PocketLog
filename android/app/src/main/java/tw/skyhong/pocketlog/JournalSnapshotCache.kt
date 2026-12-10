@@ -35,10 +35,13 @@ internal class JournalSnapshotCache(private val files: JournalFiles, private val
      * [accepted] lists card edits the server acknowledged while this GET was in flight, or is
      * null when some were acknowledged but cannot be replayed onto the response (overview totals).
      */
-    fun completeRead(fresh: JSONObject, scope: TimelineCacheScope, now: Long, accepted: List<JSONObject>? = emptyList()): JSONObject {
+    fun completeRead(fresh: JSONObject, scope: TimelineCacheScope, now: Long, accepted: List<JSONObject>? = emptyList(),
+                     remembered: List<JSONObject> = emptyList()): JSONObject {
         // The server did answer: the updated saved copy stands in for a possibly stale response,
-        // but it is not an offline / server-failure view.
-        if (accepted == null) return read(scope, now)?.apply { remove("offline"); remove("cached_at") } ?: fresh
+        // but it is not an offline / server-failure view. Without a usable saved copy, apply
+        // whatever accepted edits are still remembered to the fresh response instead.
+        if (accepted == null) return read(scope, now)?.apply { remove("offline"); remove("cached_at") }
+            ?: if (remembered.isEmpty()) fresh else JSONObject(fresh.toString()).also { data -> remembered.forEach { applyEdit(data, it) } }
         // Keep the fresh response, re-applying acknowledged fields a GET started earlier may predate.
         val response = if (accepted.isEmpty()) fresh else JSONObject(fresh.toString()).also { data -> accepted.forEach { applyEdit(data, it) } }
         val bytes = envelope(response, scope, now).toString().toByteArray()

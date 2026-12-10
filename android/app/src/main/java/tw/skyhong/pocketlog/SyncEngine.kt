@@ -356,7 +356,8 @@ object SyncEngine {
             cachedNames.filter { now - files.modifiedAt(it) >= 30L * RecordingRules.RAW_TTL }.forEach(files::remove)
             val base = result.fold({ fresh ->
                 val accepted = acceptedDuringRead(timeline, path == "/v1/workspace", cardRevision, acceptedCardRevision, acceptedCardEdits)
-                val response = copies.completeRead(fresh, scope, now, accepted)
+                val response = copies.completeRead(fresh, scope, now, accepted,
+                    remembered = if (accepted == null && timeline) acceptedCardEdits.filter { it.first > cardRevision }.map { it.second } else emptyList())
                 val names = files.names("cache_").sortedBy(files::modifiedAt)
                 var size = names.sumOf(files::size)
                 var count = names.size

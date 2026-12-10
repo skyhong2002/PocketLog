@@ -128,4 +128,13 @@ class JournalSnapshotCacheTest {
         JournalSnapshotCache(files, "b").acceptedEdit(edit("他處修正"), zone)
         assertEquals("舊副本修正", first(cache.read(day, clock + 1)!!).getString("title"))
     }
+
+    @Test fun overflowWithoutASavedCopyStillAppliesTheRememberedEdits() {
+        // More edits were accepted than remembered (accepted == null) and no saved copy exists for
+        // this scope: the fresh response must still carry the edits that are remembered.
+        val cache = JournalSnapshotCache(Memory(), "dest-overflow")
+        val result = cache.completeRead(JSONObject().put("cards", JSONArray().put(card())), scope, 1_000, null, listOf(edit("記得的修正")))
+        assertEquals("記得的修正", first(result).getString("title"))
+        assertFalse(result.optBoolean("offline"))
+    }
 }
