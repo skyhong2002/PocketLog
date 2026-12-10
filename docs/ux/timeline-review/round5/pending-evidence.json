@@ -1,20 +1,25 @@
 {
-  "status": "in progress; no new independent UX result",
-  "missingFixedImages": [
-    "after/android-replay-context.png",
-    "after/android-week-partial.png",
-    "after/android-replay-enlarged.png",
-    "after/android-empty.png",
-    "after/android-loading.png",
-    "after/android-image-recovered.png",
-    "after/android-replay-error.png",
+  "status": "partially resumed 2026-12-10 16:39-16:43 +08; no new independent UX result",
+  "capturedAfterResume": [
+    "after/android-empty.png (12/5, no records; online)",
+    "after/android-offline-search-today-hit.png",
+    "after/android-offline-search-today-miss.png",
     "after/android-offline-search-old-hit.png",
     "after/android-offline-search-old-miss.png",
-    "after/android-offline-search-today-hit.png",
-    "after/android-offline-search-today-miss.png"
+    "native-online-date.json: server date round trip 12/9->12/8->12/9, target card Y946->946"
   ],
-  "extraRequiredOperations": [
-    "Android server date round trip with numeric position/focus"
+  "missingFixedImages": [
+    "after/android-replay-context.png",
+    "after/android-replay-enlarged.png",
+    "after/android-replay-error.png",
+    "after/android-image-recovered.png",
+    "after/android-week-partial.png",
+    "after/android-loading.png"
   ],
-  "reason": "Two agent-device scroll --until commands used visible text for a contentDescription. Device input stopped under the tool rule; corrected helper syntax checked but not run."
+  "blockers": {
+    "replay (4 images)": "Fixed fixture target d0-c12 ends 2026-12-09 11:36 +08. Product replay TTL is 24h (ReplayFrames.window), so since 2026-12-10 11:37 the Android card correctly shows no replay button. Capturing needs either a fixture re-anchored to a new frozen clock (same content, dates shifted) or an emulator clock change; neither is inside the current device authorization.",
+    "week-partial": "sky-server isolated API returns truncated=false for 12/7; the truncated 12/7 state exists only in the loopback fixture (18790) / fault gateway (18796), which the Android sandbox is not connected to (it uses 127.0.0.1:18794). A captured image showed a complete week and was deleted rather than mislabeled.",
+    "loading": "Without delay injection the app loads before the first screenshot; the captured frame was the loaded empty today and was deleted rather than mislabeled."
+  },
+  "deviceNotes": "All input via the bound agent-device session with fresh snapshot refs; no adb/ssh UI driving. Own ssh tunnel stopped for the offline run (curl exit 7) and restored (HTTP 200); wifi/mobile-data restored on."
 }

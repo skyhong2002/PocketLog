@@ -1,0 +1,12 @@
+{
+  "source": "sky-server isolated dev API",
+  "connection": "online",
+  "fixtureHash": "811efc91b62fea4d8239719817c647ba6fc926450bd0e01f9e35d7d3408e68ac",
+  "dateStart": "12月9日（週三）",
+  "dateMiddle": "12月8日（週二）",
+  "dateReturned": "12月9日（週三）",
+  "targetBeforeY": 946,
+  "targetAfterY": 946,
+  "targetVisibleAfter": true,
+  "passed": true
+}
