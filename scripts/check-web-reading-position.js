@@ -13,7 +13,7 @@
   try {
     await date(journalDate());
     await click('nav-timeline');
-    if (document.querySelector('[data-key=search-toggle]')?.getAttribute('aria-pressed') === 'true') await click('search-toggle');
+    if (document.querySelector('[data-key=search-close]')) await click('search-close');
     if (innerWidth > 860) await click('view-list');
     const card = [...document.querySelectorAll('.activity')].find(n => n.textContent.includes('核對出貨'));
     assert(card, 'Fixed long-content activity missing');
@@ -49,7 +49,9 @@
     await until(() => document.querySelector('.search-results'));
     assert(document.querySelector('.search-results')?.innerText.includes('核對出貨'), 'Existing bounded activity search failed');
     const found = document.querySelector('.search-results .activity-title')?.textContent;
-    await click('search-toggle');
+    assert(document.activeElement?.id === 'search-results-heading' && /^找到 \d+ 張活動卡$/.test(document.activeElement.textContent), 'Search submit must focus the result summary');
+    assert(!document.querySelector('[data-key=day-date]'), 'Search screen must not keep the date pager');
+    await click('search-close');
     assert(Math.abs(scrollY - originalY) < 2, 'Closing search lost timeline position');
     evidence.search = { query: '核對出貨', found, before: originalY, after: scrollY, passed: Math.abs(scrollY - originalY) < 2 };
     evidence.checks.push('日期往返與搜尋返回維持原閱讀位置');
@@ -67,7 +69,7 @@
         const count = document.querySelectorAll('.search-results .activity').length;
         assert(count === (term === '核對出貨' ? 1 : 0), 'Global search changed with selected timeline date');
         assert(!document.querySelector('.dashboard'), 'Ordinary timeline mixed into search results');
-        assert(document.querySelector('.search-scope').innerText.includes('不受時間軸日期影響'), 'Search anchor must be visible');
+        assert(document.querySelector('.search-scope').innerText.startsWith('以現在為準：'), 'Search anchor must be visible');
         const scope = { from_ms: search.fromMs, to_ms: search.toMs, text: document.querySelector('.search-scope').innerText };
         assert(scope.to_ms - scope.from_ms === 7 * 86400000, 'Search range changed');
         await click('search-close');
@@ -81,12 +83,14 @@
     const daily = document.querySelector('.week-day-list'); assert(daily, 'Week date list missing');
     daily.scrollIntoView({ block: 'center' });
     const weekY = scrollY;
-    assert(daily.innerText.includes('部分載入') && daily.innerText.includes('持續累積'), 'Partial/current-day labels missing');
-    daily.querySelector('button').click(); await settle(); await until(() => document.querySelector('.page-timeline'));
+    assert(daily.innerText.includes('部分載入 · 至少') && daily.innerText.includes('今天 · 累積中'), 'Partial/current-day labels missing');
+    const row = daily.querySelector('button'), rowKey = row.dataset.key;
+    row.click(); await settle(); await until(() => document.querySelector('.page-timeline'));
     await click('nav-review');
     assert(Math.abs(scrollY - weekY) < 2, 'Week→timeline→week lost position');
-    evidence.weekPosition = { before: weekY, after: scrollY };
-    evidence.checks.push('週回顧辨識部分載入與持續累積→日期時間軸→返回週原位置');
+    assert(document.activeElement?.dataset.key === rowKey, 'Returning to the week must focus the originating row');
+    evidence.weekPosition = { before: weekY, after: scrollY, focusedRow: rowKey };
+    evidence.checks.push('週回顧辨識部分載入與今天累積中→日期時間軸→返回週原位置並聚焦原列');
     await date(shift(originalDay, -4)); await click('nav-timeline');
     assert(document.querySelector('.empty')?.innerText.includes('不代表沒有活動'), 'Missing records must not imply zero activity');
     assert(document.querySelector('[data-key=search-toggle]'), 'Empty-day search unreachable');

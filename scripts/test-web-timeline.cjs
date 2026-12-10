@@ -556,3 +556,63 @@ console.log('Weekly charts use clipped interval unions and distinguish future da
   assert.deepEqual(corrected.topCategories, ['learning'], 'user correction owns its overlapping instants, matching Android/API');
 }
 console.log('Week leading categories retain ties and ignore zero-duration attribution');
+
+// Round 6: shared reading model helpers (docs/ux/timeline-review/round6/DESIGN.md).
+{
+  const m = require('../server/web/app.js');
+  const H = 3600000, M = 60000, bounds = Array.from({ length: 25 }, (_, i) => i * H);
+  // Any unrecorded stretch ≥ 1 h collapses wherever it starts or ends (not only whole hours).
+  const sparse = m.timeAxis(bounds, [{ start_ms: 4 * H, end_ms: 4 * H + 46 * M }, { start_ms: 23 * H + 55 * M, end_ms: 24 * H }], { splitAt: [20 * H] });
+  assert.deepEqual(sparse.segments.map(s => [s.kind, s.from / M, s.to / M]),
+    [['gap', 0, 240], ['time', 240, 286], ['gap', 286, 1200], ['gap', 1200, 1435], ['time', 1435, 1440]],
+    '04:46–03:55 is one compressed stretch split at midnight; 03:55 is not padded to 03:00');
+  assert.equal(sparse.height, 3 * 18 + (46 / 60) * 96 + (5 / 60) * 96);
+  // Shorter unrecorded stretches stay on the time scale between their cards.
+  const short = m.timeAxis(bounds, [{ start_ms: 5 * H, end_ms: 5 * H + 10 * M }, { start_ms: 5 * H + 50 * M, end_ms: 6 * H }]);
+  assert.deepEqual(short.segments.filter(s => s.kind === 'time').map(s => [s.from / M, s.to / M]), [[300, 360]]);
+  assert.ok(short.y(5 * H + 30 * M) > short.y(5 * H + 10 * M), 'a 40-minute hole keeps its scale');
+
+  // Week row status wording is exact and shared with Android.
+  const name = id => ({ work: '工作', learning: '學習' })[id];
+  const row = (extra) => ({ date: '2026-12-08', total: 2 * H + 24 * M, future: false, truncated: false, topCategories: ['work'], ...extra });
+  assert.equal(m.weekRowStatus(row(), '2026-12-10', name), '已記錄 2 小時 24 分 · 主要為工作');
+  assert.equal(m.weekRowStatus(row({ topCategories: ['work', 'learning'] }), '2026-12-10', name), '已記錄 2 小時 24 分 · 主要為工作、學習');
+  assert.equal(m.weekRowStatus(row({ truncated: true }), '2026-12-10', name), '部分載入 · 至少 2 小時 24 分');
+  assert.equal(m.weekRowStatus(row({ date: '2026-12-10', total: 48 * M }), '2026-12-10', name), '今天 · 累積中 48 分');
+  assert.equal(m.weekRowStatus(row({ total: 0, topCategories: [] }), '2026-12-10', name), '沒有收到記錄（不代表沒有活動）');
+  assert.equal(m.weekRowStatus(row({ date: '2026-12-11', future: true, total: 0 }), '2026-12-10', name), '尚未到來');
+
+  // One status banner, highest priority first.
+  assert.deepEqual(m.bannerState({ error: '伺服器沒有回應', offline: true, partial: true, label: '12月10日（週四）' }),
+    { kind: 'error', text: '無法載入 12月10日（週四）', reason: '伺服器沒有回應', action: '重試' });
+  assert.equal(m.bannerState({ offline: true, partial: true }).action, '重試連線');
+  assert.equal(m.bannerState({ partial: true, loading: true }).text, '這天只載入了一部分，統計是下限');
+  assert.equal(m.bannerState({ partial: true, scope: '這週' }).text, '這週只載入了一部分，統計是下限');
+  assert.equal(m.bannerState({ loading: true, label: '12月10日（週四）' }).text, '正在載入 12月10日（週四）…');
+  assert.equal(m.bannerState({ pendingSync: 2 }).text, '2 項修改待同步');
+  assert.equal(m.bannerState({}), null);
+
+  // Nearest recorded day uses only already-known data and never looks forward.
+  const known = new Map([['2026-12-05', 5], ['2026-12-06', 0], ['2026-12-09', 3], ['2026-12-03', 2]]);
+  assert.equal(m.nearestRecordedDay('2026-12-08', known), '2026-12-05');
+  assert.equal(m.nearestRecordedDay('2026-12-10', known), '2026-12-09');
+  assert.equal(m.nearestRecordedDay('2026-12-05', known), '2026-12-03');
+  assert.equal(m.nearestRecordedDay('2026-12-03', known), null, 'unknown → caller offers 看前一天');
+  assert.equal(m.nearestRecordedDay('2026-12-08', new Map()), null);
+
+  // Search results group by calendar date; the 04:00 boundary names the timeline day.
+  const at = (s) => new Date(s).getTime();
+  const late = { id: 'a', start_ms: at('2026-12-09T03:55:00'), end_ms: at('2026-12-09T04:05:00') };
+  assert.equal(m.timelineDayOf(late.start_ms), '2026-12-08');
+  assert.equal(m.timelineDayOf(at('2026-12-09T04:00:00')), '2026-12-09');
+  const groups = m.searchGroups([{ id: 'x', start_ms: at('2026-12-10T09:00:00') }, late, { id: 'y', start_ms: at('2026-12-10T11:00:00') }]);
+  assert.deepEqual(groups.map(g => [g.date, g.cards.map(c => c.id)]), [['2026-12-10', ['x', 'y']], ['2026-12-09', ['a']]]);
+
+  // Replay position line and card line 2 parts.
+  assert.equal(m.replayPosition(at('2026-12-10T11:25:00'), 6, 12), '11:25:00 · 第 7 / 12 張');
+  const continued = { start_ms: at('2026-12-10T04:00:00'), stored_start_ms: at('2026-12-10T03:55:00'), end_ms: at('2026-12-10T04:05:00') };
+  assert.equal(m.cardContinued(continued), true);
+  assert.equal(m.cardRange(continued), '04:00–04:05');
+  assert.equal(m.cardTimes(continued), '接續前一天 · 04:00–04:05');
+  console.log('Round 6 axis compression, week wording, banner priority, nearest day, search grouping and replay position');
+}

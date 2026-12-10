@@ -1,0 +1,108 @@
+package tw.skyhong.pocketlog
+
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+/**
+ * Pure wording and selection rules for the round-6 reading model (docs/ux/timeline-review/round6/DESIGN.md).
+ * No Android types, so the shared vocabulary stays unit-testable.
+ */
+object TimelineReading {
+    /** At most this many earlier saved days are inspected for 前往最近有記錄的一天. */
+    const val NEAREST_LOOKBACK_DAYS = 7L
+    const val WIDEST_SEARCH_DAYS = 30L
+
+    // ------------------------------------------------------------ status banner (component 2)
+
+    /** Priority order: the first matching state is the only one shown. */
+    enum class Banner { ERROR, OFFLINE, PARTIAL, LOADING, PENDING }
+
+    data class BannerInputs(
+        /** Short reason when the server read failed but something is still shown. */
+        val error: String? = null,
+        val offline: Boolean = false,
+        val partial: Boolean = false,
+        val loading: Boolean = false,
+        val pendingEdits: Int = 0,
+    )
+
+    data class BannerState(val kind: Banner, val text: String, val detail: String? = null, val action: String? = null)
+
+    fun banner(dayLabel: String, inputs: BannerInputs): BannerState? = when {
+        inputs.error != null -> BannerState(Banner.ERROR, "無法載入 $dayLabel", inputs.error, "重試")
+        inputs.offline -> BannerState(Banner.OFFLINE, "目前離線：只顯示手機上已保存的記錄", action = "重試連線")
+        inputs.partial -> BannerState(Banner.PARTIAL, "這天只載入了一部分，統計是下限")
+        inputs.loading -> BannerState(Banner.LOADING, "正在載入 $dayLabel…")
+        inputs.pendingEdits > 0 -> BannerState(Banner.PENDING, "${inputs.pendingEdits} 項修改待同步")
+        else -> null
+    }
+
+    /** One-line reason for 無法載入; null means the caller's detailed explanation is more useful (keys, TLS…). */
+    fun failureReason(error: Throwable, networkDown: Boolean): String? = when {
+        networkDown -> "目前離線"
+        error is SocketTimeoutException || error is ConnectException -> "伺服器沒有回應"
+        error is ApiFailure && error.status in 500..599 -> "伺服器沒有回應"
+        else -> null
+    }
+
+    // ------------------------------------------------------------ empty day (component 6)
+
+    /** Journal day (04:00 boundary) that contains [at]. */
+    fun timelineDay(at: Long, zone: ZoneId): LocalDate = TimelineMath.journalDay(Instant.ofEpochMilli(at).atZone(zone))
+
+    /**
+     * Nearest earlier journal day that has at least one card among already known data. Unknown data
+     * is never treated as an empty day: callers fall back to 看前一天 when this returns null.
+     */
+    fun nearestRecordedDay(selected: LocalDate, cardStarts: Iterable<Long>, zone: ZoneId,
+                           earliest: LocalDate = selected.minusDays(NEAREST_LOOKBACK_DAYS)): LocalDate? =
+        cardStarts.asSequence().map { timelineDay(it, zone) }.filter { it < selected && it >= earliest }.maxOrNull()
+
+    // ------------------------------------------------------------ week rows (component 9)
+
+    data class WeekDay(
+        val date: LocalDate,
+        val today: LocalDate,
+        /** False when the day could not be read; unknown is never reported as zero. */
+        val available: Boolean,
+        val partial: Boolean,
+        val recordedMs: Long,
+        /** Top category labels; ties share the first place. */
+        val topCategories: List<String> = emptyList(),
+    )
+
+    fun weekRowStatus(day: WeekDay): String = when {
+        day.date > day.today -> "尚未到來"
+        !day.available -> "暫時讀不到這天的記錄"
+        day.partial -> "部分載入 · 至少 ${TimelineMath.duration(day.recordedMs)}"
+        day.recordedMs <= 0L -> "沒有收到記錄（不代表沒有活動）"
+        day.date == day.today -> "今天 · 累積中 ${TimelineMath.duration(day.recordedMs)}"
+        day.topCategories.isEmpty() -> "已記錄 ${TimelineMath.duration(day.recordedMs)}"
+        else -> "已記錄 ${TimelineMath.duration(day.recordedMs)} · 主要為${day.topCategories.joinToString("、")}"
+    }
+
+    /** Past days and today open the timeline; future rows are not buttons. */
+    fun weekRowOpens(day: WeekDay): Boolean = day.date <= day.today
+
+    // ------------------------------------------------------------ search (component 8)
+
+    fun searchHeading(count: Int): String = "找到 $count 張活動卡"
+
+    /** 「在 12月8日 的時間軸」 when the 04:00 boundary puts a result on another timeline day than its date. */
+    fun boundaryLabel(at: Long, zone: ZoneId): String? {
+        val timeline = timelineDay(at, zone)
+        return if (timeline == TimelineSearch.resultDate(at, zone)) null else "在 ${timeline.monthValue}月${timeline.dayOfMonth}日 的時間軸"
+    }
+
+    /** No results in a shorter range offers one wider, still bounded, search. */
+    fun widerSearchDays(days: Long): Long? = if (days < WIDEST_SEARCH_DAYS) WIDEST_SEARCH_DAYS else null
+
+    // ------------------------------------------------------------ replay (component 5)
+
+    /** 「11:25:00 · 第 7 / 12 張」; `+` marks a total that is still being read. */
+    fun replayPosition(time: String, number: Int, total: Int, complete: Boolean): String =
+        "$time · 第 $number / $total${if (complete) "" else "+"} 張"
+}

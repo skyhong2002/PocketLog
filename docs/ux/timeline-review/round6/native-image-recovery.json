@@ -1,0 +1,8 @@
+{
+  "injected": "HTTP 503 on /v1/replay/* via loopback fault gateway on the app endpoint",
+  "errorInsideFrame": true,
+  "afterRetry": [
+    "11:25:50 · 第 12 / 12 張"
+  ],
+  "passed": true
+}

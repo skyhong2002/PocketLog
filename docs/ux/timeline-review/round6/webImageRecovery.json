@@ -1,0 +1,27 @@
+{
+  "viewport": "320x700 at 200% authored text",
+  "source": "local-real-api via fault gateway (503 on /v1/replay/*)",
+  "before": {
+    "error": "這張截圖暫時無法載入",
+    "label": "第 8 張，共 12 張，11:25:10 · Notes",
+    "position": "11:25:10 · 第 8 / 12 張",
+    "zoom": {
+      "text": "放大",
+      "disabled": true
+    },
+    "retryVisible": true,
+    "controlsUsable": true,
+    "overflow": false
+  },
+  "after": {
+    "recovered": true,
+    "label": "第 8 張，共 12 張，11:25:10 · Notes",
+    "position": "11:25:10 · 第 8 / 12 張",
+    "zoom": {
+      "text": "放大",
+      "disabled": false
+    },
+    "imageWidth": 249,
+    "errorHidden": true
+  }
+}

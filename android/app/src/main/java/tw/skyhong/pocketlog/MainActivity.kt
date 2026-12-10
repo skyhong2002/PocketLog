@@ -133,7 +133,7 @@ class MainActivity : Activity() {
     private var pendingBrief: JSONObject? = null
     private var exportBytes: ByteArray? = null
     private data class RetainedEditors(val questions: EditorDrafts, val conversations: LinkedHashMap<String, String>, val weekly: Boolean, val ask: JSONObject?, val brief: JSONObject?, val export: ByteArray?, val positions: Map<String, Int>)
-    private fun clearDrafts() { searchRefresh = null; pendingCardFocus = null; questionDrafts.clear(); conversations.clear(); categoryFilter = null; readingPositions.clear(); readingKey = null; readingReady = false; exportBytes?.fill(0); exportBytes = null }
+    private fun clearDrafts() { lastSearch = null; timelineBack = null; pendingCardFocus = null; questionDrafts.clear(); conversations.clear(); categoryFilter = null; readingPositions.clear(); readingKey = null; readingReady = false; exportBytes?.fill(0); exportBytes = null }
     private val baseCategories = listOf("unsorted", "work", "learning", "communication", "social_media", "entertainment", "news_reading", "life_admin", "rest", "idle", "distraction")
     private val categoryLabels = listOf("未分類", "工作", "學習", "溝通", "社群", "娛樂", "新聞／閱讀", "生活事務", "休息", "閒置", "分心")
     // Server defaults (server/src/workspace.rs) so offline pages still distinguish categories by color.
@@ -296,7 +296,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; minimumHeight = ui.dp(64)
                 setPadding(ui.dp(6), ui.dp(8), ui.dp(6), ui.dp(8)); isClickable = true; isFocusable = true; background = ui.ripple(null, 16f)
                 isSelected = on; contentDescription = item.label + if (on) "，目前頁面" else ""
-                setOnClickListener { if (!busy) go(item) else notice("請等目前的操作完成", Kind.WARN) }
+                setOnClickListener { if (!busy) { timelineBack = null; go(item) } else notice("請等目前的操作完成", Kind.WARN) }
             }
             val pill = FrameLayout(this@MainActivity).apply { if (on) background = ui.shape(Palette.ACCENT_SOFT, 16f); setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(4)) }
             pill.addView(ui.icon(item.icon, if (on) Palette.ACCENT_DARK else Palette.MUTED).apply { layoutParams = FrameLayout.LayoutParams(ui.dp(24), ui.dp(24)) })
@@ -319,7 +319,12 @@ class MainActivity : Activity() {
     private var pendingCardWindowY: Int? = null
     private var pendingCardAccessibilityFocus = false
     private var detailHadAccessibilityFocus = false
-    private var searchRefresh: ((JSONObject) -> Unit)? = null
+    /** Set by [home]; redraws the timeline's single status banner from [loaded]. */
+    private var timelineBanner: (() -> Unit)? = null
+    /** The capture status line (目前：…), placed inside the day summary or the empty-day card. */
+    private var captureStatus: LinearLayout? = null
+    /** Back from a timeline opened by a search result or a week row returns there. */
+    private var timelineBack: (() -> Unit)? = null
 
     private fun rememberReadingPosition() {
         if (readingReady) readingKey?.let { key ->
@@ -360,6 +365,7 @@ class MainActivity : Activity() {
         readingKey = positionKey
         readingReady = false
         generation++
+        timelineBanner = null; captureStatus = null
         timelineWatch?.close(); timelineWatch = null
         if (tab != null) this.tab = tab
         refreshOnResume = refresh
@@ -525,25 +531,37 @@ class MainActivity : Activity() {
     private fun colorFor(id: String): Int = style(id)?.let { Palette.parse(it.optString("color")) } ?: Palette.parse(defaultColors.getOrNull(baseCategories.indexOf(id)))
     /** Only exceptions are shown on cards; the normal `AI 整理` is not. */
     private fun sourceException(card: JSONObject): String? = when {
-        card.optBoolean("pending_edit") -> "你改過 · 待同步"
+        card.optBoolean("pending_edit") -> "你改過"
         else -> when (card.optString("source")) { "user" -> "你改過"; "ai" -> null; "local_excerpt" -> "畫面文字"; else -> null }
     }
-    /** At most one exception badge; while AI is still working only `AI 整理中` shows. */
-    private fun badgeKind(text: String) = when (text) { "AI 整理中" -> Ui.Badge.ACCENT; "受保護畫面" -> Ui.Badge.AMBER; else -> Ui.Badge.NEUTRAL }
-    private fun badges(card: JSONObject): List<String> = listOfNotNull(when {
-        card.optBoolean("pending_context") -> "AI 整理中"
-        CardCapture.gaps(card).isNotEmpty() -> "中間無擷取"
-        card.optBoolean("protected_screen") -> "受保護畫面"
-        else -> sourceException(card)
-    })
+    /** `待同步` is a warning chip so an unsynced edit is never mistaken for a saved one. */
+    private fun badgeKind(text: String) = when (text) { "AI 整理中" -> Ui.Badge.ACCENT; "受保護畫面", "待同步" -> Ui.Badge.AMBER; else -> Ui.Badge.NEUTRAL }
+    /** True when a card began on the previous journal day and is shown from this day's 04:00. */
+    private fun continued(card: JSONObject): Boolean {
+        val start = card.getLong("start_ms")
+        return card.optLong("stored_start_ms", start) < start && range(TimelineSearch.resultDate(start, zone)).first == start
+    }
+    /**
+     * Exception badges only (round 6): 接續前一天, then at most one capture/source exception (while AI is
+     * still working only `AI 整理中`), then 待同步 whenever an edit has not reached the server yet.
+     */
+    private fun badges(card: JSONObject): List<String> = listOfNotNull(
+        "接續前一天".takeIf { continued(card) },
+        when {
+            card.optBoolean("pending_context") -> "AI 整理中"
+            CardCapture.gaps(card).isNotEmpty() -> "中間無擷取"
+            card.optBoolean("protected_screen") -> "受保護畫面"
+            else -> sourceException(card)
+        },
+        "待同步".takeIf { card.optBoolean("pending_edit") },
+    )
     private fun cardSummary(card: JSONObject): String =
         card.optString("summary").takeUnless { card.optString("source") == "app_only" }.orEmpty()
     /** `01:26–01:40 · 14 分`, or `01:26 · 不到 1 分` for a zero-length range. */
-    private fun cardTime(card: JSONObject): String {
+    private fun cardTime(card: JSONObject, withContinuation: Boolean = true): String {
         val start = card.getLong("start_ms")
         val end = card.getLong("end_ms")
-        val continued = card.optLong("stored_start_ms", start) < start && range(TimelineSearch.resultDate(start, zone)).first == start
-        if (CardCapture.gaps(card).isEmpty()) return (if (continued) "接續前一天 · " else "") + TimelineMath.rangeLabel(clock(start), clock(end), end - start)
+        if (CardCapture.gaps(card).isEmpty()) return (if (withContinuation && continued(card)) "接續前一天 · " else "") + TimelineMath.rangeLabel(clock(start), clock(end), end - start)
         val recorded = CardCapture.intervals(card).sumOf { it.end - it.start }
         return "${clock(start)}–${clock(end)} · 已擷取 ${CardCapture.duration(recorded)}"
     }
@@ -573,7 +591,7 @@ class MainActivity : Activity() {
         }
         val data = if (local != null) {
             local.render(requireNotNull(from), requireNotNull(to), remote, offline = remote?.optBoolean("offline") != false,
-                preview = usagePreview(to))
+                preview = usagePreview(to)).also { if (remote == null && unavailable != null) it.put("server_unreachable", true) }
         } else if (overview) {
             val periodFrom = requireNotNull(scope.from)
             val periodTo = requireNotNull(scope.to)
@@ -917,12 +935,14 @@ class MainActivity : Activity() {
     private fun home() {
         loaded = null
         val selected = day
+        val returnTo = timelineBack
         val body = screen("時間軸", null, Tab.TIMELINE,
+            back = returnTo?.let { target -> { timelineBack = null; target() } },
             action = Triple(R.drawable.ic_sync, "重新整理") {
                 SyncEngine.schedule(this@MainActivity)
                 home()
             }, positionKey = "timeline:$selected:$timelineList")
-        if (credentials != null) header.addView(iconButton(R.drawable.ic_search, "搜尋活動") { openSearchDialog() }, header.childCount - 1)
+        if (credentials != null) header.addView(iconButton(R.drawable.ic_search, "搜尋活動") { openSearch() }, header.childCount - 1)
         timelineDateBar.visibility = View.VISIBLE
         dateNav(timelineDateBar) { day = it; home() }
         val mediaFrom = TimelineMath.dayStart(selected, zone)
@@ -947,11 +967,41 @@ class MainActivity : Activity() {
                 }
             }.setNegativeButton("取消", null).showSecure()
         })
-        val status = ui.column(body)
-        uploadPanel(ui.column(body))
-        val slot = ui.column(body)
         val token = generation
         val connection = credentials
+        // Component 2: one status slot directly below the date bar.
+        val banner = ui.column(body)
+        var serverError: String? = null
+        var serverLoading = connection != null
+        fun networkDown() = SyncEngine.networkStatus(SyncEngine.activeNetwork(this), false) != null
+        timelineBanner = {
+            val data = loaded
+            val preview = data?.optBoolean("local_preview") == true
+            // "offline" on a loaded day means it came from the saved copy. With the network up
+            // that is a server failure, not being offline: say so and offer 重試.
+            val savedCopy = data != null && data.optBoolean("offline") && !preview
+            val serverDown = savedCopy && connection != null && !networkDown()
+            statusBanner(banner, TimelineReading.banner(dateTitle(selected), TimelineReading.BannerInputs(
+                error = serverError ?: if (serverDown) "伺服器沒有回應，先顯示手機上已保存的記錄" else null,
+                offline = savedCopy && !serverDown,
+                partial = data?.optBoolean("truncated") == true,
+                loading = serverLoading,
+                pendingEdits = cardsOf(data).count { it.optBoolean("pending_edit") },
+            ))) { home() }
+        }
+        // Drawn now, placed by renderTimeline inside the day summary (or the empty-day card).
+        val status = ui.column(null)
+        captureStatus = status
+        uploadPanel(ui.column(body))
+        val slot = ui.column(body)
+        fun wholeDayFailed(reason: String) {
+            loaded = null
+            serverError = null
+            timelineWatch?.close(); timelineWatch = null
+            slot.removeAllViews()
+            errorPage(slot, selected, reason) { home() }
+            timelineBanner?.invoke()
+        }
         refreshOnResume = {
             statusLine(status)
             val previous = loaded
@@ -975,7 +1025,9 @@ class MainActivity : Activity() {
                 }
             }
         }
-        ui.spinnerRow(slot, "讀取手機上的時間軸…")
+        // Component 7: skeleton cards plus the banner's loading state (with a progress indicator).
+        skeletons(slot)
+        timelineBanner?.invoke()
         timelinePreviewExecutor.execute {
             val (from, to) = range(selected)
             val local = runCatching {
@@ -987,7 +1039,7 @@ class MainActivity : Activity() {
                 if (token != generation || isDestroyed) return@post
                 slot.removeAllViews()
                 local.onSuccess { renderTimeline(slot, it) }.onFailure {
-                    if (connection == null) ui.empty(slot, "無法讀取手機上的時間軸", describe(it), "重試") { home() }
+                    if (connection == null) errorPage(slot, selected, "無法讀取手機上的時間軸") { home() } else skeletons(slot)
                 }
                 if (connection == null) return@post
                 executor.execute {
@@ -995,7 +1047,13 @@ class MainActivity : Activity() {
                     val result = runCatching { readJournal(dayPath(selected)) }
                     handler.post {
                         if (token != generation || isDestroyed) return@post
+                        serverLoading = false
                         result.onSuccess { data ->
+                            if (data.optBoolean("server_unreachable") && cardsOf(data).isEmpty()) {
+                                // Nothing on the server, nothing saved: say so instead of an empty day.
+                                wholeDayFailed(if (networkDown()) "目前離線" else "伺服器沒有回應")
+                                return@onSuccess
+                            }
                             val hadRecords = cardsOf(loaded).isNotEmpty()
                             if (hadRecords) replaceTimeline(slot, data) { startTimelineWatch(slot, data) }
                             else {
@@ -1005,10 +1063,9 @@ class MainActivity : Activity() {
                             }
                             statusLine(status, query = false)
                         }.onFailure {
-                            if (loaded == null) ui.empty(slot, "無法載入時間軸", describe(it), "重試") { home() }
-                            else if (slot.getChildAt(0)?.tag == "local-preview") {
-                                (slot.getChildAt(0) as TextView).text = "暫時無法取得伺服器活動，以下為手機記錄。"
-                            }
+                            val reason = TimelineReading.failureReason(it, networkDown()) ?: describe(it)
+                            if (cardsOf(loaded).isEmpty()) wholeDayFailed(reason)
+                            else { serverError = reason; timelineBanner?.invoke() }
                         }
                     }
                 }
@@ -1024,6 +1081,81 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Single status slot (component 2): exactly one state, error > offline > partial > loading > pending. */
+    private fun statusBanner(slot: LinearLayout, state: TimelineReading.BannerState?, onAction: () -> Unit) {
+        slot.removeAllViews()
+        slot.accessibilityLiveRegion = if (state?.kind == TimelineReading.Banner.ERROR) View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE
+            else View.ACCESSIBILITY_LIVE_REGION_POLITE
+        if (state == null) { slot.visibility = View.GONE; return }
+        slot.visibility = View.VISIBLE
+        val loading = state.kind == TimelineReading.Banner.LOADING
+        val (fill, ink) = when (state.kind) {
+            TimelineReading.Banner.ERROR -> Palette.DANGER_SOFT to Palette.DANGER
+            TimelineReading.Banner.OFFLINE, TimelineReading.Banner.PARTIAL -> Palette.WARN_SOFT to Palette.WARN_INK
+            TimelineReading.Banner.LOADING -> Palette.PAPER to Palette.INK
+            TimelineReading.Banner.PENDING -> Palette.ACCENT_SOFT to Palette.ACCENT_DARK
+        }
+        val row = ui.horizontal(slot, 10).apply {
+            background = ui.shape(fill, 14f, if (loading) Palette.BORDER else null)
+            setPadding(ui.dp(14), ui.dp(8), ui.dp(6), ui.dp(8)); minimumHeight = ui.dp(48)
+            (layoutParams as LinearLayout.LayoutParams).bottomMargin = ui.dp(12)
+        }
+        if (loading) row.addView(ProgressBar(this).apply {
+            isIndeterminate = true; indeterminateTintList = ColorStateList.valueOf(Palette.ACCENT)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)))
+        val texts = ui.column(row).apply { layoutParams = ui.lp(0, weight = 1f) }
+        ui.text(texts, state.text, 14f, ink, bold = state.kind == TimelineReading.Banner.ERROR)
+        state.detail?.let { ui.text(texts, it, 13f, ink, top = 2) }
+        state.action?.let { label ->
+            ui.button(row, label, Tone.TEXT) { onAction() }.apply { layoutParams = wrap(); setTextColor(ink); setPadding(ui.dp(12), 0, ui.dp(12), 0) }
+        }
+    }
+
+    /** Three placeholder cards while a day loads; hidden from TalkBack, the banner announces loading. */
+    private fun skeletons(slot: LinearLayout) {
+        repeat(3) {
+            ui.column(slot).apply {
+                background = ui.shape(Palette.PAPER, 9f, Palette.BORDER)
+                setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
+                (layoutParams as LinearLayout.LayoutParams).bottomMargin = ui.dp(8)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                for ((fraction, barHeight) in listOf(.55f to 14, .35f to 10, .85f to 10)) {
+                    addView(object : View(this@MainActivity) {
+                        private val shape = ui.shape(Palette.HAIRLINE, 5f)
+                        override fun onDraw(canvas: android.graphics.Canvas) {
+                            shape.setBounds(0, 0, (width * fraction).toInt(), height); shape.draw(canvas)
+                        }
+                    }, ui.lp(height = ui.dp(barHeight), top = 4, bottom = 4))
+                }
+            }
+        }
+    }
+
+    /** Component 7: the whole day failed and nothing is saved, so the error is the page. */
+    private fun errorPage(slot: LinearLayout, failed: LocalDate, reason: String, retry: () -> Unit) {
+        ui.card(slot, padding = 24).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE
+            addView(ui.icon(R.drawable.ic_warning, Palette.DANGER, 32).apply {
+                (layoutParams as LinearLayout.LayoutParams).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = ui.dp(8) }
+            })
+            ui.text(this, "無法載入 ${dateTitle(failed)}", 18f, bold = true, bottom = 6).apply { gravity = Gravity.CENTER; isAccessibilityHeading = true }
+            ui.text(this, reason, 14f, Palette.MUTED).gravity = Gravity.CENTER
+            ui.button(this, "重試", Tone.PRIMARY) { retry() }.layoutParams = wrap().apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = ui.dp(14) }
+            val previous = failed.minusDays(1)
+            if (TimelineMath.inHistory(previous, journalDay())) ui.button(this, "看前一天", Tone.TEXT) { day = previous; home() }
+                .layoutParams = wrap().apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = ui.dp(4) }
+        }
+    }
+
+    /** Moves the capture status line into [parent] (the day summary or the empty-day card). */
+    private fun attachCaptureStatus(parent: LinearLayout) {
+        val line = captureStatus ?: return
+        (line.parent as? ViewGroup)?.removeView(line)
+        parent.addView(line, ui.lp(top = 6))
+    }
+
     private data class SearchResult(
         val cards: List<JSONObject>,
         val scanned: Int,
@@ -1032,36 +1164,55 @@ class MainActivity : Activity() {
         val savedDays: Int = 0,
     )
 
-    /** Opens a bounded search form; raw observations and screenshots are never queried. */
-    private fun openSearchDialog(initialQuery: String = "", initialDays: Long = 7, initialCategory: String? = null) {
-        val form = ui.column(null, 20)
-        val query = ui.field(form, "關鍵字", "應用程式、標題或摘要").apply { setText(initialQuery) }
-        val ranges = listOf("最近 24 小時", "最近 7 天", "最近 30 天")
-        val range = ui.spinner(form, "搜尋範圍", ranges).apply { setSelection(listOf(1L, 7L, 30L).indexOf(initialDays).coerceAtLeast(0)) }
-        val scope = ui.meta(form, searchScope(initialDays))
-        ui.meta(form, "搜尋依實際日期分組；時間軸以 04:00 換日。", bottom = 4)
+    /** A finished search kept in memory so Back from a result's timeline returns to the same list. */
+    private data class SearchState(val query: String, val days: Long, val category: String?, val from: Long, val to: Long, val result: SearchResult)
+    private var lastSearch: SearchState? = null
+    private val searchDays = listOf(1L, 7L, 30L)
+
+    /** Opens the dedicated search screen with an empty form. */
+    private fun openSearch() {
+        searchScreen("", 7, null, null)
+    }
+
+    /**
+     * Dedicated search screen (component 8): 返回 + 搜尋活動, no date pager, the bounded form above its
+     * results. Raw observations and screenshots are never queried. Returns the results slot.
+     */
+    private fun searchScreen(query: String, days: Long, category: String?, window: Pair<Long, Long>?): LinearLayout {
+        val body = screen("搜尋活動", null, Tab.TIMELINE, back = { home() }, positionKey = "search:$query:$days:$category")
+        val form = ui.column(body)
+        val field = ui.field(form, "關鍵字", "應用程式、標題或摘要", value = query).apply {
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+        }
+        val initial = searchDays.indexOf(days).coerceAtLeast(0)
+        val range = ui.spinner(form, "搜尋範圍", listOf("最近 24 小時", "最近 7 天", "最近 30 天"), initial)
+        val scope = ui.meta(form, window?.let { searchScope(days, it.first, it.second) } ?: searchScope(days), top = 4)
+        ui.meta(form, "搜尋依實際日期分組；時間軸以 04:00 換日。", top = 2)
         range.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                scope.text = searchScope(listOf(1L, 7L, 30L)[position.coerceIn(0, 2)])
+                if (position != initial || window == null) scope.text = searchScope(searchDays[position.coerceIn(0, 2)])
             }
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
         }
         val categoryIds = listOf<String?>(null) + categories
-        val category = ui.spinner(form, "分類（可選）", categoryIds.map { it?.let(::label) ?: "全部分類" }).apply { setSelection(categoryIds.indexOf(initialCategory).coerceAtLeast(0)) }
-        val dialog = dialog().setTitle("搜尋活動").setView(ScrollView(this).apply { addView(form) })
-            .setNegativeButton("取消", null).setPositiveButton("搜尋", null).showSecure()
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            val normalized = runCatching { TimelineSearch.normalizeQuery(query.text.toString()) }.getOrElse {
-                query.error = "關鍵字最多 ${TimelineSearch.MAX_QUERY_CHARS} 字。"; query.requestFocus(); return@setOnClickListener
+        val picker = ui.spinner(form, "分類（可選）", categoryIds.map { it?.let(::label) ?: "全部分類" }, categoryIds.indexOf(category).coerceAtLeast(0))
+        fun submit() {
+            val normalized = runCatching { TimelineSearch.normalizeQuery(field.text.toString()) }.getOrElse {
+                field.error = "關鍵字最多 ${TimelineSearch.MAX_QUERY_CHARS} 字。"; field.requestFocus(); return
             }
-            if (normalized == null) { query.error = "請輸入關鍵字。"; query.requestFocus(); return@setOnClickListener }
-            dialog.dismiss()
-            val days = listOf(1L, 7L, 30L)[range.selectedItemPosition.coerceIn(0, 2)]
-            val selectedCategory = categoryIds[category.selectedItemPosition.coerceIn(0, categoryIds.lastIndex)]
-            startSearch(normalized, days, selectedCategory)
+            if (normalized == null) { field.error = "請輸入關鍵字。"; field.requestFocus(); return }
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(field.windowToken, 0)
+            startSearch(normalized, searchDays[range.selectedItemPosition.coerceIn(0, 2)],
+                categoryIds[picker.selectedItemPosition.coerceIn(0, categoryIds.lastIndex)])
         }
-        query.requestFocus()
-        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        field.setOnEditorActionListener { _, action, _ -> if (action == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) { submit(); true } else false }
+        // Once results (or 改搜最近 30 天) are shown, the form's button steps down so one filled button remains.
+        ui.button(form, "搜尋", if (window == null) Tone.PRIMARY else Tone.TONAL) { submit() }.layoutParams = wrap().apply { topMargin = ui.dp(12); bottomMargin = ui.dp(8) }
+        if (query.isEmpty()) field.post {
+            if (field.isAttachedToWindow && field.requestFocus())
+                getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(field, 0)
+        }
+        return ui.column(body)
     }
 
     private fun searchScope(days: Long, requestFrom: Long? = null, requestTo: Long? = null): String {
@@ -1069,17 +1220,46 @@ class MainActivity : Activity() {
         val from = requestFrom ?: to - days * 86_400_000L
         val format = DateTimeFormatter.ofPattern("yyyy/M/d HH:mm")
         fun date(at: Long) = Instant.ofEpochMilli(at).atZone(zone).format(format)
-        return "以現在為準，不隨時間軸日期。\n${date(from)} 至 ${date(to)}"
+        return "以現在為準：${date(from)} 至 ${date(to)}"
     }
 
     private fun startSearch(query: String, days: Long, category: String?, existing: List<JSONObject> = emptyList(), cursor: TimelineSearch.Cursor? = null, scanned: Int = 0, rangeFrom: Long? = null, rangeTo: Long? = null) {
         val to = rangeTo ?: System.currentTimeMillis()
         val from = rangeFrom ?: to - days * 86_400_000L
-        val body = screen("搜尋活動", query, Tab.TIMELINE, back = { home() }, positionKey = "search:$query:$days:$category")
-        val slot = ui.column(body)
+        val slot = searchScreen(query, days, category, from to to)
         load(slot, if (existing.isEmpty()) "搜尋中…" else "繼續搜尋…", {
             fetchSearch(from, to, TimelineSearch.Request(query, category, cursor), existing, scanned)
-        }) { result -> renderSearch(slot, result, query, days, category, from, to) }
+        }) { result ->
+            val state = SearchState(query, days, category, from, to, result)
+            lastSearch = state
+            renderSearch(slot, state, announce = true)
+        }
+    }
+
+    /** Back from a result's timeline: same list, same scroll position, focus on the opened result. */
+    private fun showSearch(state: SearchState, focusId: String?, accessibilityFocus: Boolean) {
+        val slot = searchScreen(state.query, state.days, state.category, state.from to state.to)
+        pendingCardFocus = focusId
+        pendingCardWindowY = null
+        pendingCardAccessibilityFocus = accessibilityFocus
+        renderSearch(slot, state, announce = false)
+        restoreReadingPosition()
+    }
+
+    /** Opening a result goes to that day's timeline with that card focused. */
+    private fun openSearchResult(card: JSONObject) {
+        val state = lastSearch ?: return
+        val id = card.getString("id")
+        val focused = page.findViewWithTag<View>("card:$id")?.isAccessibilityFocused == true
+        val target = TimelineReading.timelineDay(card.getLong("start_ms"), zone)
+        if (!TimelineMath.inHistory(target, journalDay())) return
+        rememberReadingPosition()
+        day = target
+        pendingCardFocus = id
+        pendingCardWindowY = null
+        pendingCardAccessibilityFocus = focused
+        timelineBack = { showSearch(lastSearch ?: state, id, focused) }
+        home()
     }
 
     private fun fetchSearch(from: Long, to: Long, request: TimelineSearch.Request, existing: List<JSONObject>, scannedBefore: Int): SearchResult {
@@ -1121,27 +1301,32 @@ class MainActivity : Activity() {
         return SearchResult(found, scanned, cursor)
     }
 
-    private fun renderSearch(slot: LinearLayout, result: SearchResult, query: String, days: Long, category: String?, from: Long, to: Long) {
-        searchRefresh = { edit ->
-            val entries = TimelineSearch.applyEdit(result.cards, edit, TimelineSearch.Request(query, category))
-            val body = screen("搜尋活動", query, Tab.TIMELINE, back = { home() }, positionKey = "search:$query:$days:$category")
-            renderSearch(ui.column(body), result.copy(cards = entries), query, days, category, from, to)
-            restoreReadingPosition()
-        }
-        val rangeLabel = when (days) { 1L -> "最近 24 小時"; 7L -> "最近 7 天"; else -> "最近 30 天" }
-        ui.meta(slot, "$rangeLabel · ${category?.let(::label) ?: "全部分類"}", bottom = 4)
-        ui.meta(slot, searchScope(days, from, to), bottom = 8)
-        quietAction(slot, "修改搜尋", Palette.ACCENT_DARK) { openSearchDialog(query, days, category) }
+    private fun renderSearch(slot: LinearLayout, state: SearchState, announce: Boolean) {
+        val (query, days, category, from, to, result) = state
         if (result.offline) ui.meta(slot, "離線 · 僅查手機已保存的 ${result.savedDays} 日；未下載的記錄不在結果中。", bottom = 4)
         if (result.cards.isEmpty() && result.cursor == null) {
-            ui.empty(slot, "沒有找到符合的活動", "只搜尋應用程式名稱、標題和摘要；原始畫面文字與截圖不會被搜尋。")
+            ui.card(slot, Palette.PAPER, 20).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                val title = ui.text(this, "沒有找到符合的活動", 17f, bold = true, bottom = 6).apply {
+                    gravity = Gravity.CENTER; isAccessibilityHeading = true; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                }
+                ui.text(this, "只搜尋應用程式名稱、標題和摘要", 14f, Palette.MUTED).gravity = Gravity.CENTER
+                TimelineReading.widerSearchDays(days)?.let { wider ->
+                    ui.button(this, "改搜最近 $wider 天", Tone.PRIMARY) { startSearch(query, wider, category) }
+                        .layoutParams = wrap().apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = ui.dp(12) }
+                }
+                if (announce) announceHeading(title)
+            }
             return
         }
-        val status = if (result.cursor == null) "找到 ${result.cards.size} 張活動卡，已搜尋${if (result.offline) "手機已保存的記錄" else "完整期間"}。"
-        else "已找到 ${result.cards.size} 張活動卡；還有記錄尚未檢查。"
-        ui.text(slot, "$status（已檢查 ${result.scanned} 筆）", 15f, bold = true, top = 8, bottom = 4).apply {
+        // Results heading: announced after a new search (focus moves there under TalkBack).
+        val heading = ui.text(slot, TimelineReading.searchHeading(result.cards.size), 17f, bold = true, top = 8, bottom = 2).apply {
+            isAccessibilityHeading = true
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
+        ui.meta(slot, (if (result.cursor == null) "已搜尋${if (result.offline) "手機已保存的記錄" else "完整期間"}" else "還有記錄尚未檢查") +
+            "（已檢查 ${result.scanned} 筆）", bottom = 4)
+        if (announce) announceHeading(heading)
         var currentDay: LocalDate? = null
         result.cards.forEach { card ->
             val cardDay = TimelineSearch.resultDate(card.getLong("start_ms"), zone)
@@ -1158,13 +1343,26 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Moves TalkBack focus to a freshly shown heading so its text is read; no-op without a screen reader. */
+    private fun announceHeading(view: View) {
+        val token = generation
+        if (getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled != true) return
+        view.post {
+            if (token == generation && view.isAttachedToWindow)
+                view.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+        }
+    }
+
     private fun accessibilityServiceOn(): Boolean {
         val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
         val ours = ComponentName(this, ContextService::class.java)
         return enabled.split(':').any { it.equals(ours.flattenToString(), true) || it.equals(ours.flattenToShortString(), true) }
     }
 
-    /** The one tappable status line. Local state renders at once; AI status follows. */
+    /**
+     * The one tappable capture status line, drawn small and muted inside the day summary (component 3).
+     * Local state renders at once; AI status follows.
+     */
     private fun statusLine(parent: LinearLayout, query: Boolean = true, workspaceUpdated: ((JSONObject) -> Unit)? = null) {
         val token = generation
         val s = RecordingSettings(this)
@@ -1179,18 +1377,18 @@ class MainActivity : Activity() {
             val quiet = state == StatusLine.State.NOT_STARTED
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = ui.dp(48)
-                setPadding(ui.dp(14), ui.dp(8), ui.dp(8), ui.dp(8))
-                background = ui.ripple(ui.shape(if (quiet) Palette.PAPER else if (warn) Palette.WARN_SOFT else Palette.ACCENT_SOFT, 14f), 14f)
+                setPadding(0, ui.dp(4), 0, ui.dp(4))
+                background = ui.ripple(null, 10f)
                 isClickable = true; isFocusable = true
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
                 setOnClickListener { if (!busy) openStatus(state) }
             }
-            row.addView(View(this).apply { background = ui.shape(if (quiet) Palette.MUTED else if (warn) Palette.WARN_INK else Palette.ACCENT, 5f) }, LinearLayout.LayoutParams(ui.dp(10), ui.dp(10)).apply { marginEnd = ui.dp(10) })
+            row.addView(View(this).apply { background = ui.shape(if (quiet) Palette.MUTED else if (warn) Palette.WARN_INK else Palette.ACCENT, 4f) }, LinearLayout.LayoutParams(ui.dp(8), ui.dp(8)).apply { marginEnd = ui.dp(8) })
             val text = "目前：${StatusLine.text(state, inputs)}"
-            ui.text(row, text, 14f, if (quiet) Palette.MUTED else if (warn) Palette.WARN_INK else Palette.ACCENT_DARK).layoutParams = ui.lp(0, weight = 1f)
-            row.addView(ui.icon(R.drawable.ic_chevron, Palette.MUTED, 20))
+            ui.text(row, text, 13f, if (warn) Palette.WARN_INK else Palette.MUTED).layoutParams = ui.lp(0, weight = 1f)
+            row.addView(ui.icon(R.drawable.ic_chevron, Palette.MUTED, 18))
             row.contentDescription = text
-            parent.addView(row, ui.lp(bottom = 12))
+            parent.addView(row, ui.lp())
         }
         draw()
         if (!query) return
@@ -1199,7 +1397,8 @@ class MainActivity : Activity() {
             if (token != generation) return@execute
             val ai = runCatching { PocketLogApi(connection).request("/v1/ai") }.getOrNull()
             runOnUiThread {
-                if (token == generation && !isDestroyed && parent.isAttachedToWindow) {
+                // The line can still be detached while the day loads; it is placed into the summary later.
+                if (token == generation && !isDestroyed) {
                     if (ai != null) rememberAi(ai)
                     draw()
                 }
@@ -1207,7 +1406,7 @@ class MainActivity : Activity() {
             if (workspaceUpdated != null && token == generation) {
                 val latest = runCatching { SyncEngine.readTimeline(this, "/v1/workspace") }.getOrNull()
                 runOnUiThread {
-                    if (latest != null && token == generation && !isDestroyed && parent.isAttachedToWindow) workspaceUpdated(latest)
+                    if (latest != null && token == generation && !isDestroyed) workspaceUpdated(latest)
                 }
             }
         }
@@ -1381,7 +1580,8 @@ class MainActivity : Activity() {
                 timelineWatch?.close()
                 timelineWatch = null
                 slot.removeAllViews()
-                ui.empty(slot, "無法載入", describe(error), "重試") { home() }
+                errorPage(slot, day, describe(error)) { home() }
+                timelineBanner?.invoke()
             }
         }) { fresh ->
             replaceTimeline(slot, fresh) { startTimelineWatch(slot, fresh, checkRead, reloadRead) }
@@ -1414,20 +1614,15 @@ class MainActivity : Activity() {
             text = if (offline) "離線 · 手機已保存" else ""
             visibility = if (offline) View.VISIBLE else View.GONE
         }
-        if (preview && cardsOf(data).isNotEmpty()) ui.meta(slot, "正在載入伺服器記錄").apply {
-            tag = "local-preview"; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        }
-        if (offline) callout(slot, "目前離線：暫時無法連接伺服器，以下僅顯示手機上的記錄。", Kind.WARN, "重試連線") { home() }
-        if (data.optBoolean("truncated")) ui.banner(slot, "這天的資料太多，只顯示一部分，統計可能不完整。", Kind.WARN)
-        if (data.optBoolean("pending_card_edits")) ui.banner(slot, "你的修改已存在手機，正在等待上傳。", Kind.INFO)
+        // Offline, partial, loading and pending-sync states share the single banner above (component 2).
+        timelineBanner?.invoke()
         val list = cardsOf(data)
-        if (list.isEmpty()) when {
-            preview -> ui.empty(slot, "正在確認這一天的記錄…", "伺服器仍在載入。完成後才會顯示活動或空白結果。")
-            offline -> ui.empty(slot, "手機上沒有這天的記錄", "伺服器尚未連線，無法確認當天的完整結果。可重試連線或切換日期。")
-            else -> emptyDay(slot, data.optBoolean("context_pending"))
+        if (list.isEmpty()) {
+            // An empty local preview is not an empty day: keep the loading skeleton until the server answers.
+            if (preview) skeletons(slot) else emptyDay(slot, data.optBoolean("context_pending"), offline)
         }
 
-        // Day summary: recorded time and one stacked category bar labelled by its top categories.
+        // Day summary (component 3): recorded time, one stacked category bar, legend, footnote, capture status.
         if (list.isNotEmpty()) ui.card(slot).apply {
             val tracked = TimelineMath.covered(intervals(list))
             ui.text(this, "已記錄 ${TimelineMath.duration(tracked)}", 20f, bold = true)
@@ -1443,6 +1638,8 @@ class MainActivity : Activity() {
                 ui.text(item, text, 13f, Palette.MUTED).apply { isSingleLine = true }.layoutParams = wrap()
                 legend.addView(item, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
+            ui.meta(this, "一天從 04:00 開始 · 空白時段是未記錄，不代表沒有活動", top = 8)
+            attachCaptureStatus(this)
         }
 
         val present = list.map { it.getString("category") }.distinct()
@@ -1455,7 +1652,7 @@ class MainActivity : Activity() {
             timelineList = it == 0
             home()
         }
-        ui.meta(slot, "一天從 04:00 開始 · 空白時段是未記錄", top = 8, bottom = 8)
+        View(this).also { slot.addView(it, ui.lp(height = ui.dp(12))) }
         if (categoryFilter.let { it != null && it !in present }) categoryFilter = null
         val head = ui.horizontal(slot, 8).apply { (layoutParams as LinearLayout.LayoutParams).bottomMargin = ui.dp(12) }
         val count = ui.text(head, "", 16f, bold = true).apply { layoutParams = ui.lp(0, weight = 1f) }
@@ -1571,14 +1768,17 @@ class MainActivity : Activity() {
         }
         val category = cards.map { it.getString("category") }.distinct().singleOrNull()
         val summary = if (single) cardSummary(first) else cards.map(::cardTitle).distinct().filter { it != title }.take(3).joinToString(" · ")
-        val badge = cards.firstOrNull { it.optBoolean("pending_context") }?.let { "AI 整理中" }
-            ?: if (single) badges(first).firstOrNull() else if (cards.any { it.optBoolean("protected_screen") }) "受保護畫面" else null
-        val meta = listOfNotNull(
-            if (single) cardTime(first) else "${clock(start)}–${clock(end)} · 已記錄 ${CardCapture.duration(TimelineMath.covered(intervals(cards)))} · ${cards.size} 筆",
-            category?.takeUnless { it == "unsorted" }?.let(::label),
-            badge,
-            app.takeIf { it.isNotBlank() && appNames.name(it) != title }?.let(appNames::name),
-        ).joinToString(" · ")
+        // Line 2 (component 4): time · duration, category chip and exception badges only. The app name
+        // stays in the detail and the accessibility label.
+        val badgeList = if (single) badges(first) else listOfNotNull(
+            if (cards.any { it.optBoolean("pending_context") }) "AI 整理中" else if (cards.any { it.optBoolean("protected_screen") }) "受保護畫面" else null,
+            "待同步".takeIf { cards.any { it.optBoolean("pending_edit") } },
+        )
+        val time = if (single) cardTime(first, withContinuation = false)
+            else "${clock(start)}–${clock(end)} · 已記錄 ${CardCapture.duration(TimelineMath.covered(intervals(cards)))} · ${cards.size} 筆"
+        val chip = category?.takeUnless { it == "unsorted" }
+        val meta = (listOfNotNull(time, chip?.let(::label)) + badgeList).joinToString(" · ")
+        val appName = app.takeIf { it.isNotBlank() }?.let(appNames::name)?.takeIf { it != title }
         val categoryColor = category?.let(::colorFor) ?: Palette.FALLBACK_CATEGORY
         val fill = Palette.tint(categoryColor, .20f)
         val stripe = categoryColor
@@ -1589,7 +1789,7 @@ class MainActivity : Activity() {
             setPadding(ui.dp(13), ui.dp(10), ui.dp(10), ui.dp(10))
             gravity = Gravity.CENTER_VERTICAL
             isFocusable = true
-            contentDescription = listOf(title, meta, RecordingRules.cap(summary, 160), "開啟活動詳情").filter { it.isNotBlank() }.joinToString("，")
+            contentDescription = listOfNotNull(title, appName, meta, RecordingRules.cap(summary, 160), "開啟活動詳情").filter { it.isNotBlank() }.joinToString("，")
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
             val row = ui.horizontal(this, 6)
             timelineIcon(app, category ?: "unsorted")?.let { bitmap ->
@@ -1605,7 +1805,13 @@ class MainActivity : Activity() {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
             val scope = if (single) first else CardCapture.periodScope(cards, "時段 ${clock(start)}–${clock(end)}")
-            ui.text(this, meta, 12f, Palette.MUTED).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            ui.flow(this, 6).apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                (layoutParams as LinearLayout.LayoutParams).apply { topMargin = ui.dp(2); bottomMargin = 0 }
+                ui.text(this, time, 12f, Palette.MUTED).layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                if (chip != null) categoryChip(this, chip)
+                badgeList.forEach { ui.badge(this, it, badgeKind(it)) }
+            }
             if (summary.isNotBlank()) ui.text(this, summary, 14f, Palette.INK, top = 4).apply {
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
@@ -1629,12 +1835,17 @@ class MainActivity : Activity() {
         val host = ui.column(card)
         val actionLabel = "回放 ${clock(start)} 至 ${clock(end)} 的截圖"
         var active: ScreenshotBrowser? = null
+        // Reading position before the first open; kept across source switches so
+        // collapsing always returns to where the reader started.
+        var originY = -1
         lateinit var button: Button
         fun open(phone: Boolean) {
             if (!host.isAttachedToWindow) return
-            val returnY = scroll.scrollY
+            val returnY = if (active != null && originY >= 0) originY else scroll.scrollY
+            originY = returnY
             val token = generation
             val returnAccessibilityFocus = button.isAccessibilityFocused
+            val keyboardFocus = button.isFocused
             val connection = credentials
             val browser = if (phone) phoneBrowser(start, end, scope)
                 else serverPlayer(connection ?: return, scope)
@@ -1647,7 +1858,7 @@ class MainActivity : Activity() {
             button.contentDescription = "收合時段回放"
             button.visibility = View.GONE
             val offline = loaded?.optBoolean("offline") == true || SyncEngine.networkStatus(SyncEngine.activeNetwork(this), false) != null
-            browser.showIn(host, if (phone) "手機已保存的截圖${if (offline) " · 離線" else ""}" else "伺服器截圖") {
+            browser.showIn(host, if (phone) "手機已保存的截圖${if (offline) " · 離線" else ""}" else "伺服器截圖 · 保留 24 小時") {
                 if (replayDialog === browser) replayDialog = null
                 if (inlineReplay === browser) { inlineReplay = null; updateBackHandler() }
                 active = null
@@ -1657,10 +1868,27 @@ class MainActivity : Activity() {
                 button.visibility = View.VISIBLE
                 scroll.post {
                     if (token == generation && host.isAttachedToWindow && active == null) {
+                        originY = -1
                         button.requestFocusFromTouch()
                         if (returnAccessibilityFocus) button.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
                         scroll.scrollTo(0, returnY)
                     }
+                }
+            }
+            // The 回放 button is hidden while open: move keyboard/TalkBack focus into the
+            // panel (its first control, 收合) instead of letting it fall back to the top bar.
+            if (keyboardFocus || returnAccessibilityFocus) host.post {
+                if (token == generation && active === browser && host.requestFocus(View.FOCUS_DOWN) && returnAccessibilityFocus)
+                    host.findFocus()?.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+            }
+            // Bring the whole card (its lines 1-3 plus the panel) under the date bar so
+            // the screenshot and its controls start in the first viewport.
+            scroll.post {
+                if (token == generation && active === browser && card.isAttachedToWindow) {
+                    val bounds = android.graphics.Rect()
+                    card.getDrawingRect(bounds)
+                    scroll.offsetDescendantRectToMyCoords(card, bounds)
+                    scroll.smoothScrollTo(0, (bounds.top - ui.dp(8)).coerceAtLeast(0))
                 }
             }
             if (connection != null) ui.button(host, if (phone && offline) "伺服器截圖（需連線）" else if (phone) "改看伺服器截圖" else "改看手機截圖", Tone.TEXT) {
@@ -1683,7 +1911,9 @@ class MainActivity : Activity() {
             }
         }.apply {
             layoutParams = wrap()
-            setPadding(ui.dp(8), 0, ui.dp(8), 0)
+            setPadding(ui.dp(8), 0, ui.dp(10), 0)
+            setCompoundDrawablesRelative(scaled(R.drawable.ic_play, 16, Palette.ACCENT_DARK), null, null, null)
+            compoundDrawablePadding = ui.dp(4)
             contentDescription = actionLabel
         }
     }
@@ -1708,18 +1938,41 @@ class MainActivity : Activity() {
         detail = sheet(content)
     }
 
-    private fun emptyDay(slot: LinearLayout, contextPending: Boolean) {
+    /**
+     * Empty day (component 6). A past (or offline) day offers 前往最近有記錄的一天 from already saved data;
+     * today with nothing yet keeps the start-recording onboarding card.
+     */
+    private fun emptyDay(slot: LinearLayout, contextPending: Boolean, offline: Boolean) {
         val s = RecordingSettings(this)
+        val selected = day
         ui.card(slot).apply {
             gravity = Gravity.CENTER_HORIZONTAL
             if (contextPending) {
                 ui.text(this, "畫面已收到，活動卡待整理", 17f, bold = true, bottom = 6).gravity = Gravity.CENTER
                 ui.meta(this, "整理完成後，可重新載入時間軸查看活動卡。").gravity = Gravity.CENTER
+                attachCaptureStatus(this)
                 return@apply
             }
-            if (day != journalDay()) {
-                ui.text(this, "這天沒有記錄", 17f, bold = true, bottom = 6).gravity = Gravity.CENTER
-                ui.meta(this, "這天沒有收到記錄，不代表沒有活動。可切換日期，或使用上方搜尋找其他天。").gravity = Gravity.CENTER
+            if (selected != journalDay() || offline) {
+                ui.text(this, if (offline) "手機上沒有這天的記錄" else "這天沒有記錄", 17f, bold = true, bottom = 6).apply {
+                    gravity = Gravity.CENTER; isAccessibilityHeading = true
+                }
+                ui.meta(this, if (offline) "暫時連不上伺服器，無法確認這天的完整結果。沒有收到記錄，不代表沒有活動。"
+                    else "沒有收到這天的記錄，不代表沒有活動。").gravity = Gravity.CENTER
+                val primary = ui.column(this)
+                if (credentials != null) ui.button(this, "看本週回顧", Tone.TEXT) { reviewWeekly = true; timelineBack = null; go(Tab.REVIEW) }
+                    .layoutParams = wrap().apply { gravity = Gravity.CENTER_HORIZONTAL }
+                findNearestRecordedDay(selected) { nearest ->
+                    if (!primary.isAttachedToWindow || selected != day) return@findNearestRecordedDay
+                    val previous = selected.minusDays(1)
+                    if (nearest == null && !TimelineMath.inHistory(previous, journalDay())) return@findNearestRecordedDay
+                    ui.button(primary, if (nearest != null) "前往最近有記錄的一天" else "看前一天", Tone.PRIMARY) {
+                        day = nearest ?: previous; home()
+                    }.apply {
+                        layoutParams = wrap().apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = ui.dp(12) }
+                        if (nearest != null) contentDescription = "前往最近有記錄的一天：${dateTitle(nearest)}"
+                    }
+                }
                 return@apply
             }
             ui.text(this, promise, 17f, bold = true, bottom = 10).gravity = Gravity.CENTER
@@ -1733,6 +1986,26 @@ class MainActivity : Activity() {
                 aiConfigured == false -> action("設定 AI") { aiSettings { home() } }
                 else -> ui.meta(this, "手機會在背景記錄，AI 整理後會出現在這裡。").gravity = Gravity.CENTER
             }
+            attachCaptureStatus(this)
+        }
+    }
+
+    /**
+     * Nearest earlier day with cards among already saved data only: the encrypted daily copies and
+     * phone records for at most [TimelineReading.NEAREST_LOOKBACK_DAYS] days. No network request.
+     */
+    private fun findNearestRecordedDay(selected: LocalDate, done: (LocalDate?) -> Unit) {
+        val token = generation
+        val connection = credentials
+        timelinePreviewExecutor.execute {
+            val found = runCatching {
+                val from = TimelineMath.dayStart(selected.minusDays(TimelineReading.NEAREST_LOOKBACK_DAYS), zone)
+                val to = minOf(TimelineMath.dayStart(selected, zone), System.currentTimeMillis())
+                if (to <= from) return@runCatching null
+                val known = if (connection != null) SyncEngine.cachedCards(this, from, to) else LocalTimeline(this).render(from, to)
+                TimelineReading.nearestRecordedDay(selected, cardsOf(known).map { it.getLong("start_ms") }, zone)
+            }.getOrNull()
+            handler.post { if (token == generation && !isDestroyed && !isFinishing) done(found) }
         }
     }
 
@@ -1746,13 +2019,13 @@ class MainActivity : Activity() {
             tag = "card:${c.getString("id")}"
             orientation = LinearLayout.HORIZONTAL; minimumHeight = ui.dp(56)
             isClickable = true; isFocusable = true; clipToOutline = true
-            background = ui.ripple(ui.shape(Palette.PAPER, 14f, Palette.BORDER), 14f); setOnClickListener { if (!busy) cardDetail(c) }
+            background = ui.ripple(ui.shape(Palette.PAPER, 14f, Palette.BORDER), 14f); setOnClickListener { if (!busy) openSearchResult(c) }
         }
         row.addView(View(this).apply { setBackgroundColor(colorFor(category)) }, LinearLayout.LayoutParams(ui.dp(4), ViewGroup.LayoutParams.MATCH_PARENT))
         val column = ui.column(row).apply { layoutParams = ui.lp(0, weight = 1f); setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(10)) }
         // Row 1: time · duration, soft category chip and at most one badge.
         val meta = ui.flow(column, 6).apply { (layoutParams as LinearLayout.LayoutParams).apply { topMargin = 0; bottomMargin = ui.dp(4) } }
-        val time = cardTime(c)
+        val time = cardTime(c, withContinuation = false)
         ui.text(meta, time, 13f, Palette.MUTED).layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         if (showCategory) categoryChip(meta, category)
         val badges = badges(c)
@@ -1760,7 +2033,11 @@ class MainActivity : Activity() {
         appTitle(column, app, title, category, 17f, bold = true)
         val summary = cardSummary(c)
         if (summary.isNotBlank()) ui.text(column, summary, 14f, Palette.MUTED, top = 2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
-        row.contentDescription = (listOfNotNull(title, time, label(category).takeIf { showCategory }) + badges + summary).filter { it.isNotBlank() }.joinToString("，")
+        // 04:00 boundary: a result dated by its calendar day can live on the previous day's timeline.
+        val boundary = TimelineReading.boundaryLabel(c.getLong("start_ms"), zone)
+        if (boundary != null) ui.text(column, boundary, 13f, Palette.ACCENT_DARK, top = 2)
+        row.contentDescription = (listOfNotNull(title, time, label(category).takeIf { showCategory }) + badges + summary + listOfNotNull(boundary, "在時間軸開啟"))
+            .filter { it.isNotBlank() }.joinToString("，")
         parent.addView(row, ui.lp(bottom = 12))
     }
 
@@ -1860,12 +2137,14 @@ class MainActivity : Activity() {
         val location = IntArray(2)
         val oldY = page.findViewWithTag<View>("card:${card.getString("id")}")?.let { it.getLocationOnScreen(location); location[1] }
         task("儲存中…", { SyncEngine.enqueue(this@MainActivity, "/v1/cards", body) }) {
-            val refresh = if (readingKey?.startsWith("search:") == true) searchRefresh else null
+            lastSearch = lastSearch?.let { state ->
+                state.copy(result = state.result.copy(cards = TimelineSearch.applyEdit(state.result.cards, body, TimelineSearch.Request(state.query, state.category))))
+            }
             pendingCardFocus = card.getString("id")
             pendingCardWindowY = oldY
             pendingCardAccessibilityFocus = detailHadAccessibilityFocus
             after()
-            if (refresh != null) refresh(body) else home()
+            home()
             notice(if (category != card.getString("category")) "已改成「${label(category)}」" else "已儲存修改")
         }
     }
@@ -2342,38 +2621,56 @@ class MainActivity : Activity() {
         if (showProgress) ui.meta(parent, "夏令時間切換日使用當天經過的時間比例。", top = 4)
     }
 
+    /**
+     * Week review (component 9): one legend line, then seven rows with identical structure — date, bar,
+     * status text, chevron. Past days and today are one button each; opening a day and pressing Back
+     * returns here with the scroll position restored and focus on the originating row.
+     */
     private fun weekBars(parent: LinearLayout, days: List<Pair<LocalDate, JSONObject?>>) {
         val today = journalDay()
-        ui.meta(parent, "僅比較記錄；未記錄不等於零活動。", top = 4, bottom = 8)
+        ui.meta(parent, "斜線＝部分載入（顯示下限）· 未記錄不等於零活動", top = 4, bottom = 8)
         val chartDays = days.map { (date, data) -> WeekDurationDay(date, data != null, intervals(cardsOf(data)), data?.optBoolean("truncated") == true) }
         parent.addView(WeekDurationChart(this, chartDays, today, zone), ui.lp(top = 4))
-        if (chartDays.any { it.partial }) ui.meta(parent, "斜線＝部分載入，顯示時間下限。", top = 4, bottom = 4)
-        val list = ui.column(parent)
-        for (entry in chartDays) {
-            val ms = TimelineMath.coveredInDay(entry.date, zone, entry.intervals)
+        val amounts = chartDays.map { if (it.available && it.date <= today) TimelineMath.coveredInDay(it.date, zone, it.intervals) else 0L }
+        val longest = (amounts.maxOrNull() ?: 0L).coerceAtLeast(1L)
+        val list = ui.column(parent).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(8) }
+        chartDays.forEachIndexed { index, entry ->
             val data = days.first { it.first == entry.date }.second
-            val state = when {
-                data?.optBoolean("truncated") == true -> "部分載入 · 至少 "
-                entry.date == today -> "持續累積 · "
-                else -> "已載入記錄 · "
-            }
             val ranked = totals(cardsOf(data)).filter { it.second > 0 }
-            val tied = ranked.filter { it.second == ranked.firstOrNull()?.second }
-            val names = tied.joinToString("、") { label(it.first) }
-            val category = when {
-                tied.size > 1 -> " · ${names}並列最多"
-                names.isNotEmpty() -> " · 主要為$names"
-                else -> ""
+            val top = ranked.filter { it.second == ranked.firstOrNull()?.second }.map { label(it.first) }
+            val row = TimelineReading.WeekDay(entry.date, today, entry.available, entry.partial, amounts[index], top)
+            val status = TimelineReading.weekRowStatus(row)
+            val opens = TimelineReading.weekRowOpens(row)
+            if (index > 0) list.addView(View(this).apply { setBackgroundColor(Palette.HAIRLINE) }, ui.lp(height = 1))
+            val tag = "week:${entry.date}"
+            val view = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = ui.dp(64)
+                setPadding(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(8))
+                this.tag = "card:$tag"
+                contentDescription = "${md(entry.date)}，$status"
+                if (opens) {
+                    isClickable = true; isFocusable = true; background = ui.ripple(null, 12f)
+                    setOnClickListener {
+                        if (busy) return@setOnClickListener
+                        val focused = isAccessibilityFocused
+                        val weekly = reviewWeekly
+                        val origin = day
+                        timelineBack = {
+                            day = origin; reviewWeekly = weekly
+                            pendingCardFocus = tag; pendingCardWindowY = null; pendingCardAccessibilityFocus = focused
+                            review()
+                        }
+                        day = entry.date
+                        home()
+                    }
+                } else isScreenReaderFocusable = true
             }
-            val detail = when {
-                entry.date > today -> "尚未到來"
-                !entry.available -> "暫時讀不到這天的記錄"
-                ms == 0L -> "未收到記錄，不代表零活動"
-                else -> state + TimelineMath.duration(ms) + category
-            }
-            ui.row(list, md(entry.date), detail, onClick = if (entry.available && entry.date <= today) ({
-                if (!busy) { day = entry.date; home() }
-            }) else null)
+            val texts = ui.column(view).apply { layoutParams = ui.lp(0, weight = 1f) }
+            ui.text(texts, md(entry.date), 15f, bold = entry.date == today).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            texts.addView(bar(amounts[index].toFloat() / longest, if (entry.partial) Palette.WARN_INK else Palette.ACCENT), ui.lp(height = ui.dp(6), top = 6, bottom = 6))
+            ui.text(texts, status, 13f, Palette.MUTED).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            if (opens) view.addView(ui.icon(R.drawable.ic_chevron, Palette.MUTED, 20).apply { (layoutParams as LinearLayout.LayoutParams).marginStart = ui.dp(6) })
+            list.addView(view, ui.lp())
         }
     }
 

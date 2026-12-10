@@ -1,0 +1,120 @@
+package tw.skyhong.pocketlog
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.inspector.WindowInspector
+import android.widget.Button
+import android.widget.SeekBar
+import android.widget.TextView
+import java.util.concurrent.FutureTask
+
+/**
+ * Keyboard/D-pad walk of the fixed replay task on the synthetic sandbox: real key events
+ * (Tab, Enter, D-pad left, Back) through the instrumentation input path, logging the focused
+ * view after each key. Not a TalkBack voice run.
+ */
+internal class KeyboardTraversalCheck(private val test: Instrumentation, private val replayLabel: String) {
+    private fun <T> onMain(block: () -> T): T {
+        val task = FutureTask(block)
+        test.runOnMainSync(task)
+        return task.get()
+    }
+
+    private fun descendants(view: View): Sequence<View> = sequence {
+        yield(view)
+        if (view is ViewGroup) for (i in 0 until view.childCount) yieldAll(descendants(view.getChildAt(i)))
+    }
+
+    private fun views() = WindowInspector.getGlobalWindowViews().asSequence().flatMap(::descendants).filter { it.isShown }
+
+    private fun <T : Any> waitFor(what: String, block: () -> T?): T {
+        val until = SystemClock.uptimeMillis() + 15000
+        do {
+            onMain(block)?.let { return it }
+            SystemClock.sleep(100)
+        } while (SystemClock.uptimeMillis() < until)
+        error("Timed out waiting for $what")
+    }
+
+    private fun focused(): View? = onMain { views().firstOrNull { it.isFocused } }
+
+    private fun describe(view: View?): String = onMain {
+        when (view) {
+            null -> "(no focus)"
+            else -> listOfNotNull(view.javaClass.simpleName, view.contentDescription?.toString(),
+                (view as? TextView)?.text?.toString()?.takeIf { it.isNotBlank() })
+                .distinct().joinToString(" | ").take(90)
+        }
+    }
+
+    private fun screenY(view: View): Int = onMain { IntArray(2).also(view::getLocationOnScreen)[1] }
+
+    private val log = mutableListOf<String>()
+
+    private fun key(code: Int, label: String): View? {
+        test.sendKeyDownUpSync(code)
+        test.waitForIdleSync()
+        SystemClock.sleep(300)
+        val now = focused()
+        log += "$label -> ${describe(now)}"
+        return now
+    }
+
+    fun run(): String {
+        val ctx = test.targetContext
+        check(ctx.packageName == "tw.skyhong.pocketlog.sandbox") { "Synthetic sandbox only" }
+        var activity: Activity? = null
+        try {
+            activity = test.startActivitySync(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            waitFor("target replay button") { views().filterIsInstance<Button>().firstOrNull { it.contentDescription == replayLabel } }
+            log += "start -> ${describe(focused())}"
+            repeat(24) { key(KeyEvent.KEYCODE_TAB, "Tab ${it + 1}") }
+            var presses = 24
+            while (focused()?.let { v -> onMain { v.contentDescription?.toString() } } != replayLabel && presses < 220) {
+                key(KeyEvent.KEYCODE_TAB, "Tab ${++presses}")
+            }
+            val replay = checkNotNull(focused()) { "Tab never reached $replayLabel" }
+            check(onMain { replay.contentDescription?.toString() } == replayLabel) { "Tab never reached $replayLabel" }
+            val beforeY = screenY(replay)
+            log += "target replay focused after $presses Tab presses at y=$beforeY"
+            key(KeyEvent.KEYCODE_ENTER, "Enter (open replay)")
+            val seek = waitFor("replay slider") { views().filterIsInstance<SeekBar>().firstOrNull { it.contentDescription == "回放進度" } }
+            waitFor("all frames") { seek.max.takeIf { it >= 11 } }
+            var guard = 0
+            while (focused() !== seek && guard++ < 20) key(KeyEvent.KEYCODE_TAB, "Tab to slider")
+            check(focused() === seek) { "Slider not reachable by keyboard" }
+            onMain { seek.keyProgressIncrement = 1 }
+            while (onMain { seek.progress } > 6 && guard++ < 40) key(KeyEvent.KEYCODE_DPAD_LEFT, "D-pad left")
+            val position = waitFor("position 7/12") {
+                views().filterIsInstance<TextView>().firstOrNull { it.text?.contains("第 7 / 12 張") == true }?.text?.toString()
+            }
+            log += "position -> $position"
+            val zoom = waitFor("zoom control") { views().filterIsInstance<Button>().firstOrNull { it.text == "放大" } }
+            guard = 0
+            while (focused() !== zoom && guard++ < 10) key(KeyEvent.KEYCODE_TAB, "Tab to 放大")
+            key(KeyEvent.KEYCODE_ENTER, "Enter (放大)")
+            waitFor("顯示全圖") { views().filterIsInstance<Button>().firstOrNull { it.text == "顯示全圖" } }
+            log += "zoom toggled -> 顯示全圖"
+            key(KeyEvent.KEYCODE_BACK, "Back (collapse replay)")
+            val restored = waitFor("restored replay button") {
+                views().filterIsInstance<Button>().firstOrNull { it.contentDescription == replayLabel && it.isFocused }
+            }
+            SystemClock.sleep(400)
+            val afterY = screenY(restored)
+            log += "collapsed; replay button focused=true y=$afterY (before $beforeY)"
+            check(afterY == beforeY) { "Card moved after collapse: $beforeY -> $afterY" }
+            check(!activity.isFinishing) { "Back left the app instead of collapsing" }
+            log += "PASS keyboard replay task"
+        } catch (error: Throwable) {
+            throw IllegalStateException("${error.message}\n" + log.takeLast(40).joinToString("\n"))
+        } finally {
+            activity?.finish()
+        }
+        return log.joinToString("\n")
+    }
+}

@@ -1,0 +1,93 @@
+{
+ "fixtureHash": "e62b69a176538895154df87f863733da001e7251eee18f2fae52ca20bb7c1832",
+ "anchorDay": "2026-12-10",
+ "checkedAt": 1796892315271,
+ "reads": [
+  {
+   "path": "/v1/workspace",
+   "equal": true,
+   "cards": null
+  },
+  {
+   "path": "/v1/timeline?from_ms=1796241600000&to_ms=1796328000000",
+   "equal": true,
+   "cards": 0
+  },
+  {
+   "path": "/v1/overview?from_ms=1796241600000&to_ms=1796328000000",
+   "equal": true,
+   "cards": null
+  },
+  {
+   "path": "/v1/timeline?from_ms=1796328000000&to_ms=1796414400000",
+   "equal": true,
+   "cards": 0
+  },
+  {
+   "path": "/v1/overview?from_ms=1796328000000&to_ms=1796414400000",
+   "equal": true,
+   "cards": null
+  },
+  {
+   "path": "/v1/timeline?from_ms=1796414400000&to_ms=1796500800000",
+   "equal": true,
+   "cards": 5
+  },
+  {
+   "path": "/v1/overview?from_ms=1796414400000&to_ms=1796500800000",
+   "equal": true,
+   "cards": null
+  },
+  {
+   "path": "/v1/timeline?from_ms=1796500800000&to_ms=1796587200000",
+   "equal": true,
+   "cards": 0
+  },
+  {
+   "path": "/v1/overview?from_ms=1796500800000&to_ms=1796587200000",
+   "equal": true,
+   "cards": null
+  },
+  {
+   "path": "/v1/timeline?from_ms=1796587200000&to_ms=1796673600000",
+   "equal": true,
+   "cards": 8
+  },
+  {
+   "path": "/v1/overview?from_ms=1796587200000&to_ms=1796673600000",
+   "equal": true,
+   "cards": null
+  },
+  {
+   "path": "/v1/timeline?from_ms=1796673600000&to_ms=1796760000000",
+   "equal": true,
+   "cards": 12
+  },
+  {
+   "path": "/v1/overview?from_ms=1796673600000&to_ms=1796760000000",
+   "equal": true,
+   "cards": null
+  },
+  {
+   "path": "/v1/timeline?from_ms=1796760000000&to_ms=1796846400000",
+   "equal": true,
+   "cards": 4
+  },
+  {
+   "path": "/v1/overview?from_ms=1796760000000&to_ms=1796846400000",
+   "equal": true,
+   "cards": null
+  },
+  {
+   "path": "/v1/timeline?from_ms=1796846400000&to_ms=1796892315271",
+   "equal": true,
+   "cards": 25
+  },
+  {
+   "path": "/v1/overview?from_ms=1796846400000&to_ms=1796892315271",
+   "equal": true,
+   "cards": null
+  }
+ ],
+ "allEqual": true
+}
