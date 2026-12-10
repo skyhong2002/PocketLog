@@ -2068,6 +2068,9 @@ class MainActivity : Activity() {
                         requested = y.coerceIn(0, range)
                         reached = scroll.scrollY == requested
                         scroll.smoothScrollTo(0, y)
+                        // smoothScrollTo can jump synchronously (within 250 ms of the last scroll);
+                        // record that our own target is already reached.
+                        if (scroll.scrollY == requested) reached = true
                     }
                     follow(cardTop)
                     // With large text the panel can be taller than the viewport: once the control

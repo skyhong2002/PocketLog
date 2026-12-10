@@ -359,6 +359,9 @@ object SyncEngine {
                     cardRevision == acceptedCardRevision || path == "/v1/workspace" -> emptyList()
                     // Overview totals cannot be recomputed locally; null keeps the updated saved copy.
                     !timeline -> null
+                    // More edits were accepted during this read than are remembered: the fresh
+                    // response may miss some, so keep the saved copy (which already has them all).
+                    acceptedCardRevision - cardRevision > acceptedCardEdits.size -> null
                     // Timeline: keep the fresh response; re-apply ACKed fields so the saved copy cannot revert.
                     else -> acceptedCardEdits.filter { it.first > cardRevision }.map { it.second }
                 }
