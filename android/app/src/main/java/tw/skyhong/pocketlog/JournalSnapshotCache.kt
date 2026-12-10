@@ -2,6 +2,8 @@ package tw.skyhong.pocketlog
 
 import org.json.JSONObject
 import org.json.JSONArray
+import java.time.Instant
+import java.time.ZoneId
 
 /** Existing encrypted cache format and limits, with enough ownership metadata for acknowledged edits. */
 internal class JournalSnapshotCache(private val files: JournalFiles, private val destination: String) {
@@ -28,14 +30,20 @@ internal class JournalSnapshotCache(private val files: JournalFiles, private val
         JSONObject().put("at", now).put("data", data).put("destination", destination).put("scope", scope.key)
             .apply { scope.to?.let { put("requested_to_ms", it) } }
 
-    /** Caller serializes this with ACK updates; an older in-flight response cannot undo one. */
-    fun completeRead(fresh: JSONObject, scope: TimelineCacheScope, now: Long, acceptedDuringRead: Boolean): JSONObject {
+    /**
+     * Caller serializes this with ACK updates; an older in-flight response cannot undo one.
+     * [accepted] lists card edits the server acknowledged while this GET was in flight, or is
+     * null when some were acknowledged but cannot be replayed onto the response (overview totals).
+     */
+    fun completeRead(fresh: JSONObject, scope: TimelineCacheScope, now: Long, accepted: List<JSONObject>? = emptyList()): JSONObject {
         // The server did answer: the updated saved copy stands in for a possibly stale response,
         // but it is not an offline / server-failure view.
-        if (acceptedDuringRead) return read(scope, now)?.apply { remove("offline"); remove("cached_at") } ?: fresh
-        val bytes = envelope(fresh, scope, now).toString().toByteArray()
+        if (accepted == null) return read(scope, now)?.apply { remove("offline"); remove("cached_at") } ?: fresh
+        // Keep the fresh response, re-applying acknowledged fields a GET started earlier may predate.
+        val response = if (accepted.isEmpty()) fresh else JSONObject(fresh.toString()).also { data -> accepted.forEach { applyEdit(data, it) } }
+        val bytes = envelope(response, scope, now).toString().toByteArray()
         try { files.write(name(scope), bytes) } finally { bytes.fill(0) }
-        return fresh
+        return response
     }
 
     fun read(scope: TimelineCacheScope, now: Long): JSONObject? {
@@ -61,28 +69,49 @@ internal class JournalSnapshotCache(private val files: JournalFiles, private val
         } catch (_: Exception) { null } finally { bytes.fill(0) }
     }
 
-    /** The server has accepted these exact fields. Keep saved copies from reverting after ACK. */
-    fun acceptedEdit(body: JSONObject) {
+    private fun applyEdit(data: JSONObject, body: JSONObject): Boolean {
         val id = body.getString("id")
+        val cards = data.optJSONArray("cards") ?: return false
+        var changed = false
+        for (i in 0 until cards.length()) {
+            val card = cards.getJSONObject(i)
+            if (card.optString("id") == id) {
+                for (field in listOf("title", "summary", "category")) card.put(field, body.getString(field))
+                card.put("source", "user").remove("pending_edit")
+                changed = true
+            }
+        }
+        return changed
+    }
+
+    /** Copies written before scope metadata existed: recover their native day/week key from the requested end. */
+    private fun legacyScope(name: String, copy: JSONObject, zone: ZoneId): String? {
+        if (!copy.has("requested_to_ms")) return null
+        val to = copy.optLong("requested_to_ms")
+        val day = TimelineMath.journalDay(Instant.ofEpochMilli(to - 1).atZone(zone))
+        val week = TimelineMath.weekStart(day)
+        val dayRange = "${TimelineMath.dayStart(day, zone)}:${TimelineMath.dayStart(day.plusDays(1), zone)}"
+        val weekRange = "${TimelineMath.dayStart(week, zone)}:${TimelineMath.dayStart(week.plusDays(7), zone)}"
+        return listOf("timeline-day:$dayRange", "overview-day:$dayRange", "overview-week:$weekRange")
+            .firstOrNull { name == name(TimelineCacheScope(it)) }
+    }
+
+    /** The server has accepted these exact fields. Keep saved copies from reverting after ACK. */
+    fun acceptedEdit(body: JSONObject, zone: ZoneId = ZoneId.systemDefault()) {
         for (name in files.names("cache_")) {
             val bytes = runCatching { files.read(name) }.getOrNull() ?: continue
             var updated: ByteArray? = null
             try {
                 val copy = JSONObject(String(bytes, Charsets.UTF_8))
-                val scope = copy.optString("scope")
-                if (copy.optString("destination") != destination || name != "cache_" + RecordingRules.digest(destination + scope)) continue
+                if (copy.has("destination") && copy.optString("destination") != destination) continue
+                val scope = if (copy.has("scope")) copy.optString("scope") else legacyScope(name, copy, zone) ?: continue
+                if (name != name(TimelineCacheScope(scope))) continue
+                // Upgrade a legacy copy in place, as read() does; the name digest proved its owner.
+                copy.put("destination", destination).put("scope", scope)
                 val data = copy.optJSONObject("data") ?: continue
                 var changed = scope.startsWith("overview-") || scope.startsWith("/v1/overview?")
                 if (changed) copy.put("edited_cards", true)
-                val cards = data.optJSONArray("cards")
-                if (cards != null) for (i in 0 until cards.length()) {
-                    val card = cards.getJSONObject(i)
-                    if (card.optString("id") == id) {
-                        for (field in listOf("title", "summary", "category")) card.put(field, body.getString(field))
-                        card.put("source", "user").remove("pending_edit")
-                        changed = true
-                    }
-                }
+                if (applyEdit(data, body)) changed = true
                 if (changed) {
                     updated = copy.toString().toByteArray()
                 }

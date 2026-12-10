@@ -16,6 +16,15 @@ class TimelineReadingTest {
     private val label = "12月10日（週四）"
     private fun at(day: LocalDate, hour: Int, minute: Int = 0) = day.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
 
+    @Test fun syncedChipChecksAreBoundedAndBackOff() {
+        assertEquals(3_000L, TimelineReading.syncedChipsDelay(0, networkDown = false))
+        assertEquals(15_000L, TimelineReading.syncedChipsDelay(20, networkDown = false))
+        assertEquals(30_000L, TimelineReading.syncedChipsDelay(1, networkDown = true))
+        assertEquals(6_000L, TimelineReading.syncedChipsDelay(1, networkDown = false, failures = 1))
+        assertEquals(60_000L, TimelineReading.syncedChipsDelay(5, networkDown = false, failures = 9))
+        assertNull(TimelineReading.syncedChipsDelay(TimelineReading.SYNCED_CHIPS_ATTEMPTS, networkDown = false))
+    }
+
     @Test fun bannerShowsExactlyOneStateInPriorityOrder() {
         var inputs = TimelineReading.BannerInputs(error = "金鑰無效", serverDown = true, offline = true, partial = true, loading = true)
         val expected = listOf(

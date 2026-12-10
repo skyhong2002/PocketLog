@@ -1,0 +1,51 @@
+{
+  "large": {
+    "navTopY": 2122,
+    "controls": [
+      [
+        "上一張",
+        1944,
+        146
+      ],
+      [
+        "播放",
+        1944,
+        146
+      ],
+      [
+        "下一張",
+        1944,
+        146
+      ],
+      [
+        "放大",
+        1944,
+        146
+      ]
+    ],
+    "clear": true,
+    "collapse": [
+      1329,
+      1329
+    ]
+  },
+  "userScroll": {
+    "note": "scrolled up 0.4 viewport ~0.6 s after opening, then waited 4 s",
+    "collapseHeaderY": [
+      1638
+    ],
+    "zoomButtonY": [],
+    "notPulledBack": true
+  },
+  "week": {
+    "rows": [
+      "12月7日（週一），已記錄 1 小時 36 分 · 4 類時間相同",
+      "12月8日（週二），已記錄 2 小時 24 分 · 4 類時間相同",
+      "12月9日（週三），已記錄 41 分 · 主要為工作",
+      "12月10日（週四），今天 · 累積中 4 小時 53 分",
+      "12月11日（週五），尚未到來"
+    ],
+    "loaded": true
+  },
+  "passed": true
+}

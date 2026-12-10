@@ -80,6 +80,21 @@ object TimelineReading {
         else -> null
     }
 
+    /** Checks for acknowledged card edits (「待同步」 chips) before giving up until resume or reload. */
+    const val SYNCED_CHIPS_ATTEMPTS = 60
+
+    /**
+     * Delay before the next check for acknowledged card edits, or null to stop. Quick at first,
+     * slower after a minute, 30 s while offline, and backing off after failed re-reads.
+     */
+    fun syncedChipsDelay(attempt: Int, networkDown: Boolean, failures: Int = 0): Long? = when {
+        attempt >= SYNCED_CHIPS_ATTEMPTS -> null
+        networkDown -> 30_000L
+        failures > 0 -> minOf(3_000L shl minOf(failures, 5), 60_000L)
+        attempt < 20 -> 3_000L
+        else -> 15_000L
+    }
+
     // ------------------------------------------------------------ empty day (component 6)
 
     /** Journal day (04:00 boundary) that contains [at]. */

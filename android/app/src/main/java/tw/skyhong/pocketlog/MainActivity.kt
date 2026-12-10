@@ -105,6 +105,8 @@ class MainActivity : Activity() {
     private val backCallback = OnBackInvokedCallback { handleBack() }
     private var backRegistered = false
     private var refreshOnResume: (() -> Unit)? = null
+    /** Inline replay's follow-up scrolling: told each scroll position, or null when the user drags the list. */
+    private var replayScrollGuard: ((Int?) -> Unit)? = null
     private var timelineWatch: TimelineUpdateWatch? = null
     private var visible = false
     private var tab = Tab.TIMELINE
@@ -217,6 +219,8 @@ class MainActivity : Activity() {
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
+    // The list's touch listener only observes drags and never consumes them, so clicks are unaffected.
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     private fun buildShell() {
         shell = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Palette.CANVAS) }
         header = LinearLayout(this@MainActivity).apply {
@@ -238,6 +242,12 @@ class MainActivity : Activity() {
             headerDivider.visibility = if (y > 0) View.VISIBLE else View.INVISIBLE
             header.elevation = if (y > 0) ui.dp(3).toFloat() else 0f
             stickyPeriod?.let { period -> headerSubtitle?.apply { text = period; visibility = if (y > ui.dp(48)) View.VISIBLE else View.GONE } }
+            replayScrollGuard?.invoke(y)
+        }
+        // Observe drags only (never consume them) so an automatic scroll never fights the reader.
+        scroll.setOnTouchListener { _, event ->
+            if (event.actionMasked == android.view.MotionEvent.ACTION_MOVE) replayScrollGuard?.invoke(null)
+            false
         }
         // Generous bottom room so the last row always clears the bottom navigation and gesture bar.
         page = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(96)) }
@@ -634,9 +644,15 @@ class MainActivity : Activity() {
         } else if (overview) {
             val periodFrom = requireNotNull(scope.from)
             val periodTo = requireNotNull(scope.to)
-            val saved = SyncEngine.cachedCards(this, periodFrom, periodTo)
-            if (remote == null && saved.optInt("saved_days") == 0 && cardsOf(saved).isEmpty()) throw requireNotNull(unavailable)
-            SavedOverview.render(remote, saved, periodFrom, periodTo)
+            if (remote == null) {
+                val saved = SyncEngine.cachedCards(this, periodFrom, periodTo)
+                if (saved.optInt("saved_days") == 0 && cardsOf(saved).isEmpty()) throw requireNotNull(unavailable)
+                SavedOverview.render(null, saved, periodFrom, periodTo)
+            } else if (remote.optBoolean("cached_edits") || pendingCardEdits()) {
+                // Saved copies only recompute totals around edits; a failure there keeps the server's totals.
+                runCatching { SavedOverview.render(remote, SyncEngine.cachedCards(this, periodFrom, periodTo), periodFrom, periodTo) }
+                    .getOrDefault(remote)
+            } else remote
         } else requireNotNull(remote)
         val apps = data.optJSONArray("apps")
         val packages = cardsOf(data).asSequence().map { it.optString("app") } +
@@ -644,6 +660,11 @@ class MainActivity : Activity() {
         prepareApps(packages)
         return data
     }
+
+    /** Card edits still in the local queue; reads the queue without holding the timeline lock. */
+    private fun pendingCardEdits(): Boolean = credentials?.let { connection ->
+        runCatching { JournalQueue(this).pendingJournalEdits(connection).any { it.data.optString("path") == "/v1/cards" } }.getOrDefault(true)
+    } ?: false
 
     private fun usagePreview(to: Long): List<Session> =
         if (to >= System.currentTimeMillis() - 60_000) UsageCollector(this).preview() else emptyList()
@@ -1061,35 +1082,43 @@ class MainActivity : Activity() {
         /**
          * Once every pending card edit of this day is acknowledged, read the day once more so the
          * 「待同步」 chips clear. Only the local queue is polled; one bounded read per acknowledgement.
+         * Bounded by [TimelineReading.syncedChipsDelay]; resume starts a new chain, ending older ones.
          */
-        fun clearSyncedChips(data: JSONObject) {
+        var chipChain = 0
+        fun clearSyncedChips(data: JSONObject, attempt: Int = 0, failures: Int = 0, chain: Int = ++chipChain) {
             if (connection == null || !data.optBoolean("pending_card_edits")) return
+            val delay = TimelineReading.syncedChipsDelay(attempt, networkDown(), failures) ?: return
+            fun current() = chain == chipChain && token == generation && !isDestroyed && loaded === data
+            fun again(failed: Boolean = false) = clearSyncedChips(data, attempt + 1, if (failed) failures + 1 else 0, chain)
             handler.postDelayed({
-                if (token != generation || isDestroyed || loaded !== data) return@postDelayed
+                if (!current()) return@postDelayed
                 // Never rebuild under an open replay, dialog or editor; check again later.
-                if (busy || inlineReplay != null || !visible || !hasWindowFocus()) { clearSyncedChips(data); return@postDelayed }
+                if (busy || inlineReplay != null || !visible || !hasWindowFocus()) { again(); return@postDelayed }
                 uploadStatusExecutor.execute {
                     val waiting = runCatching {
                         JournalQueue(this).pendingJournalEdits(connection).any { it.data.optString("path") == "/v1/cards" }
                     }.getOrDefault(true)
-                    if (waiting) { handler.post { clearSyncedChips(data) }; return@execute }
+                    if (waiting) { handler.post { if (current()) again() }; return@execute }
                     executor.execute {
                         if (token != generation) return@execute
                         val fresh = runCatching { readJournal(dayPath(selected)) }
                         handler.post {
-                            if (token != generation || isDestroyed || loaded !== data) return@post
+                            if (!current()) return@post
                             fresh.onSuccess { next ->
-                                if (next.optBoolean("server_unreachable") && cardsOf(next).isEmpty()) return@onSuccess
+                                // Nothing could be read: keep the chips and try again later.
+                                if (next.optBoolean("server_unreachable") && cardsOf(next).isEmpty()) { again(failed = true); return@onSuccess }
                                 replaceTimeline(slot, next) { startTimelineWatch(slot, next); clearSyncedChips(next) }
-                            }
+                            }.onFailure { again(failed = true) }
                         }
                     }
                 }
-            }, 3_000)
+            }, delay)
         }
         refreshOnResume = {
             statusLine(status)
             val previous = loaded
+            // A past day is not re-rendered on resume: restart its bounded check for synced edits.
+            if (previous != null && selected != journalDay()) clearSyncedChips(previous)
             if (previous != null && selected == journalDay()) {
                 timelinePreviewExecutor.execute {
                     val (from, to) = range(selected)
@@ -1103,7 +1132,7 @@ class MainActivity : Activity() {
                         if (token != generation || isDestroyed || loaded !== previous) return@post
                         refreshed.onSuccess { data ->
                             replaceTimeline(slot, data) {
-                                if (!data.optBoolean("local_preview")) startTimelineWatch(slot, data)
+                                if (!data.optBoolean("local_preview")) { startTimelineWatch(slot, data); clearSyncedChips(data) }
                             }
                         }
                     }
@@ -2031,22 +2060,36 @@ class MainActivity : Activity() {
                     card.getDrawingRect(bounds)
                     scroll.offsetDescendantRectToMyCoords(card, bounds)
                     val cardTop = (bounds.top - ui.dp(8)).coerceAtLeast(0)
-                    scroll.smoothScrollTo(0, cardTop)
+                    // Where our own smooth scroll ends (ScrollView clamps to its range the same way).
+                    var requested = 0
+                    var reached = false
+                    fun follow(y: Int) {
+                        val range = maxOf(0, (scroll.getChildAt(0)?.height ?: 0) - (scroll.height - scroll.paddingTop - scroll.paddingBottom))
+                        requested = y.coerceIn(0, range)
+                        reached = scroll.scrollY == requested
+                        scroll.smoothScrollTo(0, y)
+                    }
+                    follow(cardTop)
                     // With large text the panel can be taller than the viewport: once the control
                     // row (上一張／播放／下一張／放大) exists, it must end clear of the bottom navigation.
                     // The row is built after the screenshot index loads, so wait for it.
                     val until = android.os.SystemClock.uptimeMillis() + 5_000
                     var applied = cardTop
-                    host.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                    var stopped = false
+                    lateinit var guard: (Int?) -> Unit
+                    val listener = object : View.OnLayoutChangeListener {
                         override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
-                            if (token != generation || active !== browser || android.os.SystemClock.uptimeMillis() > until) {
-                                host.removeOnLayoutChangeListener(this); return
+                            if (stopped || token != generation || active !== browser || android.os.SystemClock.uptimeMillis() > until) {
+                                stopped = true
+                                host.removeOnLayoutChangeListener(this)
+                                if (replayScrollGuard === guard) replayScrollGuard = null
+                                return
                             }
                             // The panel keeps growing while the screenshot loads; re-check on every
                             // layout for a few seconds and only ever scroll further down.
                             val control = TimelineReading.lowestControl(host) ?: return
                             host.post {
-                                if (token != generation || active !== browser || !control.isAttachedToWindow) return@post
+                                if (stopped || token != generation || active !== browser || !control.isAttachedToWindow) return@post
                                 val row = android.graphics.Rect()
                                 control.getDrawingRect(row)
                                 scroll.offsetDescendantRectToMyCoords(control, row)
@@ -2056,10 +2099,20 @@ class MainActivity : Activity() {
                                 val navTop = if (navBar.visibility == View.VISIBLE) IntArray(2).also(navBar::getLocationOnScreen)[1] else Int.MAX_VALUE
                                 val visibleHeight = minOf(scroll.height, navTop - scrollTop)
                                 val needed = row.bottom + ui.dp(12) - visibleHeight
-                                if (needed > applied) { applied = needed; scroll.smoothScrollTo(0, needed) }
+                                if (needed > applied) { applied = needed; follow(needed) }
                             }
                         }
-                    })
+                    }
+                    // A drag, or any scroll once our own target was reached, is the reader's: stop following.
+                    guard = { y ->
+                        if (y == null || (reached && y != requested)) {
+                            stopped = true
+                            host.removeOnLayoutChangeListener(listener)
+                            if (replayScrollGuard === guard) replayScrollGuard = null
+                        } else if (y == requested) reached = true
+                    }
+                    replayScrollGuard = guard
+                    host.addOnLayoutChangeListener(listener)
                     host.requestLayout()
                 }
             }

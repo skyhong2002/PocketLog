@@ -18,6 +18,8 @@ object SyncEngine {
     private val timelineLock = Any()
     private var timelineEpoch = 0L
     private var acceptedCardRevision = 0L
+    /** Recently acknowledged card bodies by revision, replayed onto a timeline GET that spans them. */
+    private val acceptedCardEdits = ArrayDeque<Pair<Long, JSONObject>>()
     @Volatile private var lastCaptureSchedule = 0L
     data class UploadProgress(val sent: Int = 0, val total: Int = 0, val running: Boolean = true, val message: String = "")
     private val manualExecutor = Executors.newSingleThreadExecutor()
@@ -257,6 +259,8 @@ object SyncEngine {
                         if (CredentialStore(context).load() == credentials) {
                             JournalSnapshotCache(PrivateFiles(context), JournalQueue.destination(credentials)).acceptedEdit(entry.data.getJSONObject("body"))
                             acceptedCardRevision++
+                            acceptedCardEdits.addLast(acceptedCardRevision to JSONObject(entry.data.getJSONObject("body").toString()))
+                            while (acceptedCardEdits.size > 64) acceptedCardEdits.removeFirst()
                         }
                     }
                     queue.acknowledge(entry); count++; acknowledged(entry)
@@ -307,6 +311,7 @@ object SyncEngine {
     fun clearTimelineCopies(context: Context) = synchronized(lock) {
         synchronized(timelineLock) {
             timelineEpoch++
+            acceptedCardEdits.clear()
             LocalTimeline(context).clear()
             LocalReplay(PrivateFiles(context)).clear()
             val files = PrivateFiles(context)
@@ -318,6 +323,7 @@ object SyncEngine {
     fun clearLocal(context: Context, afterClear: () -> Unit = {}) = synchronized(lock) {
         synchronized(timelineLock) {
             timelineEpoch++
+            acceptedCardEdits.clear()
             CaptureDiagnostics.clear()
             RecordingSettings(context).apply { enabled = false; contextEnabled = false; imagesEnabled = false; localReplay = false; replayConsent = false; analysisConsent = false; forgetLegacyAiGrant(); nextAttempt = 0 }
             WorkManager.getInstance(context).cancelAllWork()
@@ -349,7 +355,14 @@ object SyncEngine {
             val cachedNames = files.names("cache_")
             cachedNames.filter { now - files.modifiedAt(it) >= 30L * RecordingRules.RAW_TTL }.forEach(files::remove)
             val base = result.fold({ fresh ->
-                val response = copies.completeRead(fresh, scope, now, cardRevision != acceptedCardRevision && path != "/v1/workspace")
+                val accepted = when {
+                    cardRevision == acceptedCardRevision || path == "/v1/workspace" -> emptyList()
+                    // Overview totals cannot be recomputed locally; null keeps the updated saved copy.
+                    !timeline -> null
+                    // Timeline: keep the fresh response; re-apply ACKed fields so the saved copy cannot revert.
+                    else -> acceptedCardEdits.filter { it.first > cardRevision }.map { it.second }
+                }
+                val response = copies.completeRead(fresh, scope, now, accepted)
                 val names = files.names("cache_").sortedBy(files::modifiedAt)
                 var size = names.sumOf(files::size)
                 var count = names.size

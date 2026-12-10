@@ -4,6 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
 
 class JournalSnapshotCacheTest {
     private class Memory : JournalFiles {
@@ -49,20 +51,81 @@ class JournalSnapshotCacheTest {
         assertTrue(incomplete.getBoolean("cached_partial")); assertEquals(25, incomplete.getLong("start_ms"))
     }
 
-    @Test fun getStartedBeforeAnAcknowledgedEditCannotReplaceTheUpdatedSavedCopy() {
+    private fun edit(title: String) = JSONObject().put("id", "same").put("title", title).put("summary", "保留修正").put("category", "learning")
+    private fun first(data: JSONObject) = data.getJSONArray("cards").getJSONObject(0)
+
+    @Test fun getStartedBeforeAnAcknowledgedEditKeepsTheFreshTimelineResponseWithTheEdit() {
         val files = Memory(); val cache = JournalSnapshotCache(files, "a")
-        val stale = JSONObject().put("cards", JSONArray().put(card()))
-        cache.completeRead(stale, scope, now, false)
-        cache.acceptedEdit(JSONObject().put("id", "same").put("title", "已接受修正").put("summary", "保留修正").put("category", "learning"))
-        val result = cache.completeRead(stale, scope, now + 10, true)
-        assertEquals("已接受修正", result.getJSONArray("cards").getJSONObject(0).getString("title"))
+        cache.completeRead(JSONObject().put("cards", JSONArray().put(card())), scope, now)
+        val accepted = edit("已接受修正")
+        cache.acceptedEdit(accepted)
+        // The server's newer answer (a new card, a server-only field) predates the accepted edit.
+        val fresh = JSONObject().put("cards", JSONArray().put(card()).put(card(40, 50).put("id", "new"))).put("truncated", false)
+        val result = cache.completeRead(fresh, scope, now + 10, listOf(accepted))
+        assertEquals(2, result.getJSONArray("cards").length())
+        assertEquals("已接受修正", first(result).getString("title"))
+        assertEquals("user", first(result).getString("source"))
         // The server answered: this is not an offline / 伺服器沒有回應 view.
-        assertFalse(result.optBoolean("offline"))
-        assertTrue(cache.read(scope, now + 20)!!.getBoolean("offline"))
-        assertEquals("已接受修正", cache.read(scope, now + 20)!!.getJSONArray("cards").getJSONObject(0).getString("title"))
-        assertEquals(now, JSONObject(String(files.files.getValue(cache.name(scope)))).getLong("at"))
-        val foreign = cache.envelope(stale, scope, now).put("destination", "other")
+        assertFalse(result.optBoolean("offline")); assertFalse(result.has("cached_at"))
+        val saved = cache.read(scope, now + 20)!!
+        assertEquals(2, saved.getJSONArray("cards").length())
+        assertEquals("已接受修正", first(saved).getString("title"))
+        assertEquals(now + 10, JSONObject(String(files.files.getValue(cache.name(scope)))).getLong("at"))
+        val foreign = cache.envelope(fresh, scope, now).put("destination", "other")
         files.write(cache.name(scope), foreign.toString().toByteArray())
         assertNull(cache.read(scope, now + 1))
+    }
+
+    @Test fun overviewReadSpanningAnAcknowledgedEditUsesTheSavedCopyWithoutTheOfflineMarker() {
+        val files = Memory(); val cache = JournalSnapshotCache(files, "a")
+        val overview = TimelineCacheScope("overview-day:0:100", 0, 100)
+        val stale = JSONObject().put("cards", JSONArray().put(card()))
+        cache.completeRead(stale, overview, now)
+        cache.acceptedEdit(edit("已接受修正"))
+        val result = cache.completeRead(stale, overview, now + 10, null)
+        assertEquals("已接受修正", first(result).getString("title"))
+        assertTrue(result.getBoolean("cached_edits"))
+        assertFalse(result.optBoolean("offline")); assertFalse(result.has("cached_at"))
+        assertEquals(now, JSONObject(String(files.files.getValue(cache.name(overview)))).getLong("at"))
+    }
+
+    @Test fun aGenuineReadFailureStillShowsTheSavedCopyAsOffline() {
+        val files = Memory(); val cache = JournalSnapshotCache(files, "a")
+        cache.completeRead(JSONObject().put("cards", JSONArray().put(card())), scope, now)
+        val saved = cache.read(scope, now + 20)!!
+        assertTrue(saved.getBoolean("offline"))
+        assertEquals(now, saved.getLong("cached_at"))
+        assertEquals(100, saved.getLong("cached_to_ms"))
+    }
+
+    @Test fun legacyCopiesWithoutScopeReceiveAnAcknowledgedEdit() {
+        val zone = ZoneId.of("Asia/Taipei")
+        val date = LocalDate.of(2026, 12, 7)
+        val from = TimelineMath.dayStart(date, zone)
+        val to = TimelineMath.dayStart(date.plusDays(1), zone)
+        val clock = to + 3_600_000
+        val files = Memory(); val cache = JournalSnapshotCache(files, "a")
+        val day = TimelineCacheScope.forPath("/v1/timeline?from_ms=$from&to_ms=$to", zone, clock)
+        val week = TimelineCacheScope.forPath("/v1/overview?from_ms=$from&to_ms=${TimelineMath.dayStart(date.plusDays(7), zone)}", zone, date.plusDays(8).atStartOfDay(zone).toInstant().toEpochMilli())
+        assertEquals("overview-week", week.key.substringBefore(':'))
+        // Written by the previous app version: no destination or scope metadata.
+        for ((target, end) in listOf(day to to, week to requireNotNull(week.to))) {
+            val legacy = JSONObject().put("at", clock).put("data", JSONObject().put("cards", JSONArray().put(card(from + 10, from + 30))))
+                .put("requested_to_ms", end)
+            files.write(cache.name(target), legacy.toString().toByteArray())
+        }
+        cache.acceptedEdit(edit("舊副本修正"), zone)
+        val saved = cache.read(day, clock + 1)!!
+        assertEquals("舊副本修正", first(saved).getString("title"))
+        assertFalse(first(saved).has("pending_edit"))
+        val upgraded = JSONObject(String(files.files.getValue(cache.name(day))))
+        assertEquals(day.key, upgraded.getString("scope")); assertEquals("a", upgraded.getString("destination"))
+        assertEquals(clock, upgraded.getLong("at"))
+        val weekly = JSONObject(String(files.files.getValue(cache.name(week))))
+        assertEquals("舊副本修正", first(weekly.getJSONObject("data")).getString("title"))
+        assertTrue(weekly.getBoolean("edited_cards"))
+        // Another destination's legacy copy is never touched: its name digest does not match.
+        JournalSnapshotCache(files, "b").acceptedEdit(edit("他處修正"), zone)
+        assertEquals("舊副本修正", first(cache.read(day, clock + 1)!!).getString("title"))
     }
 }
