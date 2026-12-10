@@ -30,7 +30,9 @@ internal class JournalSnapshotCache(private val files: JournalFiles, private val
 
     /** Caller serializes this with ACK updates; an older in-flight response cannot undo one. */
     fun completeRead(fresh: JSONObject, scope: TimelineCacheScope, now: Long, acceptedDuringRead: Boolean): JSONObject {
-        if (acceptedDuringRead) return read(scope, now) ?: fresh
+        // The server did answer: the updated saved copy stands in for a possibly stale response,
+        // but it is not an offline / server-failure view.
+        if (acceptedDuringRead) return read(scope, now)?.apply { remove("offline"); remove("cached_at") } ?: fresh
         val bytes = envelope(fresh, scope, now).toString().toByteArray()
         try { files.write(name(scope), bytes) } finally { bytes.fill(0) }
         return fresh

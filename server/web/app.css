@@ -3876,3 +3876,66 @@ main.compact-top .compact-bar:not(.is-shown) { visibility: hidden; }
 .compact-bar .search-open .icon { width: 1.1em; height: 1.1em; }
 .compact-bar .compact-back { flex: none; min-width: 44px; min-height: 44px; padding: 0.2em; border-radius: 999px; }
 .compact-bar .compact-back .icon { width: 1.1em; height: 1.1em; }
+
+/* ---- Round 7 review fixes ---- */
+/* Focus: one 3 px high-contrast ring everywhere (7.7:1 on the panel, 7.1:1 on the canvas).
+   Pointer-driven programmatic focus still shows none (rule above keeps higher specificity). */
+:root { --focus: #1c4fa0; }
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[tabindex="0"]:focus-visible,
+.event:focus-visible,
+.activity:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+html[data-modality="pointer"] :focus-visible { outline: none; }
+.ask-form:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
+/* Disclosures: the same visible marker on every summary, turned when open. */
+details > summary { list-style: none; }
+details > summary::-webkit-details-marker { display: none; }
+details > summary::before {
+  content: "\25B6";
+  content: "\25B6" / "";
+  display: inline-block;
+  flex: none;
+  width: 1em;
+  margin-inline-end: 0.35em;
+  font-size: 0.75em;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+details[open] > summary::before { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { details > summary::before { transition: none; } }
+.search-help > summary { gap: 0; }
+/* A secondary button stays clearly enabled: visible border, full-contrast text. */
+.search-panel button:not(.primary):not(.quiet):not(.activity):not(:disabled),
+button.secondary:not(:disabled) {
+  background: var(--panel);
+  border: 2px solid var(--accent);
+  color: var(--accent-deep);
+  font-weight: 600;
+  opacity: 1;
+}
+.search-panel button:not(.primary):not(.quiet):not(.activity):not(:disabled):hover { background: var(--wash); }
+/* Search: focused fields and 搜尋 scroll clear of the top bar and the phone tab bar. */
+.search-form :is(input, select, button) {
+  scroll-margin-top: calc(var(--sticky-clear, 0px) + 12px);
+  scroll-margin-bottom: calc(var(--nav-clear, 0px) + 12px);
+}
+.search-panel > .search-results > .search-more { margin: 4px 0 12px; }
+/* Replay position: 11:25:00 and 第 7 / 12 張 wrap only between tokens. */
+.replay-position { overflow-wrap: normal; word-break: normal; }
+/* Week activity hours: day and legend labels at 13 px; the gutter follows the label size. */
+.week-hours { --week-gutter: 3.2em; font-size: 13px; }
+.week-hours-day, .week-hours-labels { font-size: 13px; }
+.week-hours-legend, .week-chart-axis, .week-chart-day { font-size: 13px; }
+/* Saved edits: a quiet confirmation line that takes no space until it has text. */
+.save-status { margin: 6px 0 0; color: var(--accent-deep); font-weight: 600; font-size: 14px; }
+.save-status:empty { margin: 0; }
+.save-status:not(:empty)::before { content: "\2713"; content: "\2713" / ""; margin-inline-end: 0.35em; }
+.day-summary .day-replay-note { margin-top: 4px; }

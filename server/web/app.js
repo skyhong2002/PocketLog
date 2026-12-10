@@ -23,7 +23,8 @@ let prefs,
   renderSeq = 0,
   focusKey = null,
   mounted = [],
-  refreshOnClose = false;
+  refreshOnClose = false,
+  savedInDialog = false;
 // 問 AI keeps one conversation per selected period. A retry of the same question
 // reuses its request ID, so a completed paid answer is never requested twice.
 let askState = null, askEpoch = 0, activeAsk = null, refreshAsk = null;
@@ -39,6 +40,8 @@ let timelineInspector = null, inspectedCard = null;
    page instead of covering the content. The phone tab bar's measured height keeps
    every control clear of it (main padding and scroll margins read --nav-clear). */
 const STICKY_MAX_SHARE = 0.25;
+/* The search screen's form sits right under its bar, so its bar stays sticky only while short. */
+const SEARCH_STICKY_MAX_SHARE = 0.15;
 function fitChrome(target) {
   if (!target?.isConnected) return;
   if (target.tagName === "NAV") {
@@ -48,7 +51,7 @@ function fitChrome(target) {
     return;
   }
   const height = target.getBoundingClientRect().height;
-  const tall = height > innerHeight * STICKY_MAX_SHARE;
+  const tall = height > innerHeight * (target.classList.contains("search-top") ? SEARCH_STICKY_MAX_SHARE : STICKY_MAX_SHARE);
   target.classList.toggle("is-unstuck", tall);
   target.parentElement.classList.toggle("compact-top", tall && !!target.parentElement.querySelector(".compact-bar"));
   syncCompactBar();
@@ -170,6 +173,8 @@ function el(tag, text, cls) {
   const n = document.createElement(tag);
   if (text !== undefined && text !== null) n.textContent = text;
   if (cls) n.className = cls;
+  // Every disclosure states whether it is open (kept current by the toggle listener).
+  if (tag === "summary") n.setAttribute("aria-expanded", "false");
   return n;
 }
 function add(parent, ...nodes) {
@@ -728,8 +733,16 @@ function weekRowStatus(row, today, nameFor = (id) => styleFor(id).name) {
   if (row.truncated) return `部分載入 · 至少 ${amount}`;
   if (row.date === today) return `今天 · 累積中 ${amount}`;
   if (!row.total) return "沒有收到記錄（不代表沒有活動）";
-  const names = row.topCategories.map(nameFor).join("、");
-  return names ? `已記錄 ${amount} · 主要為${names}` : `已記錄 ${amount}`;
+  const top = weekTopText(row.topCategories, nameFor);
+  return top ? `已記錄 ${amount} · ${top}` : `已記錄 ${amount}`;
+}
+/* The leading categories of a day (shared rule with Android): one → 主要為{分類};
+   two tied → {A}、{B} 並列最多; three or more tied → {n} 類時間相同. */
+function weekTopText(ids, nameFor = (id) => styleFor(id).name) {
+  if (!ids?.length) return null;
+  if (ids.length === 1) return `主要為${nameFor(ids[0])}`;
+  if (ids.length === 2) return `${ids.map(nameFor).join("、")} 並列最多`;
+  return `${ids.length} 類時間相同`;
 }
 /* The single status banner below the date bar, highest priority first (DESIGN §2).
    The Web keeps no offline journal, so its offline line names what it shows. */
@@ -793,7 +806,7 @@ function weekAverageText(rows, today) {
 }
 /* Splits text so dates and times never break inside themselves: 12月13日, 13日,
    （週二）, 2026/12/3 18:46, 08:00–08:12 become unbreakable tokens; lines break between them. */
-const DATE_TOKEN = /\d{4}\/\d{1,2}\/\d{1,2}(?: \d{1,2}:\d{2})?|\d{1,2}月\d{1,2}日|\d{1,2}日|[（(]週[日一二三四五六][）)]|\d{1,2}:\d{2}(?::\d{2})?(?:[–-]\d{1,2}:\d{2})?|\d+(?:\.\d+)?\s?(?:小時|分|秒|天|張)/g;
+const DATE_TOKEN = /第\s?\d+\s?\/\s?\d+\s?張|\d{4}\/\d{1,2}\/\d{1,2}(?: \d{1,2}:\d{2})?|\d{1,2}月\d{1,2}日|\d{1,2}日|[（(]週[日一二三四五六][）)]|\d{1,2}:\d{2}(?::\d{2})?(?:[–-]\d{1,2}:\d{2})?|\d+(?:\.\d+)?\s?(?:小時|分|秒|天|張)/g;
 function dateTokens(text) {
   const parts = [];
   let last = 0;
@@ -817,6 +830,30 @@ function timelineDayOf(ms) {
   const d = new Date(ms);
   if (d.getHours() < 4) d.setDate(d.getDate() - 1);
   return dateKey(d);
+}
+/* Search results newest first (the API pages oldest first); ties keep a stable,
+   reversed API order. Never mutates the loaded list, so counts and cursors stay as loaded. */
+function searchOrder(cards) {
+  return cards.map((c, i) => [c, i]).sort((a, b) => b[0].start_ms - a[0].start_ms || b[1] - a[1]).map(([c]) => c);
+}
+/* Server screenshots are kept 24 hours: a card can replay while part of it is inside that window. */
+const REPLAY_WINDOW_MS = 24 * 3600000;
+function replayAvailable(c, now = Date.now()) {
+  return Math.min(c.end_ms, now) > Math.max(c.start_ms, now - REPLAY_WINDOW_MS);
+}
+/* How far to scroll after a replay panel opens (positive = down), from viewport boxes.
+   The whole card when it fits between the bars; else the whole panel (its footer link
+   included); else at least the control row. Never scrolls up. */
+function replayScroll({ card, panel, controls }, safeTop, limit) {
+  const room = limit - safeTop;
+  if (card.bottom <= limit) return 0;
+  if (card.bottom - card.top <= room) return card.bottom - limit;
+  if (panel.bottom - panel.top <= room) return panel.bottom - limit;
+  return Math.max(0, controls ? controls.bottom - limit : panel.top - safeTop);
+}
+/* The day summary explains a missing 回放 only when the day has cards and none can replay. */
+function pastDayReplayNote(cards, now = Date.now()) {
+  return cards.length > 0 && !cards.some((c) => replayAvailable(c, now));
 }
 /* Search results grouped by actual calendar date, in result order. */
 function searchGroups(cards) {
@@ -983,6 +1020,7 @@ function resetPrivateState() {
   $("#modal-body").replaceChildren();
   timelineInspector = inspectedCard = null;
   refreshOnClose = false;
+  savedInDialog = false;
   search = null;
   readingPositions.clear(); displayedReadingKey = null;
   clearInterval(timelineWatch);
@@ -1558,6 +1596,7 @@ async function shell() {
   add(root, nav, main);
   const head = el("header", null, "top");
   const searching = page === "timeline" && !!search;
+  if (searching) head.classList.add("search-top");
   // Row 1: back (search only) · title · search and a quiet refresh.
   const topRow = el("div", null, "top-row");
   if (searching) {
@@ -2035,6 +2074,7 @@ function daySummary(cards, status = null) {
     add(box, bar, legend);
   }
   add(box, el("p", "一天從 04:00 開始 · 空白時段是未記錄，不代表沒有活動", "day-footnote"));
+  if (pastDayReplayNote(cards)) add(box, tokenText("p", "截圖只保留 24 小時，這天的卡片沒有回放", "day-footnote day-replay-note"));
   if (status) add(box, statusLine(status));
   return box;
 }
@@ -2127,6 +2167,7 @@ function installTimelineInspector(aside, left, cards) {
       saved: async (key) => {
         focusKey = key;
         await shell();
+        announceSaved(document.querySelector("#activity-inspector"));
       },
     });
     add(box, add(el("div", null, "inspector-actions"), closer), body);
@@ -2386,7 +2427,8 @@ function searchPanel(parent) {
     if (search !== owner) return;
     // Focus the result summary 「找到 n 張活動卡」 (or the next unchecked result).
     // After 繼續搜尋, focus stays on it while more remain; otherwise on the first newly loaded result.
-    const added = owner.cards[loaded];
+    // Results list newest first, so the newest newly loaded card is the first new one shown.
+    const added = searchOrder(owner.cards.slice(loaded))[0];
     focusKey = !more ? "search-results" : !owner.done ? "search-more" : added ? "search-" + cardKey(added) : "search-results";
     await shell();
   };
@@ -2427,9 +2469,11 @@ function searchPanel(parent) {
         add(results, row(wider));
       }
     } else if (!search.done) {
-      add(results, el("p", n ? "期間內還有尚未檢查的記錄，可以繼續搜尋。" : `已檢查 ${search.scanned} 筆記錄，尚未找到符合的活動；可以繼續搜尋。`, "muted"));
+      // Pages are read oldest first, so what remains is later; it will appear above.
+      add(results, el("p", n ? "期間內較晚的記錄還沒檢查，可以繼續搜尋；新找到的會排在最上面。" : `已檢查 ${search.scanned} 筆記錄，尚未找到符合的活動；可以繼續搜尋。`, "muted"));
+      add(results, keyed(btn("繼續搜尋", () => run(true), "search-more"), "search-more"));
     }
-    for (const group of searchGroups(search.cards)) {
+    for (const group of searchGroups(searchOrder(search.cards))) {
       add(results, tokenText("h3", shortDate(group.date), "search-date"));
       const list = el("ol", null, "activity-list search-list");
       for (const c of group.cards) {
@@ -2446,7 +2490,6 @@ function searchPanel(parent) {
       }
       add(results, list);
     }
-    if (!search.done) add(results, keyed(btn("繼續搜尋", () => run(true)), "search-more"));
     add(box, results);
   }
   add(parent, box);
@@ -2528,7 +2571,7 @@ function activityList(parent, cards) {
     item.dataset.cardId = c.id;
     item.style.setProperty("--cat", category.color);
     add(item, b);
-    if (Math.min(c.end_ms, Date.now()) > Math.max(c.start_ms, Date.now() - 24 * 3600000)) {
+    if (replayAvailable(c)) {
       const host = el("div", null, "inline-card-replay");
       host.id = `replay-panel-${c.id}`;
       host.hidden = true;
@@ -2576,16 +2619,20 @@ function activityList(parent, cards) {
         host.focus({ preventScroll: true });
         replay.open = true;
         toggle.setAttribute("aria-expanded", "true");
-        // Once the first screenshot is laid out, bring the card and its controls into
-        // view under the sticky date bar; 收合 restores returnTop.
+        // Once the first screenshot is laid out, bring the card and its panel into view
+        // between the sticky date bar and the phone tab bar; 收合 restores returnTop.
         replay.onready = () => {
           if (host.hidden || !host.isConnected) return;
           const header = document.querySelector('.main-timeline .top');
-          const safeTop = header && getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().bottom + 8 : 0;
+          const compact = document.querySelector('.compact-bar.is-shown');
+          const safeTop = compact ? compact.getBoundingClientRect().bottom + 8
+            : header && getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().bottom + 8 : 0;
           const nav = document.querySelector('nav');
           const limit = nav && nav.getBoundingClientRect().top > innerHeight / 2 ? nav.getBoundingClientRect().top - 8 : innerHeight - 8;
-          const box = item.getBoundingClientRect();
-          if (box.bottom > limit) window.scrollBy(0, Math.max(0, Math.min(box.bottom - limit, box.top - safeTop)));
+          window.scrollBy(0, replayScroll({
+            card: item.getBoundingClientRect(), panel: host.getBoundingClientRect(),
+            controls: host.querySelector('.replay-actions')?.getBoundingClientRect() || null,
+          }, safeTop, limit));
         };
       }, toggle);
       host.addEventListener("keydown", event => {
@@ -2622,13 +2669,24 @@ async function saveCard(c, changes, current) {
     if (open) open.cards = open.cards.map((x) => (x.id === c.id ? { ...x, ...submitted, source: "user" } : x));
   return true;
 }
+/* 「已儲存修改」 in the re-rendered detail's status line. The line is already in the
+   page, so filling it a moment later is announced politely; focus stays where it is. */
+const SAVED_TEXT = "已儲存修改";
+function announceSaved(scope) {
+  const line = scope?.querySelector(".save-status");
+  if (!line) return;
+  setTimeout(() => { if (line.isConnected) line.textContent = SAVED_TEXT; }, 60);
+}
 /* Card content shared by the desktop inspector and the card dialog. */
 const DISCLAIMER = "AI 整理，可能有誤，請核對。";
 function cardDetail(box, c, { current, saved, openVisit }) {
   // The date is already in the page header, so the meta line keeps time and length together.
   const meta = el("p", null, "detail-meta");
   add(meta, document.createTextNode(`${appName(c.app)} · `), el("span", `${cardTimes(c)} · ${cardLength(c)}`, "nowrap"));
-  add(box, meta);
+  // Polite save confirmation near the top, where it is seen without moving focus.
+  const saveStatus = el("p", "", "save-status");
+  saveStatus.setAttribute("role", "status");
+  add(box, meta, saveStatus);
   if (c.capture_gaps?.length) {
     const gaps = el("details", null, "card-gaps");
     const list = el("ul", null, "hint");
@@ -2826,7 +2884,8 @@ function cardReplay(c, current, inlineHeading = null) {
           selectedId = item.id;
           progress.value = String(selected);
           progress.setAttribute("aria-valuetext", `第 ${selected + 1} 張，共 ${images.length} 張，${sourceTime(item.at_ms)} · ${appName(item.app)}`);
-          position.textContent = replayPosition(item.at_ms, selected, images.length);
+          // 11:25:00 and 第 7 / 12 張 never break inside themselves.
+          position.replaceChildren(...tokenText("span", replayPosition(item.at_ms, selected, images.length)).childNodes);
           previous.disabled = selected === 0;
           next.disabled = selected === images.length - 1;
           keepFocus(previous, next);
@@ -2899,9 +2958,10 @@ function editCard(c, back = null) {
         saved: async (key) => {
           // The timeline behind the dialog refreshes once the dialog closes.
           refreshOnClose = true;
+          savedInDialog = true;
           render();
           p.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
-          notice("已儲存", false, p);
+          announceSaved(p);
         },
       });
     };
@@ -4797,7 +4857,7 @@ if (typeof module !== "undefined")
     timeAxis, isPrivateHost, originHints, proxyBase, collapseAppOnly, aiSummary, providerName, recordState, deviceStatus, storageLine, weekAverage, askDisclosure, badgeClass, modelsRequest, parseModels, topicsVisible,
     askExamples, weekHours, weekActivityRows, gib, cardSummary,
     shortDate, weekRange, cardLength, cardTimes, cardBadges,
-    weekRowStatus, bannerState, nearestRecordedDay, timelineDayOf, searchGroups, replayPosition, cardRange, cardContinued, eventLabel,
+    weekRowStatus, weekTopText, searchOrder, replayAvailable, pastDayReplayNote, replayScroll, bannerState, nearestRecordedDay, timelineDayOf, searchGroups, replayPosition, cardRange, cardContinued, eventLabel,
     nearestLookupPath, nearestFromActivities, searchHeading, clipText, weekAverageText, dateTokens, compactDate,
     customOutputLanguage,
   };
@@ -4823,10 +4883,21 @@ if (inBrowser) {
       // (e.g. the edited card), not to a key left by a button inside the closed dialog.
       if (dialog.dataset.returnKey && (!focusKey || !root.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)))
         focusKey = dialog.dataset.returnKey;
-      safe(shell);
+      // The edit is confirmed again on the page the reader returns to (polite, no focus move).
+      const savedEdit = savedInDialog;
+      savedInDialog = false;
+      safe(async () => {
+        await shell();
+        if (savedEdit) notice(SAVED_TEXT);
+      });
     }
   });
   addEventListener("scroll", syncCompactBar, { passive: true });
+  // <details> toggle does not bubble; capture it to keep each summary's aria-expanded current.
+  addEventListener("toggle", ({ target }) => {
+    if (target instanceof HTMLDetailsElement)
+      target.querySelector(":scope > summary")?.setAttribute("aria-expanded", String(target.open));
+  }, true);
   addEventListener("resize", () => {
     fitChrome(root.querySelector("main > .top"));
     fitChrome(root.querySelector("nav"));

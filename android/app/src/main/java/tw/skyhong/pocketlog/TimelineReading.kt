@@ -17,28 +17,40 @@ object TimelineReading {
 
     // ------------------------------------------------------------ status banner (component 2)
 
-    /** Priority order: the first matching state is the only one shown. */
-    enum class Banner { ERROR, OFFLINE, PARTIAL, LOADING, PENDING }
+    /**
+     * Priority order: the first matching state is the only one shown. Pending local edits are not a
+     * banner state: each edited card carries its own 「待同步」 chip, so the banner never appears or
+     * disappears (shifting the reading position) when an edit is acknowledged.
+     */
+    enum class Banner { ERROR, SERVER_DOWN, OFFLINE, PARTIAL, LOADING }
 
     data class BannerInputs(
-        /** Short reason when the server read failed but something is still shown. */
+        /** Short reason when the read failed for a reason other than connectivity (keys, TLS…). */
         val error: String? = null,
+        /** The server did not answer (network up); the phone's saved records are shown instead. */
+        val serverDown: Boolean = false,
         val offline: Boolean = false,
         val partial: Boolean = false,
         val loading: Boolean = false,
-        val pendingEdits: Int = 0,
     )
 
     data class BannerState(val kind: Banner, val text: String, val detail: String? = null, val action: String? = null)
 
+    const val SERVER_DOWN = "伺服器沒有回應"
+    const val SHOWING_SAVED = "先顯示手機上已保存的記錄"
+
     fun banner(dayLabel: String, inputs: BannerInputs): BannerState? = when {
         inputs.error != null -> BannerState(Banner.ERROR, "無法載入 $dayLabel", inputs.error, "重試")
+        // Something is shown: a warning, not an error. 無法載入 is kept for a day that shows nothing.
+        inputs.serverDown -> BannerState(Banner.SERVER_DOWN, SERVER_DOWN, SHOWING_SAVED, "重試")
         inputs.offline -> BannerState(Banner.OFFLINE, "目前離線：只顯示手機上已保存的記錄", action = "重試連線")
         inputs.partial -> BannerState(Banner.PARTIAL, PARTIAL_DAY, action = RELOAD)
         inputs.loading -> BannerState(Banner.LOADING, "正在載入 $dayLabel…")
-        inputs.pendingEdits > 0 -> BannerState(Banner.PENDING, "${inputs.pendingEdits} 項修改待同步")
         else -> null
     }
+
+    /** Only a failure with nothing usable on screen is announced assertively in the error colour. */
+    fun bannerIsError(state: BannerState?): Boolean = state?.kind == Banner.ERROR
 
     const val PARTIAL_DAY = "這天只載入了一部分，統計是下限"
     const val RELOAD = "重新載入"
@@ -81,6 +93,54 @@ object TimelineReading {
                            earliest: LocalDate = selected.minusDays(NEAREST_LOOKBACK_DAYS)): LocalDate? =
         cardStarts.asSequence().map { timelineDay(it, zone) }.filter { it < selected && it >= earliest }.maxOrNull()
 
+    /** 「前往最近有記錄的一天（12月5日）」, same as Web; the date part never breaks across lines. */
+    fun nearestDayButton(nearest: LocalDate): String =
+        "前往最近有記錄的一天（${unbreakable("${nearest.monthValue}月${nearest.dayOfMonth}日")}）"
+
+    // ------------------------------------------------------------ day summary (component 3)
+
+    const val NO_REPLAY_NOTE = "截圖只保留 24 小時，這天的卡片沒有回放"
+
+    /** One muted line when the day has cards but none of them can still be replayed (24 h TTL). */
+    fun noReplayNote(cards: Int, replayable: Int): String? = if (cards > 0 && replayable == 0) NO_REPLAY_NOTE else null
+
+    // ------------------------------------------------------------ line breaking
+
+    const val NO_BREAK_SPACE = ' '
+    const val WORD_JOINER = '⁠'
+
+    /**
+     * Keeps one short token (「24 小時」, 「第 7 / 12 張」, 「11:25:00」, 「12月10日（週四）」) on one line:
+     * spaces become NO-BREAK SPACE (itself unbreakable on both sides) and a WORD JOINER goes between
+     * any other adjacent characters unless both are ASCII letters or digits, which never break apart.
+     * Use for visible text only; keep contentDescription plain.
+     */
+    fun unbreakable(token: String): String {
+        val out = StringBuilder(token.length * 2)
+        var previous = -1
+        var index = 0
+        while (index < token.length) {
+            var code = token.codePointAt(index)
+            index += Character.charCount(code)
+            if (code == WORD_JOINER.code) continue
+            if (code == ' '.code) code = NO_BREAK_SPACE.code
+            val glue = previous >= 0 && previous != NO_BREAK_SPACE.code && code != NO_BREAK_SPACE.code &&
+                !(asciiWord(previous) && asciiWord(code))
+            if (glue) out.append(WORD_JOINER)
+            out.appendCodePoint(code)
+            previous = code
+        }
+        return out.toString()
+    }
+
+    private fun asciiWord(code: Int) = code in '0'.code..'9'.code || code in 'a'.code..'z'.code || code in 'A'.code..'Z'.code
+
+    /** Tokens joined by 「 · 」: lines may break only between tokens. */
+    fun keepTokens(vararg tokens: String): String = tokens.joinToString(" · ") { unbreakable(it) }
+
+    /** Visible text back to plain wording (tests, labels). */
+    fun plain(text: String): String = text.replace(WORD_JOINER.toString(), "").replace(NO_BREAK_SPACE, ' ')
+
     // ------------------------------------------------------------ week rows (component 9)
 
     data class WeekDay(
@@ -101,7 +161,15 @@ object TimelineReading {
         day.recordedMs <= 0L -> "沒有收到記錄（不代表沒有活動）"
         day.date == day.today -> "今天 · 累積中 ${TimelineMath.duration(day.recordedMs)}"
         day.topCategories.isEmpty() -> "已記錄 ${TimelineMath.duration(day.recordedMs)}"
-        else -> "已記錄 ${TimelineMath.duration(day.recordedMs)} · 主要為${day.topCategories.joinToString("、")}"
+        else -> "已記錄 ${TimelineMath.duration(day.recordedMs)} · ${topCategoryText(day.topCategories)}"
+    }
+
+    /** Shared tie rule (Web uses the same): one → 主要為X, two tied → X、Y 並列最多, more → n 類時間相同. */
+    fun topCategoryText(top: List<String>): String = when (top.size) {
+        0 -> ""
+        1 -> "主要為${top[0]}"
+        2 -> "${top[0]}、${top[1]} 並列最多"
+        else -> "${top.size} 類時間相同"
     }
 
     data class WeekAverage(val days: Int, val averageMs: Long, val excludesToday: Boolean)
@@ -126,6 +194,10 @@ object TimelineReading {
     // ------------------------------------------------------------ search (component 8)
 
     fun searchHeading(count: Int): String = "找到 $count 張活動卡"
+
+    /** Results read newest first (same as Web): later start first, so date groups also descend. */
+    fun <T> newestFirst(items: List<T>, start: (T) -> Long, id: (T) -> String): List<T> =
+        items.sortedWith(compareByDescending(start).thenByDescending(id))
 
     /** 「在 12月8日 的時間軸」 when the 04:00 boundary puts a result on another timeline day than its date. */
     fun boundaryLabel(at: Long, zone: ZoneId): String? {
@@ -180,5 +252,12 @@ object TimelineReading {
 
     /** 「11:25:00 · 第 7 / 12 張」; `+` marks a total that is still being read. */
     fun replayPosition(time: String, number: Int, total: Int, complete: Boolean): String =
-        "$time · 第 $number / $total${if (complete) "" else "+"} 張"
+        keepTokens(time, "第 $number / $total${if (complete) "" else "+"} 張")
+
+    /** In-card replay header; each part stays whole so 「24 小時」 never splits at large text sizes. */
+    fun replayHeader(phone: Boolean, offline: Boolean): String = when {
+        phone && offline -> keepTokens("手機已保存的截圖", "離線")
+        phone -> unbreakable("手機已保存的截圖")
+        else -> keepTokens("伺服器截圖", "保留 24 小時")
+    }
 }

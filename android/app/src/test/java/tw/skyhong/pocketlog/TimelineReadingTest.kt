@@ -17,16 +17,16 @@ class TimelineReadingTest {
     private fun at(day: LocalDate, hour: Int, minute: Int = 0) = day.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
 
     @Test fun bannerShowsExactlyOneStateInPriorityOrder() {
-        var inputs = TimelineReading.BannerInputs(error = "伺服器沒有回應", offline = true, partial = true, loading = true, pendingEdits = 2)
+        var inputs = TimelineReading.BannerInputs(error = "金鑰無效", serverDown = true, offline = true, partial = true, loading = true)
         val expected = listOf(
             TimelineReading.Banner.ERROR to "無法載入 $label",
+            TimelineReading.Banner.SERVER_DOWN to "伺服器沒有回應",
             TimelineReading.Banner.OFFLINE to "目前離線：只顯示手機上已保存的記錄",
             TimelineReading.Banner.PARTIAL to "這天只載入了一部分，統計是下限",
             TimelineReading.Banner.LOADING to "正在載入 $label…",
-            TimelineReading.Banner.PENDING to "2 項修改待同步",
         )
         val fixes = listOf<(TimelineReading.BannerInputs) -> TimelineReading.BannerInputs>(
-            { it.copy(error = null) }, { it.copy(offline = false) }, { it.copy(partial = false) }, { it.copy(loading = false) }, { it.copy(pendingEdits = 0) },
+            { it.copy(error = null) }, { it.copy(serverDown = false) }, { it.copy(offline = false) }, { it.copy(partial = false) }, { it.copy(loading = false) },
         )
         expected.forEachIndexed { index, (kind, text) ->
             val state = TimelineReading.banner(label, inputs)!!
@@ -35,6 +35,22 @@ class TimelineReadingTest {
             inputs = fixes[index](inputs)
         }
         assertNull(TimelineReading.banner(label, inputs))
+    }
+
+    @Test fun pendingEditsAreNeverABannerState() {
+        // The per-card 「待同步」 chip is enough; the banner must not appear/disappear on sync.
+        assertFalse(TimelineReading.Banner.entries.any { it.name.contains("PENDING") })
+        assertNull(TimelineReading.banner(label, TimelineReading.BannerInputs()))
+    }
+
+    @Test fun serverDownWithSavedRecordsIsAWarningNotAnError() {
+        val state = TimelineReading.banner(label, TimelineReading.BannerInputs(serverDown = true))!!
+        assertEquals(TimelineReading.Banner.SERVER_DOWN, state.kind)
+        assertEquals("伺服器沒有回應", state.text)
+        assertEquals("先顯示手機上已保存的記錄", state.detail)
+        assertEquals("重試", state.action)
+        assertFalse(TimelineReading.bannerIsError(state))
+        assertTrue(TimelineReading.bannerIsError(TimelineReading.banner(label, TimelineReading.BannerInputs(error = "金鑰無效"))))
     }
 
     @Test fun bannerActionsUseTheGlossary() {
@@ -79,7 +95,8 @@ class TimelineReadingTest {
             TimelineReading.weekRowStatus(TimelineReading.WeekDay(date, today, available, partial, ms, top))
         val hour = 3_600_000L
         assertEquals("已記錄 2 小時 · 主要為工作", status(today.minusDays(1), ms = 2 * hour, top = listOf("工作")))
-        assertEquals("已記錄 2 小時 · 主要為工作、學習", status(today.minusDays(1), ms = 2 * hour, top = listOf("工作", "學習")))
+        assertEquals("已記錄 2 小時 · 工作、學習 並列最多", status(today.minusDays(1), ms = 2 * hour, top = listOf("工作", "學習")))
+        assertEquals("已記錄 2 小時 · 3 類時間相同", status(today.minusDays(1), ms = 2 * hour, top = listOf("工作", "學習", "休息")))
         assertEquals("部分載入 · 至少 1 小時 30 分", status(today.minusDays(2), partial = true, ms = 90 * 60_000L))
         assertEquals("今天 · 累積中 45 分", status(today, ms = 45 * 60_000L, top = listOf("工作")))
         assertEquals("沒有收到記錄（不代表沒有活動）", status(today.minusDays(3)))
@@ -193,7 +210,64 @@ class TimelineReadingTest {
     }
 
     @Test fun replayPositionMatchesTheSpec() {
-        assertEquals("11:25:00 · 第 7 / 12 張", TimelineReading.replayPosition("11:25:00", 7, 12, true))
-        assertEquals("11:25:00 · 第 7 / 12+ 張", TimelineReading.replayPosition("11:25:00", 7, 12, false))
+        assertEquals("11:25:00 · 第 7 / 12 張", TimelineReading.plain(TimelineReading.replayPosition("11:25:00", 7, 12, true)))
+        assertEquals("11:25:00 · 第 7 / 12+ 張", TimelineReading.plain(TimelineReading.replayPosition("11:25:00", 7, 12, false)))
+        // Lines may break only around the 「 · 」 separator, never inside 「第 7 / 12 張」.
+        val position = TimelineReading.replayPosition("11:25:00", 7, 12, true)
+        assertEquals(2, position.count { it == ' ' })
+        assertTrue(position.endsWith(TimelineReading.unbreakable("第 7 / 12 張")))
+        assertEquals("伺服器截圖 · 保留 24 小時", TimelineReading.plain(TimelineReading.replayHeader(phone = false, offline = false)))
+        assertEquals("手機已保存的截圖 · 離線", TimelineReading.plain(TimelineReading.replayHeader(phone = true, offline = true)))
+        assertEquals("手機已保存的截圖", TimelineReading.plain(TimelineReading.replayHeader(phone = true, offline = false)))
+        assertTrue(TimelineReading.replayHeader(false, false).endsWith("24\u00A0小\u2060時"))
+    }
+
+    @Test fun tieWordingFollowsTheSharedRule() {
+        assertEquals("主要為工作", TimelineReading.topCategoryText(listOf("工作")))
+        assertEquals("工作、學習 並列最多", TimelineReading.topCategoryText(listOf("工作", "學習")))
+        assertEquals("3 類時間相同", TimelineReading.topCategoryText(listOf("工作", "學習", "休息")))
+        assertEquals("4 類時間相同", TimelineReading.topCategoryText(listOf("工作", "學習", "休息", "娛樂")))
+        assertEquals("", TimelineReading.topCategoryText(emptyList()))
+    }
+
+    @Test fun unbreakableJoinsEveryCharacterOfAToken() {
+        val nbsp = '\u00A0'; val wj = '\u2060'
+        assertEquals("24${nbsp}小${wj}時", TimelineReading.unbreakable("24 小時"))
+        assertEquals("12${wj}月${wj}10${wj}日${wj}（${wj}週${wj}四${wj}）", TimelineReading.unbreakable("12月10日（週四）"))
+        assertEquals("11${wj}:${wj}25${wj}:${wj}00", TimelineReading.unbreakable("11:25:00"))
+        assertEquals("第${nbsp}7${nbsp}/${nbsp}12${nbsp}張", TimelineReading.unbreakable("第 7 / 12 張"))
+        // Idempotent, and plain() gives back the original wording for labels and tests.
+        assertEquals(TimelineReading.unbreakable("24 小時"), TimelineReading.unbreakable(TimelineReading.unbreakable("24 小時")))
+        for (token in listOf("24 小時", "第 7 / 12 張", "11:25:00", "12月10日（週四）", "😀😀")) {
+            assertEquals(token, TimelineReading.plain(TimelineReading.unbreakable(token)))
+        }
+        // Surrogate pairs are never split by a joiner.
+        assertEquals("\uD83D\uDE00$wj\uD83D\uDE00", TimelineReading.unbreakable("\uD83D\uDE00\uD83D\uDE00"))
+        // Only the separator between tokens keeps ordinary spaces.
+        assertEquals("11:25:00 · 第 7 / 12 張", TimelineReading.plain(TimelineReading.keepTokens("11:25:00", "第 7 / 12 張")))
+        assertEquals(2, TimelineReading.keepTokens("11:25:00", "第 7 / 12 張").count { it == ' ' })
+    }
+
+    @Test fun nearestDayButtonNamesTheDate() {
+        assertEquals("前往最近有記錄的一天（12月5日）", TimelineReading.plain(TimelineReading.nearestDayButton(LocalDate.of(2026, 12, 5))))
+    }
+
+    @Test fun noReplayNoteOnlyWhenCardsExistAndNoneReplay() {
+        assertEquals("截圖只保留 24 小時，這天的卡片沒有回放", TimelineReading.noReplayNote(cards = 5, replayable = 0))
+        assertNull(TimelineReading.noReplayNote(cards = 5, replayable = 1))
+        assertNull(TimelineReading.noReplayNote(cards = 0, replayable = 0))
+    }
+
+    @Test fun searchResultsReadNewestFirst() {
+        data class Hit(val start: Long, val id: String)
+        val dec8 = at(LocalDate.of(2026, 12, 8), 9)
+        val dec9a = at(LocalDate.of(2026, 12, 9), 9)
+        val dec9b = at(LocalDate.of(2026, 12, 9), 15)
+        val hits = listOf(Hit(dec8, "a"), Hit(dec9a, "b"), Hit(dec9b, "c"), Hit(dec9b, "d"))
+        val ordered = TimelineReading.newestFirst(hits, { it.start }, { it.id }).map { it.id }
+        assertEquals(listOf("d", "c", "b", "a"), ordered)
+        // Date groups therefore descend too.
+        val days = TimelineReading.newestFirst(hits, { it.start }, { it.id }).map { TimelineSearch.resultDate(it.start, zone) }.distinct()
+        assertEquals(listOf(LocalDate.of(2026, 12, 9), LocalDate.of(2026, 12, 8)), days)
     }
 }

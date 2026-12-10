@@ -1,0 +1,153 @@
+{
+ "source": "sky-server isolated dev API",
+ "connection": "online",
+ "edit": {
+  "beforeY": 1337,
+  "samples": [
+   {
+    "t": 0.3,
+    "cardY": 1337,
+    "chipPending": true,
+    "statusTexts": [
+     "核對出貨清單與下週排程（編輯驗收），Notes，11:24–11:36 · 12",
+     "待同步"
+    ],
+    "focused": true,
+    "misleadingStatus": []
+   },
+   {
+    "t": 2.7,
+    "cardY": 1337,
+    "chipPending": false,
+    "statusTexts": [],
+    "focused": false,
+    "misleadingStatus": []
+   },
+   {
+    "t": 4.9,
+    "cardY": 1337,
+    "chipPending": false,
+    "statusTexts": [],
+    "focused": false,
+    "misleadingStatus": []
+   },
+   {
+    "t": 7.0,
+    "cardY": 1337,
+    "chipPending": false,
+    "statusTexts": [],
+    "focused": false,
+    "misleadingStatus": []
+   },
+   {
+    "t": 9.2,
+    "cardY": 1337,
+    "chipPending": false,
+    "statusTexts": [],
+    "focused": false,
+    "misleadingStatus": []
+   },
+   {
+    "t": 11.4,
+    "cardY": 1337,
+    "chipPending": false,
+    "statusTexts": [],
+    "focused": false,
+    "misleadingStatus": []
+   },
+   {
+    "t": 13.5,
+    "cardY": 1337,
+    "chipPending": false,
+    "statusTexts": [],
+    "focused": false,
+    "misleadingStatus": []
+   },
+   {
+    "t": 15.7,
+    "cardY": 1337,
+    "chipPending": false,
+    "statusTexts": [],
+    "focused": false,
+    "misleadingStatus": []
+   }
+  ]
+ },
+ "revert": {
+  "beforeY": 1337,
+  "samples": [
+   {
+    "t": 0.2,
+    "cardY": 1337,
+    "chipPending": true,
+    "statusTexts": [
+     "核對出貨清單與下週排程，Notes，11:24–11:36 · 12 分 · 工",
+     "待同步"
+    ],
+    "focused": true,
+    "misleadingStatus": []
+   },
+   {
+    "t": 2.6,
+    "cardY": 1337,
+    "chipPending": false,
+    "statusTexts": [],
+    "focused": false,
+    "misleadingStatus": []
+   },
+   {
+    "t": 4.7,
+    "cardY": 1337,
+    "chipPending": false,
+    "statusTexts": [],
+    "focused": false,
+    "misleadingStatus": []
+   },
+   {
+    "t": 6.9,
+    "cardY": 1337,
+    "chipPending": false,
+    "statusTexts": [],
+    "focused": false,
+    "misleadingStatus": []
+   },
+   {
+    "t": 9.1,
+    "cardY": 1337,
+    "chipPending": false,
+    "statusTexts": [],
+    "focused": false,
+    "misleadingStatus": []
+   },
+   {
+    "t": 11.2,
+    "cardY": 1337,
+    "chipPending": false,
+    "statusTexts": [],
+    "focused": false,
+    "misleadingStatus": []
+   },
+   {
+    "t": 13.4,
+    "cardY": 1337,
+    "chipPending": false,
+    "statusTexts": [],
+    "focused": false,
+    "misleadingStatus": []
+   },
+   {
+    "t": 15.5,
+    "cardY": 1337,
+    "chipPending": false,
+    "statusTexts": [],
+    "focused": false,
+    "misleadingStatus": []
+   }
+  ]
+ },
+ "passed": true,
+ "positionStable": true,
+ "noMisleadingStatus": true,
+ "focusKeptAfterSync": false,
+ "note": "statusTexts lists any visible text mentioning sync/offline words, including the card chip 待同步; misleadingStatus excludes the chip."
+}

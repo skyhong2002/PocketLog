@@ -1,0 +1,19 @@
+{
+  "edit": {
+    "pendingAtStart": true,
+    "beforeY": 1280,
+    "afterRoundTripY": 1280,
+    "afterSyncY": 1280,
+    "chipAfterSync": false,
+    "misleadingStatus": []
+  },
+  "revert": {
+    "pendingAtStart": true,
+    "beforeY": 1280,
+    "afterRoundTripY": 1280,
+    "afterSyncY": 1280,
+    "chipAfterSync": false,
+    "misleadingStatus": []
+  },
+  "passed": true
+}

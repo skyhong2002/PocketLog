@@ -181,7 +181,10 @@ internal class ScreenshotBrowser(
         reader.layoutParams = ui.lp()
         // 1. Header: source on the left, 收合 on the right.
         val inlineHeader = ui.horizontal(null, 8)
-        ui.meta(inlineHeader, sourceStatus).layoutParams = ui.lp(0, weight = 1f)
+        ui.meta(inlineHeader, sourceStatus).apply {
+            layoutParams = ui.lp(0, weight = 1f)
+            contentDescription = TimelineReading.plain(sourceStatus)
+        }
         ui.button(inlineHeader, "收合", Ui.Tone.TEXT) { dismiss() }.apply {
             layoutParams = ui.lp(-2)
             contentDescription = "收合時段回放"
@@ -199,9 +202,9 @@ internal class ScreenshotBrowser(
             visibility = View.GONE
         }
         inlineSpinner = ProgressBar(activity).apply {
-            isIndeterminate = true; indeterminateTintList = android.content.res.ColorStateList.valueOf(Palette.ACCENT)
+            isIndeterminate = true; indeterminateTintList = android.content.res.ColorStateList.valueOf(Palette.ACCENT_DARK)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            overlay.addView(this, LinearLayout.LayoutParams(ui.dp(28), ui.dp(28)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = ui.dp(6) })
+            overlay.addView(this, LinearLayout.LayoutParams(ui.dp(32), ui.dp(32)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = ui.dp(6) })
         }
         root.removeView(message); root.removeView(retry)
         overlay.addView(message, ui.lp(-2))
@@ -384,8 +387,8 @@ internal class ScreenshotBrowser(
         seek.isEnabled = end && items.size > 1
         if (!dragging) seek.progress = items.lastIndex - current
         seek.stateDescription = items.getOrNull(current)?.time
-        firstTime.text = items.lastOrNull()?.time
-        lastTime.text = items.firstOrNull()?.time
+        firstTime.text = items.lastOrNull()?.time?.let(TimelineReading::unbreakable)
+        lastTime.text = items.firstOrNull()?.time?.let(TimelineReading::unbreakable)
         range.visibility = if (seek.isEnabled) View.VISIBLE else View.GONE
         seek.visibility = if (items.size > 1) View.VISIBLE else View.GONE
         controls.visibility = if (inlineClosed != null && current < 0) View.GONE else View.VISIBLE

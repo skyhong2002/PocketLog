@@ -1,0 +1,117 @@
+{
+  "source": "sky-server isolated dev API",
+  "connection": "online",
+  "edit": {
+    "beforeY": 1280,
+    "samples": [
+      {
+        "t": 0.2,
+        "cardY": 1280,
+        "chipPending": true,
+        "misleadingStatus": [],
+        "focused": true
+      },
+      {
+        "t": 2.6,
+        "cardY": 1280,
+        "chipPending": false,
+        "misleadingStatus": [],
+        "focused": true
+      },
+      {
+        "t": 4.8,
+        "cardY": 1280,
+        "chipPending": false,
+        "misleadingStatus": [],
+        "focused": true
+      },
+      {
+        "t": 7.0,
+        "cardY": 1280,
+        "chipPending": false,
+        "misleadingStatus": [],
+        "focused": true
+      },
+      {
+        "t": 9.1,
+        "cardY": 1280,
+        "chipPending": false,
+        "misleadingStatus": [],
+        "focused": true
+      },
+      {
+        "t": 11.3,
+        "cardY": 1280,
+        "chipPending": false,
+        "misleadingStatus": [],
+        "focused": true
+      },
+      {
+        "t": 13.5,
+        "cardY": 1280,
+        "chipPending": false,
+        "misleadingStatus": [],
+        "focused": true
+      }
+    ]
+  },
+  "revert": {
+    "beforeY": 1280,
+    "samples": [
+      {
+        "t": 0.2,
+        "cardY": 1280,
+        "chipPending": true,
+        "misleadingStatus": [],
+        "focused": true
+      },
+      {
+        "t": 2.6,
+        "cardY": 1280,
+        "chipPending": false,
+        "misleadingStatus": [],
+        "focused": true
+      },
+      {
+        "t": 4.8,
+        "cardY": 1280,
+        "chipPending": false,
+        "misleadingStatus": [],
+        "focused": true
+      },
+      {
+        "t": 6.9,
+        "cardY": 1280,
+        "chipPending": false,
+        "misleadingStatus": [],
+        "focused": true
+      },
+      {
+        "t": 9.1,
+        "cardY": 1280,
+        "chipPending": false,
+        "misleadingStatus": [],
+        "focused": true
+      },
+      {
+        "t": 11.3,
+        "cardY": 1280,
+        "chipPending": false,
+        "misleadingStatus": [],
+        "focused": true
+      },
+      {
+        "t": 13.4,
+        "cardY": 1280,
+        "chipPending": false,
+        "misleadingStatus": [],
+        "focused": true
+      }
+    ]
+  },
+  "positionStable": true,
+  "noMisleadingStatus": true,
+  "chipClearedAfterSync": true,
+  "focusKeptAfterSync": true,
+  "passed": true
+}

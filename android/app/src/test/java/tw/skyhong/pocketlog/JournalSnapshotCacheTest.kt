@@ -56,6 +56,9 @@ class JournalSnapshotCacheTest {
         cache.acceptedEdit(JSONObject().put("id", "same").put("title", "已接受修正").put("summary", "保留修正").put("category", "learning"))
         val result = cache.completeRead(stale, scope, now + 10, true)
         assertEquals("已接受修正", result.getJSONArray("cards").getJSONObject(0).getString("title"))
+        // The server answered: this is not an offline / 伺服器沒有回應 view.
+        assertFalse(result.optBoolean("offline"))
+        assertTrue(cache.read(scope, now + 20)!!.getBoolean("offline"))
         assertEquals("已接受修正", cache.read(scope, now + 20)!!.getJSONArray("cards").getJSONObject(0).getString("title"))
         assertEquals(now, JSONObject(String(files.files.getValue(cache.name(scope)))).getLong("at"))
         val foreign = cache.envelope(stale, scope, now).put("destination", "other")

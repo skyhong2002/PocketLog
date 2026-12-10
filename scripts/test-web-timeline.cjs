@@ -576,7 +576,7 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
   const name = id => ({ work: '工作', learning: '學習' })[id];
   const row = (extra) => ({ date: '2026-12-08', total: 2 * H + 24 * M, future: false, truncated: false, topCategories: ['work'], ...extra });
   assert.equal(m.weekRowStatus(row(), '2026-12-10', name), '已記錄 2 小時 24 分 · 主要為工作');
-  assert.equal(m.weekRowStatus(row({ topCategories: ['work', 'learning'] }), '2026-12-10', name), '已記錄 2 小時 24 分 · 主要為工作、學習');
+  assert.equal(m.weekRowStatus(row({ topCategories: ['work', 'learning'] }), '2026-12-10', name), '已記錄 2 小時 24 分 · 工作、學習 並列最多');
   assert.equal(m.weekRowStatus(row({ truncated: true }), '2026-12-10', name), '部分載入 · 至少 2 小時 24 分');
   assert.equal(m.weekRowStatus(row({ date: '2026-12-10', total: 48 * M }), '2026-12-10', name), '今天 · 累積中 48 分');
   assert.equal(m.weekRowStatus(row({ total: 0, topCategories: [] }), '2026-12-10', name), '沒有收到記錄（不代表沒有活動）');
@@ -684,4 +684,62 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
   assert.deepEqual(compactDate(['2026-12-07', '2026-12-13']), ['12/7–13']);
   assert.deepEqual(compactDate(['2026-11-30', '2026-12-06']), ['11/30–12/6']);
   console.log('Compact row short dates for days and weeks');
+}
+
+// Round 7 review fixes: tie wording, newest-first search, past-day replay note, replay scroll, position tokens.
+{
+  const m = require('../server/web/app.js');
+  const H = 3600000;
+  const name = id => ({ work: '工作', learning: '學習', rest: '休息', social: '溝通' })[id];
+  // Shared tie rule (both platforms).
+  assert.equal(m.weekTopText([], name), null);
+  assert.equal(m.weekTopText(['work'], name), '主要為工作');
+  assert.equal(m.weekTopText(['work', 'learning'], name), '工作、學習 並列最多');
+  assert.equal(m.weekTopText(['work', 'learning', 'rest'], name), '3 類時間相同');
+  assert.equal(m.weekTopText(['work', 'learning', 'rest', 'social'], name), '4 類時間相同');
+  const row = { date: '2026-12-07', total: 96 * 60000, future: false, truncated: false, topCategories: ['work', 'learning', 'rest', 'social'] };
+  assert.equal(m.weekRowStatus(row, '2026-12-10', name), '已記錄 1 小時 36 分 · 4 類時間相同');
+  assert.equal(m.weekRowStatus({ ...row, topCategories: [] }, '2026-12-10', name), '已記錄 1 小時 36 分');
+
+  // Search results newest first: date groups descending and newest first within a group.
+  const at = (s) => new Date(s).getTime();
+  const loaded = [
+    { id: 'a', start_ms: at('2026-12-05T09:00:00') }, { id: 'b', start_ms: at('2026-12-05T15:00:00') },
+    { id: 'c', start_ms: at('2026-12-09T03:55:00') }, { id: 'd', start_ms: at('2026-12-10T08:00:00') },
+    { id: 'e', start_ms: at('2026-12-10T08:00:00') }, { id: 'f', start_ms: at('2026-12-10T11:00:00') },
+  ];
+  const copy = JSON.stringify(loaded);
+  const ordered = m.searchOrder(loaded);
+  assert.deepEqual(ordered.map(c => c.id), ['f', 'e', 'd', 'c', 'b', 'a'], 'ties keep reversed API order');
+  assert.equal(JSON.stringify(loaded), copy, 'the loaded list (counts, cursor order) is not mutated');
+  assert.equal(ordered.length, loaded.length);
+  assert.deepEqual(m.searchGroups(ordered).map(g => [g.date, g.cards.map(c => c.id)]),
+    [['2026-12-10', ['f', 'e', 'd']], ['2026-12-09', ['c']], ['2026-12-05', ['b', 'a']]]);
+  // A later page (newer cards) goes to the top; nothing is lost or duplicated.
+  const more = [...loaded, { id: 'g', start_ms: at('2026-12-10T12:00:00') }];
+  assert.deepEqual(m.searchOrder(more).map(c => c.id), ['g', 'f', 'e', 'd', 'c', 'b', 'a']);
+
+  // Replay window (24 h) and the past-day note: only when the day has cards and none can replay.
+  const now = at('2026-12-10T12:00:00');
+  const card = (start, end) => ({ start_ms: at(start), end_ms: at(end) });
+  assert.equal(m.replayAvailable(card('2026-12-09T13:00:00', '2026-12-09T13:30:00'), now), true);
+  assert.equal(m.replayAvailable(card('2026-12-09T11:00:00', '2026-12-09T11:59:00'), now), false);
+  assert.equal(m.replayAvailable(card('2026-12-09T11:50:00', '2026-12-09T12:10:00'), now), true, 'partly inside the window');
+  assert.equal(m.pastDayReplayNote([], now), false, 'an empty day has its own page');
+  assert.equal(m.pastDayReplayNote([card('2026-12-08T09:00:00', '2026-12-08T10:00:00')], now), true);
+  assert.equal(m.pastDayReplayNote([card('2026-12-09T09:00:00', '2026-12-09T10:00:00'), card('2026-12-09T20:00:00', '2026-12-09T21:00:00')], now), false, 'one replayable card → no note');
+
+  // Replay scroll: whole card, else whole panel (footer link), else the control row; never up.
+  const box = (top, bottom) => ({ top, bottom });
+  assert.equal(m.replayScroll({ card: box(100, 600), panel: box(300, 600), controls: box(520, 560) }, 80, 760), 0);
+  assert.equal(m.replayScroll({ card: box(200, 820), panel: box(400, 820), controls: box(700, 760) }, 80, 760), 60, 'whole card fits');
+  assert.equal(m.replayScroll({ card: box(100, 900), panel: box(300, 900), controls: box(780, 840) }, 80, 760), 140, 'panel fits: its bottom clears the tab bar');
+  assert.equal(m.replayScroll({ card: box(100, 1500), panel: box(200, 1500), controls: box(900, 1000) }, 80, 760), 240, 'panel too tall: the control row clears');
+  assert.equal(m.replayScroll({ card: box(100, 1500), panel: box(200, 1500), controls: box(300, 400) }, 80, 760), 0);
+
+  // Replay position: 第 n / N 張 and HH:MM:SS are whole tokens.
+  const tokens = text => m.dateTokens(text).filter(p => p.token).map(p => p.text);
+  assert.deepEqual(tokens('11:25:00 · 第 8 / 12 張'), ['11:25:00', '第 8 / 12 張']);
+  assert.equal(m.dateTokens('11:25:00 · 第 8 / 12 張').map(p => p.text).join(''), '11:25:00 · 第 8 / 12 張');
+  console.log('Round 7 review: tie wording, newest-first search, past-day replay note, replay scroll, position tokens');
 }

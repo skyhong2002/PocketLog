@@ -91,7 +91,7 @@ internal class KeyboardTraversalCheck(private val test: Instrumentation, private
             onMain { seek.keyProgressIncrement = 1 }
             while (onMain { seek.progress } > 6 && guard++ < 40) key(KeyEvent.KEYCODE_DPAD_LEFT, "D-pad left")
             val position = waitFor("position 7/12") {
-                views().filterIsInstance<TextView>().firstOrNull { it.text?.contains("第 7 / 12 張") == true }?.text?.toString()
+                views().filterIsInstance<TextView>().firstOrNull { TimelineReading.plain(it.text?.toString().orEmpty()).contains("第 7 / 12 張") }?.text?.toString()?.let(TimelineReading::plain)
             }
             log += "position -> $position"
             val zoom = waitFor("zoom control") { views().filterIsInstance<Button>().firstOrNull { it.text == "放大" } }
