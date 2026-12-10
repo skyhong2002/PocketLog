@@ -355,16 +355,7 @@ object SyncEngine {
             val cachedNames = files.names("cache_")
             cachedNames.filter { now - files.modifiedAt(it) >= 30L * RecordingRules.RAW_TTL }.forEach(files::remove)
             val base = result.fold({ fresh ->
-                val accepted = when {
-                    cardRevision == acceptedCardRevision || path == "/v1/workspace" -> emptyList()
-                    // Overview totals cannot be recomputed locally; null keeps the updated saved copy.
-                    !timeline -> null
-                    // More edits were accepted during this read than are remembered: the fresh
-                    // response may miss some, so keep the saved copy (which already has them all).
-                    acceptedCardRevision - cardRevision > acceptedCardEdits.size -> null
-                    // Timeline: keep the fresh response; re-apply ACKed fields so the saved copy cannot revert.
-                    else -> acceptedCardEdits.filter { it.first > cardRevision }.map { it.second }
-                }
+                val accepted = acceptedDuringRead(timeline, path == "/v1/workspace", cardRevision, acceptedCardRevision, acceptedCardEdits)
                 val response = copies.completeRead(fresh, scope, now, accepted)
                 val names = files.names("cache_").sortedBy(files::modifiedAt)
                 var size = names.sumOf(files::size)
@@ -442,4 +433,18 @@ class JournalWorker(context: Context, params: WorkerParameters) : Worker(context
     override fun doWork(): Result = try {
         if (SyncEngine.sync(applicationContext)) Result.success() else Result.retry()
     } catch (_: Exception) { Result.retry() }
+
+    /**
+     * Card edits the server accepted while a read was in flight, to re-apply to its response.
+     * emptyList: nothing to re-apply. null: keep the updated saved copy instead of the response —
+     * overview totals cannot be recomputed locally, and when more edits were accepted than are
+     * remembered the response may miss some that the saved copy already has.
+     */
+    internal fun acceptedDuringRead(timeline: Boolean, workspace: Boolean, readRevision: Long, currentRevision: Long,
+                                    remembered: Collection<Pair<Long, JSONObject>>): List<JSONObject>? = when {
+        readRevision == currentRevision || workspace -> emptyList()
+        !timeline -> null
+        currentRevision - readRevision > remembered.size -> null
+        else -> remembered.filter { it.first > readRevision }.map { it.second }
+    }
 }
