@@ -41,7 +41,7 @@ class TimelineReadingTest {
         assertEquals("重試", TimelineReading.banner(label, TimelineReading.BannerInputs(error = "目前離線"))!!.action)
         assertEquals("目前離線", TimelineReading.banner(label, TimelineReading.BannerInputs(error = "目前離線"))!!.detail)
         assertEquals("重試連線", TimelineReading.banner(label, TimelineReading.BannerInputs(offline = true))!!.action)
-        assertNull(TimelineReading.banner(label, TimelineReading.BannerInputs(partial = true))!!.action)
+        assertEquals("重新載入", TimelineReading.banner(label, TimelineReading.BannerInputs(partial = true))!!.action)
         assertNull(TimelineReading.banner(label, TimelineReading.BannerInputs(loading = true))!!.action)
     }
 
@@ -109,6 +109,87 @@ class TimelineReadingTest {
         assertEquals(30L, TimelineReading.widerSearchDays(1))
         assertEquals(30L, TimelineReading.widerSearchDays(7))
         assertNull(TimelineReading.widerSearchDays(30))
+    }
+
+    @Test fun reviewPartialBannerOffersReload() {
+        assertNull(TimelineReading.reviewPartialBanner(0, weekly = true))
+        val week = TimelineReading.reviewPartialBanner(2, weekly = true)!!
+        assertEquals("這週有 2 天只載入了一部分，統計是下限", week.text)
+        assertEquals("重新載入", week.action)
+        val day = TimelineReading.reviewPartialBanner(1, weekly = false)!!
+        assertEquals("這天只載入了一部分，統計是下限", day.text)
+        assertEquals(TimelineReading.Banner.PARTIAL, day.kind)
+        assertEquals("重新載入", day.action)
+    }
+
+    @Test fun savedCopyIsOfflineOnlyWhenTheNetworkIsDown() {
+        assertEquals("離線 · 手機已保存", TimelineReading.savedCopyLabel(serverDown = false))
+        assertEquals("伺服器沒有回應 · 手機已保存", TimelineReading.savedCopyLabel(serverDown = true))
+        assertEquals("離線中：顯示手機上的副本。", TimelineReading.savedReviewNotice(serverDown = false))
+        assertEquals("伺服器沒有回應：顯示手機上的副本。", TimelineReading.savedReviewNotice(serverDown = true))
+        assertEquals("離線 · 僅查手機已保存的 8 日；未下載的記錄不在結果中。", TimelineReading.savedSearchNote(8, networkDown = true))
+        assertEquals("伺服器沒有回應 · 僅查手機已保存的 8 日；未下載的記錄不在結果中。", TimelineReading.savedSearchNote(8, networkDown = false))
+    }
+
+    @Test fun offlineNoResultsNeverOffersAWiderSearch() {
+        val offline = TimelineReading.noResultsNext(7, savedOnly = true, savedDays = 8, networkDown = true)
+        assertNull(offline.widerDays)
+        assertEquals("離線時只搜尋手機已保存的 8 日；連線後可搜尋更早的記錄", offline.note)
+        val serverDown = TimelineReading.noResultsNext(1, savedOnly = true, savedDays = 3, networkDown = false)
+        assertNull(serverDown.widerDays)
+        assertTrue(serverDown.note!!.contains("手機已保存的 3 日"))
+        // Online behaviour is unchanged: shorter ranges offer 改搜最近 30 天, 30 days offers nothing.
+        assertEquals(TimelineReading.NoResultsNext(widerDays = 30), TimelineReading.noResultsNext(7, false, 0, false))
+        assertEquals(TimelineReading.NoResultsNext(), TimelineReading.noResultsNext(30, false, 0, false))
+    }
+
+    @Test fun cardDescriptionKeepsOnlyTheStartOfTheSummary() {
+        val long = "在 Android Studio 修正時間軸卡片的無障礙標籤，".repeat(15)
+        assertTrue(long.length > 300)
+        val spoken = TimelineReading.spokenSummary(long)
+        assertTrue(spoken.endsWith("…"))
+        assertTrue(spoken.codePointCount(0, spoken.length) <= TimelineReading.SPOKEN_SUMMARY_CHARS + 1)
+        assertTrue(long.startsWith(spoken.removeSuffix("…")))
+        assertEquals("短摘要", TimelineReading.spokenSummary("  短摘要 "))
+        assertEquals("a b", TimelineReading.spokenSummary("a\n  b"))
+        // Code points, never half a surrogate pair.
+        val emoji = "\uD83D\uDE00".repeat(70)
+        assertEquals("\uD83D\uDE00".repeat(60) + "…", TimelineReading.spokenSummary(emoji))
+        val description = TimelineReading.cardDescription("修正標籤", "Android Studio", "08:00–08:12 · 12 分 · 工作 · 你改過", long, listOf("開啟活動詳情"))
+        assertEquals("修正標籤，Android Studio，08:00–08:12 · 12 分 · 工作 · 你改過，$spoken，開啟活動詳情", description)
+        assertEquals("修正標籤，08:00，開啟活動詳情",
+            TimelineReading.cardDescription("修正標籤", null, "08:00", "", listOf("開啟活動詳情")))
+    }
+
+    @Test fun weekAverageExcludesTodayPartialAndUnknownDays() {
+        val today = LocalDate.of(2026, 12, 10)
+        val hour = 3_600_000L
+        fun day(offset: Long, ms: Long, available: Boolean = true, partial: Boolean = false) =
+            TimelineReading.WeekDay(today.plusDays(offset), today, available, partial, ms)
+        val week = listOf(
+            day(-3, 2 * hour), day(-2, 4 * hour),
+            day(-1, 9 * hour, partial = true), // lower bound only
+            day(-4, 0), // 沒有收到記錄: not zero activity
+            day(-5, 5 * hour, available = false), // unreadable
+            day(0, 10 * hour), // today is still accumulating
+            day(1, 0),
+        )
+        val average = TimelineReading.weekAverage(week)!!
+        assertEquals(2, average.days)
+        assertEquals(3 * hour, average.averageMs)
+        assertTrue(average.excludesToday)
+        assertEquals("平均（不含今天）3 小時 · 依 2 天計算，不含未記錄及部分載入日", TimelineReading.weekAverageText(average))
+        // A past week has no today to exclude.
+        val past = TimelineReading.weekAverage(listOf(TimelineReading.WeekDay(today.minusDays(8), today, true, false, hour)))!!
+        assertEquals("平均 1 小時 · 依 1 天計算，不含未記錄及部分載入日", TimelineReading.weekAverageText(past))
+        assertNull(TimelineReading.weekAverage(listOf(day(0, 10 * hour), day(-1, hour, partial = true))))
+    }
+
+    @Test fun screenshotWordingMatchesTheInCardReplay() {
+        assertEquals("改看手機截圖", TimelineReading.replaySourceSwitch(phone = false, offline = false))
+        assertEquals("改看伺服器截圖", TimelineReading.replaySourceSwitch(phone = true, offline = false))
+        assertEquals("伺服器截圖（需連線）", TimelineReading.replaySourceSwitch(phone = true, offline = true))
+        assertEquals("瀏覽 12 張截圖", TimelineReading.browseShots(12))
     }
 
     @Test fun replayPositionMatchesTheSpec() {

@@ -1,0 +1,9 @@
+{
+  "dateStart": "12月10日（週四）",
+  "dateMiddle": "12月9日（週三）",
+  "dateReturned": "12月10日（週四）",
+  "targetBeforeY": 1058,
+  "targetAfterY": 1058,
+  "note": "rerun after pending edit sync completed; first attempt 1257->1058 ran while the edit was still syncing",
+  "passed": true
+}

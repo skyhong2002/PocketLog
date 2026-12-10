@@ -1,0 +1,553 @@
+{
+  "view": "timeline",
+  "reviewMode": "day",
+  "source": "local-api",
+  "viewport": {
+    "width": 1280,
+    "height": 900
+  },
+  "method": "Viewport text only; computed solid sRGB/rgb foreground and alpha-composited ancestor background colours (gradients/images and ancestor opacity not modelled), disabled exempt. Not a complete WCAG audit.",
+  "rows": [
+    {
+      "text": "時間軸",
+      "foreground": "rgb(64, 96, 76)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "13px",
+      "fontWeight": "500",
+      "ratio": 6.044104124210333,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "回顧",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 6.142122347004846,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "設定",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 6.142122347004846,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "時間軸",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        242,
+        245,
+        239
+      ],
+      "fontSize": "27px",
+      "fontWeight": "400",
+      "ratio": 10.739045746269905,
+      "threshold": 3,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "前一天",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "12月10日",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "（週四）",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "後一天",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": true,
+      "passes": true
+    },
+    {
+      "text": "已記錄",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "16px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "4 小時 53 分",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "22px",
+      "fontWeight": "500",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "工作",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "1 小時 17 分",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "學習",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "1 小時 12 分",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "休息",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "溝通",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "一天從 04:00 開始 · 空白時段是未記錄，不代表沒有活動",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "目前：尚未開始記錄",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "›",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "15.6px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "清單",
+      "foreground": "rgb(64, 96, 76)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "15px",
+      "fontWeight": "500",
+      "ratio": 6.862649227792179,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "時間表",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "合成跨日界核對",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "04:00–04:05 · 5 分",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "接續前一天",
+      "foreground": "rgb(47, 74, 95)",
+      "background": [
+        230,
+        238,
+        245
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 7.906399308414148,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "你改過",
+      "foreground": "rgb(61, 74, 64)",
+      "background": [
+        238,
+        241,
+        236
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 8.183419749127491,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "已觀察的 03:55–04:05 活動，不填補其他空檔。",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "回放",
+      "foreground": "rgb(64, 96, 76)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "15px",
+      "fontWeight": "600",
+      "ratio": 6.862649227792179,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "整理花園改造提案與採買清單",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "08:00–08:12 · 12 分",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "研究台灣原生植物與排水設計",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "08:17–08:29 · 12 分",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "午間散步，整理今天的思緒",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "08:34–08:46 · 12 分",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "與夥伴核對工作安排",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "08:51–09:03 · 12 分",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    }
+  ],
+  "failures": []
+}

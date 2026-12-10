@@ -49,7 +49,7 @@
     await until(() => document.querySelector('.search-results'));
     assert(document.querySelector('.search-results')?.innerText.includes('核對出貨'), 'Existing bounded activity search failed');
     const found = document.querySelector('.search-results .activity-title')?.textContent;
-    assert(document.activeElement?.id === 'search-results-heading' && /^找到 \d+ 張活動卡$/.test(document.activeElement.textContent), 'Search submit must focus the result summary');
+    assert(document.activeElement?.id === 'search-results-heading' && /^(找到 \d+ 張活動卡|已顯示 \d+ 張，還有更多)$/.test(document.activeElement.textContent), 'Search submit must focus the result summary');
     assert(!document.querySelector('[data-key=day-date]'), 'Search screen must not keep the date pager');
     await click('search-close');
     assert(Math.abs(scrollY - originalY) < 2, 'Closing search lost timeline position');

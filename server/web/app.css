@@ -3822,3 +3822,57 @@ button.week-chart-day:hover {
 @media (max-width: 860px) {
   .inline-card-replay > .replay-heading { position: static; }
 }
+
+/* ---- Round 6 review fixes ---- */
+/* W2: a top bar taller than a quarter of the viewport (large text, short windows)
+   scrolls with the page; the measured phone tab bar height keeps controls clear. */
+.main-timeline .top.is-unstuck,
+.main-review .top.is-unstuck { position: static; margin-top: 0; }
+html { scroll-padding-top: var(--sticky-clear, 0px); }
+@media (max-width: 860px) {
+  main { padding-bottom: max(calc(104px + env(safe-area-inset-bottom)), calc(var(--nav-clear, 0px) + 32px)); }
+  html { scroll-padding-bottom: calc(var(--nav-clear, 80px) + 12px); }
+  main [data-key] { scroll-margin-bottom: calc(var(--nav-clear, 80px) + 12px); }
+  .error-page { margin-block: 12px; padding: 20px 16px; }
+}
+/* W3: dates and times are unbreakable tokens; lines break only between them. */
+.nowrap, .date-button .nowrap { white-space: nowrap; }
+.date-button, .main-review .date-button, .top-controls .date-nav .date-button,
+.week-row-date, .search-scope, .search-range-used, .search-date, .status-banner-text,
+.error-page h2, .week-average, .search-timeline-day { overflow-wrap: normal; word-break: normal; }
+/* A date bar with 今天 hides the step words earlier, so the date stays on one line
+   at normal text on a 390 px phone; the steps keep their accessible names. */
+@container (max-width: 27em) {
+  .top-controls.has-today .day-step { padding-inline: 0.5em; }
+  .top-controls.has-today .day-step-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+/* W8: the schedule grows with the page; no nested scrolling box. */
+.timeline-window { max-height: none; min-height: 0; overflow: visible; }
+/* Narrow or large-text date bars keep ‹ date › on one compact row; 今天 may wrap below. */
+@container (max-width: 22em) {
+  .top-controls .date-nav { flex-wrap: nowrap; gap: 4px; }
+  .top-controls .date-nav .day-step { padding-inline: 0.25em; min-width: 44px; }
+  .top-controls .date-nav .date-picker { flex: 1 1 auto; min-width: 0; }
+  .top-controls .date-nav .date-button { padding-inline: 4px; }
+}
+.search-form > .search-scope-row { flex: 1 1 100%; margin: -4px 0 0; }
+@media (min-width: 641px) {
+  /* Wide forms keep 搜尋 beside the fields; the range line runs underneath the whole row. */
+  .search-form > .search-scope-row { order: 1; }
+}
+/* Compact row (only while the tall top bar is out of view): ‹ short date › and 搜尋活動. */
+.compact-bar { display: none; }
+main.compact-top .compact-bar {
+  display: flex; align-items: center; gap: 4px;
+  position: fixed; top: 0; left: var(--rail, 0px); right: 0; z-index: 6;
+  padding: 4px 14px; background: var(--canvas); border-bottom: 1px solid var(--edge);
+  box-shadow: 0 1px 3px #1c241e14;
+}
+main.compact-top .compact-bar:not(.is-shown) { visibility: hidden; }
+.compact-bar .day-step { flex: none; min-width: 44px; min-height: 44px; padding: 0 0.2em; justify-content: center; }
+.compact-bar .day-step .icon { width: 1.1em; height: 1.1em; }
+.compact-bar .compact-date { flex: 1 1 auto; width: auto; min-width: 0; min-height: 44px; padding: 2px 6px; font-size: 0.9em; line-height: 1.2; white-space: normal; overflow-wrap: normal; }
+.compact-bar .search-open { flex: none; min-width: 44px; min-height: 44px; padding: 0.2em; background: var(--wash); border: 1px solid var(--edge); border-radius: 999px; }
+.compact-bar .search-open .icon { width: 1.1em; height: 1.1em; }
+.compact-bar .compact-back { flex: none; min-width: 44px; min-height: 44px; padding: 0.2em; border-radius: 999px; }
+.compact-bar .compact-back .icon { width: 1.1em; height: 1.1em; }

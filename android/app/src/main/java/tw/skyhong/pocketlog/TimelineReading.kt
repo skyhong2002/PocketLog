@@ -34,11 +34,31 @@ object TimelineReading {
     fun banner(dayLabel: String, inputs: BannerInputs): BannerState? = when {
         inputs.error != null -> BannerState(Banner.ERROR, "無法載入 $dayLabel", inputs.error, "重試")
         inputs.offline -> BannerState(Banner.OFFLINE, "目前離線：只顯示手機上已保存的記錄", action = "重試連線")
-        inputs.partial -> BannerState(Banner.PARTIAL, "這天只載入了一部分，統計是下限")
+        inputs.partial -> BannerState(Banner.PARTIAL, PARTIAL_DAY, action = RELOAD)
         inputs.loading -> BannerState(Banner.LOADING, "正在載入 $dayLabel…")
         inputs.pendingEdits > 0 -> BannerState(Banner.PENDING, "${inputs.pendingEdits} 項修改待同步")
         else -> null
     }
+
+    const val PARTIAL_DAY = "這天只載入了一部分，統計是下限"
+    const val RELOAD = "重新載入"
+
+    /** Review partial banner: the day view reuses the timeline wording, the week counts its partial days. */
+    fun reviewPartialBanner(partialDays: Int, weekly: Boolean): BannerState? = when {
+        partialDays <= 0 -> null
+        weekly -> BannerState(Banner.PARTIAL, "這週有 $partialDays 天只載入了一部分，統計是下限", action = RELOAD)
+        else -> BannerState(Banner.PARTIAL, PARTIAL_DAY, action = RELOAD)
+    }
+
+    /**
+     * Label for a view built from the phone's saved copy. 「離線」 only when the network is really down
+     * (or no server is configured); with the network up the server failed to answer.
+     */
+    fun savedCopyLabel(serverDown: Boolean): String = if (serverDown) "伺服器沒有回應 · 手機已保存" else "離線 · 手機已保存"
+
+    /** Review screen equivalent of [savedCopyLabel]. */
+    fun savedReviewNotice(serverDown: Boolean): String =
+        if (serverDown) "伺服器沒有回應：顯示手機上的副本。" else "離線中：顯示手機上的副本。"
 
     /** One-line reason for 無法載入; null means the caller's detailed explanation is more useful (keys, TLS…). */
     fun failureReason(error: Throwable, networkDown: Boolean): String? = when {
@@ -84,6 +104,22 @@ object TimelineReading {
         else -> "已記錄 ${TimelineMath.duration(day.recordedMs)} · 主要為${day.topCategories.joinToString("、")}"
     }
 
+    data class WeekAverage(val days: Int, val averageMs: Long, val excludesToday: Boolean)
+
+    /**
+     * Average over complete past days only: today is still accumulating, partial days are lower bounds,
+     * unreadable or unrecorded days are unknown, never zero. Null when nothing qualifies.
+     */
+    fun weekAverage(days: List<WeekDay>): WeekAverage? {
+        val counted = days.filter { it.date < it.today && it.available && !it.partial && it.recordedMs > 0 }
+        if (counted.isEmpty()) return null
+        return WeekAverage(counted.size, counted.sumOf { it.recordedMs } / counted.size, days.any { it.date == it.today })
+    }
+
+    fun weekAverageText(average: WeekAverage): String =
+        "${if (average.excludesToday) "平均（不含今天）" else "平均 "}${TimelineMath.duration(average.averageMs)} · " +
+            "依 ${average.days} 天計算，不含未記錄及部分載入日"
+
     /** Past days and today open the timeline; future rows are not buttons. */
     fun weekRowOpens(day: WeekDay): Boolean = day.date <= day.today
 
@@ -100,7 +136,47 @@ object TimelineReading {
     /** No results in a shorter range offers one wider, still bounded, search. */
     fun widerSearchDays(days: Long): Long? = if (days < WIDEST_SEARCH_DAYS) WIDEST_SEARCH_DAYS else null
 
+    /** Note above saved-copy search results; 離線 only when the network is really down. */
+    fun savedSearchNote(savedDays: Int, networkDown: Boolean): String =
+        "${if (networkDown) "離線" else "伺服器沒有回應"} · 僅查手機已保存的 $savedDays 日；未下載的記錄不在結果中。"
+
+    /** What an empty result offers: a wider online search, or (saved copy only) an honest note and no button. */
+    data class NoResultsNext(val widerDays: Long? = null, val note: String? = null)
+
+    fun noResultsNext(days: Long, savedOnly: Boolean, savedDays: Int, networkDown: Boolean): NoResultsNext = when {
+        // A wider range cannot read more than the days already saved on the phone.
+        savedOnly && networkDown -> NoResultsNext(note = "離線時只搜尋手機已保存的 $savedDays 日；連線後可搜尋更早的記錄")
+        savedOnly -> NoResultsNext(note = "伺服器沒有回應，只搜尋了手機已保存的 $savedDays 日；稍後再搜尋可查更早的記錄")
+        else -> NoResultsNext(widerDays = widerSearchDays(days))
+    }
+
+    // ------------------------------------------------------------ card accessibility (component 4)
+
+    /** Spoken summary length; the full text stays in the detail sheet. */
+    const val SPOKEN_SUMMARY_CHARS = 60
+
+    /** First [SPOKEN_SUMMARY_CHARS] characters (code points, whitespace collapsed) plus 「…」 when cut. */
+    fun spokenSummary(summary: String, max: Int = SPOKEN_SUMMARY_CHARS): String {
+        val text = summary.replace(Regex("\\s+"), " ").trim()
+        if (text.codePointCount(0, text.length) <= max) return text
+        return text.substring(0, text.offsetByCodePoints(0, max)).trimEnd() + "…"
+    }
+
+    /** Card label: title, app, time · duration · category · badges, short summary, then trailing hints. */
+    fun cardDescription(title: String, app: String?, meta: String, summary: String, trailing: List<String> = emptyList()): String =
+        (listOfNotNull(title, app, meta, spokenSummary(summary)) + trailing).filter { it.isNotBlank() }.joinToString("，")
+
     // ------------------------------------------------------------ replay (component 5)
+
+    /** Footer source switch, shared by the in-card replay and the detail sheet's 截圖 section. */
+    fun replaySourceSwitch(phone: Boolean, offline: Boolean): String = when {
+        phone && offline -> "伺服器截圖（需連線）"
+        phone -> "改看伺服器截圖"
+        else -> "改看手機截圖"
+    }
+
+    /** Primary 截圖 entry in the activity detail, same text for either source. */
+    fun browseShots(count: Int, more: Boolean = false): String = "瀏覽 $count${if (more) "+" else ""} 張截圖"
 
     /** 「11:25:00 · 第 7 / 12 張」; `+` marks a total that is still being read. */
     fun replayPosition(time: String, number: Int, total: Int, complete: Boolean): String =

@@ -202,7 +202,7 @@ class Ui(val context: Context) {
         val edit = EditText(context).apply {
             this.hint = hint; textSize = 16f; setTextColor(Palette.INK); setHintTextColor(Palette.MUTED)
             isSaveEnabled = false; importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-            minHeight = dp(48); setPadding(dp(14), dp(12), dp(14), dp(12))
+            minHeight = dp(48); minimumHeight = dp(48); setPadding(dp(14), dp(12), dp(14), dp(12))
             background = StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_focused), shape(Palette.PAPER, 12f, Palette.ACCENT, 2f))
                 addState(intArrayOf(), shape(Palette.PAPER, 12f, Palette.BORDER))

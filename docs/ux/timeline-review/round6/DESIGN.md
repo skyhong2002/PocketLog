@@ -48,7 +48,7 @@ Android: `accessibilityLiveRegion = POLITE` (error ASSERTIVE).
 | --- | --- | --- |
 | error | 「無法載入 {日期}」 + short reason | 「重試」 (button) |
 | offline | Android 「目前離線：只顯示手機上已保存的記錄」；Web 「目前離線：只顯示離線前已載入的記錄」（Web 沒有本機日誌副本，用語依實際能力） | 「重試連線」 |
-| partial | 「這天只載入了一部分，統計是下限」 | — |
+| partial | 「這天只載入了一部分，統計是下限」（週：「這週有 N 天只載入了一部分…」） | 「重新載入」 |
 | loading | progress indicator + 「正在載入 {日期}…」 | — |
 | pending sync | 「{n} 項修改待同步」 | — |
 
@@ -93,8 +93,9 @@ Card lines 1–3 stay visible above the panel (Web must not replace them).
 
 ### 6. Empty day
 Title 「這天沒有記錄」, text 「沒有收到這天的記錄，不代表沒有活動。」 Primary
-button 「前往最近有記錄的一天」 (the nearest earlier day that has cards among
-already-known data; if unknown, go to 前一天 and label it 「看前一天」).
+button 「前往最近有記錄的一天」 (the nearest earlier day with cards within 7 days:
+Android reads the saved copy; Web uses already-loaded data or one bounded
+/v1/activities read of the previous 7 journal days; if unknown, 「看前一天」).
 Secondary text button 「看本週回顧」. Today with nothing yet keeps the existing
 start-recording onboarding card.
 

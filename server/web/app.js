@@ -34,9 +34,61 @@ function currentView() {
   return narrowMedia?.matches ? "list" : view || "list";
 }
 let timelineInspector = null, inspectedCard = null;
+/* The top bar stays sticky only while it is short. When large text or a short
+   window makes it taller than a quarter of the viewport, it scrolls away with the
+   page instead of covering the content. The phone tab bar's measured height keeps
+   every control clear of it (main padding and scroll margins read --nav-clear). */
+const STICKY_MAX_SHARE = 0.25;
+function fitChrome(target) {
+  if (!target?.isConnected) return;
+  if (target.tagName === "NAV") {
+    const r = target.getBoundingClientRect();
+    const bottomBar = getComputedStyle(target).position === "fixed" && r.top > innerHeight / 2;
+    document.documentElement.style.setProperty("--nav-clear", `${bottomBar ? Math.ceil(r.height) : 0}px`);
+    return;
+  }
+  const height = target.getBoundingClientRect().height;
+  const tall = height > innerHeight * STICKY_MAX_SHARE;
+  target.classList.toggle("is-unstuck", tall);
+  target.parentElement.classList.toggle("compact-top", tall && !!target.parentElement.querySelector(".compact-bar"));
+  syncCompactBar();
+}
+/* A tall top bar scrolls away; once it is out of view a compact fixed row
+   (‹ short date › and 搜尋活動) keeps date navigation and search reachable from
+   mid-page without scrolling, so the reading position survives using them. */
+function syncCompactBar() {
+  const head = root?.querySelector("main > .top");
+  if (!head) return;
+  const main = head.parentElement, bar = main.querySelector(".compact-bar");
+  const compact = main.classList.contains("compact-top") && !!bar;
+  const show = compact && head.getBoundingClientRect().bottom < 1;
+  if (bar && bar.classList.contains("is-shown") !== show) {
+    // Focus inside a row that is going away moves to the same control in the full bar.
+    const twin = !show && bar.contains(document.activeElement) ? CHROME_TWINS[document.activeElement.dataset.key] : null;
+    bar.classList.toggle("is-shown", show);
+    if (twin) root.querySelector(`[data-key="${twin}"]:not(:disabled)`)?.focus({ preventScroll: true });
+  }
+  const offset = compact ? Math.ceil(bar.getBoundingClientRect().height) : getComputedStyle(head).position === "sticky" ? head.getBoundingClientRect().height + 8 : 0;
+  main.style.setProperty("--sticky-top-offset", `${offset}px`);
+  document.documentElement.style.setProperty("--sticky-clear", `${offset}px`);
+}
+/* Compact-row controls and their full top-bar twins. */
+const CHROME_TWINS = { "compact-return": "search-return", "compact-prev": "day-prev", "compact-date": "day-date", "compact-next": "day-next", "compact-search": "search-toggle" };
+/* After a render, a date/search control keeps focus in whichever row is visible. */
+function settleChromeFocus(key) {
+  const compactKey = CHROME_TWINS[key] ? key : Object.keys(CHROME_TWINS).find((k) => CHROME_TWINS[k] === key);
+  if (!compactKey) return;
+  const active = document.activeElement;
+  const chrome = active?.dataset?.key && (CHROME_TWINS[active.dataset.key] || Object.values(CHROME_TWINS).includes(active.dataset.key));
+  if (!(chrome || active === document.body || active === $("#main"))) return;
+  const shown = !!root.querySelector(".compact-bar.is-shown");
+  let n = root.querySelector(`[data-key="${shown ? compactKey : CHROME_TWINS[compactKey]}"]`);
+  if (!n || n.disabled) n = root.querySelector(`[data-key="${shown ? "compact-date" : "day-date"}"]`);
+  if (n && !n.disabled && active !== n)
+    n.focus({ preventScroll: true, focusVisible: document.documentElement.dataset.modality === "keyboard" });
+}
 const stickyHeaderObserver = inBrowser ? new ResizeObserver(entries => {
-  for (const { target } of entries) if (target.isConnected)
-    target.parentElement.style.setProperty('--sticky-top-offset', `${getComputedStyle(target).position === 'sticky' ? target.getBoundingClientRect().height + 8 : 0}px`);
+  for (const { target } of entries) fitChrome(target);
 }) : null;
 // Reading positions live only in this tab, never in persistent browser storage.
 const readingPositions = new Map();
@@ -507,6 +559,14 @@ function weekRange(first, last) {
     ? `${a.getMonth() + 1}月${a.getDate()}日 – ${b.getDate()}日`
     : `${shortDate(first, false)} – ${shortDate(last, false)}`;
 }
+/* Compact-row date: 12/10（四）, or 12/7–13 (11/30–12/6) for a week; split into
+   tokens that never break inside themselves. */
+function compactDate(dates) {
+  const d = (date) => new Date(date + "T12:00:00");
+  if (dates.length === 1) return [`${d(dates[0]).getMonth() + 1}/${d(dates[0]).getDate()}`, `（${WEEKDAYS[d(dates[0]).getDay()]}）`];
+  const a = d(dates[0]), b = d(dates.at(-1));
+  return [`${a.getMonth() + 1}/${a.getDate()}–${a.getMonth() === b.getMonth() ? b.getDate() : `${b.getMonth() + 1}/${b.getDate()}`}`];
+}
 function dayTitle(date) {
   const today = journalDate();
   const text = shortDate(date);
@@ -677,7 +737,7 @@ const OFFLINE_BANNER = "目前離線：只顯示離線前已載入的記錄";
 function bannerState({ error = null, offline = false, partial = false, loading = false, pendingSync = 0, label = "", scope = "這天" } = {}) {
   if (error) return { kind: "error", text: `無法載入 ${label}`, reason: error, action: "重試" };
   if (offline) return { kind: "offline", text: OFFLINE_BANNER, action: "重試連線" };
-  if (partial) return { kind: "partial", text: `${scope}只載入了一部分，統計是下限` };
+  if (partial) return { kind: "partial", text: `${scope}只載入了一部分，統計是下限`, action: "重新載入" };
   if (loading) return { kind: "loading", text: `正在載入 ${label}…` };
   if (pendingSync > 0) return { kind: "pending", text: `${pendingSync} 項修改待同步` };
   return null;
@@ -688,6 +748,69 @@ function nearestRecordedDay(date, known, oldest = JOURNAL_START) {
   for (const [d, count] of known)
     if (d < date && d >= oldest && count > 0 && (!best || d > best)) best = d;
   return best;
+}
+/* Days before an empty day that one read inspects for 前往最近有記錄的一天. */
+const NEAREST_LOOKBACK_DAYS = 7;
+/* The one bounded read for the nearest recorded day: every card in the
+   NEAREST_LOOKBACK_DAYS journal days before `date`, oldest first (GET /v1/activities,
+   no keyword, one page). Returns null when the window is empty or before the journal. */
+function nearestLookupPath(date, now = Date.now(), oldest = JOURNAL_START) {
+  const first = shift(date, -NEAREST_LOOKBACK_DAYS);
+  const from = fullDayBounds(first < oldest ? oldest : first)[0];
+  const to = Math.min(fullDayBounds(date)[0], now);
+  if (!(to > from) || from < 0) return null;
+  return `/v1/activities?from_ms=${from}&to_ms=${to}&limit=500`;
+}
+/* Nearest earlier recorded day from that read. `complete` is false when the page
+   stopped before the end of the window (a next cursor): days after the last card
+   returned are then unknown, so only a found day directly before `date` is certain.
+   Null means unknown or none; the caller then offers 看前一天. */
+function nearestFromActivities(date, cards, complete, lookback = NEAREST_LOOKBACK_DAYS) {
+  const earliest = shift(date, -lookback);
+  const days = cards.map((c) => timelineDayOf(c.start_ms)).filter((d) => d < date && d >= earliest);
+  if (!days.length) return null;
+  const latest = days.reduce((a, b) => (b > a ? b : a));
+  return complete || latest === shift(date, -1) ? latest : null;
+}
+/* Search summary: always the number loaded, and whether more remain unchecked. */
+function searchHeading(n, done) {
+  if (n) return done ? `找到 ${n} 張活動卡` : `已顯示 ${n} 張，還有更多`;
+  return done ? "沒有找到符合的活動" : "還沒有找到符合的活動";
+}
+/* At most `max` characters (whole code points) of a long text, then 「…」. */
+function clipText(text, max = 60) {
+  const chars = Array.from(String(text || "").replace(/\s+/g, " ").trim());
+  return chars.length > max ? chars.slice(0, max).join("").trimEnd() + "…" : chars.join("");
+}
+/* Week average over finished, fully loaded, recorded days. Today is still
+   accumulating, so it is left out and the label says so when the week has it. */
+function weekAverageText(rows, today) {
+  const counted = rows.filter((row) => !row.future && row.date !== today && row.total > 0 && !row.truncated);
+  if (!counted.length) return null;
+  const label = rows.some((row) => row.date === today) ? "平均（不含今天）" : "平均";
+  const average = duration(counted.reduce((sum, row) => sum + row.total, 0) / counted.length);
+  return `${label}：每天記錄 ${average}（納入 ${counted.length} 天；不含未記錄及部分載入的日子）`;
+}
+/* Splits text so dates and times never break inside themselves: 12月13日, 13日,
+   （週二）, 2026/12/3 18:46, 08:00–08:12 become unbreakable tokens; lines break between them. */
+const DATE_TOKEN = /\d{4}\/\d{1,2}\/\d{1,2}(?: \d{1,2}:\d{2})?|\d{1,2}月\d{1,2}日|\d{1,2}日|[（(]週[日一二三四五六][）)]|\d{1,2}:\d{2}(?::\d{2})?(?:[–-]\d{1,2}:\d{2})?|\d+(?:\.\d+)?\s?(?:小時|分|秒|天|張)/g;
+function dateTokens(text) {
+  const parts = [];
+  let last = 0;
+  for (const match of String(text).matchAll(DATE_TOKEN)) {
+    if (match.index > last) parts.push({ text: text.slice(last, match.index), token: false });
+    parts.push({ text: match[0], token: true });
+    last = match.index + match[0].length;
+  }
+  if (last < text.length) parts.push({ text: text.slice(last), token: false });
+  return parts;
+}
+/* An element whose date/time tokens are wrapped in nowrap spans (text only, no markup). */
+function tokenText(tag, text, cls) {
+  const n = el(tag, null, cls);
+  for (const part of dateTokens(text))
+    n.append(part.token ? el("span", part.text, "nowrap") : document.createTextNode(part.text));
+  return n;
 }
 /* The journal day (04:00 boundary) that holds a moment. */
 function timelineDayOf(ms) {
@@ -1265,8 +1388,13 @@ function statusLine(status) {
 function clearActivityHeader(card) {
   const header = card.closest(".main-timeline")?.querySelector(".top");
   if (!header) return;
+  // What covers the top of the page: the sticky bar, or the compact row once the tall bar scrolled away.
+  const bar = header.parentElement.classList.contains("compact-top") ? header.parentElement.querySelector(".compact-bar") : null;
+  const cover = getComputedStyle(header).position === "sticky" ? header.getBoundingClientRect().bottom
+    : bar && header.getBoundingClientRect().bottom < 1 ? bar.getBoundingClientRect().bottom : null;
+  if (cover === null) return;
   const clearance = 5; // The focus outline extends beyond the card.
-  const overlap = header.getBoundingClientRect().bottom + clearance - card.getBoundingClientRect().top;
+  const overlap = cover + clearance - card.getBoundingClientRect().top;
   if (overlap > 0) window.scrollBy(0, -Math.ceil(overlap));
 }
 
@@ -1329,7 +1457,7 @@ function errorPanel(error) {
     back.disabled = day <= JOURNAL_START;
     add(actions, back);
   }
-  add(box, el("h2", title), el("p", failureReason(error), "error-reason"), actions);
+  add(box, tokenText("h2", title), el("p", failureReason(error), "error-reason"), actions);
   return box;
 }
 /* Component 2: exactly one status line directly below the date bar. */
@@ -1346,7 +1474,7 @@ function statusBanner(state) {
     spinner.setAttribute("aria-hidden", "true");
     add(box, spinner);
   }
-  add(box, add(el("span", null, "status-banner-text"), el("strong", state.text),
+  add(box, add(el("span", null, "status-banner-text"), tokenText("strong", state.text),
     state.reason ? el("span", ` · ${state.reason}`, "status-reason") : null));
   if (state.action) add(box, keyed(btn(state.action, shell, "text-btn status-action"), "banner-action"));
   return box;
@@ -1464,6 +1592,7 @@ async function shell() {
   add(head, topRow);
   // Row 2: ‹ 前一天 · date · 後一天 › · 今天 (no date pager on the search screen).
   const controls = el("div", null, "row top-controls");
+  let compactBar = null;
   if (dated.includes(page) && !searching) {
     const weekly = page === "review" && reviewMode === "week";
     const step = weekly ? 7 : 1;
@@ -1494,10 +1623,10 @@ async function shell() {
       }
     }, "date-button"), "day-date");
     date.setAttribute("aria-label", `${label}，選擇日期`);
-    if (!weekly) {
-      const match = label.match(/^(.*?)(（[^）]+）)$/);
-      if (match) date.replaceChildren(el("span", match[1], "date-day"), el("span", match[2], "date-weekday"));
-    }
+    // 12月9日 and （週三） (or 12月7日 – 13日) each stay on one line; only the gaps can wrap.
+    const match = weekly ? null : label.match(/^(.*?)(（[^）]+）)$/);
+    if (match) date.replaceChildren(el("span", match[1], "date-day"), el("span", match[2], "date-weekday"));
+    else date.replaceChildren(...tokenText("span", label).childNodes);
     input.onchange = () =>
       safe(async () => {
         if (input.value >= input.min && input.value <= input.max) {
@@ -1513,15 +1642,50 @@ async function shell() {
         await shell();
       }, "review-mode"));
     add(controls, add(el("div", null, "date-nav"), prev, picker, next));
-    if (day !== today && !(weekly && week.includes(today)))
+    // The compact row: same actions, short date, full accessible names.
+    compactBar = el("div", null, "compact-bar");
+    compactBar.setAttribute("role", "group");
+    compactBar.setAttribute("aria-label", "日期與搜尋");
+    const twin = (source, key, ...content) => {
+      const b = keyed(btn("", () => source.click(), source.className), key);
+      add(b, ...content);
+      b.disabled = source.disabled;
+      return b;
+    };
+    const cPrev = twin(prev, "compact-prev", icon("prev"));
+    cPrev.setAttribute("aria-label", `前一${unit}`);
+    const cNext = twin(next, "compact-next", icon("next"));
+    cNext.setAttribute("aria-label", `後一${unit}`);
+    const cDate = twin(date, "compact-date", ...compactDate(weekly ? week : [day]).map((t) => el("span", t, "nowrap")));
+    cDate.classList.add("compact-date");
+    cDate.setAttribute("aria-label", `${label}，選擇日期`);
+    // After opening a search result, 返回搜尋結果 stays reachable from mid-page too.
+    if (page === "timeline" && searchReturn) {
+      const cBack = keyed(iconBtn("back", "返回搜尋結果", returnToSearch, "compact-back"), "compact-return");
+      cBack.id = "compact-return";
+      add(compactBar, cBack);
+    }
+    add(compactBar, cPrev, cDate, cNext);
+    if (page === "timeline") {
+      const cSearch = keyed(iconBtn("search", "搜尋活動", openSearch, "search-open"), "compact-search");
+      cSearch.id = "compact-search";
+      add(compactBar, cSearch);
+    }
+    if (day !== today && !(weekly && week.includes(today))) {
       add(controls, keyed(btn(weekly ? "本週" : "今天", () => setDay(today), "today-btn"), "day-today"));
+      controls.classList.add("has-today");
+    }
   }
   if (controls.childElementCount) add(head, controls);
+  if (compactBar) add(head, compactBar);
   const body = el("div", null, "page");
   body.setAttribute("aria-busy", "true");
   add(body, loadingPanel());
   add(main, head, body);
   stickyHeaderObserver?.observe(head);
+  stickyHeaderObserver?.observe(nav);
+  fitChrome(head);
+  fitChrome(nav);
   restoreFocus(key);
   const content = el("div", null, `page page-${page}`);
   try {
@@ -1531,9 +1695,12 @@ async function shell() {
     const offline = $("#offline");
     if (offline) offline.hidden = navigator.onLine !== false || !!root.querySelector(".status-banner-slot");
     mounted.forEach((fn) => fn());
-    if (!root.contains(document.activeElement) || document.activeElement === document.body)
+    // #main only holds focus as a placeholder while a card was missing (restoreFocus fallback).
+    if (!root.contains(document.activeElement) || document.activeElement === document.body || document.activeElement === main)
       restoreFocus(key, true);
     restoreReadingPosition(positionKey);
+    syncCompactBar();
+    settleChromeFocus(key);
     if (key === "search-q" || key === "search-results") restoreFocus(key, true);
     // The result summary is centred so neither the sticky bar nor the phone tab bar hides it.
     if (key === "search-results") root.querySelector('[data-key="search-results"]')?.scrollIntoView({ block: "center" });
@@ -1703,8 +1870,13 @@ async function timelinePage(parent, seq) {
     contextPending: data.context_pending === true,
     now: Date.now(),
   });
+  // An empty past day looks up its nearest recorded day before rendering (one read).
+  const nearest = !cards.length && day < journalDate() && data.context_pending !== true ? await nearestRecorded(day) : null;
+  live(seq);
   add(parent, bannerSlot({ partial: data.truncated === true, label: shortDate(day) }));
-  if (cards.length) add(parent, daySummary(cards, status));
+  // 「目前：…」 describes the phone now, so it only appears on today's timeline.
+  const showStatus = day === journalDate();
+  if (cards.length) add(parent, daySummary(cards, showStatus ? status : null));
   const tools = el("div", null, "timeline-tools");
   // One compact category filter; only categories present that day (plus an active one).
   const present = new Set(cards.map((c) => c.category));
@@ -1742,7 +1914,7 @@ async function timelinePage(parent, seq) {
   if (!cards.length && data.context_pending === true) {
     inspectedCard = null;
     watchTimeline(left, days, seq);
-    add(left, statusLine(status));
+    if (showStatus) add(left, statusLine(status));
     add(parent, left);
     return;
   }
@@ -1751,7 +1923,7 @@ async function timelinePage(parent, seq) {
   add(parent, grid);
   const shown = cards.filter((c) => !filter || c.category === filter);
   if (!cards.length) {
-    add(left, day === journalDate() ? todayOnboarding(status) : emptyDay());
+    add(left, day === journalDate() ? todayOnboarding(status) : emptyDay(nearest));
   } else if (!shown.length) {
     add(
       left,
@@ -1774,24 +1946,13 @@ async function timelinePage(parent, seq) {
     left.classList.add("list-mode");
     activityList(left, collapseAppOnly(shown));
   } else {
+    // The schedule grows with the page; the page scrolls, never a nested box.
+    // Unrecorded hours are already collapsed, so the first card sits near the top.
     const viewport = el("div", null, "timeline-window");
-    viewport.tabIndex = 0;
     viewport.setAttribute("role", "group");
-    viewport.setAttribute("aria-label", `${dayTitle(day)}的時間軸，可上下捲動`);
-    const lane = track(days[0]);
-    add(viewport, lane);
+    viewport.setAttribute("aria-label", `${dayTitle(day)}的時間表`);
+    add(viewport, track(days[0]));
     add(left, viewport);
-    const first = shown[0];
-    const [start, end] = fullDayBounds(day);
-    const anchor = first
-      ? first.start_ms
-      : day === journalDate()
-        ? Date.now()
-        : start;
-    mounted.push(
-      () =>
-        (viewport.scrollTop = Math.max(0, lane.axis.y(Math.max(start, Math.min(end - 1, anchor))) - 48)),
-    );
   }
   installTimelineInspector(aside, left, collapseAppOnly(cards.filter((c) => !filter || c.category === filter)));
 }
@@ -1807,9 +1968,28 @@ function todayOnboarding(status) {
   add(box, statusLine(status));
   return box;
 }
+/* The nearest earlier recorded day within NEAREST_LOOKBACK_DAYS. Data this tab already
+   read answers it when every day in between is known; otherwise one bounded read.
+   A failed read is unknown (null), never "no records". */
+async function nearestRecorded(date) {
+  const known = nearestRecordedDay(date, knownDays, shift(date, -NEAREST_LOOKBACK_DAYS));
+  if (known) {
+    let between = shift(known, 1);
+    while (between < date && knownDays.get(between) === 0) between = shift(between, 1);
+    if (between === date) return known;
+  }
+  const path = nearestLookupPath(date);
+  if (!path) return null;
+  const page = await soft(path);
+  if (!page || !Array.isArray(page.cards)) return null;
+  for (const c of page.cards) {
+    const d = timelineDayOf(c.start_ms);
+    if (d < date) knownDays.set(d, Math.max(1, knownDays.get(d) || 0));
+  }
+  return nearestFromActivities(date, page.cards, !page.next_cursor);
+}
 /* Component 6: a past day without records. Never implies zero activity. */
-function emptyDay() {
-  const nearest = nearestRecordedDay(day, knownDays);
+function emptyDay(nearest = null) {
   const primary = nearest
     ? keyed(btn("前往最近有記錄的一天", () => { focusKey = "day-date"; return setDay(nearest); }, "primary"), "empty-nearest")
     : keyed(btn("看前一天", () => { focusKey = "day-date"; return setDay(shift(day, -1)); }, "primary"), "empty-nearest");
@@ -1818,7 +1998,10 @@ function emptyDay() {
   const week = keyed(btn("看本週回顧", () => { reviewMode = "week"; return go("review", "review-mode-week"); }, "text-btn"), "empty-week");
   week.id = "empty-week";
   const box = emptyState("這天沒有記錄", "沒有收到這天的記錄，不代表沒有活動。", primary, week);
-  if (nearest) add(box, el("p", `最近有記錄的一天：${shortDate(nearest)}`, "hint"));
+  if (nearest) {
+    primary.setAttribute("aria-label", `前往最近有記錄的一天：${shortDate(nearest)}`);
+    add(box, tokenText("p", `最近有記錄的一天：${shortDate(nearest)}`, "hint"));
+  }
   return box;
 }
 /* Recorded time and one stacked category bar; the labels are the legend. The
@@ -2000,9 +2183,13 @@ function cardSummary(c) {
   return c.source === "app_only" ? APP_ONLY_SUMMARY : "";
 }
 /* The app name is not on the card face; it stays in the accessible label and detail. */
-function eventLabel(c) {
+/* Title, time · length, app, category, exceptions and at most 60 characters of the
+   summary; the full summary stays visible on the card and in the detail. */
+function eventLabel(c, nameFor = (id) => styleFor(id).name) {
   const app = c.app && appName(c.app) !== cardTitle(c) ? appName(c.app) : null;
-  return [cardTimes(c), cardTitle(c), app, styleFor(c.category).name, cardLength(c), ...cardBadges(c)].filter(Boolean).join("，");
+  const summary = cardSummary(c);
+  return [cardTitle(c), cardTimes(c), cardLength(c), app, c.pending_context === true ? null : nameFor(c.category), ...cardBadges(c),
+    summary ? clipText(summary) : null].filter(Boolean).join("，");
 }
 /* Card line 2: 08:00–08:12 · 12 分, the category chip and exception badges. */
 function cardMeta(c, category = styleFor(c.category)) {
@@ -2163,10 +2350,11 @@ function searchPanel(parent) {
   const scope = el("p", null, "hint search-scope");
   scope.id = "search-scope";
   days.setAttribute("aria-describedby", scope.id);
-  const updateScope = () => { const now = Date.now(); scope.textContent = `以現在為準：${period(now - Number(days.value) * 86_400_000, now)}`; };
+  const updateScope = () => { const now = Date.now(); scope.replaceChildren(...tokenText("span", `以現在為準：${period(now - Number(days.value) * 86_400_000, now)}`).childNodes); };
   days.addEventListener("change", updateScope);
   updateScope();
-  add(rangeCell, scope);
+  // The rolling range spans the whole form so its two endpoints are not squeezed into one column.
+  scope.classList.add("search-scope-row");
   const run = async (more) => {
     const text = q.value.trim();
     if (!text) {
@@ -2179,6 +2367,7 @@ function searchPanel(parent) {
       Object.assign(search, { q: text, days: Number(days.value), category: category.value, cards: [], cursor: null, scanned: 0, done: false, toMs, fromMs: toMs - Number(days.value) * 86_400_000 });
     }
     const owner = search;
+    const loaded = owner.cards.length;
     owner.error = "";
     try {
       const result = await searchActivities((path) => api(path, undefined, "GET", () => search === owner), {
@@ -2196,7 +2385,9 @@ function searchPanel(parent) {
     }
     if (search !== owner) return;
     // Focus the result summary 「找到 n 張活動卡」 (or the next unchecked result).
-    focusKey = more ? "search-more" : "search-results";
+    // After 繼續搜尋, focus stays on it while more remain; otherwise on the first newly loaded result.
+    const added = owner.cards[loaded];
+    focusKey = !more ? "search-results" : !owner.done ? "search-more" : added ? "search-" + cardKey(added) : "search-results";
     await shell();
   };
   form.onsubmit = (event) => {
@@ -2208,7 +2399,7 @@ function searchPanel(parent) {
   const submit = keyed(el("button", "搜尋", widen ? "" : "primary"), "search-submit");
   submit.type = "submit";
   submit.id = "search-submit";
-  add(form, submit);
+  add(form, scope, submit);
   const help = el("details", null, "search-help");
   add(help, el("summary", "搜尋資料與日期說明"), hint);
   add(box, form, help);
@@ -2220,10 +2411,10 @@ function searchPanel(parent) {
   if (search.ran) {
     const results = el("div", null, "search-results");
     const n = search.cards.length;
-    const heading = keyed(el("h2", n ? `找到 ${n} 張活動卡` : search.done ? "沒有找到符合的活動" : "還沒有找到符合的活動", "search-summary"), "search-results");
+    const heading = keyed(el("h2", searchHeading(n, search.done), "search-summary"), "search-results");
     heading.id = "search-results-heading";
     heading.tabIndex = -1;
-    add(results, heading, el("p", `本次範圍：${period(search.fromMs, search.toMs)}`, "hint search-range-used"));
+    add(results, heading, tokenText("p", `本次範圍：${period(search.fromMs, search.toMs)}`, "hint search-range-used"));
     if (!n && search.done) {
       add(results, el("p", "只搜尋應用程式名稱、標題和摘要", "muted"));
       if (widen) {
@@ -2239,7 +2430,7 @@ function searchPanel(parent) {
       add(results, el("p", n ? "期間內還有尚未檢查的記錄，可以繼續搜尋。" : `已檢查 ${search.scanned} 筆記錄，尚未找到符合的活動；可以繼續搜尋。`, "muted"));
     }
     for (const group of searchGroups(search.cards)) {
-      add(results, el("h3", shortDate(group.date), "search-date"));
+      add(results, tokenText("h3", shortDate(group.date), "search-date"));
       const list = el("ol", null, "activity-list search-list");
       for (const c of group.cards) {
         const style = styleFor(c.category);
@@ -2247,9 +2438,10 @@ function searchPanel(parent) {
         b.style.setProperty("--cat", style.color);
         const timelineDay = timelineDayOf(c.start_ms);
         const elsewhere = timelineDay !== group.date ? `在 ${shortDate(timelineDay, false)} 的時間軸` : null;
-        b.setAttribute("aria-label", [shortDate(group.date), eventLabel(c), elsewhere, "開啟這天的時間軸"].filter(Boolean).join("，"));
+        b.setAttribute("aria-label", [eventLabel(c), shortDate(group.date), elsewhere, "開啟這天的時間軸"].filter(Boolean).join("，"));
+        // Same order as a timeline card: title, time · length + chips, summary, then the 04:00 note.
         cardFace(b, c, style);
-        if (elsewhere) add(b, el("span", elsewhere, "search-timeline-day"));
+        if (elsewhere) add(b, tokenText("span", elsewhere, "search-timeline-day"));
         add(list, add(el("li", null, "activity-item search-item"), b));
       }
       add(results, list);
@@ -2937,13 +3129,13 @@ function weeklyActivityPanel(days) {
     }
     const chevron = row.future ? null : el("span", "›", "week-row-chevron");
     chevron?.setAttribute("aria-hidden", "true");
-    add(detail, el("strong", shortDate(row.date), "week-row-date"), track,
+    add(detail, tokenText("strong", shortDate(row.date), "week-row-date"), track,
       el("span", status.replaceAll(" 小時", "\u00a0小時").replaceAll(" 分", "\u00a0分"), "week-row-status"), chevron);
     add(list, add(el("li"), detail));
   }
   add(box, list);
-  const recorded = rows.filter(row => !row.future && row.total > 0 && !row.truncated);
-  if (recorded.length) add(box, el("p", `納入平均的 ${recorded.length} 天，平均記錄 ${duration(recorded.reduce((sum, row) => sum + row.total, 0) / recorded.length)}；不含未記錄及部分載入日。`, "week-average"));
+  const average = weekAverageText(rows, today);
+  if (average) add(box, tokenText("p", average, "week-average"));
   const more = el("details", null, "week-hours-disclosure");
   add(more, el("summary", "查看一週活動時段"));
   const heatmap = el("div", null, "week-hours");
@@ -4606,6 +4798,7 @@ if (typeof module !== "undefined")
     askExamples, weekHours, weekActivityRows, gib, cardSummary,
     shortDate, weekRange, cardLength, cardTimes, cardBadges,
     weekRowStatus, bannerState, nearestRecordedDay, timelineDayOf, searchGroups, replayPosition, cardRange, cardContinued, eventLabel,
+    nearestLookupPath, nearestFromActivities, searchHeading, clipText, weekAverageText, dateTokens, compactDate,
     customOutputLanguage,
   };
 if (inBrowser) {
@@ -4626,8 +4819,17 @@ if (inBrowser) {
     }
     if (refreshOnClose && root.querySelector("nav")) {
       refreshOnClose = false;
+      // The refreshed page returns focus to the control the dialog was opened from
+      // (e.g. the edited card), not to a key left by a button inside the closed dialog.
+      if (dialog.dataset.returnKey && (!focusKey || !root.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)))
+        focusKey = dialog.dataset.returnKey;
       safe(shell);
     }
+  });
+  addEventListener("scroll", syncCompactBar, { passive: true });
+  addEventListener("resize", () => {
+    fitChrome(root.querySelector("main > .top"));
+    fitChrome(root.querySelector("nav"));
   });
   const offline = $("#offline");
   // Timeline and 回顧 show the connection in their own status banner instead.

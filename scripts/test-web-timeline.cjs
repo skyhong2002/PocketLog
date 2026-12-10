@@ -616,3 +616,72 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
   assert.equal(m.cardTimes(continued), '接續前一天 · 04:00–04:05');
   console.log('Round 6 axis compression, week wording, banner priority, nearest day, search grouping and replay position');
 }
+
+// Round 6 review fixes: search heading, nearest day from one read, label length, week average, date tokens.
+{
+  const m = require('../server/web/app.js');
+  const H = 3600000;
+  // W1: the heading always counts what is loaded and says when more remain.
+  assert.equal(m.searchHeading(50, false), '已顯示 50 張，還有更多');
+  assert.equal(m.searchHeading(53, true), '找到 53 張活動卡');
+  assert.equal(m.searchHeading(0, true), '沒有找到符合的活動');
+  assert.equal(m.searchHeading(0, false), '還沒有找到符合的活動');
+
+  // W4: one bounded read over the 7 journal days before an empty day.
+  const path = m.nearestLookupPath('2026-12-08', fullDayBounds('2026-12-10')[0]);
+  const q = new URL(path, 'http://synthetic.invalid').searchParams;
+  assert.equal(new URL(path, 'http://synthetic.invalid').pathname, '/v1/activities');
+  assert.equal(Number(q.get('from_ms')), fullDayBounds('2026-12-01')[0]);
+  assert.equal(Number(q.get('to_ms')), fullDayBounds('2026-12-08')[0], 'never reads the empty day itself or later');
+  assert.ok(Number(q.get('to_ms')) - Number(q.get('from_ms')) <= 30 * 86400000, 'within the existing 30-day bound');
+  assert.ok(!q.has('q') && !q.has('after_id'), 'one first page, no keyword');
+  assert.equal(m.nearestLookupPath('2020-01-01'), null, 'nothing before the journal start');
+  assert.equal(Number(new URL(m.nearestLookupPath('2020-01-03'), 'http://x.invalid').searchParams.get('from_ms')), fullDayBounds('2020-01-01')[0]);
+  const at = (date, hour) => fullDayBounds(date)[0] + hour * H; // hours after 04:00
+  const cards = [at('2026-12-02', 1), at('2026-12-05', 3), at('2026-12-05', 22)].map(start_ms => ({ start_ms }));
+  assert.equal(m.nearestFromActivities('2026-12-08', cards, true), '2026-12-05', 'latest day wins, 02:00 belongs to the journal day before');
+  assert.equal(m.nearestFromActivities('2026-12-08', [], true), null, 'none in 7 days → 看前一天');
+  assert.equal(m.nearestFromActivities('2026-12-08', cards, false), null, 'a cut-off page leaves later days unknown, never empty');
+  assert.equal(m.nearestFromActivities('2026-12-08', [...cards, { start_ms: at('2026-12-07', 2) }], false), '2026-12-07', 'the day just before is certain even when cut off');
+  assert.equal(m.nearestFromActivities('2026-12-08', [{ start_ms: at('2026-11-30', 1) }, { start_ms: at('2026-12-08', 1) }], true), null, 'outside the 7-day window and the day itself are ignored');
+
+  // W7: accessible names keep the summary to 60 characters plus 「…」.
+  assert.equal(m.clipText('短摘要'), '短摘要');
+  const long = '先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。'.repeat(12);
+  const clipped = m.clipText(long);
+  assert.equal(Array.from(clipped).length, 61); assert.ok(clipped.endsWith('…'));
+  assert.equal(m.clipText('𠀀'.repeat(70)), '𠀀'.repeat(60) + '…', 'never splits a surrogate pair');
+  const start = new Date('2026-12-09T08:00:00').getTime();
+  const label = m.eventLabel({ title: '核對出貨', app: 'com.example.notes', category: 'work', source: 'user', summary: long, start_ms: start, end_ms: start + 12 * 60000 }, () => '工作');
+  assert.ok(label.startsWith('核對出貨，08:00–08:12，12 分，Notes，工作，你改過，'), label);
+  assert.ok(label.length < 120 && label.endsWith('…'), 'full summary stays on the card and in the detail');
+
+  // W9: today is still accumulating and never enters the average.
+  const row = (date, total, extra = {}) => ({ date, total, future: false, truncated: false, ...extra });
+  const week = [row('2026-12-07', 2 * H), row('2026-12-08', 4 * H), row('2026-12-09', 0), row('2026-12-10', 9 * H, { truncated: true }),
+    row('2026-12-11', 1 * H), row('2026-12-12', 0, { future: true }), row('2026-12-13', 0, { future: true })];
+  assert.equal(m.weekAverageText(week, '2026-12-11'), '平均（不含今天）：每天記錄 3 小時（納入 2 天；不含未記錄及部分載入的日子）');
+  assert.equal(m.weekAverageText(week.slice(0, 5), '2026-12-20'), '平均：每天記錄 2 小時 20 分（納入 3 天；不含未記錄及部分載入的日子）');
+  assert.equal(m.weekAverageText([row('2026-12-11', 2 * H)], '2026-12-11'), null, 'today alone has no average');
+
+  // W3: dates and times are whole tokens.
+  const tokens = text => m.dateTokens(text).filter(p => p.token).map(p => p.text);
+  assert.deepEqual(tokens('12月7日 – 13日'), ['12月7日', '13日']);
+  assert.deepEqual(tokens('12月9日（週二）'), ['12月9日', '（週二）']);
+  assert.deepEqual(tokens('以現在為準：2026/12/3 18:46 至 2026/12/10 18:46'), ['2026/12/3 18:46', '2026/12/10 18:46']);
+  assert.equal(m.dateTokens('無法載入 12月10日（週四）').map(p => p.text).join(''), '無法載入 12月10日（週四）', 'tokens keep every character');
+
+  // W10: the partial banner offers 重新載入.
+  assert.equal(m.bannerState({ partial: true }).action, '重新載入');
+  assert.equal(m.bannerState({ partial: true, scope: '這週' }).action, '重新載入');
+  console.log('Round 6 review: search heading, one-read nearest day, short accessible names, week average without today, date tokens, partial reload');
+}
+
+// Compact top row date labels (short, tokenized; the full date stays in the accessible name).
+{
+  const { compactDate } = require('../server/web/app.js');
+  assert.deepEqual(compactDate(['2026-12-10']), ['12/10', '（四）']);
+  assert.deepEqual(compactDate(['2026-12-07', '2026-12-13']), ['12/7–13']);
+  assert.deepEqual(compactDate(['2026-11-30', '2026-12-06']), ['11/30–12/6']);
+  console.log('Compact row short dates for days and weeks');
+}

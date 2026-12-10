@@ -1,0 +1,90 @@
+{
+  "method": "Trusted CDP clicks/keys/insertText on the real UI; expected IDs from GET /v1/activities with the same bounds.",
+  "runs": [
+    {
+      "source": "local-real-api",
+      "viewport": "390x844",
+      "query": "合成",
+      "range": "最近 30 天",
+      "afterSubmit": {
+        "heading": "已顯示 50 張，還有更多",
+        "shown": 50,
+        "more": true,
+        "y": 44,
+        "focus": "search-results"
+      },
+      "afterMore": {
+        "heading": "找到 53 張活動卡",
+        "shown": 53,
+        "more": false,
+        "y": 5769,
+        "focus": "search-card-d0-c21-1796882220000"
+      },
+      "result52": {
+        "key": "search-card-d0-c22-1796883240000",
+        "label": "午間散步，整理今天的思緒，14:14–14:26，12 分，Notes，休息，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。，12月10日（週四），開啟這天的時間軸"
+      },
+      "beforeOpenY": 6037,
+      "opened": {
+        "day": "2026-12-10",
+        "focus": "card-d0-c22-1796883240000",
+        "returnButton": true
+      },
+      "returnControl": "#search-return",
+      "afterReturn": {
+        "heading": "找到 53 張活動卡",
+        "shown": 53,
+        "more": false,
+        "y": 6037,
+        "focus": "search-card-d0-c22-1796883240000"
+      },
+      "idsMatchApi": true,
+      "expectedCount": 53,
+      "passed": true,
+      "consoleErrors": []
+    },
+    {
+      "source": "sky-server-dev-api",
+      "viewport": "390x844",
+      "query": "合成",
+      "range": "最近 30 天",
+      "afterSubmit": {
+        "heading": "已顯示 50 張，還有更多",
+        "shown": 50,
+        "more": true,
+        "y": 44,
+        "focus": "search-results"
+      },
+      "afterMore": {
+        "heading": "找到 53 張活動卡",
+        "shown": 53,
+        "more": false,
+        "y": 5769,
+        "focus": "search-card-d0-c21-1796882220000"
+      },
+      "result52": {
+        "key": "search-card-d0-c22-1796883240000",
+        "label": "午間散步，整理今天的思緒，14:14–14:26，12 分，Notes，休息，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。，12月10日（週四），開啟這天的時間軸"
+      },
+      "beforeOpenY": 6037,
+      "opened": {
+        "day": "2026-12-10",
+        "focus": "card-d0-c22-1796883240000",
+        "returnButton": true
+      },
+      "returnControl": "#search-return",
+      "afterReturn": {
+        "heading": "找到 53 張活動卡",
+        "shown": 53,
+        "more": false,
+        "y": 6037,
+        "focus": "search-card-d0-c22-1796883240000"
+      },
+      "idsMatchApi": true,
+      "expectedCount": 53,
+      "passed": true,
+      "consoleErrors": []
+    }
+  ],
+  "passed": true
+}

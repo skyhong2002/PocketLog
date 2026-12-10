@@ -1,0 +1,35 @@
+{
+  "textSize": "accessibility-large",
+  "selectedPosition": [
+    "11:25:00 · 第 7 / 12 張"
+  ],
+  "beforeY": 1204,
+  "afterY": 1204,
+  "controlsInViewport": [
+    [
+      "收合",
+      939
+    ],
+    [
+      "回放進度",
+      1794
+    ],
+    [
+      "上一張",
+      2010
+    ],
+    [
+      "播放",
+      2010
+    ],
+    [
+      "下一張",
+      2010
+    ],
+    [
+      "放大",
+      2010
+    ]
+  ],
+  "passed": true
+}

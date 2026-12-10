@@ -47,9 +47,9 @@
   // A held check owns one request; a second tick cannot overlap it.
   hold=true;release=null;n=readCount;const first=tick();await until(()=>!!release);await tick();assert(readCount===n+1,'overlapping checks');release();await first;
   version=1;const active=document.querySelector('[data-key=search-toggle]');active.focus();const focus=document.activeElement;
-  const viewport=document.querySelector('.timeline-window');if(viewport)viewport.scrollTop=400;const scroll=viewport?.scrollTop;
-  await tick();assert(shown()&&document.body.textContent.includes('有新的活動卡或更新'),'update missing');assert(document.activeElement===focus,'check stole focus');if(viewport)assert(viewport.scrollTop===scroll,'check moved timeline');assert(!document.querySelector('.timeline-panel').textContent.includes('合成即時更新'),'check silently replaced snapshot');
-  update().click();await until(()=>!!update()&&!shown()&&document.querySelector('.timeline-panel')?.textContent.includes('合成即時更新 1'));assert(document.activeElement.dataset.key==='timeline-content','explicit reload focus');if(viewport)assert(document.querySelector('.timeline-window').scrollTop===scroll,'explicit reload moved timeline');
+  window.scrollTo(0,Math.min(400,document.documentElement.scrollHeight-innerHeight));const scroll=scrollY;
+  await tick();assert(shown()&&document.body.textContent.includes('有新的活動卡或更新'),'update missing');assert(document.activeElement===focus,'check stole focus');assert(Math.abs(scrollY-scroll)<2,'check moved timeline');assert(!document.querySelector('.timeline-panel').textContent.includes('合成即時更新'),'check silently replaced snapshot');
+  update().click();await until(()=>!!update()&&!shown()&&document.querySelector('.timeline-panel')?.textContent.includes('合成即時更新 1'));assert(document.activeElement.dataset.key==='timeline-content','explicit reload focus');assert(Math.abs(scrollY-scroll)<2,'explicit reload moved timeline');
   failure=true;await tick();assert(shown()&&document.body.textContent.includes('暫時無法檢查'),'failure guidance');assert(document.querySelector('.timeline-panel').textContent.includes('合成即時更新 1'),'failure lost snapshot');failure=false;await tick();assert(!shown(),'recovery failed');
   // Old completions cannot repopulate another page, and navigation clears timers.
   hold=true;release=null;const pending=tick();await until(()=>!!release);const stale=watch();await nav('回顧');assert(!stale.active,'navigation did not clear watcher');release();await pending;assert(!update(),'late check changed other page');

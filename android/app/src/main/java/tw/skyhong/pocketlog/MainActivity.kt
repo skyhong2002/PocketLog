@@ -689,13 +689,27 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun bar(fraction: Float, color: Int): View = object : View(this) {
+    /** Horizontal amount bar; [hatched] draws diagonal stripes over the fill (斜線＝部分載入, a lower bound). */
+    private fun bar(fraction: Float, color: Int, hatched: Boolean = false): View = object : View(this) {
         private val track = ui.shape(Palette.HAIRLINE, 4f)
         private val fill = ui.shape(color, 4f)
+        private val stripe = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = Palette.PAPER; strokeWidth = resources.displayMetrics.density * 1.5f }
         override fun onDraw(canvas: android.graphics.Canvas) {
             track.setBounds(0, 0, width, height); track.draw(canvas)
             val end = (width * fraction.coerceIn(0f, 1f)).toInt()
-            if (end > 0) { fill.setBounds(0, 0, end.coerceAtLeast(height), height); fill.draw(canvas) }
+            if (end <= 0) return
+            val right = end.coerceAtLeast(height)
+            fill.setBounds(0, 0, right, height); fill.draw(canvas)
+            if (!hatched) return
+            canvas.save()
+            canvas.clipRect(0, 0, right, height)
+            val step = ui.dp(5).toFloat()
+            var x = -height.toFloat()
+            while (x < right) {
+                canvas.drawLine(x, height.toFloat(), x + height, 0f, stripe)
+                x += step
+            }
+            canvas.restore()
         }
     }.apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
 
@@ -973,7 +987,6 @@ class MainActivity : Activity() {
         val banner = ui.column(body)
         var serverError: String? = null
         var serverLoading = connection != null
-        fun networkDown() = SyncEngine.networkStatus(SyncEngine.activeNetwork(this), false) != null
         timelineBanner = {
             val data = loaded
             val preview = data?.optBoolean("local_preview") == true
@@ -1149,8 +1162,15 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Moves the capture status line into [parent] (the day summary or the empty-day card). */
+    /** True when the phone itself has no usable network (as opposed to the server not answering). */
+    private fun networkDown() = SyncEngine.networkStatus(SyncEngine.activeNetwork(this), false) != null
+
+    /**
+     * Moves the capture status line into [parent] (the day summary or the empty-day card). Only on
+     * today: on a past day 「目前：…」 would read like a description of that day.
+     */
     private fun attachCaptureStatus(parent: LinearLayout) {
+        if (day != journalDay()) return
         val line = captureStatus ?: return
         (line.parent as? ViewGroup)?.removeView(line)
         parent.addView(line, ui.lp(top = 6))
@@ -1162,6 +1182,8 @@ class MainActivity : Activity() {
         val cursor: TimelineSearch.Cursor?,
         val offline: Boolean = false,
         val savedDays: Int = 0,
+        /** Saved-copy result because the phone had no network (rather than the server not answering). */
+        val networkDown: Boolean = false,
     )
 
     /** A finished search kept in memory so Back from a result's timeline returns to the same list. */
@@ -1276,9 +1298,9 @@ class MainActivity : Activity() {
             val page = TimelineSearch.localPage(cardsOf(data), from, to, request.copy(cursor = cursor), target - cards.size)
             val found = (cards + page.cards).distinctBy { it.getString("id") }
             prepareApps(found.asSequence().map { it.optString("app") })
-            return SearchResult(found, scanned + page.scanned, page.cursor, offline = true, savedDays = data.optInt("saved_days"))
+            return SearchResult(found, scanned + page.scanned, page.cursor, offline = true, savedDays = data.optInt("saved_days"), networkDown = networkDown())
         }
-        if (cursor?.epoch == TimelineSearch.LOCAL_EPOCH || SyncEngine.networkStatus(SyncEngine.activeNetwork(this), false) != null) return saved()
+        if (cursor?.epoch == TimelineSearch.LOCAL_EPOCH || networkDown()) return saved()
         while (cursor != null || requests == 0) {
             if (requests >= TimelineSearch.MAX_REQUESTS || cards.size >= target) break
             // Pending fields can create a new match. Read bounded derived-card pages without
@@ -1303,15 +1325,20 @@ class MainActivity : Activity() {
 
     private fun renderSearch(slot: LinearLayout, state: SearchState, announce: Boolean) {
         val (query, days, category, from, to, result) = state
-        if (result.offline) ui.meta(slot, "離線 · 僅查手機已保存的 ${result.savedDays} 日；未下載的記錄不在結果中。", bottom = 4)
-        if (result.cards.isEmpty() && result.cursor == null) {
+        val empty = result.cards.isEmpty() && result.cursor == null
+        // An empty saved-copy search explains its limit inside the no-results card instead.
+        if (result.offline && !empty) ui.meta(slot, TimelineReading.savedSearchNote(result.savedDays, result.networkDown), bottom = 4)
+        if (empty) {
             ui.card(slot, Palette.PAPER, 20).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 val title = ui.text(this, "沒有找到符合的活動", 17f, bold = true, bottom = 6).apply {
                     gravity = Gravity.CENTER; isAccessibilityHeading = true; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
                 }
                 ui.text(this, "只搜尋應用程式名稱、標題和摘要", 14f, Palette.MUTED).gravity = Gravity.CENTER
-                TimelineReading.widerSearchDays(days)?.let { wider ->
+                val next = TimelineReading.noResultsNext(days, result.offline, result.savedDays, result.networkDown)
+                // Saved copy only: a wider range cannot reach unsaved days, so no 改搜 button.
+                next.note?.let { ui.text(this, it, 14f, Palette.INK, top = 8).gravity = Gravity.CENTER }
+                next.widerDays?.let { wider ->
                     ui.button(this, "改搜最近 $wider 天", Tone.PRIMARY) { startSearch(query, wider, category) }
                         .layoutParams = wrap().apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = ui.dp(12) }
                 }
@@ -1611,7 +1638,8 @@ class MainActivity : Activity() {
         val preview = data.optBoolean("local_preview")
         val offline = data.optBoolean("offline") && !preview
         headerSubtitle?.apply {
-            text = if (offline) "離線 · 手機已保存" else ""
+            // The same split as the banner: 離線 only when the network is down (or no server is set up).
+            text = if (offline) TimelineReading.savedCopyLabel(serverDown = credentials != null && !networkDown()) else ""
             visibility = if (offline) View.VISIBLE else View.GONE
         }
         // Offline, partial, loading and pending-sync states share the single banner above (component 2).
@@ -1789,7 +1817,8 @@ class MainActivity : Activity() {
             setPadding(ui.dp(13), ui.dp(10), ui.dp(10), ui.dp(10))
             gravity = Gravity.CENTER_VERTICAL
             isFocusable = true
-            contentDescription = listOfNotNull(title, appName, meta, RecordingRules.cap(summary, 160), "開啟活動詳情").filter { it.isNotBlank() }.joinToString("，")
+            // Short label: the full summary stays in the detail sheet.
+            contentDescription = TimelineReading.cardDescription(title, appName, meta, summary, listOf("開啟活動詳情"))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
             val row = ui.horizontal(this, 6)
             timelineIcon(app, category ?: "unsorted")?.let { bitmap ->
@@ -1857,7 +1886,8 @@ class MainActivity : Activity() {
             button.text = "收合"
             button.contentDescription = "收合時段回放"
             button.visibility = View.GONE
-            val offline = loaded?.optBoolean("offline") == true || SyncEngine.networkStatus(SyncEngine.activeNetwork(this), false) != null
+            // 「離線」 only when the network is really down; a saved-copy day with the network up is a server failure.
+            val offline = networkDown()
             browser.showIn(host, if (phone) "手機已保存的截圖${if (offline) " · 離線" else ""}" else "伺服器截圖 · 保留 24 小時") {
                 if (replayDialog === browser) replayDialog = null
                 if (inlineReplay === browser) { inlineReplay = null; updateBackHandler() }
@@ -1891,8 +1921,8 @@ class MainActivity : Activity() {
                     scroll.smoothScrollTo(0, (bounds.top - ui.dp(8)).coerceAtLeast(0))
                 }
             }
-            if (connection != null) ui.button(host, if (phone && offline) "伺服器截圖（需連線）" else if (phone) "改看伺服器截圖" else "改看手機截圖", Tone.TEXT) {
-                if (phone && (offline || SyncEngine.networkStatus(SyncEngine.activeNetwork(this), false) != null)) {
+            if (connection != null) ui.button(host, TimelineReading.replaySourceSwitch(phone, offline), Tone.TEXT) {
+                if (phone && networkDown()) {
                     notice("目前離線，連線後可查看伺服器截圖。", Kind.INFO)
                     return@button
                 }
@@ -2023,21 +2053,21 @@ class MainActivity : Activity() {
         }
         row.addView(View(this).apply { setBackgroundColor(colorFor(category)) }, LinearLayout.LayoutParams(ui.dp(4), ViewGroup.LayoutParams.MATCH_PARENT))
         val column = ui.column(row).apply { layoutParams = ui.lp(0, weight = 1f); setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(10)) }
-        // Row 1: time · duration, soft category chip and at most one badge.
-        val meta = ui.flow(column, 6).apply { (layoutParams as LinearLayout.LayoutParams).apply { topMargin = 0; bottomMargin = ui.dp(4) } }
+        // Same order as timeline cards: title, then time · duration · category (+ badges), then summary.
+        appTitle(column, app, title, category, 17f, bold = true)
+        val meta = ui.flow(column, 6).apply { (layoutParams as LinearLayout.LayoutParams).apply { topMargin = ui.dp(2); bottomMargin = 0 } }
         val time = cardTime(c, withContinuation = false)
         ui.text(meta, time, 13f, Palette.MUTED).layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         if (showCategory) categoryChip(meta, category)
         val badges = badges(c)
         badges.forEach { ui.badge(meta, it, badgeKind(it)) }
-        appTitle(column, app, title, category, 17f, bold = true)
         val summary = cardSummary(c)
-        if (summary.isNotBlank()) ui.text(column, summary, 14f, Palette.MUTED, top = 2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        if (summary.isNotBlank()) ui.text(column, summary, 14f, Palette.MUTED, top = 4).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         // 04:00 boundary: a result dated by its calendar day can live on the previous day's timeline.
         val boundary = TimelineReading.boundaryLabel(c.getLong("start_ms"), zone)
         if (boundary != null) ui.text(column, boundary, 13f, Palette.ACCENT_DARK, top = 2)
-        row.contentDescription = (listOfNotNull(title, time, label(category).takeIf { showCategory }) + badges + summary + listOfNotNull(boundary, "在時間軸開啟"))
-            .filter { it.isNotBlank() }.joinToString("，")
+        row.contentDescription = TimelineReading.cardDescription(title, null,
+            (listOfNotNull(time, label(category).takeIf { showCategory }) + badges).joinToString(" · "), summary, listOfNotNull(boundary, "在時間軸開啟"))
         parent.addView(row, ui.lp(bottom = 12))
     }
 
@@ -2075,7 +2105,10 @@ class MainActivity : Activity() {
         val summary = card.optString("summary")
         if (card.optBoolean("local_record")) {
             summary.takeIf { it.isNotBlank() }?.let { ui.body(content, it, top = 8) }
-            localPreview(content, card.getLong("start_ms"), card.getLong("end_ms"), card)
+            // A phone-only record has only the phone copy: same 截圖 section, no source switch.
+            val shots = ui.column(content).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(14) }
+            ui.heading(shots, "截圖")
+            localPreview(shots, card.getLong("start_ms"), card.getLong("end_ms"), card, counted = true)
             activityDetail?.dismiss()
             activityDetail = sheet(content)
             return
@@ -2093,7 +2126,6 @@ class MainActivity : Activity() {
         if (card.optBoolean("protected_screen")) {
             ui.meta(content, "受保護的畫面只依 App 名稱與畫面文字整理。", top = 4)
         }
-        if (RecordingSettings(this).localReplay) localPreview(content, card.getLong("start_ms"), card.getLong("end_ms"), card)
         val replay = ui.column(content).apply {
             (layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(14)
         }
@@ -2123,7 +2155,7 @@ class MainActivity : Activity() {
         activityDetail?.dismiss()
         detail = sheet(content)
         activityDetail = detail
-        val dispose = if (loaded?.optBoolean("offline") == true) ({}) else showActivityReplay(replay, detail, card)
+        val dispose = screenshotSection(replay, detail, card)
         detail.setOnDismissListener {
             dispose()
             if (activityDetail === detail) activityDetail = null
@@ -2184,20 +2216,20 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun localPreview(parent: LinearLayout, from: Long, to: Long, card: JSONObject? = null) {
+    private fun localPreview(parent: LinearLayout, from: Long, to: Long, card: JSONObject? = null, counted: Boolean = false) {
         val settings = RecordingSettings(this)
         if (!settings.localReplay) {
             ui.button(parent, "預覽手機截圖", Tone.OUTLINE) { button ->
                 toggleLocalReplay(settings, cancel = {}) {
                     parent.removeView(button)
-                    localPreview(parent, from, to, card)
+                    localPreview(parent, from, to, card, counted)
                 }
             }
             return
         }
         val target = credentials?.let(JournalQueue::destination)
         parent.addView(LocalReplayView(this, ui, localMediaExecutor, from, to, card, target,
-            { app, time -> "${sourceClock(time)} · ${appNames.name(app)}" }) {
+            { app, time -> "${sourceClock(time)} · ${appNames.name(app)}" }, counted) {
             openScreenshotBrowser(phoneBrowser(from, to, card))
         }, ui.lp(bottom = 4))
     }
@@ -2263,9 +2295,48 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * The activity detail's one 截圖 section, worded like the in-card replay: one entry 「瀏覽 N 張截圖」
+     * for the source that is available (server when online, the phone copy when offline or when the
+     * server copy could not be read) plus one quiet source switch. Returns the disposer for the sheet.
+     */
+    private fun screenshotSection(panel: LinearLayout, owner: android.app.Dialog, card: JSONObject): () -> Unit {
+        ui.heading(panel, "截圖")
+        val entry = ui.column(panel)
+        val settings = RecordingSettings(this)
+        val start = card.getLong("start_ms")
+        val end = card.getLong("end_ms")
+        val serverWindow = ReplayFrames.window(card, System.currentTimeMillis())
+        val server = credentials != null && serverWindow != null
+        var dispose: () -> Unit = {}
+        fun show(phone: Boolean) {
+            dispose(); dispose = {}
+            if (!owner.isShowing) return
+            entry.removeAllViews()
+            when {
+                !phone -> dispose = showActivityReplay(entry, owner, card)
+                // Past the 24-hour limit there is no server copy, and phone previews are off.
+                credentials != null && serverWindow == null && !settings.localReplay -> ui.meta(entry, "這段活動已超過截圖的 24 小時保存期限。")
+                // Phone copy; with previews off this is the 預覽手機截圖 consent entry.
+                else -> localPreview(entry, start, end, card, counted = true)
+            }
+            if (!server) return
+            quietAction(entry, TimelineReading.replaySourceSwitch(phone, networkDown()), Palette.ACCENT_DARK) {
+                when {
+                    phone && networkDown() -> notice("目前離線，連線後可查看伺服器截圖。", Kind.INFO)
+                    phone -> show(false)
+                    !settings.localReplay -> toggleLocalReplay(settings, cancel = {}) { if (owner.isShowing) show(true) }
+                    else -> show(true)
+                }
+            }
+        }
+        // Server first when it can answer; a saved-copy day or no network starts on the phone copy.
+        show(phone = !server || loaded?.optBoolean("offline") == true || networkDown())
+        return { dispose() }
+    }
+
     /** Replay loads only saved thumbnails for the lifetime of this activity detail. */
     private fun showActivityReplay(panel: LinearLayout, owner: android.app.Dialog, card: JSONObject): () -> Unit {
-        ui.heading(panel, if (card.optBoolean("replay_linked")) "伺服器來源截圖" else "伺服器同時段截圖")
         val slot = ui.column(panel)
         val connection = credentials
         val window = ReplayFrames.window(card, System.currentTimeMillis())
@@ -2329,8 +2400,8 @@ class MainActivity : Activity() {
             }
             cover = image
             val info = ui.column(row).apply { layoutParams = ui.lp(0, weight = 1f) }
-            ui.text(info, "瀏覽 ${items.size} 張截圖", 16f, bold = true)
-            ui.meta(info, "$app · $at")
+            ui.text(info, TimelineReading.browseShots(items.size), 16f, bold = true)
+            ui.meta(info, "伺服器截圖 · $app · $at")
             row.addView(ui.icon(R.drawable.ic_chevron, Palette.MUTED, 18))
             read({ ContextImage.decodeReplay(replay.request("/v1/replay/${item.getString("id")}"), 160) }, Bitmap::recycle) { result ->
                 result.onSuccess { image.setImageBitmap(it); image.visibility = View.VISIBLE }
@@ -2408,7 +2479,11 @@ class MainActivity : Activity() {
     }
 
     private fun renderReview(slot: LinearLayout, data: ReviewData, weekly: Boolean, from: Long, to: Long, key: String) {
-        if (data.overview.optBoolean("offline")) ui.banner(slot, "離線中：顯示手機上的副本。", Kind.WARN)
+        if (data.overview.optBoolean("offline")) ui.banner(slot, TimelineReading.savedReviewNotice(serverDown = !networkDown()), Kind.WARN)
+        // Partial days are lower bounds; 重新載入 reads the day (or week) again.
+        TimelineReading.reviewPartialBanner(data.days.count { it.second?.optBoolean("truncated") == true }, weekly)?.let { state ->
+            statusBanner(ui.column(slot), state) { review() }
+        }
         if (data.overview.optBoolean("snapshot_based")) ui.banner(slot, "分類統計已套用手機上的修正，僅計算已保存的活動卡。未下載的記錄不在統計中。", Kind.INFO)
         val ai = data.ai
         val aiOn = ai?.optBoolean("enabled") == true
@@ -2421,12 +2496,9 @@ class MainActivity : Activity() {
         }.filter { it.second > 0 }
         if (weekly) ui.card(slot).apply {
             ui.heading(this, "每日記錄比較")
-            weekBars(this, data.days)
-            val recorded = data.days.filter { (d, data) -> d <= journalDay() && data != null && !data.optBoolean("truncated") && TimelineMath.covered(intervals(cardsOf(data))) > 0 }
-            if (recorded.isNotEmpty()) {
-                val average = recorded.sumOf { TimelineMath.covered(intervals(cardsOf(it.second))) } / recorded.size
-                ui.text(this, "納入平均的 ${recorded.size} 天，平均記錄 ${TimelineMath.duration(average)}；不含未記錄及部分載入日。", 14f, Palette.INK, top = 8)
-            }
+            val rows = weekBars(this, data.days)
+            // Today is still accumulating and partial days are lower bounds: neither counts.
+            TimelineReading.weekAverage(rows)?.let { ui.text(this, TimelineReading.weekAverageText(it), 14f, Palette.INK, top = 8) }
         }
 
         // AI 回顧
@@ -2626,7 +2698,7 @@ class MainActivity : Activity() {
      * status text, chevron. Past days and today are one button each; opening a day and pressing Back
      * returns here with the scroll position restored and focus on the originating row.
      */
-    private fun weekBars(parent: LinearLayout, days: List<Pair<LocalDate, JSONObject?>>) {
+    private fun weekBars(parent: LinearLayout, days: List<Pair<LocalDate, JSONObject?>>): List<TimelineReading.WeekDay> {
         val today = journalDay()
         ui.meta(parent, "斜線＝部分載入（顯示下限）· 未記錄不等於零活動", top = 4, bottom = 8)
         val chartDays = days.map { (date, data) -> WeekDurationDay(date, data != null, intervals(cardsOf(data)), data?.optBoolean("truncated") == true) }
@@ -2634,7 +2706,7 @@ class MainActivity : Activity() {
         val amounts = chartDays.map { if (it.available && it.date <= today) TimelineMath.coveredInDay(it.date, zone, it.intervals) else 0L }
         val longest = (amounts.maxOrNull() ?: 0L).coerceAtLeast(1L)
         val list = ui.column(parent).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(8) }
-        chartDays.forEachIndexed { index, entry ->
+        return chartDays.mapIndexed { index, entry ->
             val data = days.first { it.first == entry.date }.second
             val ranked = totals(cardsOf(data)).filter { it.second > 0 }
             val top = ranked.filter { it.second == ranked.firstOrNull()?.second }.map { label(it.first) }
@@ -2667,10 +2739,12 @@ class MainActivity : Activity() {
             }
             val texts = ui.column(view).apply { layoutParams = ui.lp(0, weight = 1f) }
             ui.text(texts, md(entry.date), 15f, bold = entry.date == today).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            texts.addView(bar(amounts[index].toFloat() / longest, if (entry.partial) Palette.WARN_INK else Palette.ACCENT), ui.lp(height = ui.dp(6), top = 6, bottom = 6))
+            texts.addView(bar(amounts[index].toFloat() / longest, if (entry.partial) Palette.WARN_INK else Palette.ACCENT, hatched = entry.partial),
+                ui.lp(height = ui.dp(8), top = 5, bottom = 5))
             ui.text(texts, status, 13f, Palette.MUTED).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             if (opens) view.addView(ui.icon(R.drawable.ic_chevron, Palette.MUTED, 20).apply { (layoutParams as LinearLayout.LayoutParams).marginStart = ui.dp(6) })
             list.addView(view, ui.lp())
+            row
         }
     }
 

@@ -1,0 +1,147 @@
+{
+  "source": "local-real-api",
+  "viewport": "390x844",
+  "card": "d0-c12 (12/10 11:24–11:36)",
+  "steps": [
+    {
+      "action": "title → 「核對出貨清單與下週排程（編輯驗收）」",
+      "before": {
+        "y": 1604,
+        "cardTop": 344,
+        "title": "核對出貨清單與下週排程",
+        "chip": "工作",
+        "focus": null,
+        "focusIsCard": false
+      },
+      "dialog": {
+        "title": "核對出貨清單與下週排程（編輯驗收）",
+        "notice": null
+      },
+      "after": {
+        "y": 1604,
+        "cardTop": 344,
+        "title": "核對出貨清單與下週排程（編輯驗收）",
+        "chip": "工作",
+        "focus": "card-d0-c12-1796873040000",
+        "focusIsCard": true
+      },
+      "api": {
+        "title": "核對出貨清單與下週排程（編輯驗收）",
+        "category": "work",
+        "source": "user",
+        "summaryLength": 362,
+        "start_ms": 1796873040000,
+        "end_ms": 1796873760000
+      },
+      "passed": true
+    },
+    {
+      "action": "title → 「核對出貨清單與下週排程」",
+      "before": {
+        "y": 1615,
+        "cardTop": 333,
+        "title": "核對出貨清單與下週排程（編輯驗收）",
+        "chip": "工作",
+        "focus": "card-d0-c12-1796873040000",
+        "focusIsCard": true
+      },
+      "dialog": {
+        "title": "核對出貨清單與下週排程",
+        "notice": null
+      },
+      "after": {
+        "y": 1615,
+        "cardTop": 333,
+        "title": "核對出貨清單與下週排程",
+        "chip": "工作",
+        "focus": "card-d0-c12-1796873040000",
+        "focusIsCard": true
+      },
+      "api": {
+        "title": "核對出貨清單與下週排程",
+        "category": "work",
+        "source": "user",
+        "summaryLength": 362,
+        "start_ms": 1796873040000,
+        "end_ms": 1796873760000
+      },
+      "passed": true
+    },
+    {
+      "action": "category → learning",
+      "before": {
+        "y": 1604,
+        "cardTop": 344,
+        "title": "核對出貨清單與下週排程",
+        "chip": "工作",
+        "focus": "card-d0-c12-1796873040000",
+        "focusIsCard": true
+      },
+      "after": {
+        "y": 1604,
+        "cardTop": 344,
+        "title": "核對出貨清單與下週排程",
+        "chip": "學習",
+        "focus": "card-d0-c12-1796873040000",
+        "focusIsCard": true
+      },
+      "api": {
+        "title": "核對出貨清單與下週排程",
+        "category": "learning",
+        "source": "user",
+        "summaryLength": 362,
+        "start_ms": 1796873040000,
+        "end_ms": 1796873760000
+      },
+      "passed": true
+    },
+    {
+      "action": "category → work",
+      "before": {
+        "y": 1604,
+        "cardTop": 344,
+        "title": "核對出貨清單與下週排程",
+        "chip": "學習",
+        "focus": "card-d0-c12-1796873040000",
+        "focusIsCard": true
+      },
+      "after": {
+        "y": 1604,
+        "cardTop": 344,
+        "title": "核對出貨清單與下週排程",
+        "chip": "工作",
+        "focus": "card-d0-c12-1796873040000",
+        "focusIsCard": true
+      },
+      "api": {
+        "title": "核對出貨清單與下週排程",
+        "category": "work",
+        "source": "user",
+        "summaryLength": 362,
+        "start_ms": 1796873040000,
+        "end_ms": 1796873760000
+      },
+      "passed": true
+    }
+  ],
+  "method": "Trusted CDP clicks; the title is typed with Input.insertText into the real 修改文字 field after selecting its text; 儲存文字, category chips and the dialog 關閉 button are real clicks. Expected values read back with GET /v1/timeline.",
+  "initial": {
+    "title": "核對出貨清單與下週排程",
+    "category": "work",
+    "source": "user",
+    "summaryLength": 362,
+    "start_ms": 1796873040000,
+    "end_ms": 1796873760000
+  },
+  "final": {
+    "title": "核對出貨清單與下週排程",
+    "category": "work",
+    "source": "user",
+    "summaryLength": 362,
+    "start_ms": 1796873040000,
+    "end_ms": 1796873760000
+  },
+  "restored": true,
+  "passed": true,
+  "consoleErrors": []
+}
