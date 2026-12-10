@@ -1,0 +1,8 @@
+{
+  "casesPerSource": 14,
+  "sameFixture": true,
+  "sameQueryRangeCategoryAndHits": true,
+  "actualRangesVisibleInSourceJSON": true,
+  "simultaneousExactNow": false,
+  "note": "Both runs have explicit now-based ranges; d0-c12 lies fully inside all tested windows; no frame changes or invented gaps."
+}

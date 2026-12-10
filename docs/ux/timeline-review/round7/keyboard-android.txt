@@ -1,0 +1,58 @@
+start -> (no focus)
+Tab 1 -> ImageButton | 搜尋活動
+Tab 2 -> ImageButton | 重新整理
+Tab 3 -> ImageButton | 截圖與媒體
+Tab 4 -> ImageButton | 前一天
+Tab 5 -> Button | 12月10日（週四），選擇日期 | 12月10日（週四）
+Tab 6 -> LinearLayout | 目前：尚未開始記錄
+Tab 7 -> TextView | 時間軸呈現方式：清單，已選取 | 清單
+Tab 8 -> TextView | 時間軸呈現方式：時間表 | 時間表
+Tab 9 -> Button | 篩選：全部 ▾
+Tab 10 -> LinearLayout | 合成跨日界核對，Notes，04:00–04:05 · 5 分 · 工作 · 接續前一天 · 你改過，已觀察的 03:55–04:05 活動，不填補其
+Tab 11 -> Button | 回放 04:00 至 04:05 的截圖 | 回放
+Tab 12 -> LinearLayout | 整理花園改造提案與採買清單，Notes，08:00–08:12 · 12 分 · 工作，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是
+Tab 13 -> Button | 回放 08:00 至 08:12 的截圖 | 回放
+Tab 14 -> LinearLayout | 研究台灣原生植物與排水設計，Notes，08:17–08:29 · 12 分 · 學習，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是
+Tab 15 -> Button | 回放 08:17 至 08:29 的截圖 | 回放
+Tab 16 -> LinearLayout | 午間散步，整理今天的思緒，Notes，08:34–08:46 · 12 分 · 休息，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可
+Tab 17 -> Button | 回放 08:34 至 08:46 的截圖 | 回放
+Tab 18 -> LinearLayout | 與夥伴核對工作安排，Notes，08:51–09:03 · 12 分 · 溝通，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的
+Tab 19 -> Button | 回放 08:51 至 09:03 的截圖 | 回放
+Tab 20 -> LinearLayout | 整理花園改造提案與採買清單，Notes，09:08–09:20 · 12 分 · 工作，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是
+Tab 21 -> Button | 回放 09:08 至 09:20 的截圖 | 回放
+Tab 22 -> LinearLayout | 研究台灣原生植物與排水設計，Notes，09:25–09:37 · 12 分 · 學習，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是
+Tab 23 -> Button | 回放 09:25 至 09:37 的截圖 | 回放
+Tab 24 -> LinearLayout | 午間散步，整理今天的思緒，Notes，09:42–09:54 · 12 分 · 休息，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可
+Tab 25 -> Button | 回放 09:42 至 09:54 的截圖 | 回放
+Tab 26 -> LinearLayout | 與夥伴核對工作安排，Notes，09:59–10:11 · 12 分 · 溝通，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的
+Tab 27 -> Button | 回放 09:59 至 10:11 的截圖 | 回放
+Tab 28 -> LinearLayout | 整理花園改造提案與採買清單，Notes，10:16–10:28 · 12 分 · 工作，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是
+Tab 29 -> Button | 回放 10:16 至 10:28 的截圖 | 回放
+Tab 30 -> LinearLayout | 研究台灣原生植物與排水設計，Notes，10:33–10:45 · 12 分 · 學習，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是
+Tab 31 -> Button | 回放 10:33 至 10:45 的截圖 | 回放
+Tab 32 -> LinearLayout | 午間散步，整理今天的思緒，Notes，10:50–11:02 · 12 分 · 休息，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可
+Tab 33 -> Button | 回放 10:50 至 11:02 的截圖 | 回放
+Tab 34 -> LinearLayout | 與夥伴核對工作安排，Notes，11:07–11:19 · 12 分 · 溝通，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的
+Tab 35 -> Button | 回放 11:07 至 11:19 的截圖 | 回放
+Tab 36 -> LinearLayout | 核對出貨清單與下週排程，Notes，11:24–11:36 · 12 分 · 工作 · 你改過，先比較兩份合成清單的品項、數量和交期，再記下待確認的變
+Tab 37 -> Button | 回放 11:24 至 11:36 的截圖 | 回放
+target replay focused after 37 Tab presses at y=1831
+Enter (open replay) -> Button | 收合時段回放 | 收合
+Tab to slider -> ScreenshotCanvas | 截圖影像
+Tab to slider -> SeekBar | 回放進度
+D-pad left -> SeekBar | 回放進度
+D-pad left -> SeekBar | 回放進度
+D-pad left -> SeekBar | 回放進度
+D-pad left -> SeekBar | 回放進度
+D-pad left -> SeekBar | 回放進度
+position -> 11:25:00 · 第 7 / 12 張
+Tab to 放大 -> Button | 上一張
+Tab to 放大 -> Button | 播放
+Tab to 放大 -> Button | 下一張
+Tab to 放大 -> Button | 放大
+Enter (放大) -> Button | 顯示全圖
+zoom toggled -> 顯示全圖
+Back (collapse replay) -> Button | 回放 11:24 至 11:36 的截圖 | 回放
+collapsed; replay button focused=true y=1831 (before 1831)
+PASS keyboard replay task
+

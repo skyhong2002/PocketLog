@@ -1,0 +1,75 @@
+{
+  "source": "local-real-api via fault gateway (partial: 2026-12-08 truncated to 8 cards)",
+  "method": "Trusted CDP clicks: 回顧 週 → 12/8 row → its timeline → 回顧; banners read from the single status slot.",
+  "runs": [
+    {
+      "viewport": "1280x900",
+      "weekBanner": "這週只載入了一部分，統計是下限 重新載入",
+      "rowStatus": "部分載入 · 至少 1 小時 36 分",
+      "before": 0,
+      "opened": {
+        "page": "main-timeline",
+        "day": "2026-12-08",
+        "cards": 8
+      },
+      "dayBanner": "這天只載入了一部分，統計是下限 重新載入",
+      "after": 0,
+      "focusAfter": "week-day-2026-12-08",
+      "mode": "week",
+      "overflow": false,
+      "passed": true
+    },
+    {
+      "viewport": "390x844",
+      "weekBanner": "這週只載入了一部分，統計是下限 重新載入",
+      "rowStatus": "部分載入 · 至少 1 小時 36 分",
+      "before": 47,
+      "opened": {
+        "page": "main-timeline",
+        "day": "2026-12-08",
+        "cards": 8
+      },
+      "dayBanner": "這天只載入了一部分，統計是下限 重新載入",
+      "after": 47,
+      "focusAfter": "week-day-2026-12-08",
+      "mode": "week",
+      "overflow": false,
+      "passed": true
+    },
+    {
+      "viewport": "390x844-200%",
+      "weekBanner": "這週只載入了一部分，統計是下限 重新載入",
+      "rowStatus": "部分載入 · 至少 1 小時 36 分",
+      "before": 516,
+      "opened": {
+        "page": "main-timeline",
+        "day": "2026-12-08",
+        "cards": 8
+      },
+      "dayBanner": "這天只載入了一部分，統計是下限 重新載入",
+      "after": 516,
+      "focusAfter": "week-day-2026-12-08",
+      "mode": "week",
+      "overflow": false,
+      "passed": true
+    },
+    {
+      "viewport": "320x700-200%",
+      "weekBanner": "這週只載入了一部分，統計是下限 重新載入",
+      "rowStatus": "部分載入 · 至少 1 小時 36 分",
+      "before": 761,
+      "opened": {
+        "page": "main-timeline compact-top",
+        "day": "2026-12-08",
+        "cards": 8
+      },
+      "dayBanner": "這天只載入了一部分，統計是下限 重新載入",
+      "after": 761,
+      "focusAfter": "week-day-2026-12-08",
+      "mode": "week",
+      "overflow": false,
+      "passed": true
+    }
+  ],
+  "passed": true
+}

@@ -11,6 +11,21 @@ class TimelineCacheScopeTest {
     private val from = TimelineMath.dayStart(day, zone)
     private fun path(start: Long = from, end: Long) = "/v1/timeline?from_ms=$start&to_ms=$end"
 
+    @Test fun nativeReviewCopiesReuseGrowingDayAndWeekWindowsWithoutReadingBeyondRequest() {
+        val monday = TimelineMath.dayStart(day.plusDays(1), zone)
+        val first = monday + 2 * 86_400_000L + 1000
+        fun overview(start: Long, to: Long) = "/v1/overview?from_ms=$start&to_ms=$to"
+        val week = TimelineCacheScope.forPath(overview(monday, first), zone, first)
+        val later = TimelineCacheScope.forPath(overview(monday, first + 1000), zone, first + 1000)
+        assertEquals(week.key, later.key)
+        assertTrue(later.accepts(week.to))
+        assertFalse(week.accepts(later.to))
+        val today = monday + 2 * 86_400_000L
+        val daily = TimelineCacheScope.forPath(overview(today, first), zone, first)
+        assertNotEquals(week.key, daily.key)
+        assertEquals(daily.key, TimelineCacheScope.forPath(overview(today, first + 1000), zone, first + 1000).key)
+    }
+
     @Test fun currentDayReopensReuseSnapshotAndRefuseLaterRanges() {
         val earlier = TimelineCacheScope.forPath(path(end = from + 1000), zone, from + 1000)
         val later = TimelineCacheScope.forPath(path(end = from + 2000), zone, from + 2000)

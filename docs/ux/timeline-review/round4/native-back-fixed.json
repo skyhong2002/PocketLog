@@ -1,0 +1,11 @@
+{
+  "beforeTargetY": 1192,
+  "afterTargetY": 1192,
+  "beforePackage": "tw.skyhong.pocketlog.sandbox",
+  "afterPackages": [
+    "tw.skyhong.pocketlog.sandbox"
+  ],
+  "collapsed": true,
+  "focusRestored": true,
+  "passed": true
+}

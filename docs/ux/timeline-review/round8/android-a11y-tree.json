@@ -1,0 +1,1966 @@
+[
+ {
+  "screen": "timeline-today",
+  "interactive": 15,
+  "unlabeled": [],
+  "under48dp": [],
+  "maxLabelChars": 98,
+  "nodes": [
+   {
+    "kind": "button",
+    "label": "搜尋活動",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     48,
+     48
+    ],
+    "y": 157
+   },
+   {
+    "kind": "button",
+    "label": "重新整理",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     48,
+     48
+    ],
+    "y": 157
+   },
+   {
+    "kind": "button",
+    "label": "截圖與媒體",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     48,
+     48
+    ],
+    "y": 157
+   },
+   {
+    "kind": "button",
+    "label": "前一天",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     48,
+     48
+    ],
+    "y": 304
+   },
+   {
+    "kind": "button",
+    "label": "12⁠月⁠10⁠日⁠（⁠週⁠四⁠）",
+    "contentDescription": "12月10日（週四），選擇日期",
+    "hittable": true,
+    "dp": [
+     142,
+     48
+    ],
+    "y": 304
+   },
+   {
+    "kind": "button",
+    "label": "後一天（已是最新）",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     48,
+     48
+    ],
+    "y": 304
+   },
+   {
+    "kind": "scroll-area",
+    "label": null,
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     411,
+     650
+    ],
+    "y": 452
+   },
+   {
+    "kind": "text",
+    "label": "已記錄 4 小時 53 分",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     347,
+     27
+    ],
+    "y": 515
+   },
+   {
+    "kind": "text",
+    "label": "工作 1 小時 17 分",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     94,
+     18
+    ],
+    "y": 680
+   },
+   {
+    "kind": "text",
+    "label": "學習 1 小時 12 分",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     94,
+     18
+    ],
+    "y": 680
+   },
+   {
+    "kind": "text",
+    "label": "休息 1 小時 12 分",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     94,
+     18
+    ],
+    "y": 680
+   },
+   {
+    "kind": "text",
+    "label": "溝通 1 小時 12 分",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     94,
+     18
+    ],
+    "y": 759
+   },
+   {
+    "kind": "text",
+    "label": "一天從 04:00 開始 · 空白時段是未記錄，不代表沒有活動",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     347,
+     18
+    ],
+    "y": 838
+   },
+   {
+    "kind": "group",
+    "label": "目前：尚未開始記錄",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     347,
+     48
+    ],
+    "y": 901
+   },
+   {
+    "kind": "text",
+    "label": "目前：尚未開始記錄",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     314,
+     18
+    ],
+    "y": 940
+   },
+   {
+    "kind": "text",
+    "label": "清單",
+    "contentDescription": "時間軸呈現方式：清單，已選取",
+    "hittable": true,
+    "dp": [
+     186,
+     48
+    ],
+    "y": 1110
+   },
+   {
+    "kind": "text",
+    "label": "時間表",
+    "contentDescription": "時間軸呈現方式：時間表",
+    "hittable": true,
+    "dp": [
+     186,
+     48
+    ],
+    "y": 1110
+   },
+   {
+    "kind": "text",
+    "label": "25 張活動卡",
+    "contentDescription": "25 張活動卡，包含 25 筆紀錄",
+    "hittable": null,
+    "dp": [
+     276,
+     22
+    ],
+    "y": 1311
+   },
+   {
+    "kind": "button",
+    "label": "篩選：全部 ▾",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     96,
+     48
+    ],
+    "y": 1277
+   },
+   {
+    "kind": "text",
+    "label": "04:00",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     379,
+     18
+    ],
+    "y": 1465
+   },
+   {
+    "kind": "group",
+    "label": "合成跨日界核對，Notes，04:00–04:05 · 5 分 · 工作 · 接續前一天 · 你改過，已觀察的 03:55–04:05 活動，不填補其他空檔。，開啟活動詳情",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     379,
+     113
+    ],
+    "y": 1527
+   },
+   {
+    "kind": "text",
+    "label": "合成跨日界核對",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     262,
+     22
+    ],
+    "y": 1587
+   },
+   {
+    "kind": "button",
+    "label": "回放",
+    "contentDescription": "回放 04:00 至 04:05 的截圖",
+    "hittable": true,
+    "dp": [
+     66,
+     48
+    ],
+    "y": 1553
+   },
+   {
+    "kind": "text",
+    "label": "04:00–04:05 · 5 分",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     90,
+     16
+    ],
+    "y": 1689
+   },
+   {
+    "kind": "text",
+    "label": "工作",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     48,
+     20
+    ],
+    "y": 1684
+   },
+   {
+    "kind": "text",
+    "label": "接續前一天",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     71,
+     20
+    ],
+    "y": 1684
+   },
+   {
+    "kind": "text",
+    "label": "你改過",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     49,
+     20
+    ],
+    "y": 1684
+   },
+   {
+    "kind": "text",
+    "label": "已觀察的 03:55–04:05 活動，不填補其他空檔。",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     357,
+     19
+    ],
+    "y": 1747
+   },
+   {
+    "kind": "text",
+    "label": "08:00",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     379,
+     18
+    ],
+    "y": 1875
+   },
+   {
+    "kind": "group",
+    "label": "整理花園改造提案與採買清單，Notes，08:00–08:12 · 12 分 · 工作，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。，開啟活動詳情",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     379,
+     84
+    ],
+    "y": 1937
+   },
+   {
+    "kind": "text",
+    "label": "整理花園改造提案與採買清單",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     262,
+     22
+    ],
+    "y": 1997
+   },
+   {
+    "kind": "button",
+    "label": "回放",
+    "contentDescription": "回放 08:00 至 08:12 的截圖",
+    "hittable": true,
+    "dp": [
+     66,
+     48
+    ],
+    "y": 1963
+   },
+   {
+    "kind": "text",
+    "label": "08:00–08:12 · 12 分",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     96,
+     16
+    ],
+    "y": 2099
+   },
+   {
+    "kind": "text",
+    "label": "工作",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     48,
+     20
+    ],
+    "y": 2094
+   },
+   {
+    "kind": "text",
+    "label": "先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     357,
+     0
+    ],
+    "y": 2157
+   },
+   {
+    "kind": "group",
+    "label": "時間軸，目前頁面",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     134,
+     68
+    ],
+    "y": 2159
+   },
+   {
+    "kind": "text",
+    "label": "時間軸",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     33,
+     16
+    ],
+    "y": 2273
+   },
+   {
+    "kind": "group",
+    "label": "回顧",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     134,
+     68
+    ],
+    "y": 2159
+   },
+   {
+    "kind": "text",
+    "label": "回顧",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     22,
+     16
+    ],
+    "y": 2273
+   },
+   {
+    "kind": "group",
+    "label": "設定",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     135,
+     68
+    ],
+    "y": 2159
+   },
+   {
+    "kind": "text",
+    "label": "設定",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     22,
+     16
+    ],
+    "y": 2273
+   }
+  ]
+ },
+ {
+  "screen": "replay-open",
+  "interactive": 19,
+  "unlabeled": [],
+  "under48dp": [
+   [
+    "回放",
+    66,
+    40,
+    2053
+   ]
+  ],
+  "maxLabelChars": 116,
+  "nodes": [
+   {
+    "kind": "button",
+    "label": "搜尋活動",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     48,
+     48
+    ],
+    "y": 157
+   },
+   {
+    "kind": "button",
+    "label": "重新整理",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     48,
+     48
+    ],
+    "y": 157
+   },
+   {
+    "kind": "button",
+    "label": "截圖與媒體",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     48,
+     48
+    ],
+    "y": 157
+   },
+   {
+    "kind": "button",
+    "label": "前一天",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     48,
+     48
+    ],
+    "y": 304
+   },
+   {
+    "kind": "button",
+    "label": "12⁠月⁠10⁠日⁠（⁠週⁠四⁠）",
+    "contentDescription": "12月10日（週四），選擇日期",
+    "hittable": true,
+    "dp": [
+     142,
+     48
+    ],
+    "y": 304
+   },
+   {
+    "kind": "button",
+    "label": "後一天（已是最新）",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     48,
+     48
+    ],
+    "y": 304
+   },
+   {
+    "kind": "scroll-area",
+    "label": null,
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     411,
+     650
+    ],
+    "y": 452
+   },
+   {
+    "kind": "group",
+    "label": "核對出貨清單與下週排程，Notes，11:24–11:36 · 12 分 · 工作 · 你改過，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。長內容測試：保留原文，回到…，開啟活動詳情",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     379,
+     584
+    ],
+    "y": 473
+   },
+   {
+    "kind": "text",
+    "label": "核對出貨清單與下週排程",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     334,
+     22
+    ],
+    "y": 499
+   },
+   {
+    "kind": "text",
+    "label": "11:24–11:36 · 12 分",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     96,
+     16
+    ],
+    "y": 567
+   },
+   {
+    "kind": "text",
+    "label": "工作",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     48,
+     20
+    ],
+    "y": 562
+   },
+   {
+    "kind": "text",
+    "label": "你改過",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     49,
+     20
+    ],
+    "y": 562
+   },
+   {
+    "kind": "text",
+    "label": "先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     357,
+     41
+    ],
+    "y": 625
+   },
+   {
+    "kind": "text",
+    "label": "伺⁠服⁠器⁠截⁠圖 · 保⁠留 24 小⁠時",
+    "contentDescription": "伺服器截圖 · 保留 24 小時",
+    "hittable": null,
+    "dp": [
+     269,
+     18
+    ],
+    "y": 792
+   },
+   {
+    "kind": "button",
+    "label": "收合",
+    "contentDescription": "收合時段回放",
+    "hittable": true,
+    "dp": [
+     64,
+     48
+    ],
+    "y": 753
+   },
+   {
+    "kind": "image",
+    "label": "截圖影像",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     341,
+     219
+    ],
+    "y": 879
+   },
+   {
+    "kind": "text",
+    "label": "11⁠:⁠25⁠:⁠50 · 第 12 / 12 張",
+    "contentDescription": "11:25:50，Notes，第 12 張，共 12 張",
+    "hittable": null,
+    "dp": [
+     341,
+     29
+    ],
+    "y": 1453
+   },
+   {
+    "kind": "seekbar",
+    "label": "回放進度",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     341,
+     48
+    ],
+    "y": 1528
+   },
+   {
+    "kind": "text",
+    "label": "11⁠:⁠24⁠:⁠00",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     253,
+     16
+    ],
+    "y": 1654
+   },
+   {
+    "kind": "text",
+    "label": "11⁠:⁠25⁠:⁠50",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     47,
+     16
+    ],
+    "y": 1654
+   },
+   {
+    "kind": "button",
+    "label": "上一張",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     82,
+     48
+    ],
+    "y": 1707
+   },
+   {
+    "kind": "button",
+    "label": "播放",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     82,
+     48
+    ],
+    "y": 1707
+   },
+   {
+    "kind": "button",
+    "label": "下一張",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     82,
+     48
+    ],
+    "y": 1707
+   },
+   {
+    "kind": "button",
+    "label": "放大",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     82,
+     48
+    ],
+    "y": 1707
+   },
+   {
+    "kind": "button",
+    "label": "改看手機截圖",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     120,
+     48
+    ],
+    "y": 1854
+   },
+   {
+    "kind": "group",
+    "label": "研究台灣原生植物與排水設計，Notes，11:41–11:53 · 12 分 · 學習，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。，開啟活動詳情",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     379,
+     50
+    ],
+    "y": 2027
+   },
+   {
+    "kind": "text",
+    "label": "研究台灣原生植物與排水設計",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     262,
+     22
+    ],
+    "y": 2087
+   },
+   {
+    "kind": "button",
+    "label": "回放",
+    "contentDescription": "回放 11:41 至 11:53 的截圖",
+    "hittable": true,
+    "dp": [
+     66,
+     40
+    ],
+    "y": 2053
+   },
+   {
+    "kind": "group",
+    "label": "時間軸，目前頁面",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     134,
+     68
+    ],
+    "y": 2159
+   },
+   {
+    "kind": "text",
+    "label": "時間軸",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     33,
+     16
+    ],
+    "y": 2273
+   },
+   {
+    "kind": "group",
+    "label": "回顧",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     134,
+     68
+    ],
+    "y": 2159
+   },
+   {
+    "kind": "text",
+    "label": "回顧",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     22,
+     16
+    ],
+    "y": 2273
+   },
+   {
+    "kind": "group",
+    "label": "設定",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     135,
+     68
+    ],
+    "y": 2159
+   },
+   {
+    "kind": "text",
+    "label": "設定",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     22,
+     16
+    ],
+    "y": 2273
+   }
+  ]
+ },
+ {
+  "screen": "search-results",
+  "interactive": 9,
+  "unlabeled": [],
+  "under48dp": [],
+  "maxLabelChars": 110,
+  "nodes": [
+   {
+    "kind": "button",
+    "label": "返回",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     48,
+     48
+    ],
+    "y": 157
+   },
+   {
+    "kind": "scroll-area",
+    "label": null,
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     411,
+     706
+    ],
+    "y": 305
+   },
+   {
+    "kind": "text",
+    "label": "關鍵字",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     379,
+     19
+    ],
+    "y": 347
+   },
+   {
+    "kind": "text-field",
+    "label": "核對出貨",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     379,
+     48
+    ],
+    "y": 412
+   },
+   {
+    "kind": "text",
+    "label": "搜尋範圍",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     379,
+     19
+    ],
+    "y": 559
+   },
+   {
+    "kind": "spinner",
+    "label": "搜尋範圍",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     379,
+     48
+    ],
+    "y": 624
+   },
+   {
+    "kind": "text",
+    "label": "最近 7 天",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     331,
+     48
+    ],
+    "y": 624
+   },
+   {
+    "kind": "text",
+    "label": "以現在為準：2026/12/3 21:29 至 2026/12/10 21:29",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     379,
+     18
+    ],
+    "y": 760
+   },
+   {
+    "kind": "text",
+    "label": "搜尋依實際日期分組；時間軸以 04:00 換日。",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     379,
+     18
+    ],
+    "y": 813
+   },
+   {
+    "kind": "text",
+    "label": "分類（可選）",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     379,
+     19
+    ],
+    "y": 882
+   },
+   {
+    "kind": "spinner",
+    "label": "分類（可選）",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     379,
+     48
+    ],
+    "y": 947
+   },
+   {
+    "kind": "text",
+    "label": "全部分類",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     331,
+     48
+    ],
+    "y": 947
+   },
+   {
+    "kind": "button",
+    "label": "搜尋",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     64,
+     48
+    ],
+    "y": 1104
+   },
+   {
+    "kind": "text",
+    "label": "找到 1 張活動卡",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     379,
+     23
+    ],
+    "y": 1272
+   },
+   {
+    "kind": "text",
+    "label": "已搜尋完整期間（已檢查 53 筆）",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     379,
+     18
+    ],
+    "y": 1337
+   },
+   {
+    "kind": "text",
+    "label": "12⁠月⁠10⁠日⁠（⁠週⁠四⁠）",
+    "contentDescription": "12月10日（週四）",
+    "hittable": null,
+    "dp": [
+     379,
+     21
+    ],
+    "y": 1416
+   },
+   {
+    "kind": "group",
+    "label": "核對出貨清單與下週排程，11:24–11:36 · 12 分 · 工作 · 你改過，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。長內容測試：保留原文，回到…，在時間軸開啟",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     379,
+     86
+    ],
+    "y": 1485
+   },
+   {
+    "kind": "text",
+    "label": "N",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     24,
+     24
+    ],
+    "y": 1506
+   },
+   {
+    "kind": "text",
+    "label": "核對出貨清單與下週排程",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     320,
+     23
+    ],
+    "y": 1507
+   },
+   {
+    "kind": "text",
+    "label": "11:24–11:36 · 12 分",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     107,
+     18
+    ],
+    "y": 1576
+   },
+   {
+    "kind": "text",
+    "label": "工作",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     48,
+     20
+    ],
+    "y": 1574
+   },
+   {
+    "kind": "text",
+    "label": "你改過",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     49,
+     20
+    ],
+    "y": 1574
+   },
+   {
+    "kind": "text",
+    "label": "先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     352,
+     19
+    ],
+    "y": 1637
+   },
+   {
+    "kind": "group",
+    "label": "時間軸，目前頁面",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     134,
+     68
+    ],
+    "y": 2159
+   },
+   {
+    "kind": "text",
+    "label": "時間軸",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     33,
+     16
+    ],
+    "y": 2273
+   },
+   {
+    "kind": "group",
+    "label": "回顧",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     134,
+     68
+    ],
+    "y": 2159
+   },
+   {
+    "kind": "text",
+    "label": "回顧",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     22,
+     16
+    ],
+    "y": 2273
+   },
+   {
+    "kind": "group",
+    "label": "設定",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     135,
+     68
+    ],
+    "y": 2159
+   },
+   {
+    "kind": "text",
+    "label": "設定",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     22,
+     16
+    ],
+    "y": 2273
+   }
+  ]
+ },
+ {
+  "screen": "search-no-results",
+  "interactive": 9,
+  "unlabeled": [],
+  "under48dp": [],
+  "maxLabelChars": 9,
+  "nodes": [
+   {
+    "kind": "button",
+    "label": "返回",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     48,
+     48
+    ],
+    "y": 157
+   },
+   {
+    "kind": "scroll-area",
+    "label": null,
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     411,
+     706
+    ],
+    "y": 305
+   },
+   {
+    "kind": "text",
+    "label": "關鍵字",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     379,
+     19
+    ],
+    "y": 347
+   },
+   {
+    "kind": "text-field",
+    "label": "沒有這項合成活動",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     379,
+     48
+    ],
+    "y": 412
+   },
+   {
+    "kind": "text",
+    "label": "搜尋範圍",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     379,
+     19
+    ],
+    "y": 559
+   },
+   {
+    "kind": "spinner",
+    "label": "搜尋範圍",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     379,
+     48
+    ],
+    "y": 624
+   },
+   {
+    "kind": "text",
+    "label": "最近 7 天",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     331,
+     48
+    ],
+    "y": 624
+   },
+   {
+    "kind": "text",
+    "label": "以現在為準：2026/12/3 21:29 至 2026/12/10 21:29",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     379,
+     18
+    ],
+    "y": 760
+   },
+   {
+    "kind": "text",
+    "label": "搜尋依實際日期分組；時間軸以 04:00 換日。",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     379,
+     18
+    ],
+    "y": 813
+   },
+   {
+    "kind": "text",
+    "label": "分類（可選）",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     379,
+     19
+    ],
+    "y": 882
+   },
+   {
+    "kind": "spinner",
+    "label": "分類（可選）",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     379,
+     48
+    ],
+    "y": 947
+   },
+   {
+    "kind": "text",
+    "label": "全部分類",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     331,
+     48
+    ],
+    "y": 947
+   },
+   {
+    "kind": "button",
+    "label": "搜尋",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     64,
+     48
+    ],
+    "y": 1104
+   },
+   {
+    "kind": "text",
+    "label": "沒有找到符合的活動",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     340,
+     23
+    ],
+    "y": 1303
+   },
+   {
+    "kind": "text",
+    "label": "只搜尋應用程式名稱、標題和摘要",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     340,
+     19
+    ],
+    "y": 1378
+   },
+   {
+    "kind": "button",
+    "label": "改搜最近 30 天",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     129,
+     48
+    ],
+    "y": 1459
+   },
+   {
+    "kind": "group",
+    "label": "時間軸，目前頁面",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     134,
+     68
+    ],
+    "y": 2159
+   },
+   {
+    "kind": "text",
+    "label": "時間軸",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     33,
+     16
+    ],
+    "y": 2273
+   },
+   {
+    "kind": "group",
+    "label": "回顧",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     134,
+     68
+    ],
+    "y": 2159
+   },
+   {
+    "kind": "text",
+    "label": "回顧",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     22,
+     16
+    ],
+    "y": 2273
+   },
+   {
+    "kind": "group",
+    "label": "設定",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     135,
+     68
+    ],
+    "y": 2159
+   },
+   {
+    "kind": "text",
+    "label": "設定",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     22,
+     16
+    ],
+    "y": 2273
+   }
+  ]
+ },
+ {
+  "screen": "week",
+  "interactive": 10,
+  "unlabeled": [],
+  "under48dp": [],
+  "maxLabelChars": 33,
+  "nodes": [
+   {
+    "kind": "scroll-area",
+    "label": null,
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     411,
+     706
+    ],
+    "y": 305
+   },
+   {
+    "kind": "text",
+    "label": "日",
+    "contentDescription": "回顧範圍：日",
+    "hittable": true,
+    "dp": [
+     186,
+     48
+    ],
+    "y": 336
+   },
+   {
+    "kind": "text",
+    "label": "週",
+    "contentDescription": "回顧範圍：週，已選取",
+    "hittable": true,
+    "dp": [
+     186,
+     48
+    ],
+    "y": 336
+   },
+   {
+    "kind": "button",
+    "label": "前一週",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     48,
+     48
+    ],
+    "y": 503
+   },
+   {
+    "kind": "button",
+    "label": "12⁠月⁠7⁠日 – 13⁠日",
+    "contentDescription": "12月7日 – 13日，選擇日期",
+    "hittable": true,
+    "dp": [
+     121,
+     48
+    ],
+    "y": 503
+   },
+   {
+    "kind": "button",
+    "label": "後一週（已是最新）",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     48,
+     48
+    ],
+    "y": 503
+   },
+   {
+    "kind": "text",
+    "label": "每日記錄比較",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     347,
+     25
+    ],
+    "y": 692
+   },
+   {
+    "kind": "text",
+    "label": "斜線＝部分載入（顯示下限）· 未記錄不等於零活動",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     347,
+     18
+    ],
+    "y": 777
+   },
+   {
+    "kind": "group",
+    "label": "12月7日（週一），已記錄 1 小時 36 分 · 4 類時間相同",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     347,
+     73
+    ],
+    "y": 1251
+   },
+   {
+    "kind": "text",
+    "label": "12⁠月⁠7⁠日⁠（⁠週⁠一⁠）",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     314,
+     21
+    ],
+    "y": 1272
+   },
+   {
+    "kind": "text",
+    "label": "已記錄 1 小時 36 分 · 4 類時間相同",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     314,
+     18
+    ],
+    "y": 1373
+   },
+   {
+    "kind": "group",
+    "label": "12月8日（週二），已記錄 2 小時 24 分 · 4 類時間相同",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     347,
+     73
+    ],
+    "y": 1443
+   },
+   {
+    "kind": "text",
+    "label": "12⁠月⁠8⁠日⁠（⁠週⁠二⁠）",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     314,
+     21
+    ],
+    "y": 1464
+   },
+   {
+    "kind": "text",
+    "label": "已記錄 2 小時 24 分 · 4 類時間相同",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     314,
+     18
+    ],
+    "y": 1565
+   },
+   {
+    "kind": "group",
+    "label": "12月9日（週三），已記錄 41 分 · 主要為工作",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     347,
+     73
+    ],
+    "y": 1635
+   },
+   {
+    "kind": "text",
+    "label": "12⁠月⁠9⁠日⁠（⁠週⁠三⁠）",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     314,
+     21
+    ],
+    "y": 1656
+   },
+   {
+    "kind": "text",
+    "label": "已記錄 41 分 · 主要為工作",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     314,
+     18
+    ],
+    "y": 1757
+   },
+   {
+    "kind": "group",
+    "label": "12月10日（週四），今天 · 累積中 4 小時 53 分",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     347,
+     73
+    ],
+    "y": 1827
+   },
+   {
+    "kind": "text",
+    "label": "12⁠月⁠10⁠日⁠（⁠週⁠四⁠）",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     314,
+     21
+    ],
+    "y": 1848
+   },
+   {
+    "kind": "text",
+    "label": "今天 · 累積中 4 小時 53 分",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     314,
+     18
+    ],
+    "y": 1949
+   },
+   {
+    "kind": "group",
+    "label": "12月11日（週五），尚未到來",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     347,
+     53
+    ],
+    "y": 2019
+   },
+   {
+    "kind": "text",
+    "label": "12⁠月⁠11⁠日⁠（⁠週⁠五⁠）",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     340,
+     21
+    ],
+    "y": 2040
+   },
+   {
+    "kind": "text",
+    "label": "尚未到來",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     340,
+     6
+    ],
+    "y": 2141
+   },
+   {
+    "kind": "group",
+    "label": "時間軸",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     134,
+     68
+    ],
+    "y": 2159
+   },
+   {
+    "kind": "text",
+    "label": "時間軸",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     33,
+     16
+    ],
+    "y": 2273
+   },
+   {
+    "kind": "group",
+    "label": "回顧，目前頁面",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     134,
+     68
+    ],
+    "y": 2159
+   },
+   {
+    "kind": "text",
+    "label": "回顧",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     22,
+     16
+    ],
+    "y": 2273
+   },
+   {
+    "kind": "group",
+    "label": "設定",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     135,
+     68
+    ],
+    "y": 2159
+   },
+   {
+    "kind": "text",
+    "label": "設定",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     22,
+     16
+    ],
+    "y": 2273
+   }
+  ]
+ },
+ {
+  "screen": "empty-day",
+  "interactive": 12,
+  "unlabeled": [],
+  "under48dp": [],
+  "maxLabelChars": 20,
+  "nodes": [
+   {
+    "kind": "button",
+    "label": "搜尋活動",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     48,
+     48
+    ],
+    "y": 157
+   },
+   {
+    "kind": "button",
+    "label": "重新整理",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     48,
+     48
+    ],
+    "y": 157
+   },
+   {
+    "kind": "button",
+    "label": "截圖與媒體",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     48,
+     48
+    ],
+    "y": 157
+   },
+   {
+    "kind": "button",
+    "label": "前一天",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     48,
+     48
+    ],
+    "y": 304
+   },
+   {
+    "kind": "button",
+    "label": "12⁠月⁠6⁠日⁠（⁠週⁠日⁠）",
+    "contentDescription": "12月6日（週日），選擇日期",
+    "hittable": true,
+    "dp": [
+     133,
+     48
+    ],
+    "y": 304
+   },
+   {
+    "kind": "button",
+    "label": "後一天",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     48,
+     48
+    ],
+    "y": 304
+   },
+   {
+    "kind": "button",
+    "label": "今天",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     50,
+     48
+    ],
+    "y": 304
+   },
+   {
+    "kind": "scroll-area",
+    "label": null,
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     411,
+     650
+    ],
+    "y": 452
+   },
+   {
+    "kind": "text",
+    "label": "這天沒有記錄",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     347,
+     23
+    ],
+    "y": 515
+   },
+   {
+    "kind": "text",
+    "label": "沒有收到這天的記錄，不代表沒有活動。",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     347,
+     18
+    ],
+    "y": 590
+   },
+   {
+    "kind": "button",
+    "label": "前往最近有記錄的一天（12⁠月⁠5⁠日）",
+    "contentDescription": "前往最近有記錄的一天：12月5日（週六）",
+    "hittable": true,
+    "dp": [
+     257,
+     48
+    ],
+    "y": 669
+   },
+   {
+    "kind": "button",
+    "label": "看本週回顧",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     106,
+     48
+    ],
+    "y": 795
+   },
+   {
+    "kind": "group",
+    "label": "時間軸，目前頁面",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     134,
+     68
+    ],
+    "y": 2159
+   },
+   {
+    "kind": "text",
+    "label": "時間軸",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     33,
+     16
+    ],
+    "y": 2273
+   },
+   {
+    "kind": "group",
+    "label": "回顧",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     134,
+     68
+    ],
+    "y": 2159
+   },
+   {
+    "kind": "text",
+    "label": "回顧",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     22,
+     16
+    ],
+    "y": 2273
+   },
+   {
+    "kind": "group",
+    "label": "設定",
+    "contentDescription": null,
+    "hittable": true,
+    "dp": [
+     135,
+     68
+    ],
+    "y": 2159
+   },
+   {
+    "kind": "text",
+    "label": "設定",
+    "contentDescription": null,
+    "hittable": null,
+    "dp": [
+     22,
+     16
+    ],
+    "y": 2273
+   }
+  ]
+ }
+]

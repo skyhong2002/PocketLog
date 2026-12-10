@@ -1,0 +1,7 @@
+{
+  "wifi": "off",
+  "mobileData": "disabled",
+  "ownedLocalApi": "stopped",
+  "port": 18792,
+  "failure": "Connection refused"
+}

@@ -1,0 +1,11 @@
+{
+  "closeLabel": "收合時段回放",
+  "closeRect": {
+    "x": 886,
+    "y": 1424,
+    "width": 126,
+    "height": 126
+  },
+  "density": 2.625,
+  "expectedMinPx": 126
+}

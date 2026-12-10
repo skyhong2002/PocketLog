@@ -1,0 +1,329 @@
+{
+  "fixtureHash": "811efc91b62fea4d8239719817c647ba6fc926450bd0e01f9e35d7d3408e68ac",
+  "rows": [
+    {
+      "source": "sky-server-online",
+      "selectedDay": "2026-12-10",
+      "days": 1,
+      "query": "核對出貨",
+      "category": "",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/12/9 04:33 至 2026/12/10 04:33",
+      "submittedAt": 1796848423.2491257,
+      "expectedIDs": [
+        "d0-c12"
+      ],
+      "actualIDs": [
+        "d0-c12"
+      ],
+      "resultStatus": "找到 1 張活動卡，已搜尋完整期間。（已檢查 24 筆）",
+      "before": {
+        "label": "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。",
+        "y": 672
+      },
+      "after": {
+        "label": "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。",
+        "y": 672
+      },
+      "passed": true
+    },
+    {
+      "source": "sky-server-online",
+      "selectedDay": "2026-12-10",
+      "days": 1,
+      "query": "沒有這項合成活動",
+      "category": "",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/12/9 04:33 至 2026/12/10 04:33",
+      "submittedAt": 1796848431.2210147,
+      "expectedIDs": [],
+      "actualIDs": [],
+      "resultStatus": "沒有找到符合的活動",
+      "before": {
+        "label": "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。",
+        "y": 672
+      },
+      "after": {
+        "label": "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。",
+        "y": 672
+      },
+      "passed": true
+    },
+    {
+      "source": "sky-server-online",
+      "selectedDay": "2026-12-10",
+      "days": 1,
+      "query": "核對出貨",
+      "category": "work",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/12/9 04:33 至 2026/12/10 04:33",
+      "submittedAt": 1796848441.7832944,
+      "expectedIDs": [
+        "d0-c12"
+      ],
+      "actualIDs": [
+        "d0-c12"
+      ],
+      "resultStatus": "找到 1 張活動卡，已搜尋完整期間。（已檢查 24 筆）",
+      "before": {
+        "label": "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。",
+        "y": 672
+      },
+      "after": {
+        "label": "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。",
+        "y": 672
+      },
+      "passed": true
+    },
+    {
+      "source": "sky-server-online",
+      "selectedDay": "2026-12-10",
+      "days": 1,
+      "query": "核對出貨",
+      "category": "learning",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/12/9 04:34 至 2026/12/10 04:34",
+      "submittedAt": 1796848452.7256804,
+      "expectedIDs": [],
+      "actualIDs": [],
+      "resultStatus": "沒有找到符合的活動",
+      "before": {
+        "label": "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。",
+        "y": 672
+      },
+      "after": {
+        "label": "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。",
+        "y": 672
+      },
+      "passed": true
+    },
+    {
+      "source": "sky-server-online",
+      "selectedDay": "2026-12-10",
+      "days": 7,
+      "query": "核對出貨",
+      "category": "",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/12/3 04:34 至 2026/12/10 04:34",
+      "submittedAt": 1796848457.9471204,
+      "expectedIDs": [
+        "d0-c12"
+      ],
+      "actualIDs": [
+        "d0-c12"
+      ],
+      "resultStatus": "找到 1 張活動卡，已搜尋完整期間。（已檢查 53 筆）",
+      "before": {
+        "label": "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。",
+        "y": 672
+      },
+      "after": {
+        "label": "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。",
+        "y": 672
+      },
+      "passed": true
+    },
+    {
+      "source": "sky-server-online",
+      "selectedDay": "2026-12-10",
+      "days": 7,
+      "query": "沒有這項合成活動",
+      "category": "",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/12/3 04:34 至 2026/12/10 04:34",
+      "submittedAt": 1796848463.3849688,
+      "expectedIDs": [],
+      "actualIDs": [],
+      "resultStatus": "沒有找到符合的活動",
+      "before": {
+        "label": "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。",
+        "y": 672
+      },
+      "after": {
+        "label": "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。",
+        "y": 672
+      },
+      "passed": true
+    },
+    {
+      "source": "sky-server-online",
+      "selectedDay": "2026-12-10",
+      "days": 7,
+      "query": "核對出貨",
+      "category": "work",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/12/3 04:34 至 2026/12/10 04:34",
+      "submittedAt": 1796848471.3218968,
+      "expectedIDs": [
+        "d0-c12"
+      ],
+      "actualIDs": [
+        "d0-c12"
+      ],
+      "resultStatus": "找到 1 張活動卡，已搜尋完整期間。（已檢查 53 筆）",
+      "before": {
+        "label": "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。",
+        "y": 672
+      },
+      "after": {
+        "label": "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。",
+        "y": 672
+      },
+      "passed": true
+    },
+    {
+      "source": "sky-server-online",
+      "selectedDay": "2026-12-10",
+      "days": 7,
+      "query": "核對出貨",
+      "category": "learning",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/12/3 04:34 至 2026/12/10 04:34",
+      "submittedAt": 1796848479.6042602,
+      "expectedIDs": [],
+      "actualIDs": [],
+      "resultStatus": "沒有找到符合的活動",
+      "before": {
+        "label": "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。",
+        "y": 672
+      },
+      "after": {
+        "label": "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。",
+        "y": 672
+      },
+      "passed": true
+    },
+    {
+      "source": "sky-server-online",
+      "selectedDay": "2026-12-10",
+      "days": 30,
+      "query": "核對出貨",
+      "category": "",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/11/10 04:34 至 2026/12/10 04:34",
+      "submittedAt": 1796848487.7224188,
+      "expectedIDs": [
+        "d0-c12"
+      ],
+      "actualIDs": [
+        "d0-c12"
+      ],
+      "resultStatus": "找到 1 張活動卡，已搜尋完整期間。（已檢查 53 筆）",
+      "before": {
+        "label": "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。",
+        "y": 672
+      },
+      "after": {
+        "label": "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。",
+        "y": 672
+      },
+      "passed": true
+    },
+    {
+      "source": "sky-server-online",
+      "selectedDay": "2026-12-10",
+      "days": 30,
+      "query": "沒有這項合成活動",
+      "category": "",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/11/10 04:34 至 2026/12/10 04:34",
+      "submittedAt": 1796848495.6411464,
+      "expectedIDs": [],
+      "actualIDs": [],
+      "resultStatus": "沒有找到符合的活動",
+      "before": {
+        "label": "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。",
+        "y": 672
+      },
+      "after": {
+        "label": "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。",
+        "y": 672
+      },
+      "passed": true
+    },
+    {
+      "source": "sky-server-online",
+      "selectedDay": "2026-12-10",
+      "days": 30,
+      "query": "核對出貨",
+      "category": "work",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/11/10 04:35 至 2026/12/10 04:35",
+      "submittedAt": 1796848506.4443557,
+      "expectedIDs": [
+        "d0-c12"
+      ],
+      "actualIDs": [
+        "d0-c12"
+      ],
+      "resultStatus": "找到 1 張活動卡，已搜尋完整期間。（已檢查 53 筆）",
+      "before": {
+        "label": "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。",
+        "y": 672
+      },
+      "after": {
+        "label": "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。",
+        "y": 672
+      },
+      "passed": true
+    },
+    {
+      "source": "sky-server-online",
+      "selectedDay": "2026-12-10",
+      "days": 30,
+      "query": "核對出貨",
+      "category": "learning",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/11/10 04:35 至 2026/12/10 04:35",
+      "submittedAt": 1796848517.5607693,
+      "expectedIDs": [],
+      "actualIDs": [],
+      "resultStatus": "沒有找到符合的活動",
+      "before": {
+        "label": "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。",
+        "y": 672
+      },
+      "after": {
+        "label": "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。",
+        "y": 672
+      },
+      "passed": true
+    },
+    {
+      "source": "sky-server-online",
+      "selectedDay": "2026-12-07",
+      "days": 7,
+      "query": "核對出貨",
+      "category": "",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/12/3 04:35 至 2026/12/10 04:35",
+      "submittedAt": 1796848526.885062,
+      "expectedIDs": [
+        "d0-c12"
+      ],
+      "actualIDs": [
+        "d0-c12"
+      ],
+      "resultStatus": "找到 1 張活動卡，已搜尋完整期間。（已檢查 53 筆）",
+      "before": {
+        "label": "整理花園改造提案與採買清單，08:00–08:12 · 12 分 · 工作 · Notes，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。，開啟活動詳情",
+        "y": 1443
+      },
+      "after": {
+        "label": "整理花園改造提案與採買清單，08:00–08:12 · 12 分 · 工作 · Notes，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。，開啟活動詳情",
+        "y": 1443
+      },
+      "passed": true
+    },
+    {
+      "source": "sky-server-online",
+      "selectedDay": "2026-12-07",
+      "days": 7,
+      "query": "沒有這項合成活動",
+      "category": "",
+      "visibleScope": "以現在為準，不隨時間軸日期。\n2026/12/3 04:35 至 2026/12/10 04:35",
+      "submittedAt": 1796848532.378415,
+      "expectedIDs": [],
+      "actualIDs": [],
+      "resultStatus": "沒有找到符合的活動",
+      "before": {
+        "label": "整理花園改造提案與採買清單，08:00–08:12 · 12 分 · 工作 · Notes，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。，開啟活動詳情",
+        "y": 1443
+      },
+      "after": {
+        "label": "整理花園改造提案與採買清單，08:00–08:12 · 12 分 · 工作 · Notes，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。，開啟活動詳情",
+        "y": 1443
+      },
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "method": "real device UI open dialog/fill/spinner select/submit/read result/return; no cache-file substitution"
+}

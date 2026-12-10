@@ -1,0 +1,16 @@
+{
+  "font": "system accessibility-large",
+  "searchQuery": "核對出貨",
+  "expectedIDs": [
+    "d0-c12"
+  ],
+  "actualIDs": [
+    "d0-c12"
+  ],
+  "replaySelected": 7,
+  "total": 12,
+  "method": "actual device UI: pan/collapse/search submit/week scroll",
+  "source": "saved-cache/offline",
+  "passed": true,
+  "probeNote": "wait for result title failed because below viewport; actual scroll found title without changing source/query"
+}

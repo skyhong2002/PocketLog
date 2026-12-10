@@ -96,7 +96,7 @@ report suspected vulnerabilities privately through the repository owner.
   networks if automatic uploads are limited to unmetered networks. Over
   the byte/record cap the oldest captures are dropped before app sessions or edits.
   Screenshot entries are stored separately so edit reads never decrypt them;
-  timeline cache max 30 entries, roughly 2.5 MiB and 30 days. The phone also keeps
+  timeline cache max 30 entries, roughly 2.5 MiB and 30 days. Saved daily cards also support bounded offline title/summary/app search and day/week review; missing days stay explicitly incomplete. Editing a saved server card uses the same encrypted 24-hour write queue. Pending edits are overlaid without changing the server snapshot; acknowledged fields update destination-bound saved copies without renewing their age. A read dispatched before an acknowledgment cannot replace that updated copy. Unsummarized local capture records are still shown honestly as local evidence, not fabricated AI cards. The phone also keeps
   recent app sessions and excerpts of captured text for its timeline, up to 30
   days or 48 MiB. No image is copied into that store or the timeline cache. An
   acknowledged upload removes the image-bearing queue entry. Android's separate,

@@ -1,0 +1,7 @@
+{
+  "root": "timeline; no active inline replay",
+  "singleBackPackages": [
+    "org.localplaud.android"
+  ],
+  "systemDefaultExit": true
+}

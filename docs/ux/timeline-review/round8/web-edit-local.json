@@ -1,0 +1,214 @@
+{
+  "source": "local-real-api",
+  "viewport": "390x844 (dialog) and 1280x900 (side inspector)",
+  "card": "d0-c12 (12/10 11:24–11:36)",
+  "steps": [
+    {
+      "action": "title → 「核對出貨清單與下週排程（編輯驗收）」",
+      "before": {
+        "y": 1604,
+        "cardTop": 344,
+        "title": "核對出貨清單與下週排程",
+        "chip": "工作",
+        "focus": null,
+        "focusIsCard": false
+      },
+      "dialog": {
+        "title": "核對出貨清單與下週排程（編輯驗收）",
+        "status": "已儲存修改",
+        "statusRole": "status",
+        "focusAfterSave": "edit-text"
+      },
+      "pageNotice": {
+        "text": "已儲存修改",
+        "role": "status"
+      },
+      "after": {
+        "y": 1604,
+        "cardTop": 344,
+        "title": "核對出貨清單與下週排程（編輯驗收）",
+        "chip": "工作",
+        "focus": "card-d0-c12-1796873040000",
+        "focusIsCard": true
+      },
+      "api": {
+        "title": "核對出貨清單與下週排程（編輯驗收）",
+        "category": "work",
+        "source": "user",
+        "summaryLength": 362,
+        "start_ms": 1796873040000,
+        "end_ms": 1796873760000
+      },
+      "passed": true
+    },
+    {
+      "action": "title → 「核對出貨清單與下週排程」",
+      "before": {
+        "y": 1615,
+        "cardTop": 333,
+        "title": "核對出貨清單與下週排程（編輯驗收）",
+        "chip": "工作",
+        "focus": "card-d0-c12-1796873040000",
+        "focusIsCard": true
+      },
+      "dialog": {
+        "title": "核對出貨清單與下週排程",
+        "status": "已儲存修改",
+        "statusRole": "status",
+        "focusAfterSave": "edit-text"
+      },
+      "pageNotice": {
+        "text": "已儲存修改",
+        "role": "status"
+      },
+      "after": {
+        "y": 1615,
+        "cardTop": 333,
+        "title": "核對出貨清單與下週排程",
+        "chip": "工作",
+        "focus": "card-d0-c12-1796873040000",
+        "focusIsCard": true
+      },
+      "api": {
+        "title": "核對出貨清單與下週排程",
+        "category": "work",
+        "source": "user",
+        "summaryLength": 362,
+        "start_ms": 1796873040000,
+        "end_ms": 1796873760000
+      },
+      "passed": true
+    },
+    {
+      "action": "category → learning",
+      "before": {
+        "y": 1604,
+        "cardTop": 344,
+        "title": "核對出貨清單與下週排程",
+        "chip": "工作",
+        "focus": "card-d0-c12-1796873040000",
+        "focusIsCard": true
+      },
+      "dialog": {
+        "status": "已儲存修改",
+        "statusRole": "status",
+        "focusAfterSave": "pick-learning"
+      },
+      "pageNotice": {
+        "text": "已儲存修改",
+        "role": "status"
+      },
+      "after": {
+        "y": 1604,
+        "cardTop": 344,
+        "title": "核對出貨清單與下週排程",
+        "chip": "學習",
+        "focus": "card-d0-c12-1796873040000",
+        "focusIsCard": true
+      },
+      "api": {
+        "title": "核對出貨清單與下週排程",
+        "category": "learning",
+        "source": "user",
+        "summaryLength": 362,
+        "start_ms": 1796873040000,
+        "end_ms": 1796873760000
+      },
+      "passed": true
+    },
+    {
+      "action": "category → work",
+      "before": {
+        "y": 1604,
+        "cardTop": 344,
+        "title": "核對出貨清單與下週排程",
+        "chip": "學習",
+        "focus": "card-d0-c12-1796873040000",
+        "focusIsCard": true
+      },
+      "dialog": {
+        "status": "已儲存修改",
+        "statusRole": "status",
+        "focusAfterSave": "pick-work"
+      },
+      "pageNotice": {
+        "text": "已儲存修改",
+        "role": "status"
+      },
+      "after": {
+        "y": 1604,
+        "cardTop": 344,
+        "title": "核對出貨清單與下週排程",
+        "chip": "工作",
+        "focus": "card-d0-c12-1796873040000",
+        "focusIsCard": true
+      },
+      "api": {
+        "title": "核對出貨清單與下週排程",
+        "category": "work",
+        "source": "user",
+        "summaryLength": 362,
+        "start_ms": 1796873040000,
+        "end_ms": 1796873760000
+      },
+      "passed": true
+    },
+    {
+      "action": "desktop inspector category → learning",
+      "viewport": "1280x900",
+      "inspector": {
+        "status": "已儲存修改",
+        "statusRole": "status",
+        "focus": "pick-learning"
+      },
+      "api": {
+        "title": "核對出貨清單與下週排程",
+        "category": "learning",
+        "source": "user",
+        "summaryLength": 362,
+        "start_ms": 1796873040000,
+        "end_ms": 1796873760000
+      },
+      "passed": true
+    },
+    {
+      "action": "desktop inspector category → work",
+      "viewport": "1280x900",
+      "inspector": {
+        "status": "已儲存修改",
+        "statusRole": "status",
+        "focus": "pick-work"
+      },
+      "api": {
+        "title": "核對出貨清單與下週排程",
+        "category": "work",
+        "source": "user",
+        "summaryLength": 362,
+        "start_ms": 1796873040000,
+        "end_ms": 1796873760000
+      },
+      "passed": true
+    }
+  ],
+  "method": "Saved-edit feedback: the detail's role=status line must read 「已儲存修改」 with focus left on the control used, and after closing the phone dialog the page notice (role=status) must read 「已儲存修改」 (the notice is cleared by the harness before each close so each reading belongs to its own save). Trusted CDP clicks; the title is typed with Input.insertText into the real 修改文字 field after selecting its text; 儲存文字, category chips and the dialog 關閉 button are real clicks. Expected values read back with GET /v1/timeline.",
+  "initial": {
+    "title": "核對出貨清單與下週排程",
+    "category": "work",
+    "source": "user",
+    "summaryLength": 362,
+    "start_ms": 1796873040000,
+    "end_ms": 1796873760000
+  },
+  "consoleErrorsDesktop": [],
+  "final": {
+    "title": "核對出貨清單與下週排程",
+    "category": "work",
+    "source": "user",
+    "summaryLength": 362,
+    "start_ms": 1796873040000,
+    "end_ms": 1796873760000
+  },
+  "restored": true,
+  "passed": true,
+  "consoleErrors": []
+}

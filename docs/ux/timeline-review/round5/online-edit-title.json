@@ -1,0 +1,38 @@
+{
+  "stableID": "d0-c12",
+  "source": "sky-server dev API",
+  "connection": "wifi/mobile on; isolated API reachable",
+  "mutation": {
+    "title": "核對出貨清單與下週排程｜連線編輯核對",
+    "category": "learning"
+  },
+  "beforeY": 985,
+  "afterY": 985,
+  "focused": true,
+  "rawNode": {
+    "index": 16,
+    "type": "android.widget.LinearLayout",
+    "label": "核對出貨清單與下週排程｜連線編輯核對，11:24–11:36 · 12 分 · 學習 · 你改過 · Notes，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。長內容測試：保留，開啟活動詳情",
+    "text": "",
+    "enabled": true,
+    "selected": false,
+    "editable": false,
+    "password": false,
+    "hintShowing": false,
+    "bundleId": "tw.skyhong.pocketlog.sandbox",
+    "rect": {
+      "x": 42,
+      "y": 985,
+      "width": 996,
+      "height": 338
+    },
+    "focused": true,
+    "visibleToUser": true,
+    "hittable": true,
+    "depth": 1,
+    "parentIndex": 7,
+    "ref": "e17",
+    "kind": "group"
+  },
+  "passed": true
+}

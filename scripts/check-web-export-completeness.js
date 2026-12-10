@@ -25,7 +25,8 @@
   HTMLAnchorElement.prototype.click=function(){if(!this.download)return click.call(this);};
   for(const [cardLimit,reviewLimit] of [[false,false],[true,false],[false,true],[true,true]]){
    cards=cardLimit;reviews=reviewLimit;await nav('時間軸');
-   assert(document.body.textContent.includes('畫面只顯示了一部分')===cards,'timeline activity warning');
+   const partial=document.querySelector('.status-banner-slot.status-partial');
+   assert(!!partial===cards&&(!cards||partial.textContent.includes('這天只載入了一部分，統計是下限')),'timeline partial banner');
    await nav('設定');
    for(const days of [1,7]){
     await exportRange(days);
@@ -37,7 +38,7 @@
     assert(snapshot.days.every(d=>d.truncated===cards),'day flags lost');
    }
   }
-  cards=false;reviews=false;await nav('時間軸');assert(!document.body.textContent.includes('畫面只顯示了一部分'),'warning persisted after complete read');
+  cards=false;reviews=false;await nav('時間軸');assert(!document.querySelector('.status-partial'),'partial banner persisted after complete read');
   await nav('設定');await exportRange(7);button('取消').click();await until(()=>!document.querySelector('#confirm').open);assert(blobPromise===null,'cancel exported');
   assert(document.documentElement.scrollWidth<=innerWidth,'overflow');
   return {passed:true,width:innerWidth,checks:'complete/card/review/both,1 and 7 day ranges,confirmation,Blob shape/flags,day markers,timeline warning/recovery,cancel,no download'};

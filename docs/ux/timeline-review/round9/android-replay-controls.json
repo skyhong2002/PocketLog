@@ -1,0 +1,81 @@
+{
+  "accessibility-large": {
+    "navTopY": 2122,
+    "controlRows": [
+      [
+        "上一張",
+        1944,
+        146
+      ],
+      [
+        "播放",
+        1944,
+        146
+      ],
+      [
+        "下一張",
+        1944,
+        146
+      ],
+      [
+        "放大",
+        1944,
+        146
+      ]
+    ],
+    "collapseVisible": [
+      [
+        "收合",
+        873
+      ]
+    ],
+    "controlBottom": 2090,
+    "beforeY": 1321,
+    "afterCollapseY": 1321,
+    "positionRestored": true,
+    "controlRowClearOfNav": true
+  },
+  "medium": {
+    "navTopY": 2159,
+    "controlRows": [
+      [
+        "上一張",
+        1707,
+        126
+      ],
+      [
+        "播放",
+        1707,
+        126
+      ],
+      [
+        "下一張",
+        1707,
+        126
+      ],
+      [
+        "放大",
+        1707,
+        126
+      ]
+    ],
+    "collapseVisible": [
+      [
+        "收合",
+        753
+      ]
+    ],
+    "controlBottom": 1833,
+    "beforeY": 2016,
+    "afterCollapseY": 2016,
+    "positionRestored": true,
+    "controlRowClearOfNav": true
+  },
+  "before": {
+    "file": "before/android-replay-large.png",
+    "build": "d1c4fb3 (round 8)",
+    "observation": "accessibility-large: control row visible height 111px of ~146px; its bottom is cut by the bottom navigation (nav top y=2122)"
+  },
+  "method": "Rects come from the accessibility snapshot (visible bounds, 420dpi). The control row is re-checked on each panel layout for 5 s after opening (the panel grows while the screenshot loads) and the list only scrolls further down.",
+  "passed": true
+}

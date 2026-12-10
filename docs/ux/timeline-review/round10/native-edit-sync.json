@@ -1,0 +1,101 @@
+{
+  "edit": {
+    "beforeY": 1326,
+    "samples": [
+      {
+        "t": 0.2,
+        "cardY": 1326,
+        "chip": true,
+        "misleading": [],
+        "focused": true
+      },
+      {
+        "t": 2.3,
+        "cardY": 1326,
+        "chip": false,
+        "misleading": [],
+        "focused": true
+      },
+      {
+        "t": 4.5,
+        "cardY": 1326,
+        "chip": false,
+        "misleading": [],
+        "focused": true
+      },
+      {
+        "t": 6.7,
+        "cardY": 1326,
+        "chip": false,
+        "misleading": [],
+        "focused": true
+      },
+      {
+        "t": 8.8,
+        "cardY": 1326,
+        "chip": false,
+        "misleading": [],
+        "focused": true
+      },
+      {
+        "t": 11.0,
+        "cardY": 1326,
+        "chip": false,
+        "misleading": [],
+        "focused": true
+      }
+    ]
+  },
+  "revert": {
+    "beforeY": 1326,
+    "samples": [
+      {
+        "t": 0.3,
+        "cardY": 1326,
+        "chip": false,
+        "misleading": [],
+        "focused": true
+      },
+      {
+        "t": 2.4,
+        "cardY": 1326,
+        "chip": false,
+        "misleading": [],
+        "focused": true
+      },
+      {
+        "t": 4.6,
+        "cardY": 1326,
+        "chip": false,
+        "misleading": [],
+        "focused": true
+      },
+      {
+        "t": 6.8,
+        "cardY": 1326,
+        "chip": false,
+        "misleading": [],
+        "focused": true
+      },
+      {
+        "t": 8.9,
+        "cardY": 1326,
+        "chip": false,
+        "misleading": [],
+        "focused": true
+      },
+      {
+        "t": 11.1,
+        "cardY": 1326,
+        "chip": false,
+        "misleading": [],
+        "focused": true
+      }
+    ]
+  },
+  "positionStable": true,
+  "noMisleading": true,
+  "chipCleared": true,
+  "focusKept": true,
+  "passed": true
+}

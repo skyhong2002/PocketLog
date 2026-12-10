@@ -1,0 +1,9 @@
+{
+  "emptyDay": "12月6日（週日）",
+  "button": [
+    "前往最近有記錄的一天（12月5日）"
+  ],
+  "nearestRecordedDay": "12月5日（週六）",
+  "passed": true,
+  "note": "Visible text carries U+2060 word joiners to prevent mid-token breaks; values here are shown with them removed."
+}

@@ -1,0 +1,272 @@
+{
+  "method": "axe-core run in the real page via CDP Runtime.evaluate (all rules, violations only); local real API through the fault gateway; 200% = CSSOM doubles every authored px font-size (not browser zoom).",
+  "totalViolations": 0,
+  "runs": 33,
+  "harnessFailures": [],
+  "results": [
+    {
+      "state": "timeline",
+      "viewport": "1280x900",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "replay open",
+      "viewport": "1280x900",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "search form",
+      "viewport": "1280x900",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "search results",
+      "viewport": "1280x900",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "search no results",
+      "viewport": "1280x900",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "week",
+      "viewport": "1280x900",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "empty day",
+      "viewport": "1280x900",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "timeline",
+      "viewport": "390x844",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "replay open",
+      "viewport": "390x844",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "search form",
+      "viewport": "390x844",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "search results",
+      "viewport": "390x844",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "search no results",
+      "viewport": "390x844",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "week",
+      "viewport": "390x844",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "empty day",
+      "viewport": "390x844",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "timeline",
+      "viewport": "390x844-200%",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "replay open",
+      "viewport": "390x844-200%",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "search form",
+      "viewport": "390x844-200%",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "search results",
+      "viewport": "390x844-200%",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "search no results",
+      "viewport": "390x844-200%",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "week",
+      "viewport": "390x844-200%",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "empty day",
+      "viewport": "390x844-200%",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "replay image error",
+      "viewport": "1280x900",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "replay image error",
+      "viewport": "390x844",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "replay image error",
+      "viewport": "390x844-200%",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "partial week",
+      "viewport": "1280x900",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "partial week",
+      "viewport": "390x844",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "partial week",
+      "viewport": "390x844-200%",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "loading",
+      "viewport": "1280x900",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "loading",
+      "viewport": "390x844",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "loading",
+      "viewport": "390x844-200%",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "error page",
+      "viewport": "1280x900",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "error page",
+      "viewport": "390x844",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    },
+    {
+      "state": "error page",
+      "viewport": "390x844-200%",
+      "url": "http://127.0.0.1:18796/",
+      "axeVersion": "4.10.2",
+      "violations": [],
+      "count": 0
+    }
+  ]
+}

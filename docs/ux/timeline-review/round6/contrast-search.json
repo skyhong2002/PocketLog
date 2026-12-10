@@ -1,0 +1,327 @@
+{
+  "view": "search results",
+  "source": "local-api",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "method": "Viewport text only; computed solid sRGB/rgb foreground and alpha-composited ancestor background colours (gradients/images and ancestor opacity not modelled), disabled exempt. Not a complete WCAG audit.",
+  "rows": [
+    {
+      "text": "時間軸",
+      "foreground": "rgb(64, 96, 76)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "13px",
+      "fontWeight": "500",
+      "ratio": 6.044104124210333,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "回顧",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 6.142122347004846,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "設定",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 6.142122347004846,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "返回",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "搜尋活動",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        242,
+        245,
+        239
+      ],
+      "fontSize": "24px",
+      "fontWeight": "400",
+      "ratio": 10.739045746269905,
+      "threshold": 3,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "關鍵字",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "500",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "範圍",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "500",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "以現在為準：2026/12/3 19:03 至 2026/12/10 19:03",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "分類（選填）",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "500",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "搜尋",
+      "foreground": "rgb(255, 255, 255)",
+      "background": [
+        82,
+        118,
+        95
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 5.102802416973843,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "搜尋資料與日期說明",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "13px",
+      "fontWeight": "500",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "只搜尋應用程式名稱、標題和摘要；不搜尋截圖或畫面原文。結果按實際日期分組，時間軸以 04:00 換日。",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "找到 14 張活動卡",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "18px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "本次範圍：2026/12/3 19:03 至 2026/12/10 19:03",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "12月5日（週六）",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "15px",
+      "fontWeight": "500",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "與夥伴核對工作安排",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "08:51–09:03 · 12 分",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "溝通",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "12月7日（週一）",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "15px",
+      "fontWeight": "500",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "09:59–10:11 · 12 分",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    }
+  ],
+  "failures": []
+}

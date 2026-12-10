@@ -1,0 +1,326 @@
+{
+  "S1": [
+    {
+      "file": "after/web-desktop-list.png",
+      "sha256": "1e795d33180716d421a2ca3035ac7fab92185d1c15c21ee1ee6a840880a341d6"
+    },
+    {
+      "file": "after/web-desktop.png",
+      "sha256": "d776d0d38219f1438a1eb511e2cb0d9f94711df9ef017c69f7cc01bb21971ed8"
+    },
+    {
+      "file": "after/web-replay-desktop.png",
+      "sha256": "05e9e6336f3b00eb6e2b6d213390c599732a811585973e449a49e4ed6e38e014"
+    }
+  ],
+  "S2": [
+    {
+      "file": "after/android-dense-top.png",
+      "sha256": "38e543d5d4e434631d10abca56e028b8015424e08a50c03748c114b37370931a"
+    },
+    {
+      "file": "after/android-dense.png",
+      "sha256": "30492f88ad2c7d8688393fe95f65aeafaa6a01d44f9ed59d1bdc210859c80b2d"
+    },
+    {
+      "file": "after/android-long-content-detail.png",
+      "sha256": "eed82760406b951776d9195d9c8472ab95d6a0f85f97684addfa97f9945d58b3"
+    },
+    {
+      "file": "after/android-offline-dense.png",
+      "sha256": "3a7d3c549ecf9591ae56de3f1e7ab790821423c01f31a9ec60871e32a6a64829"
+    },
+    {
+      "file": "after/android-edit-sync-a-pending.png",
+      "sha256": "d44bf2035e7f453c3081c42ad5f1dd113b472c2e82d9f359bc8f44a50acb0fc1"
+    },
+    {
+      "file": "after/android-edit-sync-a-synced.png",
+      "sha256": "c222848658d5b4da619fc60b96d018cded3d3de3a879e86e919d8b1e6b71e67c"
+    },
+    {
+      "file": "after/web-long-content-detail.png",
+      "sha256": "666041a5fa95282852c452086f7bd7f2484e2b3c950df47d5afba6ea576bd93a"
+    },
+    {
+      "file": "after/web-phone-long-title.png",
+      "sha256": "889659a01e986f0fadd648cbb2ff27b183d9b7509979b733eaafc7d14cc12ca0"
+    },
+    {
+      "file": "after/web-edit-return.png",
+      "sha256": "571b95a92dc7178a10a7fe684aadc7bd4a467fa1954be8888c103d52dc7c49f4"
+    },
+    {
+      "file": "after/android-edit-sync-b-pending.png",
+      "sha256": "41a1fcc8de9170e8b5cf934d901b59d17ea91217f90a2f7780a804114dbf7f1a"
+    },
+    {
+      "file": "after/android-edit-sync-b-synced.png",
+      "sha256": "066edc104bae3983885fe67b5063d98611211391b0763434acb38b84e97f5368"
+    }
+  ],
+  "S3": [
+    {
+      "file": "after/android-sparse.png",
+      "sha256": "ec9e146f4c9659d680f1d89c40568051a6d7c16e6a29a717f4adce4b863fbae0"
+    },
+    {
+      "file": "after/web-sparse-desktop.png",
+      "sha256": "c2bdae7e9b9e44c0a1c980f76d5c6987db4ea93e04fc1bc7d7eba63dfa196892"
+    },
+    {
+      "file": "after/web-sparse.png",
+      "sha256": "d6ba3cbea3de1eadb353a1134d40380c5cf86328d82e7910d4e0a98686762a20"
+    }
+  ],
+  "S4": [
+    {
+      "file": "after/android-replay.png",
+      "sha256": "7ef0ccfef55666fd730386de58f55911f8d73fc09bfaa93adeefc30e2670d8be"
+    },
+    {
+      "file": "after/android-replay-enlarged.png",
+      "sha256": "c640b516cf516224ca34d517e17302d88b10094e50da145a9163139969bc2316"
+    },
+    {
+      "file": "after/android-offline-replay.png",
+      "sha256": "b0fad3de58239de9b4a03d87d45cb3398d7e464a5d0246ccedab110a800afa98"
+    },
+    {
+      "file": "after/android-offline-source.png",
+      "sha256": "2b65f491e0fff4c3d6cf5805fade4f9ab20aeef4585d08d3b63e7d65bc949e68"
+    },
+    {
+      "file": "after/web-replay-phone.png",
+      "sha256": "ea135d3c26cb6e67b957a07af651aa29f2f6d75f8603f2374b171a64271caccc"
+    }
+  ],
+  "S5": [
+    {
+      "file": "after/android-week.png",
+      "sha256": "eaad5eb70cb13033ae3cc254f4d7ddc029179b42bc391e8d93daec7b95a8a4d9"
+    },
+    {
+      "file": "after/android-week-categories.png",
+      "sha256": "adbdd275ba1063ad30997a3fb8dfbe5d02bdbd7ac55cf7b6e44bb9b88a257aef"
+    },
+    {
+      "file": "after/android-week-to-timeline.png",
+      "sha256": "0b9060507eb11de690f37371ebddb2827973b9e2b6df2b667a7cb1674613d89b"
+    },
+    {
+      "file": "after/android-review-day.png",
+      "sha256": "e3f70c7f8f92e94aee99a71791a66e2a16dd58f549e52b0cb21c440f77491816"
+    },
+    {
+      "file": "after/android-offline-week.png",
+      "sha256": "f0ac58e563dbde899ceefebd6b66a32f551345b42c1fac425e78a08a92bf1df1"
+    },
+    {
+      "file": "after/android-week-partial.png",
+      "sha256": "6a1521de086eea0017f2f5064af78b10ed254a85f5529fa2aa1acf6d0c79f2e6"
+    },
+    {
+      "file": "after/android-partial-day.png",
+      "sha256": "7d6cecc2c6e67a423311fea9a89ed6876cc44acdebee1203be38f70aff665aa3"
+    },
+    {
+      "file": "after/web-week-desktop.png",
+      "sha256": "55463d33ea797b558bb7f821850546b4a0d81f76d85e600e6f72e1294c00cf67"
+    },
+    {
+      "file": "after/web-week-partial-desktop.png",
+      "sha256": "e0c4c0d906b1f302cc1292980dfb4fc15dc30a637f98111f317fdf43f7a103f6"
+    },
+    {
+      "file": "after/web-week-phone.png",
+      "sha256": "f7d25d50bf523d72a93c922ec0c9d0ba313c7737badf6b1172d9ab7771ad1bf7"
+    }
+  ],
+  "S6": [
+    {
+      "file": "after/android-dense-large.png",
+      "sha256": "468c3d0b495d0491cb347b0066cc5fc5dcae7cc4c25a1f44a693f282637844d4"
+    },
+    {
+      "file": "after/android-replay-large.png",
+      "sha256": "c920ea506bb00a00caf511d462aaed58ef3597075a213aac74e83e824da48d70"
+    },
+    {
+      "file": "after/android-week-large.png",
+      "sha256": "81f7f379a293cd1c131fbd12a3ddaa1be971385520032e835bc4620449636827"
+    },
+    {
+      "file": "after/android-search-large.png",
+      "sha256": "ddb78755821e7c334e795181ae3098efa0ce9448398293f5b0dc8966401bc37d"
+    },
+    {
+      "file": "after/android-error-large.png",
+      "sha256": "fcaad2110709c2fd395e60a2473060794bc0e5980b73cc082d9496777e0de0ee"
+    },
+    {
+      "file": "after/web-replay-large.png",
+      "sha256": "af6e2f51b56eda74df9fe6875795faa6874c0ce3e3ca3451ecf568cff646d4ca"
+    },
+    {
+      "file": "after/web-week-large.png",
+      "sha256": "42a322fe851361d91a6e472b948caf50733f6151549872b7465e31589a76c702"
+    },
+    {
+      "file": "after/web-week-partial-large.png",
+      "sha256": "24b9531a1007fac90cc6415df43187b963974e93b0a466c3bdbb80c4ef233362"
+    },
+    {
+      "file": "after/web-previous-week-large.png",
+      "sha256": "587ad74aa65ca3a56d53db6b7af02f5fb1a32c6abbec5e8424ea006c030744ef"
+    },
+    {
+      "file": "after/web-search-large.png",
+      "sha256": "208c19c4544255295d39a9f3099ee9049348bede907ffe430d669829c740c4b0"
+    },
+    {
+      "file": "after/web-search-390-large.png",
+      "sha256": "b9831a471f6b9700a455e92f4fa0389cf2f1c6303eaa64a8268a9056cddc93e5"
+    },
+    {
+      "file": "after/web-week-partial-320-large.png",
+      "sha256": "c60049213e29eac79b3b761a9f918b7ae6f83601dcc429f410c75af3711603a3"
+    }
+  ],
+  "S7": [
+    {
+      "file": "after/android-empty.png",
+      "sha256": "88b65f5310cb06a1659dbbc8e16375497d108947b7b5b3615d221c4f88812b0c"
+    },
+    {
+      "file": "after/web-empty.png",
+      "sha256": "65d312b700da0f46d765ed4a9ec95ce59caf03f9ed9808214cfdc9214f7a5057"
+    }
+  ],
+  "S8": [
+    {
+      "file": "after/android-loading.png",
+      "sha256": "2872ce2377c71cebc1a59ad3f485a3da7b48c4a1e17f81af1e7113cd353c328f"
+    },
+    {
+      "file": "after/web-loading-large.png",
+      "sha256": "b3b257f1751ed61a92afc864b09a192c25ac73d2640e927b6c69ade01ae544cd"
+    },
+    {
+      "file": "after/web-loading-320-large.png",
+      "sha256": "2755fa0b7824cb4275e2ed9dbe8c442daf082d24fb1025090c8aa9d153e23433"
+    }
+  ],
+  "S9": [
+    {
+      "file": "after/android-error.png",
+      "sha256": "e8736c84e5adaef4d8625f59e5d5d62b8e478f74524400f2b02f9a34bbdf5ff0"
+    },
+    {
+      "file": "after/android-error-page.png",
+      "sha256": "2c8e726a3ec97aab5c16b9f1c1255a9df92da4ec0a904fb90e2457315e53d161"
+    },
+    {
+      "file": "after/android-error-recovered.png",
+      "sha256": "8a2e7c307857041e2ea0d08cf73fc2e4863c7ed777ffa6ce8524c4787a71eb13"
+    },
+    {
+      "file": "after/android-replay-error.png",
+      "sha256": "c969267c00dacb501a3418bd98dd69c7b399fe6a2ff77dda1de5caaa23289c28"
+    },
+    {
+      "file": "after/android-image-recovered.png",
+      "sha256": "8e0455e36b59e7b148e05842fbfd958dfbd67c6461a60a178db7b1de6d3c076f"
+    },
+    {
+      "file": "after/web-error-large.png",
+      "sha256": "49c24da035fe0e24d7ae05da55b0fd50cdbc3738a518c91ed0097478ed2161bd"
+    },
+    {
+      "file": "after/web-error-320-large.png",
+      "sha256": "6fdfe53eca54dc89c94ca2875119b26035e8b45698c7eaf1e0ff862aaea86632"
+    },
+    {
+      "file": "after/web-error-recovered-large.png",
+      "sha256": "ce73fdf59c7a08ece9ca7879dbcfe9445498cb7ddd74f060b0b2b3d95d3c9956"
+    },
+    {
+      "file": "after/web-replay-error-large.png",
+      "sha256": "d96f8e740cda77179945fa90840dadb4adab3d6deccc667c8a1fafe37a33a5ed"
+    },
+    {
+      "file": "after/web-replay-error-320-large.png",
+      "sha256": "6d7d6d79ce7e51dd53da164a5d3621474d0780748a15a27cab72730c1216b7e8"
+    },
+    {
+      "file": "after/web-image-recovered-large.png",
+      "sha256": "744bce2f76c5bdb7479783327044a8daa976954575a6bc0d3a0fc2446f667c53"
+    }
+  ],
+  "S10": [
+    {
+      "file": "after/android-search-form.png",
+      "sha256": "f19ab772ab57d6d4c95b83a7838d99fc895a4cf15b327517f22303084f52eda7"
+    },
+    {
+      "file": "after/android-search-today-hit.png",
+      "sha256": "0f1f8a400843de9e33cc7efe8fc5929e6593c0fec0f01d7251f76f85a591f84e"
+    },
+    {
+      "file": "after/android-search-today-miss.png",
+      "sha256": "b3e9f960001cc3ff6079ccfbc20d98d18dc9d8657b0bb5343d04d6fd7a82db60"
+    },
+    {
+      "file": "after/android-search-newest-first.png",
+      "sha256": "962028a00f22a91d9b05d46db9f2b9aa4d62b9b15f03a1e3d63317f720125f65"
+    },
+    {
+      "file": "after/android-search-old-hit.png",
+      "sha256": "adb1ce00fa3eba00ab814954fd6e3c11e13ac2903f76164177dbf79eda6b0e6b"
+    },
+    {
+      "file": "after/android-search-old-miss.png",
+      "sha256": "b53d371199909cfcd36a69a294f87a6a85656410b89ae6a682ade981dde699e7"
+    },
+    {
+      "file": "after/android-boundary-search.png",
+      "sha256": "0fef6a5c96fd5f8649530ca47610ed2fbccd4f94f073a102f55e987d0bb1c0f2"
+    },
+    {
+      "file": "after/android-search-to-timeline.png",
+      "sha256": "de31a4d0f3863db308fc88407eb2da6c68176c6a9f072b6af60cadfe934f512e"
+    },
+    {
+      "file": "after/android-offline-search-today-hit.png",
+      "sha256": "ca035cca4d5052e05ce1f5d338c162233e0af2dbc3196467b85b0be6ef5517a7"
+    },
+    {
+      "file": "after/android-offline-search-today-miss.png",
+      "sha256": "708406e32e6a6d626e3217a381bcfb9b1d2c860de0fcd99b716d091503d08665"
+    },
+    {
+      "file": "after/android-offline-search-old-hit.png",
+      "sha256": "4f5aacb28e24cd17008ef228286f395d36beffdd9deb55414ef0dbc2f1c73935"
+    },
+    {
+      "file": "after/android-offline-search-old-miss.png",
+      "sha256": "d0017e24e8510f86f71f51db5a9c3a8d22503a96280cd8bf4922dd0811f4d580"
+    },
+    {
+      "file": "after/web-search-form.png",
+      "sha256": "cf37df46c22b9312ee886694cad44dd1b9df3db7818dc758865f9469a2a1bde0"
+    },
+    {
+      "file": "after/web-search.png",
+      "sha256": "a3fec6a73385ecc35753cbaa990be2be0d24a74141dd0ba236636da9986ced81"
+    },
+    {
+      "file": "after/web-search-empty.png",
+      "sha256": "d941e72d2c78529beaed779ee0630a1863858e2246cf4f00819dc66288e1dadf"
+    },
+    {
+      "file": "after/web-keyboard-return.png",
+      "sha256": "0104fcff6d6fd53d923254fb0db6189cc3a42cb4acf1cd32afa8f9710ede9085"
+    }
+  ]
+}

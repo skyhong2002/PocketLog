@@ -223,7 +223,8 @@ pre {
 }
 .skip {
   position: fixed;
-  top: -60px;
+  top: 0;
+  transform: translateY(-110%);
   left: 12px;
   z-index: 10;
   background: var(--panel);
@@ -233,6 +234,7 @@ pre {
 }
 .skip:focus {
   top: 12px;
+  transform: none;
 }
 .icon {
   width: 22px;
@@ -1289,19 +1291,19 @@ main [data-key] { scroll-margin-block: 8px; }
 }
 .status-paused,
 .status-expired,
-.status-stale,
-.status-not-started {
+.status-stale {
   background: var(--warn-bg);
   border-color: var(--warn-edge);
 }
 .status-paused .dot,
 .status-expired .dot,
 .status-stale .dot,
-.status-not-started .dot,
 .status-no-ai .dot,
 .status-ai-off .dot {
   --cat: #c7902f;
 }
+.status-not-started { color: var(--muted); }
+.status-not-started .dot { --cat: var(--muted); }
 .day-summary {
   padding: 18px 22px;
 }
@@ -3312,6 +3314,10 @@ nav button {
   max-height: calc(100dvh - 112px);
   padding-block-start: 8px;
 }
+@media (min-width: 1100px) {
+  .dashboard:not(.has-inspection) { grid-template-columns: minmax(0, 1fr); }
+  .dashboard:not(.has-inspection) aside { display: none; }
+}
 .inspector-actions {
   flex: none;
   display: flex;
@@ -3536,3 +3542,406 @@ button.week-chart-day:hover {
 .week-app-chart .donut > div { display: grid; place-content: center; text-align: center; background: var(--panel); width: 70%; aspect-ratio: 1; border-radius: 50%; }
 .week-app-chart .legend { padding: 0; margin: 0; list-style: none; }
 .week-app-chart .legend li { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--edge); }
+
+/* Week comparisons keep missing evidence and partial API reads visible. */
+.week-day-list { list-style: none; padding: 0; margin: 18px 0 0; }
+.week-day-list li + li { border-top: 1px solid var(--edge); }
+.week-day-link { display: grid; grid-template-columns: minmax(9em, 1fr) minmax(8em, 1fr) minmax(7em, 1fr) auto; align-items: center; gap: 8px 16px; width: 100%; min-height: 56px; padding: 12px 4px; background: transparent; border: 0; border-radius: 6px; text-align: left; font-size: 14px; }
+.week-day-link:hover { background: var(--wash); }
+.week-day-link strong { font-weight: 600; }
+.week-day-link small { justify-self: start; }
+@media (max-width: 600px) {
+  .week-day-link { grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; }
+  .week-day-link > .muted { font-size: 13px; }
+}
+.replay-frame { background: var(--wash); border: 1px solid var(--edge); border-radius: 12px; margin: 10px 0; padding: 8px; }
+.replay-frame a { display: grid; gap: 8px; text-align: center; color: inherit; }
+.replay-frame img { display: block; width: 100%; height: 280px; object-fit: contain; }
+.replay-frame.is-large img { height: 560px; }
+.replay-progress { display: grid; gap: 0; font-size: 13px; }
+.replay-progress input { width: 100%; height: 48px; padding: 0; accent-color: var(--accent-deep); }
+.week-chart-bar.is-partial { background: repeating-linear-gradient(135deg, var(--accent) 0 5px, var(--wash) 5px 8px); }
+.replay-frame .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+@media (max-width: 860px) {
+  .chart-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .chart-row .bar { grid-column: 1 / -1; grid-row: 2; }
+  .chart-row small { white-space: normal; overflow-wrap: anywhere; }
+  .week-app-chart .legend li { flex-wrap: wrap; }
+  .week-app-chart .legend li > * { min-width: 0; overflow-wrap: anywhere; }
+}
+@media (max-width: 600px) {
+  .week-day-link { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .week-day-link > * { min-width: 0; overflow-wrap: anywhere; }
+  .week-day-link .badge { max-width: 100%; white-space: normal; }
+}
+@media (max-width: 860px) {
+  .main-review .date-picker { min-width: 0; }
+  .main-review .date-button { white-space: normal; overflow-wrap: anywhere; }
+}
+.week-chart-day > strong { white-space: nowrap; }
+
+/* Reading surfaces keep collection/setup controls secondary to the selected day. */
+.axis-gap > span { display: inline-block; position: absolute; left: 64px; top: 0; color: var(--muted); font-size: 11px; background: var(--panel); padding: 0 6px; }
+.brief-card.brief-setup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 14px 18px; }
+.brief-setup h2, .brief-setup p, .brief-setup .row { margin: 0; }
+.brief-setup h2 { font-size: 16px; }
+.brief-setup .row { margin-left: auto; }
+.weekly-activity { order: 0; }
+.activity-summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; }
+@media (max-width: 600px) {
+  .week-day-link { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10em), 1fr)); padding: 12px 6px; }
+  .week-day-link > .badge { grid-column: auto; }
+}
+
+/* Date controls never borrow space from adjacent actions at larger text sizes. */
+.date-nav .icon-btn { flex: 0 0 44px; }
+.date-picker { min-width: 0; }
+.date-button { white-space: normal; overflow-wrap: anywhere; }
+.search-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+.search-heading h2 { margin: 0; }
+.activity-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; border: 1px solid var(--edge); border-left: 4px solid var(--cat); border-radius: 12px; background: var(--panel); }
+.activity-item > .activity { border: 0; box-shadow: none; min-width: 0; background: transparent; }
+.activity-item.is-replaying > .activity-replay-toggle { display: none; }
+.activity-replay-toggle { margin: 8px 8px 0 0; min-height: 44px; }
+.inline-card-replay { grid-column: 1 / -1; padding: 0 12px 12px; min-width: 0; }
+.inline-card-replay[hidden] { display: none; }
+.inline-card-replay .card-replay { margin: 0; }
+.inline-card-replay .card-replay > summary { display: none; }
+.inline-card-replay .replay-controls { top: var(--sticky-top-offset, 0px); }
+.inline-card-replay > .replay-heading { margin-top: 12px; position: sticky; top: var(--sticky-top-offset, 0px); z-index: 2; background: var(--panel); padding-block: 6px; }
+.replay-detail-title { flex: 1; min-width: 0; text-align: left; font-size: 15px; font-weight: 600; padding: 0; border: 0; background: transparent; }
+.replay-error { color: #8b3c35; font-size: 14px; }
+.replay-frame[hidden] { display: none; }
+.replay-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.replay-heading strong { flex: 1; min-width: 0; font-size: 15px; overflow-wrap: anywhere; }
+.replay-heading button { flex: none; }
+.replay-heading .replay-detail-title { flex: 1; overflow-wrap: anywhere; }
+.replay-controls .actions button { padding-inline: 8px; }
+.replay-controls > .hint { margin-block: 6px; }
+.replay-ends { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; margin-top: 6px; }
+.week-day-link.week-comparison-row { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 14px 6px; }
+.week-day-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; }
+.week-day-heading > * { min-width: 0; overflow-wrap: anywhere; }
+.week-comparison-row > .muted { overflow-wrap: anywhere; }
+.week-horizontal-track { display: block; height: 9px; margin-top: 3px; border-radius: 4px; background: var(--wash); }
+.week-horizontal-track i { display: block; height: 100%; border-radius: 4px; background: var(--accent-deep); }
+.week-horizontal-track i.is-partial { background: repeating-linear-gradient(135deg, var(--accent-deep) 0 5px, var(--panel) 5px 8px); border: 1px solid var(--accent-deep); }
+.week-hours-disclosure { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--edge); }
+.week-hours-disclosure > summary { cursor: pointer; min-height: 44px; padding-block: 8px; }
+.week-hour-details { margin: 14px 0 0; padding-left: 1.3em; color: var(--muted); font-size: 13px; }
+.week-hour-details li { margin-bottom: 8px; }
+.activity-head .activity-time { white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
+.stack-legend { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10em), 1fr)); }
+.stack-legend li { flex-wrap: wrap; min-width: 0; }
+.stack-legend li > span { white-space: nowrap; }
+.stack-legend li small { white-space: normal; }
+.search-field select { min-height: 3em; }
+.week-chart-value { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 3px; }
+.week-chart-value > span { white-space: nowrap; }
+.replay-controls { position: sticky; top: 0; z-index: 1; padding: 8px 4px; background: var(--panel); border-bottom: 1px solid var(--edge); }
+.replay-controls .actions { margin: 0; gap: 6px; }
+#modal.activity-detail[open] { height: min(900px, calc(100dvh - 24px)); max-height: calc(100dvh - 24px); overflow: clip; }
+#modal.activity-detail > form { position: relative; z-index: 3; background: var(--panel); }
+#modal.activity-detail #modal-body { flex: 1 1 auto; }
+#modal.activity-detail > form { align-items: flex-start; gap: 8px; margin: 0 0 12px; }
+#modal.activity-detail > form #modal-title { flex: 1; min-width: 0; font-size: 18px; margin: 0; }
+#modal.activity-detail > form .close { flex: 0 0 44px; margin: 0; }
+@media (max-width: 860px) {
+  .main-timeline .top-controls { flex-wrap: wrap; }
+  .main-timeline .top-controls .date-nav { flex: 1 1 230px; }
+  .main-timeline .date-picker { flex: 1 1 0; min-width: 0; }
+  .main-timeline .date-button { overflow: visible; white-space: normal; }
+  .main-timeline .refresh-btn { flex: 0 0 44px; }
+}
+
+/* Keep larger text readable without repeating the timeline controls in search. */
+.date-day, .date-weekday { display: inline-block; white-space: nowrap; }
+.search-help { margin-top: 8px; color: var(--muted); font-size: 13px; }
+.search-help > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.weekly-activity > .hint { margin-block: 6px; }
+.week-day-link.week-comparison-row { padding-block: 10px; gap: 4px; }
+@media (max-width: 860px) {
+  .day-summary { padding: 12px 16px; }
+  .stack-legend { gap: 4px 12px; }
+}
+
+/* ---- Round 6: one reading model for Web and Android (docs/ux/timeline-review/round6/DESIGN.md) ---- */
+/* Icons follow the text size, so 200% text never leaves 22 px glyphs behind. */
+.icon { width: 1.4em; height: 1.4em; }
+.icon-text .icon, .notice-row .icon { width: 1.2em; height: 1.2em; }
+.external-link .icon, .chip-check .icon { width: 1em; height: 1em; }
+.icon-btn { width: auto; min-width: 44px; min-height: 44px; padding: 0.5em; }
+.date-nav .icon-btn { flex: 0 0 auto; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+/* 1. Top bar: row 1 title + search (+ quiet refresh); row 2 the date bar. */
+.top { display: flex; flex-direction: column; align-items: stretch; gap: 8px; flex-wrap: nowrap; }
+.top-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.top-row .top-title { flex: 1 1 auto; min-width: 0; }
+.top-row h1 { margin: 0; }
+.top-actions { display: flex; align-items: center; gap: 4px; flex: none; margin-left: auto; }
+.top-actions .search-open { background: var(--wash); border: 1px solid var(--edge); border-radius: 999px; }
+.top-actions .refresh-btn { display: inline-grid; color: var(--muted); }
+.back-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0.4em 0.8em 0.4em 0.5em; border-radius: 999px; flex: none; }
+.top-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; min-width: 0; }
+.top-controls .date-nav { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.day-step { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; min-width: 44px; padding: 0.35em 0.7em; border-radius: 999px; background-color: var(--wash); border: 1px solid var(--edge); white-space: nowrap; flex: none; }
+.day-step .icon { width: 1.2em; height: 1.2em; }
+.date-picker { flex: 1 1 8em; min-width: 0; }
+.date-button { width: 100%; min-height: 44px; }
+.today-btn { min-height: 44px; white-space: nowrap; flex: none; }
+@media (max-width: 860px) {
+  .main-timeline .top-controls, .main-review .top-controls { display: flex; flex-wrap: wrap; }
+  .main-review .top-controls .segmented { flex: 1 1 100%; }
+  .top-controls .date-nav { flex: 1 1 auto; }
+  .main-timeline .date-button, .main-review .date-button { padding-inline: 6px; }
+  .refresh-btn, .main-timeline .refresh-btn { display: inline-grid; }
+}
+/* When the date bar is narrower than its words (narrow phones, 200% text), the
+   steps keep their chevrons and accessible names; only the words hide visually. */
+.top-controls { container-type: inline-size; }
+@container (max-width: 22em) {
+  .day-step { padding-inline: 0.5em; }
+  .day-step-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
+/* 2. Single status banner below the date bar. */
+.status-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 14px; margin: 0 0 14px; border: 1px solid var(--edge); border-radius: 12px; background: var(--panel); font-size: 14px; }
+.status-banner strong { font-weight: 600; }
+.status-banner .status-reason { color: var(--muted); }
+.status-banner-text { flex: 1 1 16em; min-width: 0; }
+.status-banner .status-action { min-height: 44px; color: var(--accent-deep); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.status-banner.status-error, .status-banner.status-offline, .status-banner.status-partial, .status-banner.status-pending { background: var(--warn-bg); border-color: var(--warn-edge); }
+.spinner { width: 1.1em; height: 1.1em; border-radius: 50%; border: 0.18em solid var(--edge); border-top-color: var(--accent); flex: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .spinner { animation: pl-spin 0.9s linear infinite; }
+}
+@keyframes pl-spin { to { transform: rotate(360deg); } }
+
+/* 7. Loading: banner + three skeleton cards; error: one centred block. */
+.loading-state.is-skeleton { padding: 0; border: 0; background: transparent; }
+.loading-state.is-skeleton .skeleton-list { display: grid; gap: 10px; }
+.loading-state.is-skeleton .skeleton-card { padding: 14px 16px; border: 1px solid var(--edge); border-left: 4px solid var(--edge); border-radius: 12px; background: var(--panel); }
+.loading-state.is-skeleton .skeleton-card i { display: block; height: 0.9em; margin: 0 0 10px; border-radius: 6px; background: var(--wash); width: 64%; }
+.loading-state.is-skeleton .skeleton-card i:nth-child(2) { width: 38%; }
+.loading-state.is-skeleton .skeleton-card i:nth-child(3) { width: 86%; margin-bottom: 0; }
+.error-page { max-width: 560px; margin: 24px auto; text-align: center; padding: 28px 22px; }
+.error-page h2 { margin: 0 0 8px; }
+.error-page .error-reason { color: var(--muted); margin: 0 0 16px; }
+.error-page .row { justify-content: center; }
+.error-page .row button { min-height: 44px; }
+
+/* 3. Day summary: footnote and the capture status as one small muted line. */
+.day-summary .day-footnote { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+.day-summary .status-line, .empty .status-line, .timeline-panel > .status-line { width: auto; min-height: 44px; margin: 6px 0 0; padding: 6px 8px 6px 0; border: 0; background: transparent; color: var(--muted); font-size: 13px; font-weight: 400; gap: 8px; }
+.empty .status-line { margin: 12px auto 0; padding-left: 8px; }
+.day-summary .status-line:hover, .empty .status-line:hover { background: var(--wash); }
+.day-summary .status-line .status-go { font-size: 1.2em; margin-left: 4px; }
+.day-summary .status-paused, .day-summary .status-expired, .day-summary .status-stale { color: #6c4a0e; }
+
+/* 4. Activity card: title (≤ 2 lines), time · length + chips, summary (≤ 2 lines), 回放. */
+.activity-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; }
+.activity-summary { overflow: hidden; color: var(--muted); }
+.badge.continued { background: #e6eef5; color: #2f4a5f; }
+.activity-replay-toggle { display: inline-flex; align-items: center; gap: 4px; align-self: start; margin: 8px 8px 0 0; min-height: 44px; min-width: 44px; padding: 0.35em 0.8em; border-radius: 999px; background: transparent; border-color: var(--edge); color: var(--accent-deep); font-weight: 600; }
+.activity-replay-toggle .icon { width: 1em; height: 1em; fill: currentColor; }
+.search-timeline-day { color: var(--accent-deep); font-size: 13px; }
+
+/* 5. In-card replay: the card stays visible above the panel. */
+.inline-card-replay { border-top: 1px solid var(--edge); padding: 0 12px 12px; }
+.replay-heading { justify-content: space-between; }
+.replay-source { color: var(--muted); font-size: 13px; flex: 1 1 auto; min-width: 0; }
+.replay-collapse { min-height: 44px; }
+.inline-card-replay .replay-retention { display: none; }
+.replay-frame { position: relative; margin: 6px 0 8px; padding: 6px; overflow: auto; max-height: min(70vh, 640px); cursor: zoom-in; }
+.replay-frame.is-large { cursor: zoom-out; }
+.replay-frame img { width: 100%; height: auto; max-height: min(32vh, 300px); object-fit: contain; }
+.replay-frame.is-large img { width: auto; max-width: none; height: auto; max-height: none; }
+.replay-frame-error { display: grid; place-content: center; justify-items: center; gap: 8px; min-height: min(24vh, 160px); text-align: center; color: #8b3c35; }
+.replay-frame-error p { margin: 0; }
+.replay-frame-error button { min-height: 44px; }
+.replay-position { margin: 0 0 2px; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; }
+.replay-progress { display: block; }
+.replay-progress input { width: 100%; height: 44px; }
+.replay-ends { margin-top: 0; font-variant-numeric: tabular-nums; }
+.replay-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 8px 0 4px; }
+.replay-actions button { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; gap: 4px; padding-inline: 0.8em; }
+.replay-actions .icon { width: 1em; height: 1em; fill: currentColor; }
+.replay-footer { margin: 6px 0 0; text-align: center; font-size: 13px; }
+.replay-footer a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent-deep); }
+.replay-status:empty { display: none; }
+
+/* 6. Empty day. */
+.empty h2 { margin: 0 0 8px; font-size: 1.15em; }
+.empty .row button { min-height: 44px; }
+.empty .hint { margin: 10px auto 0; }
+
+/* 8. Search screen. */
+.search-scope { margin: 6px 0 0; }
+.search-results { margin-top: 18px; }
+.search-summary { margin: 0 0 4px; font-size: 1.2em; }
+.search-date { margin: 18px 0 8px; font-size: 1em; color: var(--muted); }
+.search-results .row { margin: 10px 0; }
+
+/* 9. Week rows: date, bar, status text, chevron. */
+.week-day-link.week-comparison-row { display: grid; grid-template-columns: minmax(8.5em, auto) minmax(4em, 1fr) minmax(9em, 1.4fr) 1.2em; grid-template-areas: "date bar status go"; align-items: center; gap: 6px 14px; min-height: 56px; padding: 10px 8px; }
+.week-row-date { grid-area: date; }
+.week-comparison-row .week-horizontal-track { grid-area: bar; margin-top: 0; }
+.week-row-status { grid-area: status; color: var(--muted); overflow-wrap: anywhere; }
+.week-row-chevron { grid-area: go; justify-self: end; color: var(--muted); font-size: 1.3em; line-height: 1; }
+.week-comparison-row.is-future { color: var(--muted); }
+.week-legend { margin: 6px 0 0; }
+@media (max-width: 600px) {
+  .week-day-link.week-comparison-row { grid-template-columns: minmax(0, 1fr) 1.2em; grid-template-areas: "date go" "bar go" "status go"; gap: 4px 10px; }
+}
+
+/* Schedule view: a label after a collapsed gap sits below the gap, never over it. */
+.hour.after-gap { transform: none; top: calc(var(--y) + 2px); }
+.axis-gap > span { top: 50%; transform: translateY(-50%); }
+.search-form { align-items: flex-start; }
+.search-form > button[type="submit"] { align-self: flex-end; min-height: 44px; }
+@media (min-width: 641px) {
+  .search-form > button[type="submit"] { align-self: flex-start; margin-top: calc(1.6em + 8px); }
+}
+@media (min-width: 861px) {
+  .top-controls .date-nav { flex: 0 1 auto; flex-wrap: nowrap; }
+  .top-controls .date-picker { flex: 0 1 auto; min-width: 11em; }
+}
+/* The date button never shrinks under its text; at large text the date bar wraps instead. */
+.top-controls .date-nav .date-picker { flex: 1 1 6em; min-width: min(6em, 100%); }
+.top-controls .date-nav .date-button { overflow: visible; white-space: normal; }
+@media (min-width: 861px) {
+  .top-controls .date-nav .date-picker { flex: 0 1 auto; min-width: 11em; }
+}
+/* Row 1 wraps at large text (e.g. 返回搜尋結果 + 時間軸 + icons at 200% on a phone) instead of widening the page. */
+.top-row { flex-wrap: wrap; }
+.top-row .top-title { min-width: min(4.5em, 100%); }
+.back-btn { white-space: normal; text-align: left; }
+/* On phones the panel already fits the first viewport; a second sticky bar under the
+   sticky date bar would cover the screenshot (and its 重試) at large text sizes. */
+@media (max-width: 860px) {
+  .inline-card-replay > .replay-heading { position: static; }
+}
+
+/* ---- Round 6 review fixes ---- */
+/* W2: a top bar taller than a quarter of the viewport (large text, short windows)
+   scrolls with the page; the measured phone tab bar height keeps controls clear. */
+.main-timeline .top.is-unstuck,
+.main-review .top.is-unstuck { position: static; margin-top: 0; }
+html { scroll-padding-top: var(--sticky-clear, 0px); }
+@media (max-width: 860px) {
+  main { padding-bottom: max(calc(104px + env(safe-area-inset-bottom)), calc(var(--nav-clear, 0px) + 32px)); }
+  html { scroll-padding-bottom: calc(var(--nav-clear, 80px) + 12px); }
+  main [data-key] { scroll-margin-bottom: calc(var(--nav-clear, 80px) + 12px); }
+  .error-page { margin-block: 12px; padding: 20px 16px; }
+}
+/* W3: dates and times are unbreakable tokens; lines break only between them. */
+.nowrap, .date-button .nowrap { white-space: nowrap; }
+.date-button, .main-review .date-button, .top-controls .date-nav .date-button,
+.week-row-date, .search-scope, .search-range-used, .search-date, .status-banner-text,
+.error-page h2, .week-average, .search-timeline-day { overflow-wrap: normal; word-break: normal; }
+/* A date bar with 今天 hides the step words earlier, so the date stays on one line
+   at normal text on a 390 px phone; the steps keep their accessible names. */
+@container (max-width: 27em) {
+  .top-controls.has-today .day-step { padding-inline: 0.5em; }
+  .top-controls.has-today .day-step-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+/* W8: the schedule grows with the page; no nested scrolling box. */
+.timeline-window { max-height: none; min-height: 0; overflow: visible; }
+/* Narrow or large-text date bars keep ‹ date › on one compact row; 今天 may wrap below. */
+@container (max-width: 22em) {
+  .top-controls .date-nav { flex-wrap: nowrap; gap: 4px; }
+  .top-controls .date-nav .day-step { padding-inline: 0.25em; min-width: 44px; }
+  .top-controls .date-nav .date-picker { flex: 1 1 auto; min-width: 0; }
+  .top-controls .date-nav .date-button { padding-inline: 4px; }
+}
+.search-form > .search-scope-row { flex: 1 1 100%; margin: -4px 0 0; }
+@media (min-width: 641px) {
+  /* Wide forms keep 搜尋 beside the fields; the range line runs underneath the whole row. */
+  .search-form > .search-scope-row { order: 1; }
+}
+/* Compact row (only while the tall top bar is out of view): ‹ short date › and 搜尋活動. */
+.compact-bar { display: none; }
+main.compact-top .compact-bar {
+  display: flex; align-items: center; gap: 4px;
+  position: fixed; top: 0; left: var(--rail, 0px); right: 0; z-index: 6;
+  padding: 4px 14px; background: var(--canvas); border-bottom: 1px solid var(--edge);
+  box-shadow: 0 1px 3px #1c241e14;
+}
+main.compact-top .compact-bar:not(.is-shown) { visibility: hidden; }
+.compact-bar .day-step { flex: none; min-width: 44px; min-height: 44px; padding: 0 0.2em; justify-content: center; }
+.compact-bar .day-step .icon { width: 1.1em; height: 1.1em; }
+.compact-bar .compact-date { flex: 1 1 auto; width: auto; min-width: 0; min-height: 44px; padding: 2px 6px; font-size: 0.9em; line-height: 1.2; white-space: normal; overflow-wrap: normal; }
+.compact-bar .search-open { flex: none; min-width: 44px; min-height: 44px; padding: 0.2em; background: var(--wash); border: 1px solid var(--edge); border-radius: 999px; }
+.compact-bar .search-open .icon { width: 1.1em; height: 1.1em; }
+.compact-bar .compact-back { flex: none; min-width: 44px; min-height: 44px; padding: 0.2em; border-radius: 999px; }
+.compact-bar .compact-back .icon { width: 1.1em; height: 1.1em; }
+
+/* ---- Round 7 review fixes ---- */
+/* Focus: one 3 px high-contrast ring everywhere (7.7:1 on the panel, 7.1:1 on the canvas).
+   Pointer-driven programmatic focus still shows none (rule above keeps higher specificity). */
+:root { --focus: #1c4fa0; }
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[tabindex="0"]:focus-visible,
+.event:focus-visible,
+.activity:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+html[data-modality="pointer"] :focus-visible { outline: none; }
+.ask-form:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
+/* Disclosures: the same visible marker on every summary, turned when open. */
+details > summary { list-style: none; }
+details > summary::-webkit-details-marker { display: none; }
+details > summary::before {
+  content: "\25B6";
+  content: "\25B6" / "";
+  display: inline-block;
+  flex: none;
+  width: 1em;
+  margin-inline-end: 0.35em;
+  font-size: 0.75em;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+details[open] > summary::before { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { details > summary::before { transition: none; } }
+.search-help > summary { gap: 0; }
+/* A secondary button stays clearly enabled: visible border, full-contrast text. */
+.search-panel button:not(.primary):not(.quiet):not(.activity):not(:disabled),
+button.secondary:not(:disabled) {
+  background: var(--panel);
+  border: 2px solid var(--accent);
+  color: var(--accent-deep);
+  font-weight: 600;
+  opacity: 1;
+}
+.search-panel button:not(.primary):not(.quiet):not(.activity):not(:disabled):hover { background: var(--wash); }
+/* Search: focused fields and 搜尋 scroll clear of the top bar and the phone tab bar. */
+.search-form :is(input, select, button) {
+  scroll-margin-top: calc(var(--sticky-clear, 0px) + 12px);
+  scroll-margin-bottom: calc(var(--nav-clear, 0px) + 12px);
+}
+.search-panel > .search-results > .search-more { margin: 4px 0 12px; }
+/* Replay position: 11:25:00 and 第 7 / 12 張 wrap only between tokens. */
+.replay-position { overflow-wrap: normal; word-break: normal; }
+/* Week activity hours: day and legend labels at 13 px; the gutter follows the label size. */
+.week-hours { --week-gutter: 3.2em; font-size: 13px; }
+.week-hours-day, .week-hours-labels { font-size: 13px; }
+.week-hours-legend, .week-chart-axis, .week-chart-day { font-size: 13px; }
+/* Saved edits: a quiet confirmation line that takes no space until it has text. */
+.save-status { margin: 6px 0 0; color: var(--accent-deep); font-weight: 600; font-size: 14px; }
+.save-status:empty { margin: 0; }
+.save-status:not(:empty)::before { content: "\2713"; content: "\2713" / ""; margin-inline-end: 0.35em; }
+.day-summary .day-replay-note { margin-top: 4px; }
+
+/* ---- Round 8 review: top-bar icons never overflow their buttons or the viewport ---- */
+/* A fixed 44 px basis let a 200%-text refresh icon spill past its button and the screen
+   edge. Icon buttons in the top row size to their icon (still ≥ 44 px) with slimmer
+   padding; if title and icons do not fit on one line, the icon group wraps below. */
+.top-actions .icon-btn, .main-timeline .top-actions .refresh-btn { flex: none; padding: 0.25em; }

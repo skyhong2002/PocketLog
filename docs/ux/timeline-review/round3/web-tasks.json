@@ -1,0 +1,875 @@
+{
+  "web": [
+    {
+      "passed": true,
+      "width": 1280,
+      "checks": [
+        "找到固定活動→展開回放→定位並解碼全部12張截圖",
+        "日期往返與搜尋返回維持原閱讀位置",
+        "今天與舊日期真正送出命中／未命中搜尋，範圍明示且返回日期與位置不變",
+        "週回顧辨識部分載入與持續累積→日期時間軸→返回週原位置",
+        "空白日不等於零活動，仍可搜尋其他日"
+      ],
+      "replay": {
+        "inline": true,
+        "decoded": 12,
+        "before": 1173.5,
+        "after": 1173.5,
+        "focusRestored": true
+      },
+      "datePosition": {
+        "before": 1173.5,
+        "after": 1173.5
+      },
+      "search": {
+        "query": "核對出貨",
+        "found": "核對出貨清單與下週排程",
+        "before": 1173.5,
+        "after": 1173.5,
+        "passed": true
+      },
+      "searchCases": [
+        {
+          "selectedDay": "2026-12-09",
+          "query": "核對出貨",
+          "count": 1,
+          "scope": {
+            "from_ms": 1796236637491,
+            "to_ms": 1796841437491,
+            "text": "以現在為準，不受時間軸日期影響。搜尋範圍：2026/12/3 02:37 至 2026/12/10 02:37"
+          },
+          "before": 600,
+          "after": 600,
+          "returnedDay": "2026-12-09",
+          "passed": true
+        },
+        {
+          "selectedDay": "2026-12-09",
+          "query": "沒有這項合成活動",
+          "count": 0,
+          "scope": {
+            "from_ms": 1796236637646,
+            "to_ms": 1796841437646,
+            "text": "以現在為準，不受時間軸日期影響。搜尋範圍：2026/12/3 02:37 至 2026/12/10 02:37"
+          },
+          "before": 600,
+          "after": 600,
+          "returnedDay": "2026-12-09",
+          "passed": true
+        },
+        {
+          "selectedDay": "2026-12-07",
+          "query": "核對出貨",
+          "count": 1,
+          "scope": {
+            "from_ms": 1796236637854,
+            "to_ms": 1796841437854,
+            "text": "以現在為準，不受時間軸日期影響。搜尋範圍：2026/12/3 02:37 至 2026/12/10 02:37"
+          },
+          "before": 600,
+          "after": 600,
+          "returnedDay": "2026-12-07",
+          "passed": true
+        },
+        {
+          "selectedDay": "2026-12-07",
+          "query": "沒有這項合成活動",
+          "count": 0,
+          "scope": {
+            "from_ms": 1796236638009,
+            "to_ms": 1796841438009,
+            "text": "以現在為準，不受時間軸日期影響。搜尋範圍：2026/12/3 02:37 至 2026/12/10 02:37"
+          },
+          "before": 600,
+          "after": 600,
+          "returnedDay": "2026-12-07",
+          "passed": true
+        }
+      ],
+      "weekPosition": {
+        "before": 283,
+        "after": 283
+      }
+    },
+    {
+      "passed": true,
+      "width": 390,
+      "checks": [
+        "找到固定活動→展開回放→定位並解碼全部12張截圖",
+        "日期往返與搜尋返回維持原閱讀位置",
+        "今天與舊日期真正送出命中／未命中搜尋，範圍明示且返回日期與位置不變",
+        "週回顧辨識部分載入與持續累積→日期時間軸→返回週原位置",
+        "空白日不等於零活動，仍可搜尋其他日"
+      ],
+      "replay": {
+        "inline": true,
+        "decoded": 12,
+        "before": 1506,
+        "after": 1506,
+        "focusRestored": true
+      },
+      "datePosition": {
+        "before": 1506,
+        "after": 1506
+      },
+      "search": {
+        "query": "核對出貨",
+        "found": "核對出貨清單與下週排程",
+        "before": 1506,
+        "after": 1506,
+        "passed": true
+      },
+      "searchCases": [
+        {
+          "selectedDay": "2026-12-09",
+          "query": "核對出貨",
+          "count": 1,
+          "scope": {
+            "from_ms": 1796236639161,
+            "to_ms": 1796841439161,
+            "text": "以現在為準，不受時間軸日期影響。搜尋範圍：2026/12/3 02:37 至 2026/12/10 02:37"
+          },
+          "before": 600,
+          "after": 600,
+          "returnedDay": "2026-12-09",
+          "passed": true
+        },
+        {
+          "selectedDay": "2026-12-09",
+          "query": "沒有這項合成活動",
+          "count": 0,
+          "scope": {
+            "from_ms": 1796236639316,
+            "to_ms": 1796841439316,
+            "text": "以現在為準，不受時間軸日期影響。搜尋範圍：2026/12/3 02:37 至 2026/12/10 02:37"
+          },
+          "before": 600,
+          "after": 600,
+          "returnedDay": "2026-12-09",
+          "passed": true
+        },
+        {
+          "selectedDay": "2026-12-07",
+          "query": "核對出貨",
+          "count": 1,
+          "scope": {
+            "from_ms": 1796236639523,
+            "to_ms": 1796841439523,
+            "text": "以現在為準，不受時間軸日期影響。搜尋範圍：2026/12/3 02:37 至 2026/12/10 02:37"
+          },
+          "before": 600,
+          "after": 600,
+          "returnedDay": "2026-12-07",
+          "passed": true
+        },
+        {
+          "selectedDay": "2026-12-07",
+          "query": "沒有這項合成活動",
+          "count": 0,
+          "scope": {
+            "from_ms": 1796236639678,
+            "to_ms": 1796841439678,
+            "text": "以現在為準，不受時間軸日期影響。搜尋範圍：2026/12/3 02:37 至 2026/12/10 02:37"
+          },
+          "before": 600,
+          "after": 600,
+          "returnedDay": "2026-12-07",
+          "passed": true
+        }
+      ],
+      "weekPosition": {
+        "before": 595.5,
+        "after": 595.5
+      }
+    },
+    {
+      "passed": true,
+      "width": 320,
+      "checks": [
+        "找到固定活動→展開回放→定位並解碼全部12張截圖",
+        "日期往返與搜尋返回維持原閱讀位置",
+        "今天與舊日期真正送出命中／未命中搜尋，範圍明示且返回日期與位置不變",
+        "週回顧辨識部分載入與持續累積→日期時間軸→返回週原位置",
+        "空白日不等於零活動，仍可搜尋其他日"
+      ],
+      "replay": {
+        "inline": true,
+        "decoded": 12,
+        "before": 1756.5,
+        "after": 1756.5,
+        "focusRestored": true
+      },
+      "datePosition": {
+        "before": 1756.5,
+        "after": 1756.5
+      },
+      "search": {
+        "query": "核對出貨",
+        "found": "核對出貨清單與下週排程",
+        "before": 1756.5,
+        "after": 1756.5,
+        "passed": true
+      },
+      "searchCases": [
+        {
+          "selectedDay": "2026-12-09",
+          "query": "核對出貨",
+          "count": 1,
+          "scope": {
+            "from_ms": 1796236640821,
+            "to_ms": 1796841440821,
+            "text": "以現在為準，不受時間軸日期影響。搜尋範圍：2026/12/3 02:37 至 2026/12/10 02:37"
+          },
+          "before": 600,
+          "after": 600,
+          "returnedDay": "2026-12-09",
+          "passed": true
+        },
+        {
+          "selectedDay": "2026-12-09",
+          "query": "沒有這項合成活動",
+          "count": 0,
+          "scope": {
+            "from_ms": 1796236640976,
+            "to_ms": 1796841440976,
+            "text": "以現在為準，不受時間軸日期影響。搜尋範圍：2026/12/3 02:37 至 2026/12/10 02:37"
+          },
+          "before": 600,
+          "after": 600,
+          "returnedDay": "2026-12-09",
+          "passed": true
+        },
+        {
+          "selectedDay": "2026-12-07",
+          "query": "核對出貨",
+          "count": 1,
+          "scope": {
+            "from_ms": 1796236641184,
+            "to_ms": 1796841441184,
+            "text": "以現在為準，不受時間軸日期影響。搜尋範圍：2026/12/3 02:37 至 2026/12/10 02:37"
+          },
+          "before": 600,
+          "after": 600,
+          "returnedDay": "2026-12-07",
+          "passed": true
+        },
+        {
+          "selectedDay": "2026-12-07",
+          "query": "沒有這項合成活動",
+          "count": 0,
+          "scope": {
+            "from_ms": 1796236641338,
+            "to_ms": 1796841441338,
+            "text": "以現在為準，不受時間軸日期影響。搜尋範圍：2026/12/3 02:37 至 2026/12/10 02:37"
+          },
+          "before": 600,
+          "after": 600,
+          "returnedDay": "2026-12-07",
+          "passed": true
+        }
+      ],
+      "weekPosition": {
+        "before": 721.5,
+        "after": 721.5
+      }
+    }
+  ],
+  "largeText": [
+    {
+      "passed": true,
+      "width": 390,
+      "checks": [
+        "找到固定活動→展開回放→定位並解碼全部12張截圖",
+        "日期往返與搜尋返回維持原閱讀位置",
+        "今天與舊日期真正送出命中／未命中搜尋，範圍明示且返回日期與位置不變",
+        "週回顧辨識部分載入與持續累積→日期時間軸→返回週原位置",
+        "空白日不等於零活動，仍可搜尋其他日"
+      ],
+      "replay": {
+        "inline": true,
+        "decoded": 12,
+        "before": 3930,
+        "after": 3930,
+        "focusRestored": true
+      },
+      "datePosition": {
+        "before": 3930,
+        "after": 3930
+      },
+      "search": {
+        "query": "核對出貨",
+        "found": "核對出貨清單與下週排程",
+        "before": 3930,
+        "after": 3930,
+        "passed": true
+      },
+      "searchCases": [
+        {
+          "selectedDay": "2026-12-09",
+          "query": "核對出貨",
+          "count": 1,
+          "scope": {
+            "from_ms": 1796236642515,
+            "to_ms": 1796841442515,
+            "text": "以現在為準，不受時間軸日期影響。搜尋範圍：2026/12/3 02:37 至 2026/12/10 02:37"
+          },
+          "before": 600,
+          "after": 600,
+          "returnedDay": "2026-12-09",
+          "passed": true
+        },
+        {
+          "selectedDay": "2026-12-09",
+          "query": "沒有這項合成活動",
+          "count": 0,
+          "scope": {
+            "from_ms": 1796236642670,
+            "to_ms": 1796841442670,
+            "text": "以現在為準，不受時間軸日期影響。搜尋範圍：2026/12/3 02:37 至 2026/12/10 02:37"
+          },
+          "before": 600,
+          "after": 600,
+          "returnedDay": "2026-12-09",
+          "passed": true
+        },
+        {
+          "selectedDay": "2026-12-07",
+          "query": "核對出貨",
+          "count": 1,
+          "scope": {
+            "from_ms": 1796236642878,
+            "to_ms": 1796841442878,
+            "text": "以現在為準，不受時間軸日期影響。搜尋範圍：2026/12/3 02:37 至 2026/12/10 02:37"
+          },
+          "before": 600,
+          "after": 600,
+          "returnedDay": "2026-12-07",
+          "passed": true
+        },
+        {
+          "selectedDay": "2026-12-07",
+          "query": "沒有這項合成活動",
+          "count": 0,
+          "scope": {
+            "from_ms": 1796236643033,
+            "to_ms": 1796841443033,
+            "text": "以現在為準，不受時間軸日期影響。搜尋範圍：2026/12/3 02:37 至 2026/12/10 02:37"
+          },
+          "before": 600,
+          "after": 600,
+          "returnedDay": "2026-12-07",
+          "passed": true
+        }
+      ],
+      "weekPosition": {
+        "before": 1607,
+        "after": 1607
+      }
+    },
+    {
+      "passed": true,
+      "width": 320,
+      "checks": [
+        "找到固定活動→展開回放→定位並解碼全部12張截圖",
+        "日期往返與搜尋返回維持原閱讀位置",
+        "今天與舊日期真正送出命中／未命中搜尋，範圍明示且返回日期與位置不變",
+        "週回顧辨識部分載入與持續累積→日期時間軸→返回週原位置",
+        "空白日不等於零活動，仍可搜尋其他日"
+      ],
+      "replay": {
+        "inline": true,
+        "decoded": 12,
+        "before": 4490,
+        "after": 4490,
+        "focusRestored": true
+      },
+      "datePosition": {
+        "before": 4490,
+        "after": 4490
+      },
+      "search": {
+        "query": "核對出貨",
+        "found": "核對出貨清單與下週排程",
+        "before": 4490,
+        "after": 4490,
+        "passed": true
+      },
+      "searchCases": [
+        {
+          "selectedDay": "2026-12-09",
+          "query": "核對出貨",
+          "count": 1,
+          "scope": {
+            "from_ms": 1796236644204,
+            "to_ms": 1796841444204,
+            "text": "以現在為準，不受時間軸日期影響。搜尋範圍：2026/12/3 02:37 至 2026/12/10 02:37"
+          },
+          "before": 600,
+          "after": 600,
+          "returnedDay": "2026-12-09",
+          "passed": true
+        },
+        {
+          "selectedDay": "2026-12-09",
+          "query": "沒有這項合成活動",
+          "count": 0,
+          "scope": {
+            "from_ms": 1796236644360,
+            "to_ms": 1796841444360,
+            "text": "以現在為準，不受時間軸日期影響。搜尋範圍：2026/12/3 02:37 至 2026/12/10 02:37"
+          },
+          "before": 600,
+          "after": 600,
+          "returnedDay": "2026-12-09",
+          "passed": true
+        },
+        {
+          "selectedDay": "2026-12-07",
+          "query": "核對出貨",
+          "count": 1,
+          "scope": {
+            "from_ms": 1796236644566,
+            "to_ms": 1796841444566,
+            "text": "以現在為準，不受時間軸日期影響。搜尋範圍：2026/12/3 02:37 至 2026/12/10 02:37"
+          },
+          "before": 600,
+          "after": 600,
+          "returnedDay": "2026-12-07",
+          "passed": true
+        },
+        {
+          "selectedDay": "2026-12-07",
+          "query": "沒有這項合成活動",
+          "count": 0,
+          "scope": {
+            "from_ms": 1796236644721,
+            "to_ms": 1796841444721,
+            "text": "以現在為準，不受時間軸日期影響。搜尋範圍：2026/12/3 02:37 至 2026/12/10 02:37"
+          },
+          "before": 600,
+          "after": 600,
+          "returnedDay": "2026-12-07",
+          "passed": true
+        }
+      ],
+      "weekPosition": {
+        "before": 1858,
+        "after": 1858
+      }
+    }
+  ],
+  "fontPersistence": {
+    "before": {
+      "body": "30px",
+      "title": "38px",
+      "row": "28px"
+    },
+    "after": {
+      "body": "30px",
+      "title": "38px",
+      "row": "28px"
+    },
+    "mechanism": "CSSOM font-size px rules doubled once; rules remain active across dynamically rebuilt nodes; body 30px and week rows 28px. Not browser zoom."
+  },
+  "inlineTouch": {
+    "before": 3930,
+    "after": 3930,
+    "collapsed": true,
+    "focus": "replay-card-d0-c12-1796786640000"
+  },
+  "keyboard": {
+    "scale": "persistent 200%",
+    "skip": {
+      "key": null,
+      "label": "跳到主要內容",
+      "tag": "A",
+      "outline": "rgb(82, 118, 95) solid 1.5px"
+    },
+    "forward": [
+      {
+        "key": "day-prev",
+        "label": "前一天",
+        "tag": "BUTTON",
+        "outline": "rgb(82, 118, 95) solid 1.5px"
+      },
+      {
+        "key": "day-date",
+        "label": "12月9日（週三），選擇日期",
+        "tag": "BUTTON",
+        "outline": "rgb(82, 118, 95) solid 1.5px"
+      },
+      {
+        "key": "refresh",
+        "label": "重新整理",
+        "tag": "BUTTON",
+        "outline": "rgb(82, 118, 95) solid 1.5px"
+      },
+      {
+        "key": "status-line",
+        "label": "目前：尚未開始記錄。開啟連接手機的步驟",
+        "tag": "BUTTON",
+        "outline": "rgb(82, 118, 95) solid 1.5px"
+      },
+      {
+        "key": "category-filter",
+        "label": "依分類篩選",
+        "tag": "SELECT",
+        "outline": "rgb(82, 118, 95) solid 1.5px"
+      },
+      {
+        "key": "search-toggle",
+        "label": "搜尋活動",
+        "tag": "BUTTON",
+        "outline": "rgb(82, 118, 95) solid 1.5px"
+      }
+    ],
+    "before": 7,
+    "progress": {
+      "value": "1",
+      "label": "第 2 張，共 12 張，11:24:10 · Notes",
+      "close": {
+        "x": 294,
+        "y": 31,
+        "width": 44,
+        "height": 50,
+        "top": 31,
+        "right": 338,
+        "bottom": 81,
+        "left": 294
+      }
+    },
+    "origin": {
+      "key": "search-card-d0-c12-1796786640000",
+      "label": "12月9日（週三） 11:24–11:36，核對出貨清單與下週排程，工作，12 分，你改過"
+    },
+    "reverse": [
+      {
+        "key": "search-submit",
+        "label": "搜尋",
+        "tag": "BUTTON",
+        "outline": "rgb(82, 118, 95) solid 1.5px"
+      },
+      {
+        "key": "search-category",
+        "label": "全部分類\n工作\n學習\n休息\n社交\n未分類",
+        "tag": "SELECT",
+        "outline": "rgb(82, 118, 95) solid 1.5px"
+      },
+      {
+        "key": "search-days",
+        "label": "最近 24 小時\n最近 7 天\n最近 30 天",
+        "tag": "SELECT",
+        "outline": "rgb(82, 118, 95) solid 1.5px"
+      },
+      {
+        "key": "search-q",
+        "label": "INPUT",
+        "tag": "INPUT",
+        "outline": "rgb(82, 118, 95) solid 1.5px"
+      },
+      {
+        "key": "search-close",
+        "label": "返回當日時間軸",
+        "tag": "BUTTON",
+        "outline": "rgb(82, 118, 95) solid 1.5px"
+      }
+    ],
+    "back": {
+      "day": "2026-12-09",
+      "searchClosed": true,
+      "y": 7,
+      "focus": "search-toggle"
+    },
+    "passed": true,
+    "focused": {
+      "tag": "INPUT",
+      "type": "range",
+      "outline": "rgb(82, 118, 95) solid 1.5px"
+    },
+    "test_note": "The first probe tabbed before the asynchronous replay input existed, so ArrowRight did not reach the range. After waiting for its visible input, the same keyboard path passed.",
+    "first_probe_progress": "0"
+  },
+  "imageRecovery": {
+    "task": "Web selected image failure → recheck",
+    "before": {
+      "position": 6,
+      "enlarged": true
+    },
+    "failure": {
+      "imageHidden": true,
+      "message": "這張截圖已到期或暫時無法顯示。可切換其他張，或重新檢查截圖。"
+    },
+    "after": {
+      "position": 6,
+      "enlarged": true,
+      "imageDecoded": true
+    },
+    "passed": true,
+    "note": "Forced a fresh synthetic 503 image URL with a query suffix because this preview had already cached the original synthetic JPEG. Fixture image responses now use no-store; production cache policy is unchanged."
+  },
+  "loadingAndRecovery": {
+    "loaded": {
+      "cards": 24,
+      "loadingGone": true
+    },
+    "errorFocus": {
+      "label": "重試",
+      "role": "BUTTON"
+    },
+    "recovered": {
+      "cards": 24,
+      "errorGone": true
+    },
+    "todayRects": {
+      "date": "2026-12-09",
+      "rects": [
+        {
+          "key": "day-prev",
+          "enabled": true,
+          "r": {
+            "x": 14,
+            "y": 116.3984375,
+            "width": 44,
+            "height": 44,
+            "top": 116.3984375,
+            "right": 58,
+            "bottom": 160.3984375,
+            "left": 14
+          }
+        },
+        {
+          "key": "day-date",
+          "enabled": true,
+          "r": {
+            "x": 62,
+            "y": 90.3984375,
+            "width": 212,
+            "height": 96,
+            "top": 90.3984375,
+            "right": 274,
+            "bottom": 186.3984375,
+            "left": 62
+          }
+        },
+        {
+          "key": "day-next",
+          "enabled": false,
+          "r": {
+            "x": 278,
+            "y": 116.3984375,
+            "width": 44,
+            "height": 44,
+            "top": 116.3984375,
+            "right": 322,
+            "bottom": 160.3984375,
+            "left": 278
+          }
+        },
+        {
+          "key": "refresh",
+          "enabled": true,
+          "r": {
+            "x": 332,
+            "y": 116.3984375,
+            "width": 44,
+            "height": 44,
+            "top": 116.3984375,
+            "right": 376,
+            "bottom": 160.3984375,
+            "left": 332
+          }
+        }
+      ],
+      "overlaps": [],
+      "overflow": false
+    },
+    "pastRects": {
+      "date": "2026-12-08",
+      "rects": [
+        {
+          "key": "day-prev",
+          "enabled": true,
+          "r": {
+            "x": 14,
+            "y": 116.3984375,
+            "width": 44,
+            "height": 44,
+            "top": 116.3984375,
+            "right": 58,
+            "bottom": 160.3984375,
+            "left": 14
+          }
+        },
+        {
+          "key": "day-date",
+          "enabled": true,
+          "r": {
+            "x": 62,
+            "y": 90.3984375,
+            "width": 170,
+            "height": 96,
+            "top": 90.3984375,
+            "right": 232,
+            "bottom": 186.3984375,
+            "left": 62
+          }
+        },
+        {
+          "key": "day-next",
+          "enabled": true,
+          "r": {
+            "x": 236,
+            "y": 116.3984375,
+            "width": 44,
+            "height": 44,
+            "top": 116.3984375,
+            "right": 280,
+            "bottom": 160.3984375,
+            "left": 236
+          }
+        },
+        {
+          "key": "day-today",
+          "enabled": true,
+          "r": {
+            "x": 290,
+            "y": 109.8984375,
+            "width": 86,
+            "height": 57,
+            "top": 109.8984375,
+            "right": 376,
+            "bottom": 166.8984375,
+            "left": 290
+          }
+        },
+        {
+          "key": "refresh",
+          "enabled": true,
+          "r": {
+            "x": 14,
+            "y": 196.3984375,
+            "width": 44,
+            "height": 44,
+            "top": 196.3984375,
+            "right": 58,
+            "bottom": 240.3984375,
+            "left": 14
+          }
+        }
+      ],
+      "overlaps": [],
+      "overflow": false
+    }
+  },
+  "longContent": {
+    "characters": 362,
+    "endsWith": "續閱讀。長內容測試：保留原文，回到卡片後繼續閱讀。",
+    "title": "核對出貨清單與下週排程",
+    "matchedFixture": true
+  },
+  "contrast": [
+    {
+      "selector": "h1",
+      "foreground": [
+        48,
+        58,
+        50
+      ],
+      "background": [
+        242,
+        245,
+        239
+      ],
+      "ratio": 10.739045746269905
+    },
+    {
+      "selector": ".activity-title",
+      "foreground": [
+        48,
+        58,
+        50
+      ],
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "ratio": 11.568723408027196
+    },
+    {
+      "selector": ".activity-summary",
+      "foreground": [
+        70,
+        82,
+        74
+      ],
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "ratio": 8.010664583935931
+    },
+    {
+      "selector": ".activity-time",
+      "foreground": [
+        79,
+        91,
+        81
+      ],
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "ratio": 6.973941930092905
+    },
+    {
+      "selector": ".activity-replay-toggle",
+      "foreground": [
+        48,
+        58,
+        50
+      ],
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "ratio": 10.188859512028559
+    },
+    {
+      "selector": ".status-line",
+      "foreground": [
+        48,
+        58,
+        50
+      ],
+      "background": [
+        246,
+        239,
+        220
+      ],
+      "ratio": 10.29773881339359
+    },
+    {
+      "selector": "nav button.active",
+      "foreground": [
+        64,
+        96,
+        76
+      ],
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "ratio": 6.044104124210333
+    }
+  ],
+  "testNotes": [
+    "An initial programmatic collapse failed the focus assertion; the local disclosure no longer disables itself and all five viewport/text-size runs subsequently passed.",
+    "The initial keyboard probe tabbed before the asynchronous input was ready. The successful sequence waits for the range, then uses Tab/ArrowRight/Escape.",
+    "Earlier one-time computed-font snapshots are retained as historical evidence; this round doubles CSS font rules so newly rendered content stays enlarged."
+  ]
+}

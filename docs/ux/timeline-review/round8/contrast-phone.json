@@ -1,0 +1,477 @@
+{
+  "view": "timeline replay open",
+  "source": "local-api",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "method": "Viewport text only; computed solid sRGB/rgb foreground and alpha-composited ancestor background colours (gradients/images and ancestor opacity not modelled), disabled exempt. Not a complete WCAG audit.",
+  "rows": [
+    {
+      "text": "時間軸",
+      "foreground": "rgb(64, 96, 76)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "13px",
+      "fontWeight": "500",
+      "ratio": 6.044104124210333,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "回顧",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 6.142122347004846,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "設定",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 6.142122347004846,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "時間軸",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        242,
+        245,
+        239
+      ],
+      "fontSize": "24px",
+      "fontWeight": "400",
+      "ratio": 10.739045746269905,
+      "threshold": 3,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "前一天",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "12月10日",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "（週四）",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "後一天",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": true,
+      "passes": true
+    },
+    {
+      "text": "11:07–11:19 · 12 分",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "溝通",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "回放",
+      "foreground": "rgb(64, 96, 76)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "15px",
+      "fontWeight": "600",
+      "ratio": 6.862649227792179,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "核對出貨清單與下週排程",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "11:24–11:36 · 12 分",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "工作",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "你改過",
+      "foreground": "rgb(61, 74, 64)",
+      "background": [
+        238,
+        241,
+        236
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 8.183419749127491,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "伺服器截圖 · 保留 24 小時",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "收合",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "11:24:00",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "15px",
+      "fontWeight": "600",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "·",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "15px",
+      "fontWeight": "600",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "第 1 / 12 張",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "15px",
+      "fontWeight": "600",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "11:24:00",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "12px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "11:25:50",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "12px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "上一張",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": true,
+      "passes": true
+    },
+    {
+      "text": "播放",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "下一張",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "放大",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        234,
+        240,
+        230
+      ],
+      "fontSize": "15px",
+      "fontWeight": "400",
+      "ratio": 10.188859512028559,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "在新分頁開啟原圖",
+      "foreground": "rgb(64, 96, 76)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 6.862649227792179,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "研究台灣原生植物與排水設計",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "11:41–11:53 · 12 分",
+      "foreground": "rgb(79, 91, 81)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 6.973941930092905,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    },
+    {
+      "text": "學習",
+      "foreground": "rgb(48, 58, 50)",
+      "background": [
+        252,
+        253,
+        249
+      ],
+      "fontSize": "13px",
+      "fontWeight": "400",
+      "ratio": 11.568723408027196,
+      "threshold": 4.5,
+      "disabledExempt": false,
+      "passes": true
+    }
+  ],
+  "failures": []
+}

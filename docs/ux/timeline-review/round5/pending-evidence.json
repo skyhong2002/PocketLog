@@ -1,0 +1,10 @@
+{
+  "status": "complete for fixed screens; no new independent UX result yet",
+  "missingFixedImages": [],
+  "faultInjection": "loading (4s delay), week-partial (12/8 truncated to 8 cards) and image-error (HTTP 503 on /v1/replay/*) came from the loopback fault gateway placed in front of the isolated sky-server API on the app endpoint 127.0.0.1:18794; the app connection setting was not changed. Afterwards the direct tunnel was restored and the app reconnected (HTTP 200).",
+  "deletedMislabeled": [
+    "an earlier android-week-partial frame that showed a complete week",
+    "an earlier android-loading frame that showed the already-loaded day"
+  ],
+  "deviceNotes": "All UI input via the bound agent-device session with fresh snapshot refs. adb only for port forwards (reverse tcp:18796, removed afterwards), pushing the synthetic seed file and running the project instrumentation seeder."
+}

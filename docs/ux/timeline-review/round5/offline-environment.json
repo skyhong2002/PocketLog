@@ -1,0 +1,7 @@
+{
+  "source": "Android saved cache/local media",
+  "wifi": "off (set by following UI command)",
+  "mobileData": "off (set by following UI command)",
+  "curlExit": 7,
+  "curlError": "curl: (7) Failed to connect to 127.0.0.1:18794 after 0 ms: Could not connect to server"
+}

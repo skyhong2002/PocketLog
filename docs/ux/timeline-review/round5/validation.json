@@ -1,0 +1,49 @@
+{
+  "android": {
+    "tasks": [
+      "testDebugUnitTest",
+      "assembleDebug",
+      "lintDebug",
+      "assembleSandbox",
+      "lintSandbox"
+    ],
+    "result": "BUILD SUCCESSFUL",
+    "tests": {
+      "tests": 134,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "log": "round5-android-source-label.log (private scratch build log)"
+  },
+  "web": {
+    "commands": [
+      "node --check server/web/app.js",
+      "node scripts/test-web-timeline.cjs"
+    ],
+    "result": "passed",
+    "log": "round5-web-final.log (private scratch build log)"
+  },
+  "rust": {
+    "commands": [
+      "cargo fmt --check",
+      "cargo clippy --locked --all-targets -- -D warnings",
+      "cargo test --locked",
+      "cargo audit"
+    ],
+    "sourceUnchangedSinceCheckedCommit": true,
+    "checkedCommit": "84bc65d38083b994192410389c33a79f2f24e292",
+    "existingAllowedAuditWarnings": 6,
+    "newExemptions": 0
+  },
+  "diffWhitespace": "passed",
+  "independentUX": "pending complete fixed evidence",
+  "finalSolCorrectness": "pending final round; previous approval applies only to previous behavior",
+  "remoteCI": {
+    "head": "84bc65d38083b994192410389c33a79f2f24e292",
+    "passed": 5,
+    "pending": 0,
+    "failed": 0,
+    "isRound5CI": false
+  }
+}

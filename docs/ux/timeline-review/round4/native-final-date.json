@@ -1,0 +1,9 @@
+{
+  "fixture": "811efc91b62fea4d8239719817c647ba6fc926450bd0e01f9e35d7d3408e68ac",
+  "date": "2026-12-09",
+  "otherDate": "2026-12-08",
+  "source": "sky-server-isolated-api",
+  "beforeTargetY": 1192,
+  "afterTargetY": 1192,
+  "passed": true
+}

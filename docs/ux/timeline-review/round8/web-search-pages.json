@@ -1,0 +1,92 @@
+{
+  "method": "Trusted CDP clicks/keys/insertText on the real UI; expected IDs from GET /v1/activities with the same bounds; the UI lists newest first, so the displayed IDs must equal the API order reversed.",
+  "runs": [
+    {
+      "source": "local-real-api",
+      "viewport": "390x844",
+      "query": "合成",
+      "range": "最近 30 天",
+      "afterSubmit": {
+        "heading": "已顯示 50 張，還有更多",
+        "shown": 50,
+        "more": true,
+        "y": 44,
+        "focus": "search-results"
+      },
+      "afterMore": {
+        "heading": "找到 53 張活動卡",
+        "shown": 53,
+        "more": false,
+        "y": 44,
+        "focus": "search-card-d0-c23-1796884260000"
+      },
+      "result52": {
+        "key": "search-card-d-5-c1-1796429820000",
+        "label": "研究台灣原生植物與排水設計，08:17–08:29，12 分，Notes，學習，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。，12月5日（週六），開啟這天的時間軸"
+      },
+      "beforeOpenY": 6037,
+      "opened": {
+        "day": "2026-12-05",
+        "focus": "card-d-5-c1-1796429820000",
+        "returnButton": true
+      },
+      "returnControl": "#search-return",
+      "afterReturn": {
+        "heading": "找到 53 張活動卡",
+        "shown": 53,
+        "more": false,
+        "y": 6037,
+        "focus": "search-card-d-5-c1-1796429820000"
+      },
+      "idsMatchApi": true,
+      "order": "newest first (API order reversed)",
+      "expectedCount": 53,
+      "passed": true,
+      "consoleErrors": []
+    },
+    {
+      "source": "sky-server-dev-api",
+      "viewport": "390x844",
+      "query": "合成",
+      "range": "最近 30 天",
+      "afterSubmit": {
+        "heading": "已顯示 50 張，還有更多",
+        "shown": 50,
+        "more": true,
+        "y": 44,
+        "focus": "search-results"
+      },
+      "afterMore": {
+        "heading": "找到 53 張活動卡",
+        "shown": 53,
+        "more": false,
+        "y": 44,
+        "focus": "search-card-d0-c23-1796884260000"
+      },
+      "result52": {
+        "key": "search-card-d-5-c1-1796429820000",
+        "label": "研究台灣原生植物與排水設計，08:17–08:29，12 分，Notes，學習，先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。這是可公開的測試資料，沒有真實日誌。，12月5日（週六），開啟這天的時間軸"
+      },
+      "beforeOpenY": 6037,
+      "opened": {
+        "day": "2026-12-05",
+        "focus": "card-d-5-c1-1796429820000",
+        "returnButton": true
+      },
+      "returnControl": "#search-return",
+      "afterReturn": {
+        "heading": "找到 53 張活動卡",
+        "shown": 53,
+        "more": false,
+        "y": 6037,
+        "focus": "search-card-d-5-c1-1796429820000"
+      },
+      "idsMatchApi": true,
+      "order": "newest first (API order reversed)",
+      "expectedCount": 53,
+      "passed": true,
+      "consoleErrors": []
+    }
+  ],
+  "passed": true
+}

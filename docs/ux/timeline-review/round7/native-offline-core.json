@@ -1,0 +1,16 @@
+{
+  "source": "encrypted-saved-cache + local-media",
+  "connection": "wifi/mobile off; owned tunnel stopped; curl exit 7",
+  "selectedPosition": [
+    "11:25:00 · 第 7 / 12 張"
+  ],
+  "panelHeader": [
+    "手機已保存的截圖 · 離線"
+  ],
+  "beforeY": 855,
+  "afterY": 855,
+  "focusedAfterCollapse": [
+    "回放"
+  ],
+  "passed": true
+}

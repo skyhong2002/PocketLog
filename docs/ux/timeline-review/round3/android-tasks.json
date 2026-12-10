@@ -1,0 +1,248 @@
+{
+  "date-task": {
+    "task": "Android 日期往返",
+    "before": 1756,
+    "after": 1756,
+    "passed": true
+  },
+  "search-matrix": {
+    "task": "今天／舊日期真正送出命中及未命中搜尋",
+    "cases": [
+      {
+        "selectedDate": "12月9日（週三）",
+        "query": "核對出貨",
+        "found": true,
+        "scope": "以今天為準，不受時間軸日期影響。\n12-03 04:00 至 12-10 02:22（一天從 04:00 開始）",
+        "before": 1142,
+        "after": 1142,
+        "passed": true
+      },
+      {
+        "selectedDate": "12月9日（週三）",
+        "query": "沒有這項合成活動",
+        "found": false,
+        "scope": "以今天為準，不受時間軸日期影響。\n12-03 04:00 至 12-10 02:23（一天從 04:00 開始）",
+        "before": 1142,
+        "after": 1142,
+        "passed": true
+      },
+      {
+        "selectedDate": "12月7日（週一）",
+        "query": "核對出貨",
+        "found": true,
+        "scope": "以今天為準，不受時間軸日期影響。\n12-03 04:00 至 12-10 02:23（一天從 04:00 開始）",
+        "before": 1206,
+        "after": 1206,
+        "passed": true
+      },
+      {
+        "selectedDate": "12月7日（週一）",
+        "query": "沒有這項合成活動",
+        "found": false,
+        "scope": "以今天為準，不受時間軸日期影響。\n12-03 04:00 至 12-10 02:23（一天從 04:00 開始）",
+        "before": 1206,
+        "after": 1206,
+        "passed": true
+      }
+    ],
+    "passed": true,
+    "correction": "前輪 Dec7 註記是時間軸定位前提錯誤；實際搜尋一直以今天的記錄日為準。"
+  },
+  "replay-task": {
+    "task": "卡內回放定位7/12後收合",
+    "before": 1617,
+    "after": 1617,
+    "passed": true,
+    "test_note": "Earlier selector said 截圖進度; actual accessible name is 回放進度. Failure retained in operations log; corrected selector and reran."
+  },
+  "week-task": {
+    "task": "週→日時間軸→週",
+    "before": 1339,
+    "after": 1339,
+    "passed": true,
+    "test_note": "Earlier composed-label selector failed; a later return met an expired local fixture process. Restarted fixture, retried and reran."
+  },
+  "large-text-task": {
+    "task": "accessibility-large 日期／搜尋／回放",
+    "font": "Text size is accessibility-large\n",
+    "before": 452,
+    "dateAfter": 452,
+    "searchAfter": 452,
+    "found": true,
+    "replay": "7 / 12",
+    "passed": true
+  },
+  "state-transitions": {
+    "loading": "explicit; no premature empty heading",
+    "empty": "這天沒有記錄",
+    "offline": "explicit 離線 + 重試連線",
+    "retry": "final empty after reconnect",
+    "passed": true
+  },
+  "long-content": {
+    "summaryCharacters": 362,
+    "fullBodyAvailable": true,
+    "passed": true
+  },
+  "image-recovery": {
+    "task": "image503→重試→error gone, recovered frame captured",
+    "passed": true
+  },
+  "accessibility-sample": {
+    "controls": [
+      {
+        "label": "搜尋活動",
+        "rect": {
+          "x": 671,
+          "y": 157,
+          "width": 126,
+          "height": 126
+        },
+        "enabled": true,
+        "kind": "button"
+      },
+      {
+        "label": "重新整理",
+        "rect": {
+          "x": 797,
+          "y": 157,
+          "width": 126,
+          "height": 126
+        },
+        "enabled": true,
+        "kind": "button"
+      },
+      {
+        "label": "截圖與媒體",
+        "rect": {
+          "x": 923,
+          "y": 157,
+          "width": 126,
+          "height": 126
+        },
+        "enabled": true,
+        "kind": "button"
+      },
+      {
+        "label": "前一天",
+        "rect": {
+          "x": 42,
+          "y": 304,
+          "width": 126,
+          "height": 126
+        },
+        "enabled": true,
+        "kind": "button"
+      },
+      {
+        "label": "12月9日（週三）",
+        "contentDescription": "12月9日（週三），選擇日期",
+        "rect": {
+          "x": 168,
+          "y": 304,
+          "width": 348,
+          "height": 126
+        },
+        "enabled": true,
+        "kind": "button"
+      },
+      {
+        "label": "後一天（已是最新）",
+        "rect": {
+          "x": 516,
+          "y": 304,
+          "width": 126,
+          "height": 126
+        },
+        "enabled": false,
+        "kind": "button"
+      },
+      {
+        "label": "收合",
+        "contentDescription": "收合時段回放",
+        "rect": {
+          "x": 886,
+          "y": 452,
+          "width": 126,
+          "height": 63
+        },
+        "enabled": true,
+        "kind": "button"
+      },
+      {
+        "label": "回放進度",
+        "rect": {
+          "x": 97,
+          "y": 1482,
+          "width": 894,
+          "height": 126
+        },
+        "enabled": true,
+        "kind": "seekbar"
+      },
+      {
+        "label": "上一張",
+        "rect": {
+          "x": 97,
+          "y": 1608,
+          "width": 291,
+          "height": 126
+        },
+        "enabled": true,
+        "kind": "button"
+      },
+      {
+        "label": "播放",
+        "rect": {
+          "x": 398,
+          "y": 1608,
+          "width": 291,
+          "height": 126
+        },
+        "enabled": true,
+        "kind": "button"
+      },
+      {
+        "label": "下一張",
+        "rect": {
+          "x": 699,
+          "y": 1608,
+          "width": 292,
+          "height": 126
+        },
+        "enabled": false,
+        "kind": "button"
+      },
+      {
+        "label": "放大預覽",
+        "rect": {
+          "x": 97,
+          "y": 1777,
+          "width": 242,
+          "height": 126
+        },
+        "enabled": true,
+        "kind": "button"
+      },
+      {
+        "label": "改看手機截圖",
+        "rect": {
+          "x": 76,
+          "y": 1972,
+          "width": 316,
+          "height": 126
+        },
+        "enabled": true,
+        "kind": "button"
+      }
+    ],
+    "fontSetting": "Text size is medium\n",
+    "scope": "Observed accessible labels and physical pixel rectangles; not a TalkBack user study or full target-size audit."
+  },
+  "limits": [
+    "Synthetic fixture, sandbox and Android 16 emulator only.",
+    "No locally captured fallback records in this fixture.",
+    "No new physical TalkBack study or full-day battery/Doze acceptance.",
+    "Decorative app initials are excluded from spoken group content; visible metadata now names Notes. Snapshots are not recordings of TalkBack speech."
+  ]
+}

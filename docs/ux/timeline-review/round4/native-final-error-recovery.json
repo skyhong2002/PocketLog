@@ -1,0 +1,6 @@
+{
+  "profile": "image503 local isolated API mirror",
+  "before": "temporarily cannot read screenshots; retry visible",
+  "after": "12 frames with seekbar; normal mode restored",
+  "passed": true
+}

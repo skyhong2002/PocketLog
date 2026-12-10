@@ -365,6 +365,9 @@ console.log('Journal exports retain activity/review completeness without changin
   const at = new Date('2026-11-16T01:26:00').getTime();
   assert.equal(cardLength({ start_ms: at, end_ms: at }), '不到 1 分');
   assert.equal(cardTimes({ start_ms: at, end_ms: at }), '01:26');
+  const boundary = fullDayBounds('2026-12-09')[0];
+  assert.equal(cardTimes({ start_ms: boundary, end_ms: boundary + 300000, stored_start_ms: boundary - 300000 }), '接續前一天 · 04:00–04:05');
+  assert.equal(cardTimes({ start_ms: boundary + 3600000, end_ms: boundary + 3900000, stored_start_ms: boundary + 3500000 }), '05:00–05:05', 'rolling-search clipping is not a previous journal day');
   assert.equal(cardLength({ start_ms: at, end_ms: at + 56 * 60000 }), '56 分');
   assert.equal(cardLength({ start_ms: at, end_ms: at + 64 * 60000 }), '1 小時 4 分');
   const gapped = {
@@ -533,3 +536,210 @@ console.log('Journal exports retain activity/review completeness without changin
   assert.equal(rows[2].future, true);
 }
 console.log('Weekly charts use clipped interval unions and distinguish future days');
+{
+  const { weekActivityRows } = require('../server/web/app.js');
+  const [start] = fullDayBounds('2026-11-16');
+  const hour = 3600000;
+  const tied = weekActivityRows([{ date: '2026-11-16', cards: [
+    { category: 'work', start_ms: start, end_ms: start + hour },
+    { category: 'learning', start_ms: start + hour, end_ms: start + 2 * hour },
+    { category: 'rest', start_ms: start, end_ms: start },
+  ] }], '2026-11-16')[0];
+  assert.equal(tied.total, 2 * hour, 'separate equal categories retain an actual tie');
+  assert.deepEqual(tied.topCategories, ['work', 'learning'], 'equal categories must not become a single dominant category');
+  assert.deepEqual(weekActivityRows([{ date: '2026-11-16', cards: [] }], '2026-11-16')[0].topCategories, []);
+  const corrected = weekActivityRows([{ date: '2026-11-16', cards: [
+    {id:'raw',category:'work',source:'app_only',start_ms:start,end_ms:start+20*60000},
+    {id:'corrected',category:'learning',source:'user',screen_derived:true,start_ms:start,end_ms:start+14*60000},
+  ] }], '2026-11-16')[0];
+  assert.equal(corrected.total, 20*60000);
+  assert.deepEqual(corrected.topCategories, ['learning'], 'user correction owns its overlapping instants, matching Android/API');
+}
+console.log('Week leading categories retain ties and ignore zero-duration attribution');
+
+// Round 6: shared reading model helpers (docs/ux/timeline-review/round6/DESIGN.md).
+{
+  const m = require('../server/web/app.js');
+  const H = 3600000, M = 60000, bounds = Array.from({ length: 25 }, (_, i) => i * H);
+  // Any unrecorded stretch ≥ 1 h collapses wherever it starts or ends (not only whole hours).
+  const sparse = m.timeAxis(bounds, [{ start_ms: 4 * H, end_ms: 4 * H + 46 * M }, { start_ms: 23 * H + 55 * M, end_ms: 24 * H }], { splitAt: [20 * H] });
+  assert.deepEqual(sparse.segments.map(s => [s.kind, s.from / M, s.to / M]),
+    [['gap', 0, 240], ['time', 240, 286], ['gap', 286, 1200], ['gap', 1200, 1435], ['time', 1435, 1440]],
+    '04:46–03:55 is one compressed stretch split at midnight; 03:55 is not padded to 03:00');
+  assert.equal(sparse.height, 3 * 18 + (46 / 60) * 96 + (5 / 60) * 96);
+  // Shorter unrecorded stretches stay on the time scale between their cards.
+  const short = m.timeAxis(bounds, [{ start_ms: 5 * H, end_ms: 5 * H + 10 * M }, { start_ms: 5 * H + 50 * M, end_ms: 6 * H }]);
+  assert.deepEqual(short.segments.filter(s => s.kind === 'time').map(s => [s.from / M, s.to / M]), [[300, 360]]);
+  assert.ok(short.y(5 * H + 30 * M) > short.y(5 * H + 10 * M), 'a 40-minute hole keeps its scale');
+
+  // Week row status wording is exact and shared with Android.
+  const name = id => ({ work: '工作', learning: '學習' })[id];
+  const row = (extra) => ({ date: '2026-12-08', total: 2 * H + 24 * M, future: false, truncated: false, topCategories: ['work'], ...extra });
+  assert.equal(m.weekRowStatus(row(), '2026-12-10', name), '已記錄 2 小時 24 分 · 主要為工作');
+  assert.equal(m.weekRowStatus(row({ topCategories: ['work', 'learning'] }), '2026-12-10', name), '已記錄 2 小時 24 分 · 工作、學習 並列最多');
+  assert.equal(m.weekRowStatus(row({ truncated: true }), '2026-12-10', name), '部分載入 · 至少 2 小時 24 分');
+  assert.equal(m.weekRowStatus(row({ date: '2026-12-10', total: 48 * M }), '2026-12-10', name), '今天 · 累積中 48 分');
+  assert.equal(m.weekRowStatus(row({ total: 0, topCategories: [] }), '2026-12-10', name), '沒有收到記錄（不代表沒有活動）');
+  assert.equal(m.weekRowStatus(row({ date: '2026-12-11', future: true, total: 0 }), '2026-12-10', name), '尚未到來');
+
+  // One status banner, highest priority first.
+  assert.deepEqual(m.bannerState({ error: '伺服器沒有回應', offline: true, partial: true, label: '12月10日（週四）' }),
+    { kind: 'error', text: '無法載入 12月10日（週四）', reason: '伺服器沒有回應', action: '重試' });
+  assert.equal(m.bannerState({ offline: true, partial: true }).action, '重試連線');
+  assert.equal(m.bannerState({ partial: true, loading: true }).text, '這天只載入了一部分，統計是下限');
+  assert.equal(m.bannerState({ partial: true, scope: '這週' }).text, '這週只載入了一部分，統計是下限');
+  assert.equal(m.bannerState({ loading: true, label: '12月10日（週四）' }).text, '正在載入 12月10日（週四）…');
+  assert.equal(m.bannerState({ pendingSync: 2 }).text, '2 項修改待同步');
+  assert.equal(m.bannerState({}), null);
+
+  // Nearest recorded day uses only already-known data and never looks forward.
+  const known = new Map([['2026-12-05', 5], ['2026-12-06', 0], ['2026-12-09', 3], ['2026-12-03', 2]]);
+  assert.equal(m.nearestRecordedDay('2026-12-08', known), '2026-12-05');
+  assert.equal(m.nearestRecordedDay('2026-12-10', known), '2026-12-09');
+  assert.equal(m.nearestRecordedDay('2026-12-05', known), '2026-12-03');
+  assert.equal(m.nearestRecordedDay('2026-12-03', known), null, 'unknown → caller offers 看前一天');
+  assert.equal(m.nearestRecordedDay('2026-12-08', new Map()), null);
+
+  // Search results group by calendar date; the 04:00 boundary names the timeline day.
+  const at = (s) => new Date(s).getTime();
+  const late = { id: 'a', start_ms: at('2026-12-09T03:55:00'), end_ms: at('2026-12-09T04:05:00') };
+  assert.equal(m.timelineDayOf(late.start_ms), '2026-12-08');
+  assert.equal(m.timelineDayOf(at('2026-12-09T04:00:00')), '2026-12-09');
+  const groups = m.searchGroups([{ id: 'x', start_ms: at('2026-12-10T09:00:00') }, late, { id: 'y', start_ms: at('2026-12-10T11:00:00') }]);
+  assert.deepEqual(groups.map(g => [g.date, g.cards.map(c => c.id)]), [['2026-12-10', ['x', 'y']], ['2026-12-09', ['a']]]);
+
+  // Replay position line and card line 2 parts.
+  assert.equal(m.replayPosition(at('2026-12-10T11:25:00'), 6, 12), '11:25:00 · 第 7 / 12 張');
+  const continued = { start_ms: at('2026-12-10T04:00:00'), stored_start_ms: at('2026-12-10T03:55:00'), end_ms: at('2026-12-10T04:05:00') };
+  assert.equal(m.cardContinued(continued), true);
+  assert.equal(m.cardRange(continued), '04:00–04:05');
+  assert.equal(m.cardTimes(continued), '接續前一天 · 04:00–04:05');
+  console.log('Round 6 axis compression, week wording, banner priority, nearest day, search grouping and replay position');
+}
+
+// Round 6 review fixes: search heading, nearest day from one read, label length, week average, date tokens.
+{
+  const m = require('../server/web/app.js');
+  const H = 3600000;
+  // W1: the heading always counts what is loaded and says when more remain.
+  assert.equal(m.searchHeading(50, false), '已顯示 50 張，還有更多');
+  assert.equal(m.searchHeading(53, true), '找到 53 張活動卡');
+  assert.equal(m.searchHeading(0, true), '沒有找到符合的活動');
+  assert.equal(m.searchHeading(0, false), '還沒有找到符合的活動');
+
+  // W4: one bounded read over the 7 journal days before an empty day.
+  const path = m.nearestLookupPath('2026-12-08', fullDayBounds('2026-12-10')[0]);
+  const q = new URL(path, 'http://synthetic.invalid').searchParams;
+  assert.equal(new URL(path, 'http://synthetic.invalid').pathname, '/v1/activities');
+  assert.equal(Number(q.get('from_ms')), fullDayBounds('2026-12-01')[0]);
+  assert.equal(Number(q.get('to_ms')), fullDayBounds('2026-12-08')[0], 'never reads the empty day itself or later');
+  assert.ok(Number(q.get('to_ms')) - Number(q.get('from_ms')) <= 30 * 86400000, 'within the existing 30-day bound');
+  assert.ok(!q.has('q') && !q.has('after_id'), 'one first page, no keyword');
+  assert.equal(m.nearestLookupPath('2020-01-01'), null, 'nothing before the journal start');
+  assert.equal(Number(new URL(m.nearestLookupPath('2020-01-03'), 'http://x.invalid').searchParams.get('from_ms')), fullDayBounds('2020-01-01')[0]);
+  const at = (date, hour) => fullDayBounds(date)[0] + hour * H; // hours after 04:00
+  const cards = [at('2026-12-02', 1), at('2026-12-05', 3), at('2026-12-05', 22)].map(start_ms => ({ start_ms }));
+  assert.equal(m.nearestFromActivities('2026-12-08', cards, true), '2026-12-05', 'latest day wins, 02:00 belongs to the journal day before');
+  assert.equal(m.nearestFromActivities('2026-12-08', [], true), null, 'none in 7 days → 看前一天');
+  assert.equal(m.nearestFromActivities('2026-12-08', cards, false), null, 'a cut-off page leaves later days unknown, never empty');
+  assert.equal(m.nearestFromActivities('2026-12-08', [...cards, { start_ms: at('2026-12-07', 2) }], false), '2026-12-07', 'the day just before is certain even when cut off');
+  assert.equal(m.nearestFromActivities('2026-12-08', [{ start_ms: at('2026-11-30', 1) }, { start_ms: at('2026-12-08', 1) }], true), null, 'outside the 7-day window and the day itself are ignored');
+
+  // W7: accessible names keep the summary to 60 characters plus 「…」.
+  assert.equal(m.clipText('短摘要'), '短摘要');
+  const long = '先比較兩份合成清單的品項、數量和交期，再記下待確認的變更。'.repeat(12);
+  const clipped = m.clipText(long);
+  assert.equal(Array.from(clipped).length, 61); assert.ok(clipped.endsWith('…'));
+  assert.equal(m.clipText('𠀀'.repeat(70)), '𠀀'.repeat(60) + '…', 'never splits a surrogate pair');
+  const start = new Date('2026-12-09T08:00:00').getTime();
+  const label = m.eventLabel({ title: '核對出貨', app: 'com.example.notes', category: 'work', source: 'user', summary: long, start_ms: start, end_ms: start + 12 * 60000 }, () => '工作');
+  assert.ok(label.startsWith('核對出貨，08:00–08:12，12 分，Notes，工作，你改過，'), label);
+  assert.ok(label.length < 120 && label.endsWith('…'), 'full summary stays on the card and in the detail');
+
+  // W9: today is still accumulating and never enters the average.
+  const row = (date, total, extra = {}) => ({ date, total, future: false, truncated: false, ...extra });
+  const week = [row('2026-12-07', 2 * H), row('2026-12-08', 4 * H), row('2026-12-09', 0), row('2026-12-10', 9 * H, { truncated: true }),
+    row('2026-12-11', 1 * H), row('2026-12-12', 0, { future: true }), row('2026-12-13', 0, { future: true })];
+  assert.equal(m.weekAverageText(week, '2026-12-11'), '平均（不含今天）：每天記錄 3 小時（納入 2 天；不含未記錄及部分載入的日子）');
+  assert.equal(m.weekAverageText(week.slice(0, 5), '2026-12-20'), '平均：每天記錄 2 小時 20 分（納入 3 天；不含未記錄及部分載入的日子）');
+  assert.equal(m.weekAverageText([row('2026-12-11', 2 * H)], '2026-12-11'), null, 'today alone has no average');
+
+  // W3: dates and times are whole tokens.
+  const tokens = text => m.dateTokens(text).filter(p => p.token).map(p => p.text);
+  assert.deepEqual(tokens('12月7日 – 13日'), ['12月7日', '13日']);
+  assert.deepEqual(tokens('12月9日（週二）'), ['12月9日', '（週二）']);
+  assert.deepEqual(tokens('以現在為準：2026/12/3 18:46 至 2026/12/10 18:46'), ['2026/12/3 18:46', '2026/12/10 18:46']);
+  assert.equal(m.dateTokens('無法載入 12月10日（週四）').map(p => p.text).join(''), '無法載入 12月10日（週四）', 'tokens keep every character');
+
+  // W10: the partial banner offers 重新載入.
+  assert.equal(m.bannerState({ partial: true }).action, '重新載入');
+  assert.equal(m.bannerState({ partial: true, scope: '這週' }).action, '重新載入');
+  console.log('Round 6 review: search heading, one-read nearest day, short accessible names, week average without today, date tokens, partial reload');
+}
+
+// Compact top row date labels (short, tokenized; the full date stays in the accessible name).
+{
+  const { compactDate } = require('../server/web/app.js');
+  assert.deepEqual(compactDate(['2026-12-10']), ['12/10', '（四）']);
+  assert.deepEqual(compactDate(['2026-12-07', '2026-12-13']), ['12/7–13']);
+  assert.deepEqual(compactDate(['2026-11-30', '2026-12-06']), ['11/30–12/6']);
+  console.log('Compact row short dates for days and weeks');
+}
+
+// Round 7 review fixes: tie wording, newest-first search, past-day replay note, replay scroll, position tokens.
+{
+  const m = require('../server/web/app.js');
+  const H = 3600000;
+  const name = id => ({ work: '工作', learning: '學習', rest: '休息', social: '溝通' })[id];
+  // Shared tie rule (both platforms).
+  assert.equal(m.weekTopText([], name), null);
+  assert.equal(m.weekTopText(['work'], name), '主要為工作');
+  assert.equal(m.weekTopText(['work', 'learning'], name), '工作、學習 並列最多');
+  assert.equal(m.weekTopText(['work', 'learning', 'rest'], name), '3 類時間相同');
+  assert.equal(m.weekTopText(['work', 'learning', 'rest', 'social'], name), '4 類時間相同');
+  const row = { date: '2026-12-07', total: 96 * 60000, future: false, truncated: false, topCategories: ['work', 'learning', 'rest', 'social'] };
+  assert.equal(m.weekRowStatus(row, '2026-12-10', name), '已記錄 1 小時 36 分 · 4 類時間相同');
+  assert.equal(m.weekRowStatus({ ...row, topCategories: [] }, '2026-12-10', name), '已記錄 1 小時 36 分');
+
+  // Search results newest first: date groups descending and newest first within a group.
+  const at = (s) => new Date(s).getTime();
+  const loaded = [
+    { id: 'a', start_ms: at('2026-12-05T09:00:00') }, { id: 'b', start_ms: at('2026-12-05T15:00:00') },
+    { id: 'c', start_ms: at('2026-12-09T03:55:00') }, { id: 'd', start_ms: at('2026-12-10T08:00:00') },
+    { id: 'e', start_ms: at('2026-12-10T08:00:00') }, { id: 'f', start_ms: at('2026-12-10T11:00:00') },
+  ];
+  const copy = JSON.stringify(loaded);
+  const ordered = m.searchOrder(loaded);
+  assert.deepEqual(ordered.map(c => c.id), ['f', 'e', 'd', 'c', 'b', 'a'], 'ties keep reversed API order');
+  assert.equal(JSON.stringify(loaded), copy, 'the loaded list (counts, cursor order) is not mutated');
+  assert.equal(ordered.length, loaded.length);
+  assert.deepEqual(m.searchGroups(ordered).map(g => [g.date, g.cards.map(c => c.id)]),
+    [['2026-12-10', ['f', 'e', 'd']], ['2026-12-09', ['c']], ['2026-12-05', ['b', 'a']]]);
+  // A later page (newer cards) goes to the top; nothing is lost or duplicated.
+  const more = [...loaded, { id: 'g', start_ms: at('2026-12-10T12:00:00') }];
+  assert.deepEqual(m.searchOrder(more).map(c => c.id), ['g', 'f', 'e', 'd', 'c', 'b', 'a']);
+
+  // Replay window (24 h) and the past-day note: only when the day has cards and none can replay.
+  const now = at('2026-12-10T12:00:00');
+  const card = (start, end) => ({ start_ms: at(start), end_ms: at(end) });
+  assert.equal(m.replayAvailable(card('2026-12-09T13:00:00', '2026-12-09T13:30:00'), now), true);
+  assert.equal(m.replayAvailable(card('2026-12-09T11:00:00', '2026-12-09T11:59:00'), now), false);
+  assert.equal(m.replayAvailable(card('2026-12-09T11:50:00', '2026-12-09T12:10:00'), now), true, 'partly inside the window');
+  assert.equal(m.pastDayReplayNote([], now), false, 'an empty day has its own page');
+  assert.equal(m.pastDayReplayNote([card('2026-12-08T09:00:00', '2026-12-08T10:00:00')], now), true);
+  assert.equal(m.pastDayReplayNote([card('2026-12-09T09:00:00', '2026-12-09T10:00:00'), card('2026-12-09T20:00:00', '2026-12-09T21:00:00')], now), false, 'one replayable card → no note');
+
+  // Replay scroll: whole card, else whole panel (footer link), else the control row; never up.
+  const box = (top, bottom) => ({ top, bottom });
+  assert.equal(m.replayScroll({ card: box(100, 600), panel: box(300, 600), controls: box(520, 560) }, 80, 760), 0);
+  assert.equal(m.replayScroll({ card: box(200, 820), panel: box(400, 820), controls: box(700, 760) }, 80, 760), 60, 'whole card fits');
+  assert.equal(m.replayScroll({ card: box(100, 900), panel: box(300, 900), controls: box(780, 840) }, 80, 760), 140, 'panel fits: its bottom clears the tab bar');
+  assert.equal(m.replayScroll({ card: box(100, 1500), panel: box(200, 1500), controls: box(900, 1000) }, 80, 760), 240, 'panel too tall: the control row clears');
+  assert.equal(m.replayScroll({ card: box(100, 1500), panel: box(200, 1500), controls: box(300, 400) }, 80, 760), 0);
+
+  // Replay position: 第 n / N 張 and HH:MM:SS are whole tokens.
+  const tokens = text => m.dateTokens(text).filter(p => p.token).map(p => p.text);
+  assert.deepEqual(tokens('11:25:00 · 第 8 / 12 張'), ['11:25:00', '第 8 / 12 張']);
+  assert.equal(m.dateTokens('11:25:00 · 第 8 / 12 張').map(p => p.text).join(''), '11:25:00 · 第 8 / 12 張');
+  console.log('Round 7 review: tie wording, newest-first search, past-day replay note, replay scroll, position tokens');
+}

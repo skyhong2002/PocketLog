@@ -1,0 +1,12 @@
+{
+  "source": "encrypted-saved-cache + local-media",
+  "connection": "wifi/mobile off; owned API tunnel stopped; curl connection refused",
+  "environmentEvidence": "offline-environment.json",
+  "fixtureHash": "811efc91b62fea4d8239719817c647ba6fc926450bd0e01f9e35d7d3408e68ac",
+  "selectedFrame": 7,
+  "totalFrames": 12,
+  "beforeY": 1338,
+  "afterY": 1338,
+  "dateAfterY": 1338,
+  "passed": true
+}

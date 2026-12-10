@@ -1,0 +1,10 @@
+{
+  "source": "sky-server isolated dev API behind loopback fault gateway on the app endpoint 127.0.0.1:18794",
+  "injected": "HTTP 503 for /v1/replay/* (image-error mode)",
+  "errorShown": true,
+  "afterRetry": [
+    "11:25:50 · 12 / 12 · Notes"
+  ],
+  "imageVisibleAfterRetry": true,
+  "passed": true
+}

@@ -1,0 +1,11 @@
+{
+  "source": "sky-server isolated dev API",
+  "fixtureHash": "811efc91b62fea4d8239719817c647ba6fc926450bd0e01f9e35d7d3408e68ac",
+  "connection": "online",
+  "selectedFrame": 7,
+  "totalFrames": 12,
+  "replayBeforeY": 1095,
+  "replayAfterY": 1095,
+  "focusRestored": true,
+  "passed": true
+}

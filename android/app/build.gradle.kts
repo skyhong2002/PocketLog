@@ -20,6 +20,8 @@ android {
     }
     // AGP 9 disables resValue/BuildConfig by default; sandbox naming and update checks use them.
     buildFeatures { resValues = true; buildConfig = true }
+    // Explicit synthetic emulator provisioning may target the isolated sandbox, never release.
+    testBuildType = providers.gradleProperty("pocketlogInstrumentationBuildType").orElse("debug").get()
     signingConfigs {
         if (releaseKeystore != null) create("release") {
             storeFile = file(releaseKeystore)

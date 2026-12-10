@@ -202,7 +202,7 @@ class Ui(val context: Context) {
         val edit = EditText(context).apply {
             this.hint = hint; textSize = 16f; setTextColor(Palette.INK); setHintTextColor(Palette.MUTED)
             isSaveEnabled = false; importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-            minHeight = dp(48); setPadding(dp(14), dp(12), dp(14), dp(12))
+            minHeight = dp(48); minimumHeight = dp(48); setPadding(dp(14), dp(12), dp(14), dp(12))
             background = StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_focused), shape(Palette.PAPER, 12f, Palette.ACCENT, 2f))
                 addState(intArrayOf(), shape(Palette.PAPER, 12f, Palette.BORDER))
@@ -277,7 +277,7 @@ class Ui(val context: Context) {
         }
         val segments = options.map { option ->
             TextView(context).apply {
-                text = option; textSize = 14f; gravity = Gravity.CENTER; minHeight = dp(44); setPadding(dp(8), dp(6), dp(8), dp(6))
+                text = option; textSize = 14f; gravity = Gravity.CENTER; minHeight = dp(48); setPadding(dp(8), dp(6), dp(8), dp(6))
                 isClickable = true; isFocusable = true
                 bar.addView(this, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             }
@@ -322,7 +322,7 @@ class Ui(val context: Context) {
 
     fun spinnerRow(parent: ViewGroup, value: String): LinearLayout = horizontal(parent, 12).apply {
         setPadding(0, dp(8), 0, dp(8))
-        addView(ProgressBar(context).apply { isIndeterminate = true; indeterminateTintList = ColorStateList.valueOf(Palette.ACCENT) }, LinearLayout.LayoutParams(dp(24), dp(24)))
+        addView(ProgressBar(context).apply { isIndeterminate = true; indeterminateTintList = ColorStateList.valueOf(Palette.ACCENT_DARK) }, LinearLayout.LayoutParams(dp(32), dp(32)))
         text(this, value, 15f, Palette.MUTED).layoutParams = lp(0, weight = 1f)
     }
 

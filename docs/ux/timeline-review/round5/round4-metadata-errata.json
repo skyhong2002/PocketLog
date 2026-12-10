@@ -1,0 +1,148 @@
+{
+  "appliesOnlyToSHA": "84bc65d38083b994192410389c33a79f2f24e292",
+  "kind": "historical metadata erratum; not new round5 device execution",
+  "rows": [
+    {
+      "originalRowZeroBased": 238,
+      "operation": "submitted search7d/2026-12-10/核對出貨",
+      "fields": {
+        "source": {
+          "original": "saved-cache;wifi-off;mobile-off;api-unreachable",
+          "corrected": "encrypted-saved-cache + local-media"
+        },
+        "connection": {
+          "original": "online",
+          "corrected": "offline; Wi-Fi/mobile off; API unreachable (original run source label)"
+        }
+      },
+      "evidence": "../round4/native-offline-final-search.json",
+      "environmentEvidence": [
+        "../round4/native-offline-final-search.json#/source",
+        "../round4/after/android-offline-dense.png"
+      ]
+    },
+    {
+      "originalRowZeroBased": 239,
+      "operation": "submitted search7d/2026-12-10/沒有這項合成活動",
+      "fields": {
+        "source": {
+          "original": "saved-cache;wifi-off;mobile-off;api-unreachable",
+          "corrected": "encrypted-saved-cache + local-media"
+        },
+        "connection": {
+          "original": "online",
+          "corrected": "offline; Wi-Fi/mobile off; API unreachable (original run source label)"
+        }
+      },
+      "evidence": "../round4/native-offline-final-search.json",
+      "environmentEvidence": [
+        "../round4/native-offline-final-search.json#/source",
+        "../round4/after/android-offline-dense.png"
+      ]
+    },
+    {
+      "originalRowZeroBased": 240,
+      "operation": "submitted search7d/2026-12-07/核對出貨",
+      "fields": {
+        "source": {
+          "original": "saved-cache;wifi-off;mobile-off;api-unreachable",
+          "corrected": "encrypted-saved-cache + local-media"
+        },
+        "connection": {
+          "original": "online",
+          "corrected": "offline; Wi-Fi/mobile off; API unreachable (original run source label)"
+        }
+      },
+      "evidence": "../round4/native-offline-final-search.json",
+      "environmentEvidence": [
+        "../round4/native-offline-final-search.json#/source",
+        "../round4/after/android-offline-dense.png"
+      ]
+    },
+    {
+      "originalRowZeroBased": 241,
+      "operation": "submitted search7d/2026-12-07/沒有這項合成活動",
+      "fields": {
+        "source": {
+          "original": "saved-cache;wifi-off;mobile-off;api-unreachable",
+          "corrected": "encrypted-saved-cache + local-media"
+        },
+        "connection": {
+          "original": "online",
+          "corrected": "offline; Wi-Fi/mobile off; API unreachable (original run source label)"
+        }
+      },
+      "evidence": "../round4/native-offline-final-search.json",
+      "environmentEvidence": [
+        "../round4/native-offline-final-search.json#/source",
+        "../round4/after/android-offline-dense.png"
+      ]
+    },
+    {
+      "originalRowZeroBased": 245,
+      "operation": "native-offline-final-date",
+      "fields": {
+        "source": {
+          "original": "server-online",
+          "corrected": "encrypted-saved-cache + local-media"
+        },
+        "connection": {
+          "original": "online",
+          "corrected": "offline; Wi-Fi/mobile off; API unreachable (original run source label)"
+        }
+      },
+      "evidence": "../round4/native-offline-final-date.json",
+      "environmentEvidence": [
+        "../round4/native-offline-final-search.json#/source",
+        "../round4/after/android-offline-dense.png"
+      ]
+    },
+    {
+      "originalRowZeroBased": 246,
+      "operation": "native-offline-final-replay",
+      "fields": {
+        "source": {
+          "original": "saved cache/local media",
+          "corrected": "encrypted-saved-cache + local-media"
+        },
+        "connection": {
+          "original": "online",
+          "corrected": "offline; Wi-Fi/mobile off; API unreachable (original run source label)"
+        }
+      },
+      "evidence": "../round4/native-offline-final-replay.json",
+      "environmentEvidence": [
+        "../round4/native-offline-final-search.json#/source",
+        "../round4/after/android-offline-dense.png"
+      ]
+    },
+    {
+      "originalRowZeroBased": 247,
+      "operation": "native-offline-final-week",
+      "fields": {
+        "source": {
+          "original": "saved-cache/offline",
+          "corrected": "encrypted-saved-cache + local-media"
+        },
+        "connection": {
+          "original": "offline;wifi/mobile off;API unreachable",
+          "corrected": "offline; Wi-Fi/mobile off; API unreachable (original run source label)"
+        }
+      },
+      "evidence": "../round4/native-offline-final-week.json",
+      "environmentEvidence": [
+        "../round4/native-offline-final-search.json#/source",
+        "../round4/after/android-offline-dense.png"
+      ]
+    }
+  ],
+  "apiReadCountCorrection": {
+    "originalReadmeCount": 16,
+    "actualTimelineOverviewReadCount": 14,
+    "evidence": "../round4/final-api-parity.json"
+  },
+  "note": "Original JSON and raw review scores retained. These corrections classify the original actual offline operations; they do not change observed results or add evidence.",
+  "limitations": [
+    "The original transport probe is not attached to these seven historical rows. The separate round4/offline-conditions.json used local port18792 and must not be relabeled as a remote18794 tunnel probe. New round5 transport evidence is separately recorded."
+  ]
+}

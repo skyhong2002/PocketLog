@@ -79,8 +79,13 @@ internal class ScreenshotBrowser(
         horizontalSpacing = ui.dp(6); verticalSpacing = ui.dp(8)
     }
     private val reader = ui.column(null)
+    private var inlineZoom: android.widget.Button? = null
+    /** Inline only: loading/error state drawn inside the screenshot frame. */
+    private var inlineOverlay: LinearLayout? = null
+    private var inlineSpinner: ProgressBar? = null
     private val canvas: ScreenshotCanvas = ScreenshotCanvas(activity, { delta -> move(delta) }, { enlarged ->
         zoom.text = if (enlarged) "縮回" else "放大"
+        inlineZoom?.text = if (enlarged) "顯示全圖" else "放大"
         if (enlarged) stop()
     }).apply {
         setBackgroundColor(Palette.CANVAS)
@@ -105,7 +110,7 @@ internal class ScreenshotBrowser(
             if (current == 0 && !end) {
                 startAtOldest = true
                 updateControls()
-                status("正在尋找第一張截圖…")
+                status("正在尋找第一張截圖…", loading = true)
                 fetch()
             } else showFrame(if (current == 0) items.lastIndex else current - 1)
         }
@@ -161,23 +166,59 @@ internal class ScreenshotBrowser(
         setOnShowListener { setContentView(root); startPlayer() }
     }
 
-    /** Mount the same player inside one expanded timeline period. No media is read by collapsed cards. */
-    fun showIn(host: LinearLayout, onClose: () -> Unit) {
+    /**
+     * Mount the same player inside one expanded timeline period. No media is read by collapsed cards.
+     * Round-6 order: header, bounded screenshot frame, centred position, slider with its end times,
+     * 上一張／播放／下一張／放大; the caller appends the source switch below.
+     */
+    fun showIn(host: LinearLayout, sourceStatus: String, onClose: () -> Unit) {
         inlineClosed = onClose
         bar.visibility = View.GONE
         sourceLabel.visibility = View.GONE
-        prev.visibility = View.GONE
-        next.visibility = View.GONE
         val inset = ui.dp(8)
         root.setPadding(inset, inset, inset, inset)
         root.background = ui.shape(Palette.PAPER, 10f)
-        reader.removeView(seek)
-        reader.removeView(controls)
-        reader.addView(controls, reader.indexOfChild(range))
-        play.layoutParams = ui.lp(-2)
-        controls.addView(seek, ui.lp(0, ui.dp(48), weight = 1f))
         reader.layoutParams = ui.lp()
-        canvas.layoutParams = ui.lp(height = ui.dp(180))
+        // 1. Header: source on the left, 收合 on the right.
+        val inlineHeader = ui.horizontal(null, 8)
+        ui.meta(inlineHeader, sourceStatus).apply {
+            layoutParams = ui.lp(0, weight = 1f)
+            contentDescription = TimelineReading.plain(sourceStatus)
+        }
+        ui.button(inlineHeader, "收合", Ui.Tone.TEXT) { dismiss() }.apply {
+            layoutParams = ui.lp(-2)
+            contentDescription = "收合時段回放"
+        }
+        reader.addView(inlineHeader, 0, ui.lp())
+        // 2. Screenshot frame first, bounded so the controls stay in the first viewport.
+        val compactHeight = ui.dp(minOf(220, activity.resources.configuration.screenHeightDp * 6 / 25))
+        val frame = FrameLayout(activity).apply { background = ui.shape(Palette.CANVAS, 8f); clipToOutline = true }
+        reader.removeView(canvas)
+        frame.addView(canvas, FrameLayout.LayoutParams(-1, -1))
+        val overlay = ui.column(null).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = ui.shape(Palette.PAPER, 12f, Palette.BORDER)
+            setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(6))
+            visibility = View.GONE
+        }
+        inlineSpinner = ProgressBar(activity).apply {
+            isIndeterminate = true; indeterminateTintList = android.content.res.ColorStateList.valueOf(Palette.ACCENT_DARK)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            overlay.addView(this, LinearLayout.LayoutParams(ui.dp(32), ui.dp(32)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = ui.dp(6) })
+        }
+        root.removeView(message); root.removeView(retry)
+        overlay.addView(message, ui.lp(-2))
+        overlay.addView(retry, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = ui.dp(4) })
+        inlineOverlay = overlay
+        frame.addView(overlay, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { setMargins(inset, inset, inset, inset) })
+        reader.addView(frame, 1, ui.lp(height = compactHeight))
+        // 3–4. Position, slider, then the start and end times directly under the slider's ends.
+        caption.setPadding(0, ui.dp(8), 0, 0)
+        range.setPadding(seek.paddingStart, 0, seek.paddingEnd, 0)
+        // 5. Four equal controls; tighter padding keeps 顯示全圖 on one line at normal text size.
+        inlineZoom = ui.button(controls, "放大", Ui.Tone.OUTLINE, 1f) { stop(); canvas.toggleZoom() }
+        for (button in listOf(prev, play, next, inlineZoom!!)) button.setPadding(ui.dp(4), ui.dp(10), ui.dp(4), ui.dp(10))
+        (controls.layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(4)
         root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {}
             override fun onViewDetachedFromWindow(v: View) {
@@ -192,18 +233,21 @@ internal class ScreenshotBrowser(
 
     private fun usable() = !closed && (if (inlineClosed != null) root.isAttachedToWindow else isShowing) &&
         !activity.isDestroyed && allowed()
-    private fun status(text: String = "", again: Boolean = false, indexError: Boolean = false, error: Boolean = again) {
+    private fun status(text: String = "", again: Boolean = false, indexError: Boolean = false, error: Boolean = again,
+                       loading: Boolean = false, announce: Boolean = error) {
         retryIndex = indexError
-        message.accessibilityLiveRegion = if (error) View.ACCESSIBILITY_LIVE_REGION_POLITE else View.ACCESSIBILITY_LIVE_REGION_NONE
+        message.accessibilityLiveRegion = if (announce) View.ACCESSIBILITY_LIVE_REGION_POLITE else View.ACCESSIBILITY_LIVE_REGION_NONE
         message.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
         message.text = text
         retry.visibility = if (again) View.VISIBLE else View.GONE
+        inlineSpinner?.visibility = if (loading) View.VISIBLE else View.GONE
+        inlineOverlay?.visibility = if (text.isEmpty() && !again) View.GONE else View.VISIBLE
     }
 
     private fun fetch() {
         if (fetching || end || !usable()) return
         fetching = true
-        if (current < 0) status("正在讀取截圖…")
+        if (current < 0) status("正在讀取截圖…", loading = true, announce = true)
         val limit = if (openPlayer && initialKey == null) 1 else pageSize
         indexWorker.execute {
             val page = runCatching {
@@ -258,11 +302,12 @@ internal class ScreenshotBrowser(
         stop(); pending?.cancel(true); requested++
         current = -1
         canvas.show(null)
-        reader.visibility = View.GONE; zoom.visibility = View.GONE
+        reader.visibility = if (inlineClosed == null) View.GONE else View.VISIBLE; zoom.visibility = View.GONE
         grid.visibility = if (inlineClosed == null) View.VISIBLE else View.GONE
         back.text = "關閉"; title.text = "截圖總覽"
         title.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         status(if (items.isEmpty() && end) emptyHint else "")
+        if (inlineClosed != null) updateControls()
         grid.setSelectionFromTop(gridTop.coerceAtMost(items.lastIndex).coerceAtLeast(0), gridOffset)
         if (restoreFocus) focusAfterLayout {
             if (current >= 0) null
@@ -297,7 +342,7 @@ internal class ScreenshotBrowser(
         title.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         updateCaption(announce = manual)
         if (entering) focusAfterLayout { caption.takeIf { current >= 0 } }
-        status(if (canvas.drawable == null) "開啟截圖…" else "")
+        status(if (canvas.drawable == null) "開啟截圖…" else "", loading = canvas.drawable == null)
         updateControls()
         pending = imageWorker.submit {
             val result = runCatching { item.read(RecordingRules.MAX_IMAGE_EDGE) }
@@ -308,12 +353,14 @@ internal class ScreenshotBrowser(
                 if (pixels == null) {
                     stop()
                     canvas.show(null)
-                    canvas.visibility = View.GONE
-                    status(if (result.isFailure) "暫時無法載入這張截圖。" else "這張截圖已到期或移除。", true)
+                    // Inline keeps the bounded frame so the error sits inside it and the slider does not jump.
+                    if (inlineClosed == null) canvas.visibility = View.GONE
+                    status(if (result.isFailure) "這張截圖暫時無法載入" else "這張截圖已到期或移除。", true)
                 } else {
                     canvas.show(pixels); status()
                     if (playing && current > 0) main.postDelayed(advance, 1000) else stop()
                 }
+                updateControls()
                 if (dragging) seekToThumb()
             }
         }
@@ -323,11 +370,11 @@ internal class ScreenshotBrowser(
     private fun updateCaption(announce: Boolean = false) {
         val item = items.getOrNull(current) ?: return
         caption.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_NONE
-        caption.text = if (inlineClosed != null) "${source.substringBefore(" · ")} · ${item.time} · ${item.app}" else
+        caption.text = if (inlineClosed != null) TimelineReading.replayPosition(item.time, items.size - current, items.size, end) else
             "${item.app}  ·  ${current + 1} / ${items.size}${if (end) "" else "+"}"
         if (announce) caption.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         val total = if (end) "共 ${items.size} 張" else "目前已讀取 ${items.size} 張"
-        caption.contentDescription = "${item.time}，${item.app}，第 ${current + 1} 張，$total"
+        caption.contentDescription = "${item.time}，${item.app}，第 ${if (inlineClosed != null) items.size - current else current + 1} 張，$total"
     }
 
     private fun move(direction: Int) {
@@ -340,15 +387,18 @@ internal class ScreenshotBrowser(
         seek.isEnabled = end && items.size > 1
         if (!dragging) seek.progress = items.lastIndex - current
         seek.stateDescription = items.getOrNull(current)?.time
-        firstTime.text = items.lastOrNull()?.time
-        lastTime.text = items.firstOrNull()?.time
+        firstTime.text = items.lastOrNull()?.time?.let(TimelineReading::unbreakable)
+        lastTime.text = items.firstOrNull()?.time?.let(TimelineReading::unbreakable)
         range.visibility = if (seek.isEnabled) View.VISIBLE else View.GONE
         seek.visibility = if (items.size > 1) View.VISIBLE else View.GONE
-        controls.visibility = if (inlineClosed != null && end && items.size < 2) View.GONE else View.VISIBLE
+        controls.visibility = if (inlineClosed != null && current < 0) View.GONE else View.VISIBLE
+        caption.visibility = if (current < 0) View.GONE else View.VISIBLE
         prev.isEnabled = current < items.lastIndex; next.isEnabled = current > 0
-        play.isEnabled = items.size > 1
+        play.isEnabled = items.size > 1 && (playing || !loadingFrame && canvas.drawable != null)
+        zoom.isEnabled = !loadingFrame && canvas.drawable != null
+        inlineZoom?.isEnabled = zoom.isEnabled
         play.text = if (playing) "暫停" else "播放"
-        for (button in listOf(prev, next, play)) button.alpha = if (button.isEnabled) 1f else .45f
+        for (button in listOfNotNull(prev, next, play, inlineZoom)) button.alpha = if (button.isEnabled) 1f else .45f
         delete.visibility = if (remove == null || inlineClosed != null) View.GONE else View.VISIBLE
     }
 

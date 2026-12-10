@@ -1,0 +1,29 @@
+{
+  "viewport": "320x700 at 200% authored text",
+  "source": "local-real-api via fault gateway (503 on /v1/timeline and /v1/overview)",
+  "before": {
+    "errorVisible": true,
+    "wording": "無法載入 12月8日（週二）\n\n伺服器沒有回應\n\n重試\n看前一天",
+    "role": "alert",
+    "width": 320,
+    "retry": {
+      "x": 39,
+      "y": 477.0625,
+      "width": 90,
+      "height": 57,
+      "top": 477.0625,
+      "right": 129,
+      "bottom": 534.0625,
+      "left": 39
+    },
+    "focus": "retry-load",
+    "day": "2026-12-08",
+    "overflow": false
+  },
+  "after": {
+    "recovered": true,
+    "errorVisible": false,
+    "cards": 12,
+    "day": "2026-12-08"
+  }
+}

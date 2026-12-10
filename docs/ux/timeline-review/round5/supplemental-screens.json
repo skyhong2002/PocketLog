@@ -1,0 +1,82 @@
+[
+  {
+    "file": "after/android-edit-return.png",
+    "sameRubricGroup": "S10",
+    "sha256": "b22565905b18903d3f4597f1c45dd0298083f98cbdf29a3bd203c7c9ab9df2e5"
+  },
+  {
+    "file": "after/android-offline-category-saved.png",
+    "sameRubricGroup": "S10",
+    "sha256": "73829ebb6849f1c3ec45f9b0eceff5e454afb45c11e7e3795e59de61d219e016"
+  },
+  {
+    "file": "after/android-offline-edit-saved.png",
+    "sameRubricGroup": "S10",
+    "sha256": "b8a419c05d4bb86e83a66a51b6232267aa15b51cfd719ec2501f512329c54e27"
+  },
+  {
+    "file": "after/android-offline-edited-search.png",
+    "sameRubricGroup": "S10",
+    "sha256": "959517bd2f1d19721462d5b1f8cc303a7e87629cd3ddf898eed5e11439420885"
+  },
+  {
+    "file": "after/android-offline-editor.png",
+    "sameRubricGroup": "S10",
+    "sha256": "e4e89d7cc69aeebd8402fd6306acf1af40aabc64eb0ba28141f6afc33dbf3325"
+  },
+  {
+    "file": "after/android-offline-source.png",
+    "sameRubricGroup": "S4",
+    "sha256": "b021d68a01e68eacb72cfecbcfb6b4425d329a9ae3a84a6eca8ef37d987e906b"
+  },
+  {
+    "file": "after/android-online-edit-saved.png",
+    "sameRubricGroup": "S10",
+    "sha256": "9ca372d0ce0b182e26c1e10ca3f716f2d58e60f66209f91c7b25ba35c02a67a9"
+  },
+  {
+    "file": "after/android-online-editor.png",
+    "sameRubricGroup": "S10",
+    "sha256": "e53d5507cc98d218bc662d9e75cc05ec885a612b6b96a9a5363973d7687e4d41"
+  },
+  {
+    "file": "after/web-error-320-large.png",
+    "sameRubricGroup": "S9",
+    "sha256": "792f09b237b36ca0d2e3ac0a548951e207b9a43a72ac4f2ddd2757b03f775db3"
+  },
+  {
+    "file": "after/web-error-recovered-large.png",
+    "sameRubricGroup": "S9",
+    "sha256": "aded277c0bb344ec9c4498fb9df1c7d1eece99cf3d767ec4075902a728ad971b"
+  },
+  {
+    "file": "after/web-image-recovered-large.png",
+    "sameRubricGroup": "S9",
+    "sha256": "95e890627a2dec9b3fa396226e4a38c0ca82e55993902a8429292db98f62e7f0"
+  },
+  {
+    "file": "after/web-keyboard-return.png",
+    "sameRubricGroup": "S10",
+    "sha256": "4e39a2029ec05a367b996253c6cd5ac909781bede46352769c0dc11cccb0b6ae"
+  },
+  {
+    "file": "after/web-loading-320-large.png",
+    "sameRubricGroup": "S8",
+    "sha256": "fe7c27625c9ad13cb1d2a4bcfca90fc4596119f2b9db6d5d2ebe19920bd00969"
+  },
+  {
+    "file": "after/web-replay-error-320-large.png",
+    "sameRubricGroup": "S9",
+    "sha256": "e2e1e655c30c1b68b440dbe9a8d298342f651bfc3862f8e56ccd3a95aa7c5407"
+  },
+  {
+    "file": "after/web-search-390-large.png",
+    "sameRubricGroup": "S10",
+    "sha256": "3f296c9b7cecd5860a2364677aa5f917f44e00a8fde262f46a8e6468587ddc1a"
+  },
+  {
+    "file": "after/web-week-partial-320-large.png",
+    "sameRubricGroup": "S5",
+    "sha256": "fe6a5786b890573e1134ed919ff844dd22911b5c5541673a22bb1566ba2edaf3"
+  }
+]
