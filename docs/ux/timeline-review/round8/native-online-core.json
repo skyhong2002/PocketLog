@@ -1,0 +1,13 @@
+{
+  "source": "sky-server isolated dev API",
+  "selectedPosition": [
+    "11:25:00 · 第 7 / 12 張"
+  ],
+  "drag": "two real pan gestures on the seekbar (end→start, start→7/12)",
+  "replayBeforeY": 2058,
+  "replayAfterY": 2058,
+  "focusedAfterCollapse": [
+    "回放"
+  ],
+  "passed": true
+}

@@ -1,0 +1,10 @@
+{
+  "dateStart": "12月10日（週四）",
+  "dateMiddle": "12月9日（週三）",
+  "dateReturned": "12月10日（週四）",
+  "targetBeforeY": 1382,
+  "targetAfterY": 1382,
+  "pastDayNote": [],
+  "passed": true,
+  "note": "Visible text carries U+2060 word joiners to prevent mid-token breaks; values here are shown with them removed."
+}
