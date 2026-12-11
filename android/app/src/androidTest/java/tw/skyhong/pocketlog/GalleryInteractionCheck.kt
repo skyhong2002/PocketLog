@@ -17,11 +17,13 @@ import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inspector.WindowInspector
 import android.widget.Button
-import android.widget.GridView
+import android.widget.ImageButton
+import android.widget.SeekBar
+import android.widget.TextView
 import java.util.concurrent.FutureTask
 import kotlin.math.abs
 
-/** Exercises a real two-contact stream against a decoded frame through the day gallery. */
+/** Exercises the period replay player: playback, a real two-contact pinch, full screen and TalkBack. */
 internal class GalleryInteractionCheck(private val test: Instrumentation) {
     private fun <T> onMain(block: () -> T): T {
         val task = FutureTask(block)
@@ -46,6 +48,24 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
     private fun views() = WindowInspector.getGlobalWindowViews().asSequence().flatMap(::descendants).filter { it.isShown }
     private fun matrix(view: ScreenshotCanvas) = FloatArray(9).also { view.imageMatrix.getValues(it) }
 
+    private fun button(label: String) = waitFor {
+        views().firstOrNull { (it is Button && it.text == label) || (it is ImageButton && it.contentDescription == label) }
+    }
+
+    /** Opens the first period replay from the requested source and returns its picture once decoded. */
+    private fun openReplay(phone: Boolean): ScreenshotCanvas {
+        val open = waitFor { views().filterIsInstance<Button>().firstOrNull { it.contentDescription?.startsWith("播放 ") == true && it.contentDescription?.endsWith("的回放") == true } }
+        onMain { open.performClick() }
+        val header = if (phone) "手機回放" else "伺服器回放"
+        val shown = waitFor { views().filterIsInstance<TextView>().firstOrNull { TimelineReading.plain(it.text?.toString().orEmpty()).startsWith("手機回放") || TimelineReading.plain(it.text?.toString().orEmpty()).startsWith("伺服器回放") } }
+        if (!TimelineReading.plain(onMain { shown.text.toString() }).startsWith(header)) {
+            val switch = button(if (phone) "改看手機回放" else "改看伺服器回放")
+            onMain { switch.performClick() }
+            waitFor { views().filterIsInstance<TextView>().firstOrNull { TimelineReading.plain(it.text?.toString().orEmpty()).startsWith(header) } }
+        }
+        return waitFor { views().filterIsInstance<ScreenshotCanvas>().firstOrNull { it.drawable != null && it.width > 0 } }
+    }
+
     fun run(talkBack: Boolean, phone: Boolean): String {
         val ctx = test.targetContext
         check(ctx.packageName.endsWith(".sandbox.gallery"))
@@ -57,21 +77,15 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         var activity: Activity? = null
         try {
             activity = test.startActivitySync(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            val dayReplay = waitFor { views().filterIsInstance<Button>().firstOrNull { it.text == "全天回放" } }
-            onMain { dayReplay.performClick() }
-            val entry = waitFor {
-                views().firstOrNull {
-                    if (phone) it.contentDescription?.startsWith("瀏覽手機截圖，") == true
-                    else it is Button && it.text == "伺服器截圖"
-                }
-            }
-            onMain { entry.performClick() }
-            val overview = waitFor { views().filterIsInstance<Button>().firstOrNull { it.text == "總覽" } }
-            onMain { overview.performClick() }
-            val grid = waitFor { views().filterIsInstance<GridView>().firstOrNull { it.childCount >= 3 } }
-            if (talkBack) return verifyTalkBack(grid)
-            onMain { grid.performItemClick(grid.getChildAt(1), 1, grid.adapter.getItemId(1)) }
-            val view = waitFor { views().filterIsInstance<ScreenshotCanvas>().firstOrNull { it.drawable != null && it.width > 0 } }
+            val view = openReplay(phone)
+            if (talkBack) return verifyTalkBack(view)
+            // Playback advances the picture continuously, then pauses on tap like a video.
+            val seek = waitFor { views().filterIsInstance<SeekBar>().firstOrNull { it.contentDescription == "回放進度" && it.isEnabled } }
+            val firstFrame = onMain { view.drawable }
+            onMain { button("播放").performClick() }
+            waitFor { onMain { seek.progress >= 1_500 && view.drawable !== firstFrame }.takeIf { it } }
+            onMain { view.performClick() }
+            button("播放")
             val initial = onMain { matrix(view) }
             val frame = onMain { view.drawable }
             val center = onMain {
@@ -91,14 +105,21 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
                 abs(fitted[Matrix.MTRANS_X] - initial[Matrix.MTRANS_X]) < 2f &&
                 abs(fitted[Matrix.MTRANS_Y] - initial[Matrix.MTRANS_Y]) < 2f &&
                 onMain { view.drawable === frame }) { "Pinch did not return to the original fit: relative scale ${fitted[0]/initial[0]}, offsets ${fitted[2]-initial[2]}, ${fitted[5]-initial[5]}" }
-            return "Two contacts enlarged one decoded frame by %.2fx and returned it to fit.".format(java.util.Locale.ROOT, ratio)
+            // Full screen continues from the same moment and hands it back on exit.
+            val at = onMain { seek.progress }
+            onMain { button("全螢幕").performClick() }
+            val big = waitFor { views().filterIsInstance<SeekBar>().firstOrNull { it !== seek && it.isEnabled } }
+            check(abs(onMain { big.progress } - at) < 50) { "Full screen did not open at the same moment" }
+            onMain { button("結束全螢幕").performClick() }
+            waitFor { views().filterIsInstance<SeekBar>().none { it !== seek }.takeIf { it } }
+            return "Playback advanced and paused on tap; two contacts enlarged one decoded frame by %.2fx and returned it to fit; full screen kept the position.".format(java.util.Locale.ROOT, ratio)
         } finally {
             settings.protectAppScreen = protected
             activity?.let { active -> test.runOnMainSync { active.finish() } }
         }
     }
 
-    private fun verifyTalkBack(grid: GridView): String {
+    private fun verifyTalkBack(canvas: ScreenshotCanvas): String {
         val service = test.targetContext.getSystemService(AccessibilityManager::class.java)
         fun bound() = service.isTouchExplorationEnabled && service
             .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_SPOKEN)
@@ -115,69 +136,52 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             error(label)
         }
         fun mark(label: String) = test.sendStatus(1, Bundle().apply { putString("stream", label + "\n") })
-        val tiles = onMain { (0..1).map { grid.getChildAt(it) } }
-        val labels = onMain { tiles.map { it.contentDescription.toString() } }
-        focus(tiles[0])
-        until("initial tile focus") { focused()?.contentDescription == labels[0] }
-        val center = onMain {
-            val pos = IntArray(2).also(grid::getLocationOnScreen)
-            floatArrayOf(pos[0] + grid.width / 2f, pos[1] + grid.height / 2f, grid.width.toFloat())
-        }
+        focus(canvas)
+        until("picture focus") { focused()?.contentDescription?.startsWith("回放畫面，") == true }
         // Standard injected taps skip Android’s touch-exploration filter. This CTS test API feeds TalkBack itself.
         val inject = UiAutomation::class.java.getMethod("injectInputEventToInputFilter", InputEvent::class.java)
-        fun stroke(from: Float, to: Float, duration: Int) {
+        val center = onMain {
+            val pos = IntArray(2).also(canvas::getLocationOnScreen)
+            floatArrayOf(pos[0] + canvas.width / 2f, pos[1] + canvas.height / 2f, canvas.width.toFloat())
+        }
+        fun stroke(duration: Int) {
             val start = SystemClock.uptimeMillis()
-            fun send(action: Int, offset: Float) {
-                val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action,
-                    center[0] + center[2] * offset, center[1], 0)
+            fun send(action: Int) {
+                val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, center[0], center[1], 0)
                 event.source = InputDevice.SOURCE_TOUCHSCREEN
                 try { inject.invoke(automation, event) } finally { event.recycle() }
             }
-            send(MotionEvent.ACTION_DOWN, from)
-            for (step in 1..6) {
-                SystemClock.sleep((duration / 6).toLong())
-                send(MotionEvent.ACTION_MOVE, from + (to - from) * step / 6)
-            }
-            send(MotionEvent.ACTION_UP, to)
+            send(MotionEvent.ACTION_DOWN); SystemClock.sleep(duration.toLong()); send(MotionEvent.ACTION_UP)
         }
-        fun right() = stroke(-.18f, .18f, 105)
-        fun activate() {
-            stroke(0f, 0f, 45); SystemClock.sleep(72); stroke(0f, 0f, 45)
-        }
-        right()
-        until("TalkBack right swipe did not reach second tile") { focused()?.contentDescription == labels[1] }
-        mark("Right swipe moved TalkBack focus to the adjacent thumbnail")
-        activate()
-        waitFor { views().filterIsInstance<ScreenshotCanvas>().firstOrNull { it.drawable != null } }
-        until("Opening a tile did not focus its position") { focused()?.contentDescription?.contains("第 2 張") == true }
-        mark("Double tap opened the selected image and focused its position")
-        SystemClock.sleep(5500) // Allow the real speech engine to finish the entry announcement.
-        fun button(label: String) = waitFor { views().filterIsInstance<Button>().firstOrNull { it.text == label } }
-        fun activateButton(label: String) {
-            focus(button(label))
-            until("button not focused: "+ label) { focused()?.text == label }
+        fun activate() { stroke(45); SystemClock.sleep(72); stroke(45) }
+        fun activateControl(label: String) {
+            val target = button(label)
+            focus(target)
+            until("control not focused: $label") { focused()?.contentDescription == label || focused()?.text == label }
             activate()
         }
-        activateButton("放大")
-        button("縮回")
-        activateButton("縮回")
-        button("放大")
-        activateButton("上一張")
-        waitFor { views().firstOrNull { it.contentDescription?.contains("第 3 張") == true } }
-        activateButton("下一張")
-        waitFor { views().firstOrNull { it.contentDescription?.contains("第 2 張") == true } }
-        mark("TalkBack activated zoom, fit and both page controls")
-        activateButton("下一張")
-        waitFor { views().firstOrNull { it.contentDescription?.contains("第 1 張") == true } }
-        activateButton("播放")
+        activateControl("播放")
         button("暫停")
-        activateButton("暫停")
+        activateControl("暫停")
         button("播放")
-        mark("TalkBack activated chronological playback and pause")
-        activateButton("總覽")
-        until("Back did not restore the selected tile's TalkBack focus") { focused()?.contentDescription == labels[1] }
+        mark("TalkBack double tap played and paused the replay")
+        val seek = waitFor { views().filterIsInstance<SeekBar>().firstOrNull { it.contentDescription == "回放進度" } }
+        val before = onMain { seek.progress }
+        onMain { seek.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null) }
+        until("progress did not move forward") { onMain { seek.progress } > before }
+        until("progress has no spoken position") { onMain { seek.stateDescription?.toString().orEmpty() }.contains("共") }
+        mark("TalkBack scroll moved the progress and spoke the elapsed time")
+        onMain { canvas.performAccessibilityAction(R.id.replay_zoom, null) }
+        until("zoom action") { onMain { canvas.enlarged } }
+        onMain { canvas.performAccessibilityAction(R.id.replay_zoom, null) }
+        until("fit action") { onMain { !canvas.enlarged } }
+        mark("TalkBack custom action zoomed in and back to fit")
+        activateControl("收合時段回放")
+        until("collapse did not return focus to the period replay button") {
+            focused()?.contentDescription?.toString()?.let { it.startsWith("播放 ") && it.endsWith("的回放") } == true
+        }
         check(bound())
-        return "TalkBack was active throughout. Focus, filtered swipe, double tap, reader controls and focus return passed."
+        return "TalkBack was active throughout. Play/pause, progress, zoom action and focus return passed."
     }
 
     private fun pinch(center: FloatArray, start: Float, end: Float) {

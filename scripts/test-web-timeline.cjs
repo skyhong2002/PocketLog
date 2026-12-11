@@ -608,13 +608,24 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
   const groups = m.searchGroups([{ id: 'x', start_ms: at('2026-12-10T09:00:00') }, late, { id: 'y', start_ms: at('2026-12-10T11:00:00') }]);
   assert.deepEqual(groups.map(g => [g.date, g.cards.map(c => c.id)]), [['2026-12-10', ['x', 'y']], ['2026-12-09', ['a']]]);
 
-  // Replay position line and card line 2 parts.
-  assert.equal(m.replayPosition(at('2026-12-10T11:25:00'), 6, 12), '11:25:00 · 第 7 / 12 張');
+  // Replay plays on one continuous clock, the same rules as Android's ReplayTimeline.
+  const tl = m.replayTimeline(Array.from({ length: 31 }, (_, i) => 1e6 + i * 10000));
+  assert.equal(tl.duration, 31000);
+  assert.equal(tl.frameAt(999), 0);
+  assert.equal(tl.frameAt(1000), 1);
+  assert.equal(tl.startOf(12), 12000);
+  const gaps = m.replayTimeline([0, 2000, 1802000, 1812000]);
+  assert.deepEqual([0, 1, 2, 3].map(gaps.startOf), [0, 200, 1200, 2200]);
+  assert.equal(gaps.duration, 3200);
+  assert.equal(m.replayTimeline([]).frameAt(0), -1);
+  assert.equal(m.replayClock(31400), '0:31');
+  assert.equal(m.replayClock(3723000), '1:02:03');
+  // Card line 2 parts.
   const continued = { start_ms: at('2026-12-10T04:00:00'), stored_start_ms: at('2026-12-10T03:55:00'), end_ms: at('2026-12-10T04:05:00') };
   assert.equal(m.cardContinued(continued), true);
   assert.equal(m.cardRange(continued), '04:00–04:05');
   assert.equal(m.cardTimes(continued), '接續前一天 · 04:00–04:05');
-  console.log('Round 6 axis compression, week wording, banner priority, nearest day, search grouping and replay position');
+  console.log('Round 6 axis compression, week wording, banner priority, nearest day, search grouping and replay clock');
 }
 
 // Round 6 review fixes: search heading, nearest day from one read, label length, week average, date tokens.

@@ -3,18 +3,25 @@ package tw.skyhong.pocketlog
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.os.Bundle
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.ImageView
-import kotlin.math.abs
 
-/** At fit, a horizontal swipe turns the page. When enlarged, dragging moves the image. */
-internal class ScreenshotCanvas(context: Context, private val turn: (Int) -> Unit, private val onZoom: (Boolean) -> Unit) : ImageView(context) {
+/**
+ * The replay picture. A tap plays or pauses (like a video), pinch or double-tap zooms, and dragging
+ * moves an enlarged picture. TalkBack gets the same zoom as a custom action.
+ */
+internal class ScreenshotCanvas(
+    context: Context, private val onTap: () -> Unit, private val tapLabel: () -> String = { "播放或暫停" },
+    private val onZoom: (Boolean) -> Unit,
+) : ImageView(context) {
     private var zoom = 1f
     private var left = 0f
     private var top = 0f
-    private var multiTouch = false
+    val enlarged get() = zoom > 1f
     private val pinch = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(detector: ScaleGestureDetector): Boolean {
             magnify(zoom * detector.scaleFactor, detector.focusX, detector.focusY)
@@ -26,7 +33,10 @@ internal class ScreenshotCanvas(context: Context, private val turn: (Int) -> Uni
         override fun onDoubleTap(e: MotionEvent): Boolean { toggleZoom(e.x, e.y); return true }
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean = performClick()
         override fun onScroll(a: MotionEvent?, b: MotionEvent, dx: Float, dy: Float): Boolean {
-            if (zoom > 1 && !pinch.isInProgress) { left -= dx; top -= dy; position() }
+            if (zoom > 1 && !pinch.isInProgress) {
+                left -= dx; top -= dy; position()
+                parent?.requestDisallowInterceptTouchEvent(true)
+            }
             return true
         }
     })
@@ -35,25 +45,29 @@ internal class ScreenshotCanvas(context: Context, private val turn: (Int) -> Uni
         scaleType = ScaleType.MATRIX
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         isFocusable = true
+        setOnClickListener { onTap() }
     }
-    private var downX = 0f
-    private var downY = 0f
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            downX = event.x; downY = event.y; multiTouch = false
-        }
-        if (event.pointerCount > 1) multiTouch = true
+        if (event.pointerCount > 1) parent?.requestDisallowInterceptTouchEvent(true)
         pinch.onTouchEvent(event)
         gestures.onTouchEvent(event)
-        if (event.actionMasked == MotionEvent.ACTION_UP && zoom == 1f && !multiTouch) {
-            val dx = event.x - downX
-            if (abs(dx) > resources.displayMetrics.density * 40 && abs(dx) > 1.5f * abs(event.y - downY))
-                turn(if (dx < 0) 1 else -1)
-        }
         return true
     }
 
-    override fun performClick(): Boolean { super.performClick(); return true }
+    override fun performClick(): Boolean = super.performClick()
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, tapLabel()))
+        if (drawable != null) info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.replay_zoom, if (enlarged) "縮回全圖" else "放大畫面"))
+    }
+
+    override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+        if (action == R.id.replay_zoom) { toggleZoom(); return true }
+        return super.performAccessibilityAction(action, arguments)
+    }
+
     fun toggleZoom(x: Float = width / 2f, y: Float = height / 2f) = magnify(if (zoom > 1f) 1f else 2.5f, x, y)
 
     private fun magnify(target: Float, x: Float, y: Float) {
@@ -66,11 +80,16 @@ internal class ScreenshotCanvas(context: Context, private val turn: (Int) -> Uni
         onZoom(zoom > 1f)
     }
 
+    /** Swaps the picture. The previous one stays until the next is ready, so playback never flashes. */
     fun show(bitmap: Bitmap?) {
+        val sameShape = bitmap != null && drawable?.let { it.intrinsicWidth == bitmap.width && it.intrinsicHeight == bitmap.height } == true
         if (bitmap == null) setImageDrawable(null) else setImageBitmap(bitmap)
-        zoom = 1f
+        if (!sameShape || zoom == 1f) {
+            val was = zoom > 1f
+            zoom = 1f
+            if (was) onZoom(false)
+        }
         position()
-        onZoom(false)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {

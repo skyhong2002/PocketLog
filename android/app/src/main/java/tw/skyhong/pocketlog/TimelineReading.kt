@@ -125,7 +125,7 @@ object TimelineReading {
     const val WORD_JOINER = '⁠'
 
     /**
-     * Keeps one short token (「24 小時」, 「第 7 / 12 張」, 「11:25:00」, 「12月10日（週四）」) on one line:
+     * Keeps one short token (「24 小時」, 「0:31 · 手機」, 「11:25:00」, 「12月10日（週四）」) on one line:
      * spaces become NO-BREAK SPACE (itself unbreakable on both sides) and a WORD JOINER goes between
      * any other adjacent characters unless both are ASCII letters or digits, which never break apart.
      * Use for visible text only; keep contentDescription plain.
@@ -255,36 +255,37 @@ object TimelineReading {
 
     // ------------------------------------------------------------ replay (component 5)
 
-    /** Footer source switch, shared by the in-card replay and the detail sheet's 截圖 section. */
+    /** Footer source switch, shared by the in-card replay and the detail sheet's replay entry. */
     fun replaySourceSwitch(phone: Boolean, offline: Boolean): String = when {
-        phone && offline -> "伺服器截圖（需連線）"
-        phone -> "改看伺服器截圖"
-        else -> "改看手機截圖"
+        phone && offline -> "伺服器回放（需連線）"
+        phone -> "改看伺服器回放"
+        else -> "改看手機回放"
     }
 
-    /** Primary 截圖 entry in the activity detail, same text for either source. */
-    fun browseShots(count: Int, more: Boolean = false): String = "瀏覽 $count${if (more) "+" else ""} 張截圖"
+    /** The replay entry title, identical for the phone copy and the server copy. */
+    const val PLAY_REPLAY = "播放回放"
+    const val NO_REPLAY_HERE = "這段時間沒有可回放的畫面。"
 
-    /** 「11:25:00 · 第 7 / 12 張」; `+` marks a total that is still being read. */
-    fun replayPosition(time: String, number: Int, total: Int, complete: Boolean): String =
-        keepTokens(time, "第 $number / $total${if (complete) "" else "+"} 張")
+    /** 「0:31 · 手機」; 「手機 · 準備中…」 while the length is still being counted. */
+    fun replayEntryCaption(durationMs: Long?, source: String): String =
+        if (durationMs == null) "$source · 準備中…" else keepTokens(ReplayTimeline.clock(durationMs), source)
+
+    fun replayEntryDescription(durationMs: Long?, source: String): String =
+        if (durationMs == null) "$PLAY_REPLAY，$source，準備中"
+        else "$PLAY_REPLAY，$source，長度 ${ReplayTimeline.spoken(durationMs)}"
 
     /** In-card replay header; each part stays whole so 「24 小時」 never splits at large text sizes. */
     fun replayHeader(phone: Boolean, offline: Boolean): String = when {
-        phone && offline -> keepTokens("手機已保存的截圖", "離線")
-        phone -> unbreakable("手機已保存的截圖")
-        else -> keepTokens("伺服器截圖", "保留 24 小時")
+        phone && offline -> keepTokens("手機回放", "離線")
+        phone -> unbreakable("手機回放")
+        else -> keepTokens("伺服器回放", "保留 24 小時")
     }
 
-    /** The bottom-most visible control of the replay control row (放大／顯示全圖 sits there). */
+    /** The replay control row (play, ±5 s, speed, full screen); the scroll guard keeps it in view. */
     fun lowestControl(root: android.view.View): android.view.View? {
-        var best: android.view.View? = null
-        fun walk(view: android.view.View) {
-            if (view.visibility != android.view.View.VISIBLE) return
-            if (view is android.widget.Button && plain(view.text?.toString().orEmpty()) in setOf("放大", "顯示全圖")) best = view
-            if (view is android.view.ViewGroup) for (i in 0 until view.childCount) walk(view.getChildAt(i))
-        }
-        walk(root)
-        return best
+        if (root.visibility != android.view.View.VISIBLE) return null
+        if (root.tag == ReplayPlayer.CONTROLS_TAG) return root
+        if (root is android.view.ViewGroup) for (i in root.childCount - 1 downTo 0) lowestControl(root.getChildAt(i))?.let { return it }
+        return null
     }
 }

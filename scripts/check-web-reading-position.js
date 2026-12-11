@@ -27,11 +27,13 @@
     replay.open = true;
     await until(() => replay.querySelector('input[type=range]'));
     const progress = replay.querySelector('input[type=range]');
-    assert(Number(progress.max) === 11, 'Fixture must contain twelve screenshots');
-    for (let index = 0; index <= Number(progress.max); index++) {
-      progress.value = String(index); progress.dispatchEvent(new Event('input'));
-      const image = replay.querySelector('img'); await image.decode();
-      assert(image.naturalWidth > 0 && progress.getAttribute('aria-valuetext').startsWith(`第 ${index + 1} 張`), 'Screenshot position/label mismatch');
+    const starts = progress.replayStarts;
+    assert(starts?.length === 12, 'Fixture must contain twelve screenshots');
+    for (const start of starts) {
+      progress.value = String(start); progress.dispatchEvent(new Event('input'));
+      await until(() => replay.querySelector('.replay-stage img:not([hidden])')?.src.includes('/v1/replay/'));
+      const image = replay.querySelector('.replay-stage img'); await image.decode();
+      assert(image.naturalWidth > 0 && progress.getAttribute('aria-valuetext').startsWith(replayClock(start)), 'Replay position/label mismatch');
     }
     evidence.checks.push('找到固定活動→展開回放→定位並解碼全部12張截圖');
     detail.querySelector('.replay-collapse').click();

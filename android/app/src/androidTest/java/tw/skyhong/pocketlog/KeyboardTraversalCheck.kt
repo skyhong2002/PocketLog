@@ -84,22 +84,24 @@ internal class KeyboardTraversalCheck(private val test: Instrumentation, private
             log += "target replay focused after $presses Tab presses at y=$beforeY"
             key(KeyEvent.KEYCODE_ENTER, "Enter (open replay)")
             val seek = waitFor("replay slider") { views().filterIsInstance<SeekBar>().firstOrNull { it.contentDescription == "回放進度" } }
-            waitFor("all frames") { seek.max.takeIf { it >= 11 } }
+            waitFor("all frames") { seek.max.takeIf { it >= 11_000 } }
             var guard = 0
             while (focused() !== seek && guard++ < 20) key(KeyEvent.KEYCODE_TAB, "Tab to slider")
             check(focused() === seek) { "Slider not reachable by keyboard" }
-            onMain { seek.keyProgressIncrement = 1 }
-            while (onMain { seek.progress } > 6 && guard++ < 40) key(KeyEvent.KEYCODE_DPAD_LEFT, "D-pad left")
-            val position = waitFor("position 7/12") {
-                views().filterIsInstance<TextView>().firstOrNull { TimelineReading.plain(it.text?.toString().orEmpty()).contains("第 7 / 12 張") }?.text?.toString()?.let(TimelineReading::plain)
+            onMain { seek.progress = seek.max }
+            while (onMain { seek.progress } > 6_000 && guard++ < 40) key(KeyEvent.KEYCODE_DPAD_LEFT, "D-pad left")
+            val position = waitFor("elapsed 0:06") {
+                views().filterIsInstance<TextView>().firstOrNull { it.text?.toString() == "0:06" }?.text?.toString()
             }
-            log += "position -> $position"
-            val zoom = waitFor("zoom control") { views().filterIsInstance<Button>().firstOrNull { it.text == "放大" } }
+            log += "elapsed -> $position; spoken -> ${onMain { seek.stateDescription }}"
+            val play = waitFor("play control") { views().firstOrNull { it.contentDescription == "播放" && it.isFocusable } }
             guard = 0
-            while (focused() !== zoom && guard++ < 10) key(KeyEvent.KEYCODE_TAB, "Tab to 放大")
-            key(KeyEvent.KEYCODE_ENTER, "Enter (放大)")
-            waitFor("顯示全圖") { views().filterIsInstance<Button>().firstOrNull { it.text == "顯示全圖" } }
-            log += "zoom toggled -> 顯示全圖"
+            while (focused() !== play && guard++ < 10) key(KeyEvent.KEYCODE_TAB, "Tab to 播放")
+            key(KeyEvent.KEYCODE_ENTER, "Enter (播放)")
+            waitFor("暫停") { views().firstOrNull { it.contentDescription == "暫停" } }
+            key(KeyEvent.KEYCODE_ENTER, "Enter (暫停)")
+            waitFor("播放 again") { views().firstOrNull { it.contentDescription == "播放" && it.isFocused } }
+            log += "play/pause toggled from the keyboard"
             key(KeyEvent.KEYCODE_BACK, "Back (collapse replay)")
             val restored = waitFor("restored replay button") {
                 views().filterIsInstance<Button>().firstOrNull { it.contentDescription == replayLabel && it.isFocused }

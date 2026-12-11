@@ -21,13 +21,15 @@
     const host = card.parentElement.querySelector('.inline-card-replay');
     await until(() => host.querySelector('input[type=range]'));
     const range = host.querySelector('input[type=range]');
-    assert(Number(range.max) === 11, 'Twelve screenshots required');
-    for (let i = 0; i <= 11; i++) {
-      range.value = String(i); range.dispatchEvent(new Event('input'));
-      await host.querySelector('img').decode();
-      assert(range.getAttribute('aria-valuetext').startsWith(`第 ${i + 1} 張`), 'Screenshot label mismatch');
+    const starts = range.replayStarts;
+    assert(starts?.length === 12, 'Twelve screenshots required');
+    for (const start of starts) {
+      range.value = String(start); range.dispatchEvent(new Event('input'));
+      await until(() => host.querySelector('.replay-stage img:not([hidden])')?.src.includes('/v1/replay/'));
+      await host.querySelector('.replay-stage img').decode();
+      assert(range.getAttribute('aria-valuetext').startsWith(replayClock(start)), 'Replay label mismatch');
     }
-    range.value = '6'; range.dispatchEvent(new Event('input')); await host.querySelector('img').decode();
+    range.value = String(starts[6]); range.dispatchEvent(new Event('input')); await host.querySelector('.replay-stage img').decode();
     evidence.replay = { decoded: 12, selected: 7, label: range.getAttribute('aria-valuetext'), before: originalY };
     host.querySelector('.replay-collapse').click();
     evidence.replay.after = scrollY; evidence.replay.focusRestored = document.activeElement === inline;

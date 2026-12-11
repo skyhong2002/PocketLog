@@ -211,23 +211,20 @@ class TimelineReadingTest {
         assertNull(TimelineReading.weekAverage(listOf(day(0, 10 * hour), day(-1, hour, partial = true))))
     }
 
-    @Test fun screenshotWordingMatchesTheInCardReplay() {
-        assertEquals("改看手機截圖", TimelineReading.replaySourceSwitch(phone = false, offline = false))
-        assertEquals("改看伺服器截圖", TimelineReading.replaySourceSwitch(phone = true, offline = false))
-        assertEquals("伺服器截圖（需連線）", TimelineReading.replaySourceSwitch(phone = true, offline = true))
-        assertEquals("瀏覽 12 張截圖", TimelineReading.browseShots(12))
+    @Test fun replayWordingIsTheSameForBothSources() {
+        assertEquals("改看手機回放", TimelineReading.replaySourceSwitch(phone = false, offline = false))
+        assertEquals("改看伺服器回放", TimelineReading.replaySourceSwitch(phone = true, offline = false))
+        assertEquals("伺服器回放（需連線）", TimelineReading.replaySourceSwitch(phone = true, offline = true))
+        assertEquals("0:31 · 手機", TimelineReading.plain(TimelineReading.replayEntryCaption(31_000, "手機")))
+        assertEquals("0:31 · 伺服器", TimelineReading.plain(TimelineReading.replayEntryCaption(31_000, "伺服器")))
+        assertEquals("手機 · 準備中…", TimelineReading.replayEntryCaption(null, "手機"))
+        assertEquals("播放回放，伺服器，長度 1 分 5 秒", TimelineReading.replayEntryDescription(65_000, "伺服器"))
     }
 
-    @Test fun replayPositionMatchesTheSpec() {
-        assertEquals("11:25:00 · 第 7 / 12 張", TimelineReading.plain(TimelineReading.replayPosition("11:25:00", 7, 12, true)))
-        assertEquals("11:25:00 · 第 7 / 12+ 張", TimelineReading.plain(TimelineReading.replayPosition("11:25:00", 7, 12, false)))
-        // Lines may break only around the 「 · 」 separator, never inside 「第 7 / 12 張」.
-        val position = TimelineReading.replayPosition("11:25:00", 7, 12, true)
-        assertEquals(2, position.count { it == ' ' })
-        assertTrue(position.endsWith(TimelineReading.unbreakable("第 7 / 12 張")))
-        assertEquals("伺服器截圖 · 保留 24 小時", TimelineReading.plain(TimelineReading.replayHeader(phone = false, offline = false)))
-        assertEquals("手機已保存的截圖 · 離線", TimelineReading.plain(TimelineReading.replayHeader(phone = true, offline = true)))
-        assertEquals("手機已保存的截圖", TimelineReading.plain(TimelineReading.replayHeader(phone = true, offline = false)))
+    @Test fun replayHeaderNamesOnlyTheSource() {
+        assertEquals("伺服器回放 · 保留 24 小時", TimelineReading.plain(TimelineReading.replayHeader(phone = false, offline = false)))
+        assertEquals("手機回放 · 離線", TimelineReading.plain(TimelineReading.replayHeader(phone = true, offline = true)))
+        assertEquals("手機回放", TimelineReading.plain(TimelineReading.replayHeader(phone = true, offline = false)))
         assertTrue(TimelineReading.replayHeader(false, false).endsWith("24\u00A0小\u2060時"))
     }
 

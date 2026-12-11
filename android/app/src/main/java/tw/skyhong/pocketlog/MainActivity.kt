@@ -123,8 +123,8 @@ class MainActivity : Activity() {
     private var aiResult: Pair<String, Kind>? = null
     private var day = TimelineMath.journalDay()
     private var loaded: JSONObject? = null
-    private var replayDialog: ScreenshotBrowser? = null
-    private var inlineReplay: ScreenshotBrowser? = null
+    private var replayDialog: ReplayPlayer? = null
+    private var inlineReplay: ReplayPlayer? = null
     private var albumDialog: AlertDialog? = null
     private var activityDetail: android.app.Dialog? = null
     private var reviewWeekly = false
@@ -1021,18 +1021,16 @@ class MainActivity : Activity() {
         dateNav(timelineDateBar) { day = it; home() }
         val mediaFrom = TimelineMath.dayStart(selected, zone)
         val mediaTo = TimelineMath.dayStart(selected.plusDays(1), zone)
-        header.addView(iconButton(R.drawable.ic_more, "截圖與媒體") {
-            dialog().setTitle("截圖與媒體").setItems(arrayOf("全天回放", "手機相簿")) { _, which ->
+        header.addView(iconButton(R.drawable.ic_more, "回放與相簿") {
+            dialog().setTitle("回放與相簿").setItems(arrayOf("全天回放", "手機相簿")) { _, which ->
                 if (which == 0) {
                     val sources = ui.column().apply { setPadding(ui.dp(20), 0, ui.dp(20), ui.dp(8)) }
-                    localPreview(sources, mediaFrom, mediaTo)
-                    if (credentials != null) ui.button(sources, "伺服器截圖", Tone.TEXT) {
-                        val now = System.currentTimeMillis()
-                        val scope = JSONObject().put("start_ms", maxOf(mediaFrom, now - RecordingRules.RAW_TTL))
-                            .put("end_ms", minOf(mediaTo, now))
-                        serverBrowser(scope)
-                    }.layoutParams = wrap()
-                    sheet(sources)
+                    val now = System.currentTimeMillis()
+                    val scope = JSONObject().put("start_ms", mediaFrom).put("end_ms", minOf(mediaTo, now))
+                        .put("screen_derived", true).put("capture_gaps", org.json.JSONArray()).put("title", "${dateTitle(selected)} 全天")
+                    val owner = sheet(sources)
+                    val dispose = screenshotSection(sources, owner, scope, "全天回放")
+                    owner.setOnDismissListener { dispose() }
                 } else {
                     val picker = Intent(android.provider.MediaStore.ACTION_PICK_IMAGES)
                         .putExtra(Intent.EXTRA_LOCAL_ONLY, true)
@@ -2003,8 +2001,8 @@ class MainActivity : Activity() {
         val start = scope.getLong("start_ms")
         val end = scope.getLong("end_ms")
         val host = ui.column(card)
-        val actionLabel = "回放 ${clock(start)} 至 ${clock(end)} 的截圖"
-        var active: ScreenshotBrowser? = null
+        val actionLabel = "播放 ${clock(start)} 至 ${clock(end)} 的回放"
+        var active: ReplayPlayer? = null
         // Reading position before the first open; kept across source switches so
         // collapsing always returns to where the reader started.
         var originY = -1
@@ -2017,7 +2015,7 @@ class MainActivity : Activity() {
             val returnAccessibilityFocus = button.isAccessibilityFocused
             val keyboardFocus = button.isFocused
             val connection = credentials
-            val browser = if (phone) phoneBrowser(start, end, scope)
+            val browser = if (phone) phonePlayer(start, end, scope)
                 else serverPlayer(connection ?: return, scope)
             replayDialog?.dismiss()
             active = browser
@@ -2074,7 +2072,7 @@ class MainActivity : Activity() {
                     }
                     follow(cardTop)
                     // With large text the panel can be taller than the viewport: once the control
-                    // row (上一張／播放／下一張／放大) exists, it must end clear of the bottom navigation.
+                    // row (倒退／播放／快轉／速度／全螢幕) exists, it must end clear of the bottom navigation.
                     // The row is built after the screenshot index loads, so wait for it.
                     val until = android.os.SystemClock.uptimeMillis() + 5_000
                     var applied = cardTop
@@ -2121,7 +2119,7 @@ class MainActivity : Activity() {
             }
             if (connection != null) ui.button(host, TimelineReading.replaySourceSwitch(phone, offline), Tone.TEXT) {
                 if (phone && networkDown()) {
-                    notice("目前離線，連線後可查看伺服器截圖。", Kind.INFO)
+                    notice("目前離線，連線後可播放伺服器回放。", Kind.INFO)
                     return@button
                 }
                 if (!phone && !settings.localReplay) toggleLocalReplay(settings, cancel = {}) { open(true) }
@@ -2151,10 +2149,8 @@ class MainActivity : Activity() {
         ui.heading(content, hour)
         ui.meta(content, "已記錄 ${CardCapture.duration(TimelineMath.covered(intervals(cards)))} · ${cards.size} 筆活動")
         lateinit var detail: android.app.Dialog
-        CardCapture.periodScope(cards, "時段 $hour")?.let { scope ->
-            localPreview(content, scope.getLong("start_ms"), scope.getLong("end_ms"), scope)
-            if (credentials != null) ui.button(content, "瀏覽時段內的伺服器截圖", Tone.TONAL) { serverBrowser(scope) }
-        }
+        val scope = CardCapture.periodScope(cards, "時段 $hour")
+        val replaySlot = ui.column(content)
         var coveredUntil = cards.first().getLong("start_ms")
         cards.forEach { card ->
             val start = card.getLong("start_ms")
@@ -2164,6 +2160,11 @@ class MainActivity : Activity() {
             ui.row(content, cardTitle(card), range) { detail.dismiss(); cardDetail(card) }
         }
         detail = sheet(content)
+        if (scope != null) {
+            replaySlot.setPadding(0, ui.dp(8), 0, ui.dp(8))
+            val dispose = screenshotSection(replaySlot, detail, scope, heading = null)
+            detail.setOnDismissListener { dispose() }
+        }
     }
 
     /**
@@ -2303,10 +2304,10 @@ class MainActivity : Activity() {
         val summary = card.optString("summary")
         if (card.optBoolean("local_record")) {
             summary.takeIf { it.isNotBlank() }?.let { ui.body(content, it, top = 8) }
-            // A phone-only record has only the phone copy: same 截圖 section, no source switch.
+            // A phone-only record has only the phone copy: same 回放 entry, no source switch.
             val shots = ui.column(content).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(14) }
-            ui.heading(shots, "截圖")
-            localPreview(shots, card.getLong("start_ms"), card.getLong("end_ms"), card, counted = true)
+            ui.heading(shots, "回放")
+            localPreview(shots, card.getLong("start_ms"), card.getLong("end_ms"), card)
             activityDetail?.dismiss()
             activityDetail = sheet(content)
             return
@@ -2414,78 +2415,80 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun localPreview(parent: LinearLayout, from: Long, to: Long, card: JSONObject? = null, counted: Boolean = false) {
+    private fun localPreview(parent: LinearLayout, from: Long, to: Long, card: JSONObject? = null) {
         val settings = RecordingSettings(this)
         if (!settings.localReplay) {
-            ui.button(parent, "預覽手機截圖", Tone.OUTLINE) { button ->
+            ui.button(parent, "開啟手機回放", Tone.OUTLINE) { button ->
                 toggleLocalReplay(settings, cancel = {}) {
                     parent.removeView(button)
-                    localPreview(parent, from, to, card, counted)
+                    localPreview(parent, from, to, card)
                 }
             }
             return
         }
         val target = credentials?.let(JournalQueue::destination)
-        parent.addView(LocalReplayView(this, ui, localMediaExecutor, from, to, card, target,
-            { app, time -> "${sourceClock(time)} · ${appNames.name(app)}" }, counted) {
-            openScreenshotBrowser(phoneBrowser(from, to, card))
+        parent.addView(LocalReplayView(this, ui, localMediaExecutor, from, to, card, target) {
+            openReplay(phonePlayer(from, to, card))
         }, ui.lp(bottom = 4))
     }
 
-    private fun phoneBrowser(from: Long, to: Long, card: JSONObject?): ScreenshotBrowser {
+    private fun phonePlayer(from: Long, to: Long, card: JSONObject?): ReplayPlayer {
         val settings = RecordingSettings(this)
         val connection = credentials
         val target = connection?.let(JournalQueue::destination)
         val store = LocalReplay(PrivateFiles(this))
-        return ScreenshotBrowser(this, "手機 · ${card?.let(::cardTitle) ?: dateTitle(day)}",
+        return ReplayPlayer(this, card?.let(::cardTitle) ?: dateTitle(day),
             allowed = { !isFinishing && settings.localReplay && credentials == connection }, load = {
-                store.candidates(from, to, System.currentTimeMillis()).asReversed().asSequence().mapNotNull { ref ->
+                // Oldest first, like any video. Only the time and app are kept while indexing.
+                store.candidates(from, to, System.currentTimeMillis()).asSequence().mapNotNull { ref ->
                     if (Thread.currentThread().isInterrupted) throw InterruptedException()
                     fun read() = if (settings.localReplay)
                         store.read(ref, target, from, to, card, System.currentTimeMillis()) else null
                     val frame = runCatching { read() }.getOrNull() ?: return@mapNotNull null
-                    ScreenshotFrame(ref.name, sourceClock(frame.at), appNames.name(frame.app)) { edge ->
+                    ReplayFrame(ref.name, frame.at, sourceClock(frame.at), appNames.name(frame.app)) { edge ->
                         read()?.let { ContextImage.decodeReplay(it.body, edge) }
                     }
                 }.iterator()
-            }, emptyHint = "這段時間沒有手機截圖。")
+            }, emptyHint = TimelineReading.NO_REPLAY_HERE)
     }
 
-    private fun openScreenshotBrowser(browser: ScreenshotBrowser) {
+    private fun openReplay(browser: ReplayPlayer) {
         replayDialog?.dismiss()
         replayDialog = browser
         browser.setOnDismissListener { if (replayDialog === browser) replayDialog = null }
         browser.show()
     }
 
-    private fun serverBrowser(card: JSONObject, selected: String? = null, onRemoved: () -> Unit = {}) {
+    private fun serverReplay(card: JSONObject, selected: String? = null, onRemoved: () -> Unit = {}) {
         val connection = credentials ?: return
-        openScreenshotBrowser(serverPlayer(connection, card, selected, onRemoved))
+        openReplay(serverPlayer(connection, card, selected, onRemoved))
     }
 
     private fun serverPlayer(connection: Credentials, card: JSONObject, selected: String? = null,
-                             onRemoved: () -> Unit = {}): ScreenshotBrowser {
+                             onRemoved: () -> Unit = {}): ReplayPlayer {
         val replay = PocketLogApi(connection)
-        return ScreenshotBrowser(this, "伺服器 · ${card.optString("title").ifBlank { dateTitle(day) }}", allowed = { credentials == connection && !isFinishing },
+        return ReplayPlayer(this, card.optString("title").ifBlank { dateTitle(day) }, allowed = { credentials == connection && !isFinishing },
             load = {
                 val window = ReplayFrames.window(card, System.currentTimeMillis())
                 val items = if (window == null) emptyList() else ReplayFrames.matching(replay.request(window), card)
-                items.asReversed().map { item ->
+                items.map { item ->
                     val id = item.getString("id")
-                    ScreenshotFrame(id, sourceClock(item.getLong("at_ms")), appNames.name(item.getString("app"))) { edge ->
+                    val at = item.getLong("at_ms")
+                    ReplayFrame(id, at, sourceClock(at), appNames.name(item.getString("app"))) { edge ->
                         ContextImage.decodeReplay(replay.request("/v1/replay/$id"), edge)
                     }
                 }.iterator()
-            }, initial = selected, emptyHint = "伺服器沒有保存這段時間的截圖。可回到時間軸查看手機截圖。", pageSize = 257, remove = { frame -> replay.request("/v1/replay/${frame.key}", method = "DELETE") },
+            }, initialKey = selected, emptyHint = TimelineReading.NO_REPLAY_HERE,
+            remove = { frame -> replay.request("/v1/replay/${frame.key}", method = "DELETE") },
             onRemoved = onRemoved)
     }
 
     private fun toggleLocalReplay(settings: RecordingSettings, cancel: (() -> Unit)? = null, after: () -> Unit) {
         val enabled = settings.localReplay
-        val title = if (enabled) "關閉手機截圖預覽？" else "開啟手機截圖預覽？"
+        val title = if (enabled) "關閉手機回放？" else "開啟手機回放？"
         val message = if (enabled) "會刪除手機上的回看副本。待上傳的擷取資料會保留。" else
-            "可以查看手機上仍待傳的截圖，並逐張或連續播放。之後擷取的截圖會在手機加密保留最多 24 小時、256 張，上傳後也能回看。"
-        confirm(title, message, if (enabled) "關閉並刪除" else "開啟預覽", cancel ?: after) {
+            "不連線也能在手機上播放剛記錄的畫面，操作和伺服器回放相同。之後擷取的畫面會在手機加密保留最多 24 小時、256 個，上傳後也能回看。"
+        confirm(title, message, if (enabled) "關閉並刪除" else "開啟回放", cancel ?: after) {
             task("更新手機預覽…", { synchronized(SyncEngine.lock) {
                 settings.localReplay = !enabled
                 if (enabled) LocalReplay(PrivateFiles(this)).clear()
@@ -2494,12 +2497,12 @@ class MainActivity : Activity() {
     }
 
     /**
-     * The activity detail's one 截圖 section, worded like the in-card replay: one entry 「瀏覽 N 張截圖」
+     * The activity detail's one 回放 section, worded like the in-card replay: one entry 「播放回放」
      * for the source that is available (server when online, the phone copy when offline or when the
      * server copy could not be read) plus one quiet source switch. Returns the disposer for the sheet.
      */
-    private fun screenshotSection(panel: LinearLayout, owner: android.app.Dialog, card: JSONObject): () -> Unit {
-        ui.heading(panel, "截圖")
+    private fun screenshotSection(panel: LinearLayout, owner: android.app.Dialog, card: JSONObject, heading: String? = "回放"): () -> Unit {
+        heading?.let { ui.heading(panel, it) }
         val entry = ui.column(panel)
         val settings = RecordingSettings(this)
         val start = card.getLong("start_ms")
@@ -2514,14 +2517,14 @@ class MainActivity : Activity() {
             when {
                 !phone -> dispose = showActivityReplay(entry, owner, card)
                 // Past the 24-hour limit there is no server copy, and phone previews are off.
-                credentials != null && serverWindow == null && !settings.localReplay -> ui.meta(entry, "這段活動已超過截圖的 24 小時保存期限。")
-                // Phone copy; with previews off this is the 預覽手機截圖 consent entry.
-                else -> localPreview(entry, start, end, card, counted = true)
+                credentials != null && serverWindow == null && !settings.localReplay -> ui.meta(entry, "這段活動已超過回放的 24 小時保存期限。")
+                // Phone copy; with previews off this is the 開啟手機回放 consent entry.
+                else -> localPreview(entry, start, end, card)
             }
             if (!server) return
             quietAction(entry, TimelineReading.replaySourceSwitch(phone, networkDown()), Palette.ACCENT_DARK) {
                 when {
-                    phone && networkDown() -> notice("目前離線，連線後可查看伺服器截圖。", Kind.INFO)
+                    phone && networkDown() -> notice("目前離線，連線後可播放伺服器回放。", Kind.INFO)
                     phone -> show(false)
                     !settings.localReplay -> toggleLocalReplay(settings, cancel = {}) { if (owner.isShowing) show(true) }
                     else -> show(true)
@@ -2539,18 +2542,18 @@ class MainActivity : Activity() {
         val connection = credentials
         val window = ReplayFrames.window(card, System.currentTimeMillis())
         if (window == null || connection == null) {
-            ui.meta(slot, if (window == null) "這段活動已超過截圖的 24 小時保存期限。" else "目前無法讀取保存的截圖。")
+            ui.meta(slot, if (window == null) "這段活動已超過回放的 24 小時保存期限。" else "目前無法讀取回放。")
             return {}
         }
 
         val replay = PocketLogApi(connection)
         var request = 0
         var future: java.util.concurrent.Future<*>? = null
-        var cover: ImageView? = null
+        var cover: ReplayEntryView? = null
         var active = true
 
         fun clearImage() {
-            cover?.setImageDrawable(null)
+            cover?.poster(null)
             cover = null
         }
 
@@ -2569,7 +2572,7 @@ class MainActivity : Activity() {
         fun failed(parent: LinearLayout, error: Throwable, missing: String, retry: () -> Unit) {
             val message = when (error) {
                 is ApiFailure -> if (error.status == 404) missing else describe(error)
-                is IllegalArgumentException -> "截圖格式無法顯示。"
+                is IllegalArgumentException -> "畫面格式無法顯示。"
                 else -> describe(error)
             }
             ui.meta(parent, message)
@@ -2579,30 +2582,14 @@ class MainActivity : Activity() {
         lateinit var refresh: (String?) -> Unit
         fun showCover(items: List<JSONObject>) {
             slot.removeAllViews()
-            val item = items.last()
-            val at = sourceClock(item.getLong("at_ms"))
-            val app = appNames.name(item.getString("app"))
-            val row = ui.horizontal(slot, 8).apply {
-                minimumHeight = ui.dp(48)
-                setPadding(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(4))
-                background = ui.ripple(ui.shape(Palette.PAPER, 12f, Palette.BORDER))
-                clipToOutline = true; isFocusable = true
-                contentDescription = "瀏覽伺服器截圖，共 ${items.size} 張，最近一張 $at"
-                setOnClickListener { serverBrowser(card, item.getString("id")) { refresh(null) } }
-            }
-            val image = ImageView(this).apply {
-                visibility = View.GONE
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                row.addView(this, ui.lp(ui.dp(40), ui.dp(40)))
-            }
-            cover = image
-            val info = ui.column(row).apply { layoutParams = ui.lp(0, weight = 1f) }
-            ui.text(info, TimelineReading.browseShots(items.size), 16f, bold = true)
-            ui.meta(info, "伺服器截圖 · $app · $at")
-            row.addView(ui.icon(R.drawable.ic_chevron, Palette.MUTED, 18))
-            read({ ContextImage.decodeReplay(replay.request("/v1/replay/${item.getString("id")}"), 160) }, Bitmap::recycle) { result ->
-                result.onSuccess { image.setImageBitmap(it); image.visibility = View.VISIBLE }
+            // Same entry as the phone copy: poster from the first moment, 「播放回放」 and its length.
+            val first = items.first()
+            val entry = ReplayEntryView(this, ui) { serverReplay(card) { refresh(null) } }
+            entry.summary(ReplayTimeline(items.map { it.getLong("at_ms") }).duration, "伺服器")
+            slot.addView(entry, ui.lp(bottom = 4))
+            cover = entry
+            read({ ContextImage.decodeReplay(replay.request("/v1/replay/${first.getString("id")}"), 160) }) { result ->
+                result.onSuccess { entry.poster(it) }
             }
         }
 
@@ -2610,22 +2597,22 @@ class MainActivity : Activity() {
             if (!active || !owner.isShowing) return@refresh
             clearImage()
             slot.removeAllViews()
-            ui.spinnerRow(slot, "尋找這段活動的截圖…")
+            slot.addView(ReplayEntryView(this, ui) { serverReplay(card) { refresh(null) } }.apply { summary(null, "伺服器") }, ui.lp(bottom = 4))
             read({ ReplayFrames.matching(replay.request(window), card) }) { result ->
                 slot.removeAllViews()
                 result.onSuccess { rows ->
                     val items = rows.filterNot { it.getString("id") == removed }
                     if (items.isEmpty()) {
                         val message = when {
-                            removed != null -> "這段活動已沒有保存的截圖。"
-                            card.optBoolean("protected_screen") -> "這段沒有保存的截圖，部分畫面可能受保護。"
-                            card.optBoolean("pending_context") -> "目前沒有可回看的截圖。剛保存的畫面需要等伺服器處理。"
-                            else -> "這段時間沒有保存可回看的截圖。"
+                            removed != null -> "這段活動已沒有可回放的畫面。"
+                            card.optBoolean("protected_screen") -> "這段沒有可回放的畫面，部分畫面可能受保護。"
+                            card.optBoolean("pending_context") -> "目前沒有可回放的畫面。剛保存的畫面需要等伺服器處理。"
+                            else -> TimelineReading.NO_REPLAY_HERE
                         }
                         ui.meta(slot, message)
                         if (card.optBoolean("pending_context")) quietAction(slot, "重新檢查") { refresh(null) }
                     } else showCover(items)
-                }.onFailure { error -> failed(slot, error, "目前無法讀取保存的截圖。") { refresh(removed) } }
+                }.onFailure { error -> failed(slot, error, "目前無法讀取回放。") { refresh(removed) } }
             }
         }
         refresh(null)
@@ -3190,7 +3177,7 @@ class MainActivity : Activity() {
                 if (busy) { again(); return@switchRow }
                 toggleContext(s, again)
             }.also(::pad)
-            ui.switchRow(this, "手機截圖預覽", "離線瀏覽與播放；新截圖在手機保留最多 24 小時、256 張", s.localReplay) { _ ->
+            ui.switchRow(this, "手機回放", "不連線也能播放；新畫面在手機保留最多 24 小時、256 個", s.localReplay) { _ ->
                 if (!busy) toggleLocalReplay(s, after = again)
             }.also(::pad)
             ui.switchRow(this, "保存截圖供回看", "在伺服器另存 24 小時內的截圖，可從活動卡打開", s.replayConsent) { _ ->

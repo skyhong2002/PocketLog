@@ -1,0 +1,72 @@
+package tw.skyhong.pocketlog
+
+/**
+ * Maps capture times onto one continuous playback clock, so every source plays like the same video.
+ * At 1× one second of playback covers [SPEED] seconds of real time: the usual 10-second capture
+ * interval becomes one second on screen. Longer gaps are compressed to [MAX_FRAME_MS] and very close
+ * captures still stay on screen for [MIN_FRAME_MS]. Web `replayTimeline` uses the same rules.
+ */
+internal class ReplayTimeline(ats: List<Long>) {
+    private val starts: LongArray
+    val duration: Long
+    val size = ats.size
+
+    init {
+        starts = LongArray(ats.size)
+        var clock = 0L
+        for (i in ats.indices) {
+            starts[i] = clock
+            clock += frameLength(ats.getOrNull(i + 1)?.let { it - ats[i] })
+        }
+        duration = clock
+    }
+
+    fun startOf(index: Int): Long = starts[index.coerceIn(0, size - 1)]
+
+    /** The frame on screen at playback position [position]; clamps to the first and last frame. */
+    fun frameAt(position: Long): Int {
+        if (size == 0) return -1
+        var low = 0
+        var high = size - 1
+        while (low < high) {
+            val mid = (low + high + 1) ushr 1
+            if (starts[mid] <= position) low = mid else high = mid - 1
+        }
+        return low
+    }
+
+    companion object {
+        const val SPEED = 10L
+        const val MIN_FRAME_MS = 200L
+        const val MAX_FRAME_MS = 1000L
+        val SPEEDS = floatArrayOf(1f, 2f, 4f)
+
+        fun frameLength(gap: Long?): Long =
+            if (gap == null) MAX_FRAME_MS else (gap / SPEED).coerceIn(MIN_FRAME_MS, MAX_FRAME_MS)
+
+        /** 「0:07」, 「12:30」, 「1:02:03」. */
+        fun clock(ms: Long): String {
+            val total = (ms.coerceAtLeast(0) / 1000)
+            val h = total / 3600
+            val m = (total % 3600) / 60
+            val s = total % 60
+            return if (h > 0) "%d:%02d:%02d".format(java.util.Locale.ROOT, h, m, s)
+            else "%d:%02d".format(java.util.Locale.ROOT, m, s)
+        }
+
+        /** Spoken form for TalkBack: 「1 分 5 秒」. */
+        fun spoken(ms: Long): String {
+            val total = ms.coerceAtLeast(0) / 1000
+            val h = total / 3600
+            val m = (total % 3600) / 60
+            val s = total % 60
+            return buildString {
+                if (h > 0) append("$h 小時 ")
+                if (h > 0 || m > 0) append("$m 分 ")
+                append("$s 秒")
+            }
+        }
+
+        fun speedLabel(speed: Float): String = if (speed % 1f == 0f) "${speed.toInt()}×" else "$speed×"
+    }
+}

@@ -3928,7 +3928,7 @@ button.secondary:not(:disabled) {
   scroll-margin-bottom: calc(var(--nav-clear, 0px) + 12px);
 }
 .search-panel > .search-results > .search-more { margin: 4px 0 12px; }
-/* Replay position: 11:25:00 and 第 7 / 12 張 wrap only between tokens. */
+/* Replay caption: time and app wrap only between tokens. */
 .replay-position { overflow-wrap: normal; word-break: normal; }
 /* Week activity hours: day and legend labels at 13 px; the gutter follows the label size. */
 .week-hours { --week-gutter: 3.2em; font-size: 13px; }
@@ -3945,3 +3945,35 @@ button.secondary:not(:disabled) {
    edge. Icon buttons in the top row size to their icon (still ≥ 44 px) with slimmer
    padding; if title and icons do not fit on one line, the icon group wraps below. */
 .top-actions .icon-btn, .main-timeline .top-actions .refresh-btn { flex: none; padding: 0.25em; }
+/* Replay plays as one video for every source: a dark stage, continuous progress, video controls. */
+.replay-player { display: grid; gap: 0; min-width: 0; }
+.replay-frame.replay-stage { position: relative; display: grid; place-items: center; margin: 6px 0 4px; padding: 0; height: min(40vh, 320px); max-height: none; overflow: hidden; background: #1b201c; border: 0; border-radius: 10px; cursor: pointer; }
+.replay-stage img { grid-area: 1 / 1; width: 100%; height: 100%; max-height: none; object-fit: contain; }
+.replay-stage.is-large { cursor: zoom-out; }
+.replay-stamp { position: absolute; left: 8px; bottom: 8px; max-width: calc(100% - 16px); padding: 3px 8px; border-radius: 8px; background: rgb(0 0 0 / 0.6); color: #fff; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.replay-stamp[hidden] { display: none; }
+.replay-spinner { position: absolute; inset: 50% auto auto 50%; width: 28px; height: 28px; margin: -14px 0 0 -14px; border: 3px solid rgb(255 255 255 / 0.35); border-top-color: #fff; border-radius: 50%; animation: replay-spin 0.9s linear infinite; }
+.replay-spinner[hidden] { display: none; }
+@keyframes replay-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .replay-spinner { animation-duration: 3s; } }
+.replay-stage .replay-frame-error { position: absolute; inset: 12px; margin: auto; height: fit-content; padding: 10px 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--edge); }
+.replay-stage .replay-frame-error[hidden] { display: none; }
+.replay-player .replay-progress input { width: 100%; height: 44px; accent-color: var(--accent-deep); }
+.replay-player .replay-ends { display: flex; justify-content: space-between; margin-top: -6px; font-variant-numeric: tabular-nums; }
+.replay-player .replay-actions { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start; gap: 4px; margin: 4px 0 2px; }
+.replay-player .replay-actions .replay-actions-end { display: inline-flex; gap: 4px; margin-inline-start: auto; }
+.replay-player .replay-actions button { min-width: 44px; min-height: 44px; justify-content: center; padding-inline: 0.6em; }
+.replay-player .replay-actions .replay-play { width: 52px; height: 52px; border-radius: 50%; border: 0; background: var(--wash); color: var(--accent-deep); }
+.replay-player .replay-actions .replay-play .icon { width: 22px; height: 22px; }
+.replay-player .replay-actions .icon-btn .icon { width: 20px; height: 20px; }
+.replay-player .replay-speed { font-variant-numeric: tabular-nums; font-weight: 600; }
+.replay-player:fullscreen { display: flex; flex-direction: column; padding: 12px 16px; background: #1b201c; color: #fff; }
+.replay-player:fullscreen .replay-stage { flex: 1; height: auto; margin: 0; border-radius: 0; }
+.replay-player:fullscreen .replay-ends { color: rgb(255 255 255 / 0.8); }
+.replay-player:fullscreen .replay-actions button { color: #fff; background: transparent; border-color: rgb(255 255 255 / 0.3); }
+.replay-player:fullscreen .replay-actions .replay-play { background: #fff; color: #1b201c; }
+.replay-player:fullscreen .replay-footer a { color: #fff; }
+.replay-player:fullscreen .replay-progress input { accent-color: #fff; }
+/* Secondary video controls are plain icons, like the Android player; only play/pause is filled. */
+.replay-player .replay-actions button:not(.replay-play) { background: transparent; border-color: transparent; color: var(--accent-deep); }
+.replay-player .replay-actions button:not(.replay-play):hover { background: var(--wash); }

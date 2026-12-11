@@ -156,6 +156,11 @@ const icons = {
   play: "M8 5.5v13l10.5-6.5z",
   pause: "M8.5 5.5v13M15.5 5.5v13",
   back: "M19.5 12h-14M11 5.5L4.5 12l6.5 6.5",
+  rewind: "M11.5 6.5L5 12l6.5 5.5zM19 6.5L12.5 12l6.5 5.5z",
+  forward: "M5 6.5l6.5 5.5L5 17.5zM12.5 6.5L19 12l-6.5 5.5z",
+  fullscreen: "M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15",
+  fullscreenExit: "M9 4.5V9H4.5M15 4.5V9h4.5M19.5 15H15v4.5M4.5 15H9v4.5",
+  restart: "M5.2 9.2A7.5 7.5 0 1 1 4.5 12M4.6 4.8v4.6h4.6",
 };
 function icon(name) {
   const ns = "http://www.w3.org/2000/svg";
@@ -865,9 +870,6 @@ function searchGroups(cards) {
     else groups.push({ date, cards: [c] });
   }
   return groups;
-}
-function replayPosition(atMs, index, total) {
-  return `${sourceTime(atMs)} · 第 ${index + 1} / ${total} 張`;
 }
 
 /* Same correction / screen evidence / latest-start / stable-id precedence as the API. */
@@ -2607,7 +2609,7 @@ function activityList(parent, cards) {
         const close = keyed(btn("收合", () => collapse(true), "replay-collapse"), `collapse-${cardKey(c)}`);
         close.id = `replay-collapse-${c.id}`;
         close.setAttribute("aria-label", "收合時段回放");
-        const source = el("span", `伺服器截圖 · 保留 24 小時${navigator.onLine === false ? " · 離線" : ""}`, "replay-source");
+        const source = el("span", `伺服器回放 · 保留 24 小時${navigator.onLine === false ? " · 離線" : ""}`, "replay-source");
         const heading = add(el("div", null, "replay-heading"), source, close);
         replay = cardReplay(c, () => seq === renderSeq && !host.hidden && host.isConnected, heading);
         host.hidden = false;
@@ -2767,26 +2769,29 @@ function cardDetail(box, c, { current, saved, openVisit }) {
   // A collapsed group has no single text to edit; each visit opens its own detail.
   if (!c.members) add(box, toggle, editor);
 }
-/* Replay images exist only when the phone separately kept them (24 hours).
-   Order (DESIGN §5): screenshot frame, position line, slider with its end times,
-   上一張／播放／下一張／放大, then the open-original link. */
-const REPLAY_STEP_MS = 1500;
+/* Replay images exist only when the phone separately kept them (24 hours). They play as one
+   continuous video, the same as the Android player for either source: the stage, a continuous
+   progress bar with elapsed / total time, −5 s · play · +5 s · speed · full screen, then the
+   open-original link. Pictures load a few ahead of the playhead; the last one stays until the
+   next is decoded, so playback never flashes. */
+const REPLAY_JUMP_MS = 5000;
+const REPLAY_SPEEDS = [1, 2, 4];
 function cardReplay(c, current, inlineHeading = null) {
   const holder = el("details", null, "card-replay");
-  const label = c.replay_linked ? "查看來源截圖" : "查看同時段截圖";
+  const label = c.replay_linked ? "播放來源回放" : "播放同時段回放";
   const status = el("p", "", "hint replay-status");
   status.setAttribute("role", "status");
   const error = el("p", "", "replay-error");
   error.setAttribute("role", "alert"); error.hidden = true;
   const results = el("div", null, "replay-body");
-  const retry = el("button", "重新檢查截圖", "quiet");
+  const retry = el("button", "重新檢查回放", "quiet");
   retry.type = "button";
   retry.onclick = () => load();
   retry.hidden = true;
-  add(holder, el("summary", label), el("p", "截圖保留期限：24 小時", "hint replay-retention"), status, error, retry, results);
-  let loaded = false, reading = false, selectedId = null, enlarged = false, timer = null;
-  const stop = () => { clearInterval(timer); timer = null; };
-  holder.stop = stop;
+  add(holder, el("summary", label), el("p", "回放保留期限：24 小時", "hint replay-retention"), status, error, retry, results);
+  let loaded = false, reading = false, selectedId = null, frameId = 0;
+  let stop = () => { cancelAnimationFrame(frameId); frameId = 0; };
+  holder.stop = () => stop();
   async function load() {
     if (reading || !current()) return;
     reading = true;
@@ -2796,13 +2801,13 @@ function cardReplay(c, current, inlineHeading = null) {
     for (const node of [status, error, retry]) holder.insertBefore(node, results);
     error.hidden = true;
     status.hidden = false;
-    status.textContent = "正在查找截圖…";
+    status.textContent = "正在準備回放…";
     const now = Date.now();
     const from = Math.max(c.start_ms, now - 24 * 3600000), to = Math.min(c.end_ms, now);
     try {
       if (to <= from) {
         status.textContent = c.end_ms <= now - 24 * 3600000
-          ? "這段活動已超過截圖保存期限。" : "這段活動沒有可回看的時間範圍。";
+          ? "這段活動已超過回放保存期限。" : "這段活動沒有可回放的時間範圍。";
         hideRetry();
         loaded = true;
         return;
@@ -2815,119 +2820,22 @@ function cardReplay(c, current, inlineHeading = null) {
         ((c.screen_derived || i.app === c.app) && ranges.some(r => i.at_ms >= r.start_ms && i.at_ms < r.end_ms)));
       results.replaceChildren();
       if (!images.length) {
-        status.textContent = c.pending_context ? "目前沒有可回看的截圖。剛保存的畫面可能仍在處理。" : "這段活動沒有可回看的截圖。";
+        status.textContent = c.pending_context ? "目前沒有可回放的畫面。剛保存的畫面可能仍在處理。" : "這段時間沒有可回放的畫面。";
         retry.hidden = false;
       } else {
-        images.sort((a, b) => a.at_ms - b.at_ms);
-        let selected = Math.max(0, images.findIndex(item => item.id === selectedId));
-        let attempt = 0, shown = false;
         status.textContent = "";
         status.hidden = true;
-        // 1. The screenshot itself; double-click toggles zoom. Image errors stay inside it.
-        const frame = el("div", null, `replay-frame${enlarged ? " is-large" : ""}`);
-        const img = el("img");
-        img.alt = "";
-        const frameError = el("div", null, "replay-frame-error");
-        frameError.hidden = true;
-        const reload = el("button", "重試");
-        reload.type = "button";
-        add(frameError, el("p", "這張截圖暫時無法載入"), reload);
-        add(frame, img, frameError);
-        // 2. 11:25:00 · 第 7 / 12 張
-        const position = el("p", "", "replay-position");
-        position.setAttribute("aria-live", "polite");
-        // 3. Slider with the first and last times under its two ends.
-        const progress = el("input");
-        progress.type = "range"; progress.min = "0"; progress.max = String(images.length - 1); progress.step = "1";
-        progress.disabled = images.length < 2;
-        progress.setAttribute("aria-label", "回放進度");
-        progress.className = "replay-slider-input";
-        const slider = add(el("div", null, "replay-progress"), progress,
-          add(el("div", null, "replay-ends"), el("span", sourceTime(images[0].at_ms)), el("span", sourceTime(images.at(-1).at_ms))));
-        // 4. 上一張 · 播放／暫停 · 下一張 · 放大／顯示全圖
-        const previous = el("button", "上一張");
-        const play = el("button", null, "replay-play");
-        const next = el("button", "下一張");
-        const enlarge = el("button", null, "replay-zoom");
-        previous.type = play.type = next.type = enlarge.type = "button";
-        const openOriginal = el("a", "在新分頁開啟原圖", "replay-open");
-        openOriginal.target = "_blank";
-        openOriginal.rel = "noopener";
-        const keepFocus = (from, to) => { if (document.activeElement === from && from.disabled) to.focus(); };
-        const setZoom = (large) => {
-          enlarged = large;
-          frame.classList.toggle("is-large", large);
-          enlarge.textContent = large ? "顯示全圖" : "放大";
-        };
-        const setPlaying = (on) => {
-          stop();
-          if (on) timer = setInterval(() => {
-            if (!current() || !img.isConnected || selected >= images.length - 1) return setPlaying(false);
-            show(selected + 1);
-          }, REPLAY_STEP_MS);
-          play.replaceChildren(icon(on ? "pause" : "play"), el("span", on ? "暫停" : "播放"));
-        };
-        previous.onclick = () => show(selected - 1);
-        next.onclick = () => show(selected + 1);
-        play.onclick = () => {
-          if (timer) return setPlaying(false);
-          if (selected >= images.length - 1) show(0);
-          setPlaying(true);
-        };
-        play.disabled = images.length < 2;
-        enlarge.onclick = () => setZoom(!enlarged);
-        frame.addEventListener("dblclick", () => { if (!enlarge.disabled) setZoom(!enlarged); });
-        reload.onclick = () => { attempt++; show(selected, true); };
-        progress.oninput = () => show(Number(progress.value));
-        const show = (index, retrying = false) => {
-          selected = Math.max(0, Math.min(images.length - 1, index));
-          const item = images[selected];
-          selectedId = item.id;
-          progress.value = String(selected);
-          progress.setAttribute("aria-valuetext", `第 ${selected + 1} 張，共 ${images.length} 張，${sourceTime(item.at_ms)} · ${appName(item.app)}`);
-          // 11:25:00 and 第 7 / 12 張 never break inside themselves.
-          position.replaceChildren(...tokenText("span", replayPosition(item.at_ms, selected, images.length)).childNodes);
-          previous.disabled = selected === 0;
-          next.disabled = selected === images.length - 1;
-          keepFocus(previous, next);
-          keepFocus(next, previous);
-          const url = `/v1/replay/${encodeURIComponent(item.id)}/image`;
-          openOriginal.href = url;
-          img.alt = `第 ${selected + 1} 張截圖，${sourceTime(item.at_ms)}，${appName(item.app)}`;
-          if (!retrying) frameError.hidden = true;
-          enlarge.disabled = true;
-          // A retry keeps the message (and its focused 重試) until the image arrives.
-          img.hidden = retrying;
-          img.onload = () => {
-            if (!current() || !img.isConnected) return;
-            const hadFocus = frameError.contains(document.activeElement);
-            img.hidden = false; frameError.hidden = true; enlarge.disabled = false;
-            if (!shown) { shown = true; holder.onready?.(); }
-            if (hadFocus) progress.disabled ? play.focus() : progress.focus();
-          };
-          img.onerror = () => {
-            if (!current() || !img.isConnected) return;
-            img.hidden = true;
-            frameError.hidden = false;
-            enlarge.disabled = true;
-            if (!shown) { shown = true; holder.onready?.(); }
-          };
-          // The same image route; the query only defeats a cached failure on 重試.
-          img.src = attempt ? `${url}?retry=${attempt}` : url;
-        };
-        setZoom(enlarged);
-        setPlaying(false);
-        add(results, frame, position, slider,
-          add(el("div", null, "replay-actions"), previous, play, next, enlarge),
-          add(el("p", null, "replay-footer"), openOriginal));
-        show(selected);
+        add(results, ...replayPlayer(images.sort((a, b) => a.at_ms - b.at_ms), {
+          current, startId: selectedId, onSelect: (id) => { selectedId = id; },
+          onReady: () => holder.onready?.(), setStop: (fn) => { stop = fn; },
+        }));
         hideRetry();
       }
       loaded = true;
     } catch {
       if (current()) {
         status.textContent = "";
-        error.textContent = "暫時無法讀取截圖。請稍後重試。";
+        error.textContent = "暫時無法讀取回放。請稍後重試。";
         error.hidden = false;
         retry.hidden = false;
       }
@@ -2942,6 +2850,237 @@ function cardReplay(c, current, inlineHeading = null) {
   }
   holder.ontoggle = () => { if (holder.open && !loaded) load(); if (!holder.open) stop(); };
   return holder;
+}
+
+/* The video player itself. Returns its nodes: the stage, progress, controls and footer. */
+function replayPlayer(images, { current, startId, onSelect, onReady, setStop }) {
+  const timeline = replayTimeline(images.map(i => i.at_ms));
+  const urlOf = (item, attempt = 0) => `/v1/replay/${encodeURIComponent(item.id)}/image${attempt ? `?retry=${attempt}` : ""}`;
+  const decoded = new Map(); // id -> "ok" | "failed"
+  const loading = new Map();
+  let position = Math.max(0, timeline.startOf(Math.max(0, images.findIndex(i => i.id === startId))));
+  let playing = false, speed = 0, shown = -1, wanted = -1, attempt = 0;
+  let last = 0, frameId = 0, bufferingSince = 0, readyOnce = false, resumeAfterDrag = false, dragging = false;
+  // 1. Stage: the picture and the capture moment as a quiet caption. No play mark over the
+  //    picture: captured screens often show a video app's own play button.
+  const stage = el("div", null, "replay-frame replay-stage");
+  const img = el("img");
+  img.alt = "";
+  const stamp = el("span", "", "replay-stamp");
+  stamp.setAttribute("aria-hidden", "true");
+  const frameError = el("div", null, "replay-frame-error");
+  frameError.hidden = true;
+  const frameMessage = el("p", "");
+  const reload = el("button", "重試");
+  reload.type = "button";
+  add(frameError, frameMessage, reload);
+  const spinner = el("span", null, "replay-spinner");
+  spinner.hidden = true;
+  spinner.setAttribute("aria-hidden", "true");
+  add(stage, img, stamp, spinner, frameError);
+  // 2. Continuous progress with elapsed and total time under its ends.
+  const progress = el("input");
+  progress.type = "range"; progress.min = "0"; progress.max = String(timeline.duration); progress.step = "100";
+  progress.setAttribute("aria-label", "回放進度");
+  progress.className = "replay-slider-input";
+  progress.replayStarts = images.map((_, i) => timeline.startOf(i));
+  const elapsed = el("span", "0:00"), total = el("span", replayClock(timeline.duration));
+  elapsed.setAttribute("aria-hidden", "true"); total.setAttribute("aria-hidden", "true");
+  const slider = add(el("div", null, "replay-progress"), progress, add(el("div", null, "replay-ends"), elapsed, total));
+  // 3. −5 s · play/pause · +5 s · speed · full screen.
+  const back = iconBtn("rewind", "倒退 5 秒", () => jump(-REPLAY_JUMP_MS), "replay-step");
+  const play = el("button", null, "replay-play");
+  play.type = "button";
+  const ahead = iconBtn("forward", "快轉 5 秒", () => jump(REPLAY_JUMP_MS), "replay-step");
+  const speedBtn = el("button", "1×", "replay-speed");
+  speedBtn.type = "button";
+  speedBtn.setAttribute("aria-label", "播放速度 1×");
+  const full = iconBtn("fullscreen", "全螢幕", () => toggleFullscreen(), "replay-full");
+  const openOriginal = el("a", "在新分頁開啟原圖", "replay-open");
+  openOriginal.target = "_blank";
+  openOriginal.rel = "noopener";
+  const actions = add(el("div", null, "replay-actions"), back, play, ahead, add(el("span", null, "replay-actions-end"), speedBtn, full));
+  const footer = add(el("p", null, "replay-footer"), openOriginal);
+  const player = add(el("div", null, "replay-player"), stage, slider, actions, footer);
+
+  const ready = (i) => i < 0 || i >= images.length || decoded.has(images[i].id);
+  const preload = (i) => {
+    const item = images[i];
+    if (!item || decoded.has(item.id) || loading.has(item.id)) return;
+    const probe = new Image();
+    loading.set(item.id, probe);
+    probe.src = urlOf(item, attempt);
+    probe.decode().then(() => "ok", () => "failed").then((result) => {
+      loading.delete(item.id);
+      if (!current() || !player.isConnected) return;
+      decoded.set(item.id, result);
+      if (images[wanted]?.id === item.id) show(wanted);
+      pump();
+    });
+  };
+  const pump = () => { for (let i = wanted; i <= Math.min(images.length - 1, wanted + 3); i++) preload(i); };
+  const want = (i) => {
+    wanted = i;
+    if (ready(i)) show(i);
+    pump();
+  };
+  const show = (i) => {
+    const item = images[i];
+    const state = decoded.get(item.id);
+    if (state === "failed") {
+      if (playing) return; // dropped frame: keep the last picture while playing
+      shown = -1;
+      img.hidden = true; stamp.hidden = true;
+      frameMessage.textContent = "這段畫面暫時無法載入";
+      frameError.hidden = false; spinner.hidden = true;
+      if (!readyOnce) { readyOnce = true; onReady?.(); }
+      sync();
+      return;
+    }
+    if (state !== "ok") return;
+    shown = i;
+    onSelect?.(item.id);
+    img.src = urlOf(item, attempt);
+    img.alt = `回放畫面，${sourceTime(item.at_ms)}，${appName(item.app)}`;
+    img.hidden = false; frameError.hidden = true; spinner.hidden = true; bufferingSince = 0;
+    stamp.hidden = false;
+    stamp.replaceChildren(...tokenText("span", `${sourceTime(item.at_ms)} · ${appName(item.app)}`).childNodes);
+    openOriginal.href = urlOf(item);
+    if (!readyOnce) { readyOnce = true; onReady?.(); }
+    sync();
+  };
+  const describe = () => {
+    const item = images[timeline.frameAt(position)];
+    progress.setAttribute("aria-valuetext", `${replayClock(position)}，共 ${replayClock(timeline.duration)}，${sourceTime(item.at_ms)}`);
+  };
+  const sync = () => {
+    if (!dragging) progress.value = String(Math.round(position));
+    elapsed.textContent = replayClock(position);
+    const state = playing ? "pause" : position >= timeline.duration ? "restart" : "play";
+    if (play.dataset.state !== state) {
+      play.dataset.state = state;
+      const label = { pause: "暫停", restart: "重新播放", play: "播放" }[state];
+      play.replaceChildren(icon(state));
+      play.setAttribute("aria-label", label);
+      play.title = label;
+    }
+  };
+  const tick = (now) => {
+    if (!playing || !current() || !player.isConnected) { pause(); return; }
+    const dt = last ? now - last : 0;
+    last = now;
+    let next = Math.min(timeline.duration, position + dt * REPLAY_SPEEDS[speed]);
+    let target = timeline.frameAt(next);
+    while (target < images.length - 1 && decoded.get(images[target].id) === "failed" && target !== shown) target++;
+    if (target !== timeline.frameAt(next)) next = Math.max(next, timeline.startOf(target));
+    if (target !== shown && !ready(target)) {
+      next = Math.max(position, Math.min(next, timeline.startOf(target)));
+      if (!bufferingSince) bufferingSince = now;
+      else if (now - bufferingSince > 400) spinner.hidden = false;
+    }
+    position = next;
+    if (target !== wanted || (target !== shown && ready(target))) want(target);
+    if (position >= timeline.duration) { position = timeline.duration; pause(); return; }
+    sync();
+    frameId = requestAnimationFrame(tick);
+  };
+  const resume = () => {
+    if (!current()) return;
+    if (position >= timeline.duration) position = 0;
+    playing = true; last = 0;
+    cancelAnimationFrame(frameId);
+    frameId = requestAnimationFrame(tick);
+    want(timeline.frameAt(position));
+    sync();
+  };
+  const pause = (announce = true) => {
+    const was = playing;
+    playing = false; bufferingSince = 0; spinner.hidden = true;
+    cancelAnimationFrame(frameId); frameId = 0;
+    if (was && decoded.get(images[wanted]?.id) === "failed") show(wanted);
+    sync();
+    if (was && announce) describe();
+  };
+  setStop(() => pause(false));
+  const toggle = () => playing ? pause() : resume();
+  const seek = (to, announce) => {
+    position = Math.max(0, Math.min(timeline.duration, to));
+    want(timeline.frameAt(position));
+    sync();
+    if (announce) describe();
+  };
+  const jump = (delta) => { seek(position + delta, !playing); last = 0; };
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement === player) document.exitFullscreen?.();
+    else player.requestFullscreen?.().catch(() => {});
+  };
+  document.addEventListener("fullscreenchange", function onFull() {
+    if (!player.isConnected) { document.removeEventListener("fullscreenchange", onFull); return; }
+    const on = document.fullscreenElement === player;
+    full.replaceChildren(icon(on ? "fullscreenExit" : "fullscreen"));
+    full.setAttribute("aria-label", on ? "結束全螢幕" : "全螢幕");
+    full.title = on ? "結束全螢幕" : "全螢幕";
+  });
+  if (!document.fullscreenEnabled) full.hidden = true;
+  play.onclick = toggle;
+  img.addEventListener("click", toggle);
+  speedBtn.onclick = () => {
+    speed = (speed + 1) % REPLAY_SPEEDS.length;
+    speedBtn.textContent = `${REPLAY_SPEEDS[speed]}×`;
+    speedBtn.setAttribute("aria-label", `播放速度 ${REPLAY_SPEEDS[speed]}×`);
+  };
+  reload.onclick = () => {
+    attempt++;
+    const item = images[wanted];
+    if (item) decoded.delete(item.id);
+    frameError.hidden = true; spinner.hidden = false;
+    want(wanted);
+  };
+  progress.addEventListener("pointerdown", () => { dragging = true; resumeAfterDrag = playing; pause(false); });
+  progress.addEventListener("input", () => seek(Number(progress.value), !dragging));
+  const release = () => { if (!dragging) return; dragging = false; if (resumeAfterDrag) resume(); else describe(); };
+  progress.addEventListener("pointerup", release);
+  progress.addEventListener("pointercancel", release);
+  progress.addEventListener("change", release);
+  player.addEventListener("keydown", (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const onControl = event.target instanceof HTMLButtonElement || event.target instanceof HTMLAnchorElement;
+    if ((event.key === " " && !onControl) || event.key === "k") { event.preventDefault(); toggle(); }
+    else if (event.key === "j") { event.preventDefault(); jump(-REPLAY_JUMP_MS); }
+    else if (event.key === "l") { event.preventDefault(); jump(REPLAY_JUMP_MS); }
+  });
+  want(timeline.frameAt(position));
+  sync();
+  describe();
+  return [player];
+}
+
+/* Capture times on one continuous playback clock; the same rules as Android's ReplayTimeline.
+   At 1× the usual 10-second capture interval plays as one second; gaps are compressed to 1 s
+   and close captures stay at least 0.2 s. */
+function replayTimeline(ats) {
+  const starts = [];
+  let clock = 0;
+  ats.forEach((at, i) => {
+    starts.push(clock);
+    const gap = i + 1 < ats.length ? ats[i + 1] - at : null;
+    clock += gap === null ? 1000 : Math.max(200, Math.min(1000, Math.floor(gap / 10)));
+  });
+  return {
+    duration: clock,
+    startOf: (i) => starts[Math.max(0, Math.min(starts.length - 1, i))] ?? 0,
+    frameAt(position) {
+      if (!starts.length) return -1;
+      let low = 0, high = starts.length - 1;
+      while (low < high) { const mid = (low + high + 1) >> 1; if (starts[mid] <= position) low = mid; else high = mid - 1; }
+      return low;
+    },
+  };
+}
+/* 0:07, 12:30, 1:02:03. */
+function replayClock(ms) {
+  const t = Math.floor(Math.max(0, ms) / 1000), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
 }
 function editCard(c, back = null) {
   modal(cardTitle(c), (p) => {
@@ -4858,7 +4997,7 @@ if (typeof module !== "undefined")
     timeAxis, isPrivateHost, originHints, proxyBase, collapseAppOnly, aiSummary, providerName, recordState, deviceStatus, storageLine, weekAverage, askDisclosure, badgeClass, modelsRequest, parseModels, topicsVisible,
     askExamples, weekHours, weekActivityRows, gib, cardSummary,
     shortDate, weekRange, cardLength, cardTimes, cardBadges,
-    weekRowStatus, weekTopText, searchOrder, replayAvailable, pastDayReplayNote, replayScroll, bannerState, nearestRecordedDay, timelineDayOf, searchGroups, replayPosition, cardRange, cardContinued, eventLabel,
+    weekRowStatus, weekTopText, searchOrder, replayAvailable, pastDayReplayNote, replayScroll, bannerState, nearestRecordedDay, timelineDayOf, searchGroups, replayTimeline, replayClock, cardRange, cardContinued, eventLabel,
     nearestLookupPath, nearestFromActivities, searchHeading, clipText, weekAverageText, dateTokens, compactDate,
     customOutputLanguage,
   };

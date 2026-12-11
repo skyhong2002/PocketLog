@@ -1,0 +1,661 @@
+package tw.skyhong.pocketlog
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.Dialog
+import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.LruCache
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.SeekBar
+import android.widget.TextView
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import java.util.concurrent.Executors
+
+/** One moment of a replay, oldest first. [read] rechecks availability whenever pixels are requested. */
+internal class ReplayFrame(val key: String, val at: Long, val time: String, val app: String, val read: (Int) -> Bitmap?)
+
+/** Decoded pictures shared by an in-card player and its full-screen view. */
+internal class ReplayCache : LruCache<String, Bitmap>(
+    (Runtime.getRuntime().maxMemory() / 8).coerceIn(16L * 1024 * 1024, 48L * 1024 * 1024).toInt(),
+) {
+    override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+}
+
+/**
+ * The one replay player for every source. Phone copies and server copies go through the same
+ * index → continuous playback clock → picture pipeline, so they look and behave identically:
+ * a video frame, a continuous progress bar with elapsed/total time, play/pause, ±5 s, speed and
+ * full screen. Pictures are decoded one at a time, a few ahead of the playhead, and the previous
+ * picture stays on screen until the next is ready.
+ */
+internal class ReplayPlayer(
+    private val activity: Activity,
+    private val heading: String,
+    private val allowed: () -> Boolean,
+    private val load: () -> Iterator<ReplayFrame>,
+    private val emptyHint: String,
+    private val initialKey: String? = null,
+    private val initialPosition: Long? = null,
+    private val startPlaying: Boolean = false,
+    private val initialSpeed: Int = 0,
+    private val remove: ((ReplayFrame) -> Unit)? = null,
+    private val onRemoved: () -> Unit = {},
+    private val cache: ReplayCache = ReplayCache(),
+    /** Set when this dialog is the full-screen view of an in-card player: position, playing, speed, removed keys. */
+    private val onExitFullscreen: ((Long, Boolean, Int, Set<String>) -> Unit)? = null,
+) : Dialog(activity, android.R.style.Theme_Material_NoActionBar) {
+    private val ui = Ui(activity)
+    private val main = Handler(Looper.getMainLooper())
+    private val indexWorker = Executors.newSingleThreadExecutor()
+    private val imageWorker = Executors.newSingleThreadExecutor()
+    private var frames: List<ReplayFrame> = emptyList()
+    private var timeline = ReplayTimeline(emptyList())
+    private val failed = mutableMapOf<String, Boolean>() // key -> true when reading threw (vs expired/removed)
+    private val removedKeys = mutableSetOf<String>()
+    private var inflight: String? = null
+    private var indexed = false
+    private var closed = false
+    private var inlineClosed: (() -> Unit)? = null
+    private var inline = false
+    private var position = 0L
+    private var playing = false
+    private var dragging = false
+    private var resumeAfterDrag = false
+    private var speed = initialSpeed.coerceIn(0, ReplayTimeline.SPEEDS.lastIndex)
+    private var shown = -1
+    private var wanted = -1
+    private var lastTick = 0L
+    private var bufferingSince = 0L
+    private var confirmation: AlertDialog? = null
+    private var fullscreen: ReplayPlayer? = null
+    private val navigateBack = OnBackInvokedCallback { dismiss() }
+
+    // Built in [build]; dark for full screen, the card palette inline.
+    private lateinit var root: LinearLayout
+    private lateinit var stage: FrameLayout
+    private lateinit var canvas: ScreenshotCanvas
+    private lateinit var stamp: TextView
+    private var playIcon = 0
+    private lateinit var overlay: LinearLayout
+    private lateinit var spinner: ProgressBar
+    private lateinit var message: TextView
+    private lateinit var retry: android.widget.Button
+    private lateinit var seek: SeekBar
+    private lateinit var times: LinearLayout
+    private lateinit var elapsed: TextView
+    private lateinit var total: TextView
+    private lateinit var controls: LinearLayout
+    private lateinit var play: ImageButton
+    private lateinit var back5: ImageButton
+    private lateinit var ahead5: ImageButton
+    private lateinit var speedButton: android.widget.Button
+    private var fullButton: ImageButton? = null
+    private var deleteButton: android.widget.Button? = null
+    private var retryAction: (() -> Unit)? = null
+
+    private val tick = object : Runnable {
+        override fun run() {
+            if (!playing || closed) return
+            val now = SystemClock.uptimeMillis()
+            advance(now - lastTick)
+            lastTick = now
+            if (playing) main.postDelayed(this, FRAME_MS)
+        }
+    }
+
+    init {
+        window?.apply {
+            if (RecordingSettings(activity).protectAppScreen) addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            setLayout(-1, -1)
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(STAGE))
+            decorView.setOnApplyWindowInsetsListener { view, insets ->
+                val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                insets
+            }
+        }
+        setOnShowListener {
+            build(dark = true)
+            setContentView(root)
+            start()
+        }
+    }
+
+    /** Mount the player inside one expanded timeline period; collapsed cards read nothing. */
+    fun showIn(host: LinearLayout, sourceStatus: String, onClose: () -> Unit) {
+        inline = true
+        inlineClosed = onClose
+        build(dark = false, sourceStatus = sourceStatus)
+        root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {}
+            override fun onViewDetachedFromWindow(v: View) {
+                main.post { if (!root.isAttachedToWindow && !closed) dismiss() }
+            }
+        })
+        host.addView(root, ui.lp())
+        start()
+    }
+
+    private fun build(dark: Boolean, sourceStatus: String? = null) {
+        val ink = if (dark) Color.WHITE else Palette.INK
+        val muted = if (dark) 0xCCFFFFFF.toInt() else Palette.MUTED
+        root = ui.column(null).apply {
+            if (dark) setBackgroundColor(STAGE) else {
+                setPadding(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(4))
+                background = ui.shape(Palette.PAPER, 10f)
+            }
+            accessibilityPaneTitle = if (dark) "$heading · 回放" else null
+        }
+        // 1. Header: inline shows the source and 收合; full screen shows close, the title and 刪除.
+        val bar = ui.horizontal(root, 4).apply { gravity = Gravity.CENTER_VERTICAL }
+        if (dark) {
+            icon(bar, R.drawable.ic_close, "關閉回放", ink) { dismiss() }
+            ui.text(bar, heading, 16f, ink, bold = true).apply {
+                layoutParams = ui.lp(0, weight = 1f); maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END; isAccessibilityHeading = true
+            }
+            if (remove != null) deleteButton = ui.button(bar, "刪除", Ui.Tone.TEXT) { confirmRemoval() }.apply {
+                layoutParams = ui.lp(-2); setTextColor(ink); contentDescription = "刪除這個畫面"
+            }
+        } else {
+            ui.meta(bar, sourceStatus.orEmpty()).apply {
+                layoutParams = ui.lp(0, weight = 1f)
+                contentDescription = TimelineReading.plain(sourceStatus.orEmpty())
+            }
+            ui.button(bar, "收合", Ui.Tone.TEXT) { dismiss() }.apply {
+                layoutParams = ui.lp(-2); contentDescription = "收合時段回放"
+            }
+        }
+        // 2. The picture: a dark video stage, with the capture moment as a quiet caption.
+        stage = FrameLayout(activity).apply {
+            background = ui.shape(STAGE, if (dark) 0f else 10f); clipToOutline = true
+        }
+        canvas = ScreenshotCanvas(activity, onTap = { if (frames.isNotEmpty()) toggle() }, tapLabel = { if (playing) "暫停" else if (position >= timeline.duration && frames.isNotEmpty()) "重新播放" else "播放" }) { enlarged ->
+            if (enlarged) pause()
+        }
+        canvas.setOnKeyListener { _, code, event -> key(code, event) }
+        stage.addView(canvas, FrameLayout.LayoutParams(-1, -1))
+        stamp = TextView(activity).apply {
+            textSize = 12f; setTextColor(Color.WHITE)
+            background = ui.shape(0x99000000.toInt(), 8f)
+            setPadding(ui.dp(8), ui.dp(3), ui.dp(8), ui.dp(3))
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            visibility = View.GONE
+        }
+        stage.addView(stamp, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply {
+            setMargins(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8))
+        })
+        // No play mark over the picture: captured screens often show a video app's own play button.
+        overlay = ui.column(null).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = ui.shape(Palette.PAPER, 12f, Palette.BORDER)
+            setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(6))
+            visibility = View.GONE
+        }
+        spinner = ProgressBar(activity).apply {
+            isIndeterminate = true; indeterminateTintList = ColorStateList.valueOf(Palette.ACCENT_DARK)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            this@ReplayPlayer.overlay.addView(this, LinearLayout.LayoutParams(ui.dp(28), ui.dp(28)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = ui.dp(6) })
+        }
+        message = ui.meta(overlay, "").apply { gravity = Gravity.CENTER }
+        retry = ui.button(overlay, "重試", Ui.Tone.OUTLINE) { retryAction?.invoke() }.apply {
+            layoutParams = LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = ui.dp(4) }
+        }
+        stage.addView(overlay, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { setMargins(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12)) })
+        root.addView(stage, if (dark) ui.lp(height = 0, weight = 1f) else ui.lp(height = stageHeight(), top = ui.dp(2)))
+        // 3. Continuous progress with elapsed and total time under its ends.
+        seek = SeekBar(activity).apply {
+            contentDescription = "回放進度"
+            progressTintList = ColorStateList.valueOf(if (dark) Color.WHITE else Palette.ACCENT)
+            thumbTintList = ColorStateList.valueOf(if (dark) Color.WHITE else Palette.ACCENT_DARK)
+            progressBackgroundTintList = ColorStateList.valueOf(if (dark) 0x66FFFFFF else Palette.BORDER)
+            keyProgressIncrement = 1000
+            isEnabled = false
+            setOnKeyListener { _, code, event -> key(code, event) }
+        }
+        root.addView(seek, ui.lp(height = ui.dp(44), top = ui.dp(4)))
+        times = ui.horizontal(root, 8).apply { setPadding(seek.paddingStart, 0, seek.paddingEnd, 0) }
+        elapsed = ui.text(times, "0:00", 13f, muted).apply { layoutParams = ui.lp(0, weight = 1f); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+        total = ui.text(times, "0:00", 13f, muted).apply { layoutParams = ui.lp(-2); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+        // 4. Video controls: −5 s, play/pause, +5 s, then speed and full screen.
+        controls = ui.horizontal(root, 4).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            tag = CONTROLS_TAG
+            setPadding(0, ui.dp(2), 0, ui.dp(if (dark) 12 else 2))
+        }
+        back5 = icon(controls, R.drawable.ic_rewind, "倒退 5 秒", ink) { jump(-JUMP_MS) }
+        play = icon(controls, R.drawable.ic_play, "播放", if (dark) STAGE else Palette.ACCENT_DARK, size = 56,
+            fill = if (dark) Color.WHITE else Palette.ACCENT_SOFT) { toggle() }
+        ahead5 = icon(controls, R.drawable.ic_forward, "快轉 5 秒", ink) { jump(JUMP_MS) }
+        View(activity).also { controls.addView(it, ui.lp(0, 1, weight = 1f)) }
+        speedButton = ui.button(controls, ReplayTimeline.speedLabel(ReplayTimeline.SPEEDS[speed]), Ui.Tone.TEXT) { cycleSpeed() }.apply {
+            layoutParams = LinearLayout.LayoutParams(-2, ui.dp(48)); setTextColor(ink)
+            setPadding(ui.dp(12), 0, ui.dp(12), 0)
+            contentDescription = "播放速度 ${ReplayTimeline.speedLabel(ReplayTimeline.SPEEDS[speed])}"
+        }
+        if (!dark) fullButton = icon(controls, R.drawable.ic_fullscreen, "全螢幕", ink) { openFullscreen() }
+        else if (onExitFullscreen != null) icon(controls, R.drawable.ic_fullscreen_exit, "結束全螢幕", ink) { dismiss() }
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onStartTrackingTouch(bar: SeekBar) {
+                dragging = true
+                resumeAfterDrag = playing
+                pause(announce = false)
+            }
+            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (fromUser) seekTo(progress.toLong(), announce = !dragging)
+            }
+            override fun onStopTrackingTouch(bar: SeekBar) {
+                dragging = false
+                if (resumeAfterDrag) resume() else describe()
+            }
+        })
+        updateControls()
+    }
+
+    private fun icon(parent: ViewGroup, res: Int, label: String, tint: Int, size: Int = 48, fill: Int? = null, onClick: () -> Unit) =
+        ImageButton(activity).apply {
+            setImageResource(res); imageTintList = ColorStateList.valueOf(tint)
+            background = ui.ripple(fill?.let { ui.shape(it, size / 2f) }, size / 2f)
+            contentDescription = label; scaleType = ImageView.ScaleType.CENTER
+            setOnClickListener { onClick() }
+            parent.addView(this, LinearLayout.LayoutParams(ui.dp(size), ui.dp(size)))
+        }
+
+    private fun key(code: Int, event: KeyEvent): Boolean {
+        if (event.action != KeyEvent.ACTION_UP || frames.isEmpty()) return false
+        return when (code) {
+            KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_K -> { toggle(); true }
+            KeyEvent.KEYCODE_J -> { jump(-JUMP_MS); true }
+            KeyEvent.KEYCODE_L -> { jump(JUMP_MS); true }
+            else -> false
+        }
+    }
+
+    // ------------------------------------------------------------------ loading
+
+    private fun usable() = !closed && (if (inline) root.isAttachedToWindow else isShowing) &&
+        !activity.isDestroyed && allowed()
+
+    private fun start() {
+        indexed = false
+        status("正在載入回放…", loading = true)
+        updateControls()
+        indexWorker.execute {
+            var first = true
+            val result = runCatching {
+                val list = ArrayList<ReplayFrame>()
+                val stream = load()
+                while (!Thread.currentThread().isInterrupted && stream.hasNext()) {
+                    val frame = stream.next()
+                    list += frame
+                    // The first moment is shown as the poster while the rest of the index is checked.
+                    if (first && initialKey == null && initialPosition == null) {
+                        first = false
+                        main.post { if (usable() && !indexed) poster(frame) }
+                    }
+                }
+                list
+            }
+            main.post {
+                if (!usable()) return@post
+                result.onSuccess { list -> loaded(list) }.onFailure {
+                    if (frames.isEmpty()) compactStage()
+                    status("暫時無法讀取回放。請稍後再試。", retry = { restoreStage(); start() })
+                }
+            }
+        }
+    }
+
+    /** Without a picture the in-card stage shrinks to its message, so no large empty box remains. */
+    private fun compactStage() {
+        if (!inline) return
+        stage.layoutParams = (stage.layoutParams as LinearLayout.LayoutParams).apply { height = LinearLayout.LayoutParams.WRAP_CONTENT }
+        stage.background = null
+        stage.minimumHeight = ui.dp(72)
+    }
+
+    private fun restoreStage() {
+        if (!inline) return
+        stage.layoutParams = (stage.layoutParams as LinearLayout.LayoutParams).apply { height = stageHeight() }
+        stage.background = ui.shape(STAGE, 10f)
+    }
+
+    private fun stageHeight() = ui.dp(minOf(320, activity.resources.configuration.screenHeightDp * 2 / 5))
+
+    private fun poster(frame: ReplayFrame) {
+        frames = listOf(frame)
+        timeline = ReplayTimeline(listOf(frame.at))
+        want(0)
+    }
+
+    private fun loaded(list: List<ReplayFrame>) {
+        indexed = true
+        val keep = frames.getOrNull(shown)?.key
+        frames = list
+        timeline = ReplayTimeline(list.map { it.at })
+        shown = keep?.let { k -> list.indexOfFirst { it.key == k } } ?: -1
+        if (list.isEmpty()) {
+            canvas.show(null); stamp.visibility = View.GONE
+            compactStage()
+            status(emptyHint)
+            updateControls()
+            return
+        }
+        position = when {
+            initialPosition != null -> initialPosition.coerceIn(0, timeline.duration)
+            initialKey != null -> list.indexOfFirst { it.key == initialKey }.takeIf { it >= 0 }?.let(timeline::startOf) ?: 0L
+            else -> 0L
+        }
+        seek.max = timeline.duration.toInt()
+        status()
+        render()
+        if (startPlaying) resume() else describe()
+    }
+
+    // ------------------------------------------------------------------ pictures
+
+    private fun ready(index: Int) = frames.getOrNull(index)?.key?.let { cache.get(it) != null || it in failed } ?: true
+
+    /** Ask for the picture at [index]; it appears now if decoded, otherwise as soon as it is. */
+    private fun want(index: Int) {
+        if (index !in frames.indices) return
+        wanted = index
+        val frame = frames[index]
+        val bitmap = cache.get(frame.key)
+        when {
+            bitmap != null -> display(index, bitmap)
+            frame.key in failed && !playing -> unavailable(index)
+        }
+        pump()
+    }
+
+    private fun display(index: Int, bitmap: Bitmap) {
+        shown = index
+        canvas.show(bitmap)
+        val frame = frames[index]
+        stamp.text = TimelineReading.keepTokens(frame.time, frame.app)
+        stamp.visibility = View.VISIBLE
+        canvas.contentDescription = "回放畫面，${frame.time}，${frame.app}"
+        if (retryAction != null || overlay.visibility == View.VISIBLE) status()
+        bufferingSince = 0L
+        updateControls()
+    }
+
+    private fun unavailable(index: Int) {
+        val frame = frames[index]
+        shown = -1
+        canvas.show(null); stamp.visibility = View.GONE
+        canvas.contentDescription = "回放畫面，${frame.time}，無法顯示"
+        status(if (failed[frame.key] == true) "這段畫面暫時無法載入" else "這段畫面已到期或移除",
+            retry = { failed.remove(frame.key); status("正在載入…", loading = true); want(index) })
+        updateControls()
+    }
+
+    /** Decode one picture at a time: the wanted one first, then a few ahead of it. */
+    private fun pump() {
+        if (inflight != null || closed || wanted !in frames.indices) return
+        val target = (wanted..minOf(frames.lastIndex, wanted + PREFETCH)).firstOrNull { !ready(it) } ?: return
+        val frame = frames[target]
+        inflight = frame.key
+        imageWorker.execute {
+            val result = runCatching { frame.read(EDGE) }
+            main.post {
+                inflight = null
+                val bitmap = result.getOrNull()
+                if (!usable()) return@post
+                if (bitmap == null) failed[frame.key] = result.isFailure else cache.put(frame.key, bitmap)
+                val index = frames.indexOfFirst { it.key == frame.key }
+                if (index >= 0 && index == wanted) {
+                    if (bitmap != null) display(index, bitmap) else if (!playing) unavailable(index)
+                }
+                pump()
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ playback clock
+
+    private fun advance(dt: Long) {
+        if (frames.isEmpty() || !indexed) return
+        var next = (position + (dt * ReplayTimeline.SPEEDS[speed]).toLong()).coerceAtMost(timeline.duration)
+        var target = timeline.frameAt(next)
+        // Skip pictures that cannot be read while playing, like dropped video frames.
+        while (target < frames.lastIndex && frames[target].key in failed && target != shown) target++
+        if (target != timeline.frameAt(next)) next = maxOf(next, timeline.startOf(target))
+        if (target != shown && !ready(target)) {
+            // Buffering: hold at the start of the picture we are waiting for.
+            next = minOf(next, timeline.startOf(target)).coerceAtLeast(position)
+            if (bufferingSince == 0L) bufferingSince = SystemClock.uptimeMillis()
+            else if (SystemClock.uptimeMillis() - bufferingSince > BUFFER_HINT_MS && overlay.visibility != View.VISIBLE) status("", loading = true)
+        }
+        position = next
+        if (target != wanted || (target != shown && ready(target))) want(target)
+        if (position >= timeline.duration) {
+            position = timeline.duration
+            pause()
+        }
+        renderClock()
+    }
+
+    private fun seekTo(to: Long, announce: Boolean) {
+        position = to.coerceIn(0, timeline.duration)
+        render()
+        if (announce) describe()
+    }
+
+    private fun jump(delta: Long) {
+        if (frames.isEmpty() || !indexed) return
+        seekTo(position + delta, announce = !playing)
+        if (playing) lastTick = SystemClock.uptimeMillis()
+    }
+
+    private fun render() {
+        if (frames.isEmpty()) return
+        want(timeline.frameAt(position))
+        renderClock()
+    }
+
+    private fun renderClock() {
+        if (!dragging) seek.progress = position.toInt()
+        elapsed.text = ReplayTimeline.clock(position)
+        total.text = ReplayTimeline.clock(timeline.duration)
+        updatePlayIcon()
+    }
+
+    /** What TalkBack says for the progress bar; not refreshed every tick while playing. */
+    private fun describe() {
+        val frame = frames.getOrNull(timeline.frameAt(position)) ?: return
+        seek.stateDescription = "${ReplayTimeline.spoken(position)}，共 ${ReplayTimeline.spoken(timeline.duration)}，${frame.time}"
+    }
+
+    private fun toggle() = if (playing) pause() else resume()
+
+    private fun resume() {
+        if (frames.isEmpty() || !indexed || closed) return
+        if (canvas.enlarged) canvas.toggleZoom()
+        if (position >= timeline.duration) seekTo(0, announce = false)
+        playing = true
+        lastTick = SystemClock.uptimeMillis()
+        main.removeCallbacks(tick); main.post(tick)
+        updateControls()
+    }
+
+    private fun pause(announce: Boolean = true) {
+        val was = playing
+        playing = false
+        bufferingSince = 0L
+        main.removeCallbacks(tick)
+        if (overlay.visibility == View.VISIBLE && retryAction == null && message.text.isEmpty()) status()
+        if (was && frames.getOrNull(wanted)?.key in failed) unavailable(wanted)
+        if (::play.isInitialized) updateControls()
+        if (was && announce) describe()
+    }
+
+    private fun cycleSpeed() {
+        speed = (speed + 1) % ReplayTimeline.SPEEDS.size
+        showSpeed()
+    }
+
+    private fun showSpeed() {
+        val label = ReplayTimeline.speedLabel(ReplayTimeline.SPEEDS[speed])
+        speedButton.text = label
+        speedButton.contentDescription = "播放速度 $label"
+    }
+
+    /** Play, pause, or replay from the start once the end is reached, like a video player. */
+    private fun updatePlayIcon() {
+        if (!::play.isInitialized) return
+        val atEnd = indexed && frames.isNotEmpty() && position >= timeline.duration
+        val icon = when { playing -> R.drawable.ic_pause; atEnd -> R.drawable.ic_restart; else -> R.drawable.ic_play }
+        if (icon == playIcon) return
+        playIcon = icon
+        play.setImageResource(icon)
+        play.contentDescription = when (icon) { R.drawable.ic_pause -> "暫停"; R.drawable.ic_restart -> "重新播放"; else -> "播放" }
+    }
+
+    private fun updateControls() {
+        val ready = indexed && frames.isNotEmpty()
+        val show = if (ready || !indexed) View.VISIBLE else View.GONE
+        seek.visibility = show; times.visibility = show; controls.visibility = show
+        seek.isEnabled = ready
+        for (button in listOfNotNull(back5, play, ahead5, speedButton, fullButton)) {
+            button.isEnabled = ready
+            button.alpha = if (ready) 1f else .45f
+        }
+        deleteButton?.visibility = if (ready && shown >= 0) View.VISIBLE else View.GONE
+        if (ready) renderClock()
+        if (!ready) { elapsed.text = "0:00"; total.text = if (indexed) "0:00" else "" }
+        updatePlayIcon()
+    }
+
+    private fun status(text: String = "", retry: (() -> Unit)? = null, loading: Boolean = false) {
+        if (!::overlay.isInitialized) return
+        retryAction = retry
+        message.accessibilityLiveRegion = if (retry != null || (text.isNotEmpty() && !loading)) View.ACCESSIBILITY_LIVE_REGION_POLITE else View.ACCESSIBILITY_LIVE_REGION_NONE
+        message.text = text
+        message.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+        this.retry.visibility = if (retry != null) View.VISIBLE else View.GONE
+        spinner.visibility = if (loading) View.VISIBLE else View.GONE
+        overlay.background = if (text.isEmpty() && retry == null) null else ui.shape(Palette.PAPER, 12f, Palette.BORDER)
+        overlay.visibility = if (text.isEmpty() && retry == null && !loading) View.GONE else View.VISIBLE
+        updatePlayIcon()
+    }
+
+    // ------------------------------------------------------------------ full screen and removal
+
+    private fun openFullscreen() {
+        if (!indexed || frames.isEmpty() || fullscreen != null) return
+        val resumeThere = playing
+        pause(announce = false)
+        val snapshot = frames.toList()
+        val view = ReplayPlayer(activity, heading, allowed, { snapshot.iterator() }, emptyHint,
+            initialPosition = position, startPlaying = resumeThere, initialSpeed = speed, cache = cache,
+            onExitFullscreen = { at, wasPlaying, chosenSpeed, removed ->
+                fullscreen = null
+                if (usable()) {
+                    if (chosenSpeed != speed) { speed = chosenSpeed; showSpeed() }
+                    if (removed.isNotEmpty()) dropFrames(removed)
+                    if (frames.isNotEmpty()) {
+                        seekTo(at, announce = false)
+                        if (wasPlaying) resume() else describe()
+                    }
+                }
+            })
+        fullscreen = view
+        view.show()
+    }
+
+    private fun dropFrames(keys: Set<String>) {
+        val keep = frames.filterNot { it.key in keys }
+        keys.forEach(cache::remove)
+        frames = keep
+        timeline = ReplayTimeline(keep.map { it.at })
+        shown = -1; wanted = -1
+        seek.max = timeline.duration.toInt()
+        if (keep.isEmpty()) { canvas.show(null); stamp.visibility = View.GONE; compactStage(); status(emptyHint) }
+        updateControls()
+    }
+
+    private fun confirmRemoval() {
+        val action = remove ?: return
+        val frame = frames.getOrNull(shown) ?: return
+        pause()
+        confirmation = AlertDialog.Builder(activity).setTitle("刪除這個畫面？")
+            .setMessage("從伺服器刪除 ${frame.time} 的畫面，無法復原。")
+            .setNegativeButton("取消", null).setPositiveButton("刪除") { _, _ ->
+                if (!usable()) return@setPositiveButton
+                indexWorker.execute {
+                    val result = runCatching { action(frame) }
+                    main.post {
+                        if (!usable()) return@post
+                        if (result.isFailure) { status("刪除未完成，請稍後再試。", retry = { status() }); return@post }
+                        val at = timeline.startOf(shown.coerceAtLeast(0))
+                        removedKeys += frame.key
+                        dropFrames(setOf(frame.key))
+                        onRemoved()
+                        if (frames.isNotEmpty()) seekTo(at, announce = true)
+                    }
+                }
+            }.create().also {
+                if (RecordingSettings(activity).protectAppScreen) it.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                it.show()
+            }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, navigateBack)
+    }
+
+    override fun onDetachedFromWindow() {
+        onBackInvokedDispatcher.unregisterOnBackInvokedCallback(navigateBack)
+        super.onDetachedFromWindow()
+    }
+
+    override fun dismiss() {
+        if (!closed) {
+            val wasPlaying = playing
+            closed = true; confirmation?.dismiss(); fullscreen?.dismiss()
+            playing = false; main.removeCallbacks(tick)
+            imageWorker.shutdownNow(); indexWorker.shutdownNow()
+            if (::canvas.isInitialized) canvas.show(null)
+            // The shared cache belongs to the in-card player; a full-screen view leaves it warm.
+            if (onExitFullscreen == null) cache.evictAll()
+            val onClose = inlineClosed
+            if (onClose != null) {
+                inlineClosed = null
+                (root.parent as? ViewGroup)?.removeView(root)
+                onClose()
+                return
+            }
+            onExitFullscreen?.invoke(position, wasPlaying, speed, removedKeys.toSet())
+        }
+        super.dismiss()
+    }
+
+    companion object {
+        const val CONTROLS_TAG = "replay-controls"
+        private const val STAGE = 0xFF1B201C.toInt()
+        private const val FRAME_MS = 33L
+        private const val JUMP_MS = 5_000L
+        private const val PREFETCH = 3
+        private const val EDGE = 1600
+        private const val BUFFER_HINT_MS = 400L
+    }
+}
