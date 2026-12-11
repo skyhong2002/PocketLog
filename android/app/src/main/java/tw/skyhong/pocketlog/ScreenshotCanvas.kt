@@ -32,7 +32,8 @@ internal class ScreenshotCanvas(
         override fun onDown(e: MotionEvent) = true
         override fun onDoubleTap(e: MotionEvent): Boolean { toggleZoom(e.x, e.y); return true }
         // Play/pause answers the first tap at once, like a video; a double tap then zooms (and pauses).
-        override fun onSingleTapUp(e: MotionEvent): Boolean = performClick()
+        // While enlarged a single tap does nothing, so a double tap reliably returns to the whole picture.
+        override fun onSingleTapUp(e: MotionEvent): Boolean = if (zoom > 1f) true else performClick()
         override fun onScroll(a: MotionEvent?, b: MotionEvent, dx: Float, dy: Float): Boolean {
             if (zoom > 1 && !pinch.isInProgress) {
                 left -= dx; top -= dy; position()

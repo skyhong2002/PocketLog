@@ -2375,3 +2375,55 @@ to return to the newest frame. Missing pixels collapsed the image area and the
 next valid position displayed its image.
 
 ![A timeline period with the scrubber on the middle of three synthetic captures](screenshots/android-period-replay.png)
+
+## One replay player for phone and server copies
+
+The owner asked that a replay from the server and a replay from the phone's own
+saved captures behave exactly alike, and that neither should look like a set of
+screenshots. Android and the web now use one player for both sources:
+
+- a dark video stage with the capture time and app as a quiet caption;
+- one continuous progress bar with elapsed and total time (`0:12 / 2:06`);
+- −5 s, play/pause (replay from the start at the end), +5 s, speed 1×/2×/4×,
+  and full screen, which keeps the position, speed and playing state;
+- every entry reads 「播放回放」 with the replay length and the source word
+  (「2:06 · 手機」 / 「2:06 · 伺服器」); opening it starts playing.
+
+Captures map onto one playback clock: the usual 10-second interval plays as one
+second, longer gaps shrink to one second and close captures stay at least 0.2 s.
+Android `ReplayTimeline` and web `replayTimeline` share these rules and their
+unit tests. Pictures load a few ahead of the playhead, the outgoing picture
+cross-fades over the next one (not with reduced motion), and an unreadable
+picture is skipped while playing like a dropped frame. The thumbnail grid,
+previous/next buttons and 「第 N / M 張」 counters were removed. No video file is
+encoded; the player gives the same operation without adding work on the phone.
+
+Each saved phone copy now also stores a small encrypted time/app sidecar, so the
+phone index does not decrypt every picture. Copies saved before this change
+still work through the slower full read until they expire within 24 hours.
+
+### Evidence
+
+A read-only copy of 140 real captures (8 apps, 87 minutes, gaps included) was
+loaded, time-shifted, into a disposable loopback server and into the sandbox
+app's encrypted phone archive on a Pixel 7, so both sources replayed the same
+moments. Nothing from it is published here.
+
+| Check | Phone copy | Server copy |
+|---|---|---|
+| Entry length | 2:06 | 2:06 |
+| Player ready (140 captures) | 0.8 s (4 s before the sidecar) | 0.2 s |
+| 4× for 6.3 s of wall time | +25 s | +25 s |
+| Same 20-minute card offline / online | 0:34, same controls | 0:34 |
+| Drag to the middle / end / tap to start | picture follows | picture follows |
+| Delete one saved moment | 2:06 → 2:05 | (server delete) |
+
+The web player on the same data opened playing, showed 49 cross-fade animation
+frames and no empty frame in 3 s, advanced 4.0 s in 4 s of playback, moved one
+second per arrow key and fitted its control row at 412 px. The emulator replay
+ownership check (secure dialog, a missing middle frame while dragging, delete,
+recreation and bitmap disposal) passed on the new player.
+
+Real data exposed one problem that synthetic fixtures had not: a play mark over
+the picture coincided with YouTube's own play button inside captured frames, so
+the overlay was removed; the play control and a tap on the picture remain.

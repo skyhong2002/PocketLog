@@ -56,6 +56,8 @@ internal class ReplayPlayer(
     private val emptyHint: String,
     private val initialKey: String? = null,
     private val initialPosition: Long? = null,
+    /** Start at this capture time (switching source keeps the moment on screen). */
+    private val initialAt: Long? = null,
     private val startPlaying: Boolean = false,
     private val initialSpeed: Int = 0,
     /** Start playing once ready, like opening a video, unless TalkBack is exploring the screen. */
@@ -63,6 +65,10 @@ internal class ReplayPlayer(
     /** 「手機」 or 「伺服器」, named only in the delete confirmation. */
     private val removeFrom: String = "伺服器",
     private val remove: ((ReplayFrame) -> Unit)? = null,
+    /** Where this replay was last left, so leaving the app and coming back resumes there. */
+    private val memoryKey: String? = null,
+    /** Offered next to 重試 when the index cannot be read, e.g. 「改看手機回放」. */
+    private val alternative: Pair<String, () -> Unit>? = null,
     private val onRemoved: () -> Unit = {},
     private val cache: ReplayCache = ReplayCache(),
     /** Set when this dialog is the full-screen view of an in-card player: position, playing, speed, removed keys. */
@@ -100,6 +106,12 @@ internal class ReplayPlayer(
     private lateinit var canvas: ScreenshotCanvas
     private lateinit var stamp: TextView
     private lateinit var fade: ImageView
+    private lateinit var flash: ImageView
+    private lateinit var altButton: android.widget.Button
+    private lateinit var bar: LinearLayout
+    private var chromeHidden = false
+    private var shownBitmap: Bitmap? = null
+    private val hideChrome = Runnable { setChrome(false) }
     private lateinit var announcer: TextView
     private var playIcon = 0
     private lateinit var overlay: LinearLayout
@@ -123,7 +135,7 @@ internal class ReplayPlayer(
         override fun run() {
             if (!playing || closed) return
             val now = SystemClock.uptimeMillis()
-            advance(now - lastTick)
+            advance((now - lastTick).coerceAtMost(250))
             lastTick = now
             if (playing) main.postDelayed(this, FRAME_MS)
         }
@@ -143,11 +155,19 @@ internal class ReplayPlayer(
         setOnShowListener {
             build(dark = true)
             setContentView(root)
+            // Full screen hides the system bars like a video player; a swipe brings them back briefly.
+            window?.insetsController?.let {
+                it.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                it.hide(android.view.WindowInsets.Type.systemBars())
+            }
             start()
         }
     }
 
     /** Mount the player inside one expanded timeline period; collapsed cards read nothing. */
+    /** Capture time on screen now, handed to the other source when switching. */
+    fun currentAt(): Long? = frames.getOrNull(timeline.frameAt(position))?.at?.takeIf { indexed }
+
     fun showIn(host: LinearLayout, sourceStatus: String, onClose: () -> Unit) {
         inline = true
         inlineClosed = onClose
@@ -173,7 +193,7 @@ internal class ReplayPlayer(
             accessibilityPaneTitle = if (dark) "$heading · 回放" else null
         }
         // 1. Header: inline shows the source and 收合; full screen shows close, the title and 刪除.
-        val bar = ui.horizontal(root, 4).apply { gravity = Gravity.CENTER_VERTICAL }
+        bar = ui.horizontal(root, 4).apply { gravity = Gravity.CENTER_VERTICAL }
         if (dark) {
             icon(bar, R.drawable.ic_close, "關閉回放", ink) { dismiss() }
             ui.text(bar, heading, 16f, ink, bold = true).apply {
@@ -196,7 +216,7 @@ internal class ReplayPlayer(
         stage = FrameLayout(activity).apply {
             background = ui.shape(STAGE, if (dark) 0f else 10f); clipToOutline = true
         }
-        canvas = ScreenshotCanvas(activity, onTap = { if (frames.isNotEmpty()) toggle() }, tapLabel = { if (playing) "暫停" else if (position >= timeline.duration && frames.isNotEmpty()) "重新播放" else "播放" }) { enlarged ->
+        canvas = ScreenshotCanvas(activity, onTap = { tapped() }, tapLabel = { if (playing) "暫停" else if (position >= timeline.duration && frames.isNotEmpty()) "重新播放" else "播放" }) { enlarged ->
             if (enlarged) pause()
         }
         canvas.setOnKeyListener { _, code, event -> key(code, event) }
@@ -219,7 +239,18 @@ internal class ReplayPlayer(
         stage.addView(stamp, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply {
             setMargins(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8))
         })
-        // No play mark over the picture: captured screens often show a video app's own play button.
+        // No play mark over the middle of the picture: captured screens often show a video app's own
+        // play button. A tap answers with a brief mark in the corner instead.
+        flash = ImageView(activity).apply {
+            imageTintList = ColorStateList.valueOf(Color.WHITE)
+            background = ui.shape(0x99000000.toInt(), 20f)
+            scaleType = ImageView.ScaleType.CENTER
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            alpha = 0f
+        }
+        stage.addView(flash, FrameLayout.LayoutParams(ui.dp(40), ui.dp(40), Gravity.TOP or Gravity.END).apply {
+            setMargins(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10))
+        })
         overlay = ui.column(null).apply {
             gravity = Gravity.CENTER_HORIZONTAL
             background = ui.shape(Palette.PAPER, 12f, Palette.BORDER)
@@ -234,6 +265,10 @@ internal class ReplayPlayer(
         message = ui.meta(overlay, "").apply { gravity = Gravity.CENTER }
         retry = ui.button(overlay, "重試", Ui.Tone.OUTLINE) { retryAction?.invoke() }.apply {
             layoutParams = LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = ui.dp(4) }
+        }
+        altButton = ui.button(overlay, alternative?.first ?: "", Ui.Tone.TEXT) { alternative?.second?.invoke() }.apply {
+            layoutParams = LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL }
+            visibility = View.GONE
         }
         stage.addView(overlay, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { setMargins(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12)) })
         root.addView(stage, if (dark) ui.lp(height = 0, weight = 1f) else ui.lp(height = stageHeight(), top = ui.dp(2)))
@@ -339,7 +374,7 @@ internal class ReplayPlayer(
                 if (!usable()) return@post
                 result.onSuccess { list -> loaded(list) }.onFailure {
                     if (frames.isEmpty()) compactStage()
-                    status("暫時無法讀取回放。請稍後再試。", retry = { restoreStage(); start() })
+                    status("暫時無法讀取回放。請稍後再試。", retry = { restoreStage(); start() }, offerAlternative = true)
                 }
             }
         }
@@ -383,14 +418,17 @@ internal class ReplayPlayer(
         position = when {
             initialPosition != null -> initialPosition.coerceIn(0, timeline.duration)
             initialKey != null -> list.indexOfFirst { it.key == initialKey }.takeIf { it >= 0 }?.let(timeline::startOf) ?: 0L
-            else -> 0L
+            initialAt != null -> timeline.startOf(list.indexOfFirst { it.at >= initialAt }.takeIf { it >= 0 } ?: list.lastIndex)
+            else -> memoryKey?.let { positions.get(it) }?.coerceIn(0, timeline.duration) ?: 0L
         }
         setRange()
         status()
         render()
         val exploring = activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
-        if (startPlaying || (autoplay && !exploring)) resume() else describe()
-        announce("回放已就緒，長度 ${ReplayTimeline.spoken(timeline.duration)}")
+        val calm = !android.animation.ValueAnimator.areAnimatorsEnabled()
+        if (startPlaying || (autoplay && !exploring && !calm)) resume() else describe()
+        // The full-screen view continues the same replay; it does not announce it again.
+        if (onExitFullscreen == null) announce("回放已就緒，長度 ${ReplayTimeline.spoken(timeline.duration)}")
     }
 
     // ------------------------------------------------------------------ pictures
@@ -416,25 +454,58 @@ internal class ReplayPlayer(
         seek.keyProgressIncrement = 1000
     }
 
-    private fun announce(text: String) { if (::announcer.isInitialized) announcer.text = text }
+    /** Cleared first, so the same words (「播放結束」 twice) are announced again. */
+    private fun announce(text: String) {
+        if (!::announcer.isInitialized) return
+        announcer.text = ""
+        main.post { if (!closed) announcer.text = text }
+        // Cleared afterwards, so a screen reader swiping by does not find an old message.
+        main.postDelayed({ if (!closed && announcer.text == text) announcer.text = "" }, 4_000)
+    }
+
+    private fun tapped() {
+        if (frames.isEmpty()) return
+        // Full screen first brings back hidden controls, like a video player.
+        if (chromeHidden) { setChrome(true); return }
+        toggle()
+        flash.setImageResource(if (playing) R.drawable.ic_play else R.drawable.ic_pause)
+        flash.animate().cancel()
+        flash.alpha = 1f
+        flash.animate().alpha(0f).setStartDelay(250).setDuration(300).start()
+    }
+
+    /** Full screen only: controls fade out after a few seconds of playback and come back on a tap. */
+    private fun setChrome(visible: Boolean) {
+        main.removeCallbacks(hideChrome)
+        if (inline || !::bar.isInitialized) return
+        chromeHidden = !visible
+        for (view in listOf(bar, seek, times, controls)) {
+            view.animate().cancel()
+            if (visible) { view.visibility = View.VISIBLE; view.animate().alpha(1f).setDuration(150).start() }
+            else view.animate().alpha(0f).setDuration(250).withEndAction { if (chromeHidden) view.visibility = View.INVISIBLE }.start()
+        }
+        if (visible && playing) main.postDelayed(hideChrome, CHROME_MS)
+    }
 
     private fun display(index: Int, bitmap: Bitmap) {
-        val previous = canvas.drawable
-        if (playing && previous != null && shown >= 0 && shown != index && !canvas.enlarged &&
+        // ImageView reuses its BitmapDrawable, so keep the outgoing Bitmap itself for the fade.
+        val previous = shownBitmap
+        if (playing && previous != null && previous !== bitmap && shown >= 0 && shown != index && !canvas.enlarged &&
             android.animation.ValueAnimator.areAnimatorsEnabled()) {
             fade.animate().cancel()
-            fade.setImageDrawable(previous); fade.alpha = 1f; fade.visibility = View.VISIBLE
+            fade.setImageBitmap(previous); fade.alpha = 1f; fade.visibility = View.VISIBLE
             fade.animate().alpha(0f).setDuration(FADE_MS).withEndAction {
                 fade.setImageDrawable(null); fade.visibility = View.GONE
             }.start()
         }
         shown = index
+        shownBitmap = bitmap
         canvas.show(bitmap)
         val frame = frames[index]
         stamp.text = TimelineReading.keepTokens(frame.time, frame.app)
         stamp.visibility = View.VISIBLE
         // Not refreshed every second while playing, so TalkBack does not keep re-reading the picture.
-        if (!playing) canvas.contentDescription = "回放畫面，${frame.time}，${frame.app}"
+        canvas.contentDescription = if (playing) "回放畫面，播放中" else "回放畫面，${frame.time}，${frame.app}"
         if (retryAction != null || overlay.visibility == View.VISIBLE) status()
         bufferingSince = 0L
         updateControls()
@@ -453,7 +524,9 @@ internal class ReplayPlayer(
     /** Decode one picture at a time: the wanted one first, then a few ahead of it. */
     private fun pump() {
         if (inflight != null || closed || wanted !in frames.indices) return
-        val target = (wanted..minOf(frames.lastIndex, wanted + PREFETCH)).firstOrNull { !ready(it) } ?: return
+        // Read further ahead at higher speeds, so 4× keeps pace on a slow connection too.
+        val ahead = (PREFETCH * ReplayTimeline.SPEEDS[speed]).toInt()
+        val target = (wanted..minOf(frames.lastIndex, wanted + ahead)).firstOrNull { !ready(it) } ?: return
         val frame = frames[target]
         inflight = frame.key
         imageWorker.execute {
@@ -505,6 +578,7 @@ internal class ReplayPlayer(
 
     private fun jump(delta: Long) {
         if (frames.isEmpty() || !indexed) return
+        if (playing) setChrome(true)
         seekTo(position + delta, announce = !playing)
         if (playing) lastTick = SystemClock.uptimeMillis()
     }
@@ -536,6 +610,7 @@ internal class ReplayPlayer(
         if (position >= timeline.duration) seekTo(0, announce = false)
         playing = true
         lastTick = SystemClock.uptimeMillis()
+        setChrome(true)
         main.removeCallbacks(tick); main.post(tick)
         updateControls()
     }
@@ -543,6 +618,7 @@ internal class ReplayPlayer(
     private fun pause(announce: Boolean = true) {
         val was = playing
         playing = false
+        if (chromeHidden || was) setChrome(true)
         bufferingSince = 0L
         main.removeCallbacks(tick)
         if (overlay.visibility == View.VISIBLE && retryAction == null && message.text.isEmpty()) status()
@@ -589,9 +665,10 @@ internal class ReplayPlayer(
         updatePlayIcon()
     }
 
-    private fun status(text: String = "", retry: (() -> Unit)? = null, loading: Boolean = false) {
+    private fun status(text: String = "", retry: (() -> Unit)? = null, loading: Boolean = false, offerAlternative: Boolean = false) {
         if (!::overlay.isInitialized) return
         retryAction = retry
+        altButton.visibility = if (offerAlternative && alternative != null) View.VISIBLE else View.GONE
         message.accessibilityLiveRegion = if (retry != null || (text.isNotEmpty() && !loading)) View.ACCESSIBILITY_LIVE_REGION_POLITE else View.ACCESSIBILITY_LIVE_REGION_NONE
         message.text = text
         message.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
@@ -677,10 +754,15 @@ internal class ReplayPlayer(
     override fun dismiss() {
         if (!closed) {
             val wasPlaying = playing
+            main.removeCallbacks(hideChrome)
+            if (memoryKey != null && indexed && frames.isNotEmpty()) {
+                if (position < timeline.duration - 500) positions.put(memoryKey, position) else positions.remove(memoryKey)
+            }
             closed = true; confirmation?.dismiss(); fullscreen?.dismiss()
             playing = false; main.removeCallbacks(tick)
             imageWorker.shutdownNow(); indexWorker.shutdownNow()
             if (::canvas.isInitialized) { canvas.show(null); fade.animate().cancel(); fade.setImageDrawable(null) }
+            shownBitmap = null
             // The shared cache belongs to the in-card player; a full-screen view leaves it warm.
             if (onExitFullscreen == null) cache.evictAll()
             val onClose = inlineClosed
@@ -700,6 +782,8 @@ internal class ReplayPlayer(
         private const val STAGE = 0xFF1B201C.toInt()
         private const val FRAME_MS = 33L
         private const val FADE_MS = 140L
+        private const val CHROME_MS = 3_000L
+        private val positions = LruCache<String, Long>(32)
         private const val JUMP_MS = 5_000L
         private const val PREFETCH = 3
         private const val EDGE = 1600

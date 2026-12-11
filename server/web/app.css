@@ -3764,8 +3764,6 @@ button.week-chart-day:hover {
 .replay-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 8px 0 4px; }
 .replay-actions button { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; gap: 4px; padding-inline: 0.8em; }
 .replay-actions .icon { width: 1em; height: 1em; fill: currentColor; }
-.replay-footer { margin: 6px 0 0; text-align: center; font-size: 13px; }
-.replay-footer a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent-deep); }
 .replay-status:empty { display: none; }
 
 /* 6. Empty day. */
@@ -3968,7 +3966,6 @@ button.secondary:not(:disabled) {
 .replay-player:fullscreen .replay-ends { color: rgb(255 255 255 / 0.8); }
 .replay-player:fullscreen .replay-actions button { color: #fff; background: transparent; border-color: rgb(255 255 255 / 0.3); }
 .replay-player:fullscreen .replay-actions .replay-play { background: #fff; color: #1b201c; }
-.replay-player:fullscreen .replay-footer a { color: #fff; }
 .replay-player:fullscreen .replay-progress input { accent-color: #fff; }
 /* Secondary video controls are plain icons, like the Android player; only play/pause is filled. */
 .replay-player .replay-actions button:not(.replay-play) { background: transparent; border-color: transparent; color: var(--accent-deep); }
@@ -3989,3 +3986,17 @@ button.secondary:not(:disabled) {
 html.replay-filling { overflow: hidden; }
 .replay-player:is(:fullscreen, .is-filling) .replay-actions button:not(.replay-play) { color: #fff; }
 .replay-player:is(:fullscreen, .is-filling) .replay-actions button:not(.replay-play):hover { background: rgb(255 255 255 / 0.12); }
+/* A tap answers with a brief mark in the stage corner. */
+.replay-flash { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: rgb(0 0 0 / 0.6); color: #fff; opacity: 0; pointer-events: none; }
+.replay-flash .icon { width: 20px; height: 20px; fill: currentColor; }
+.replay-flash.is-on { animation: replay-flash 0.55s ease forwards; }
+@keyframes replay-flash { 0%, 45% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .replay-flash.is-on { animation-duration: 0.01s; } }
+.replay-stage.is-zoomed { touch-action: none; cursor: grab; }
+/* Delete appears in full screen only, as on Android. */
+.replay-player .replay-delete { display: none; }
+.replay-player:is(:fullscreen, .is-filling) .replay-delete:not([hidden]) { display: inline-flex; color: #fff; }
+/* Full screen: after three seconds of playback the controls fade until the next touch or key. */
+.replay-player .replay-progress, .replay-player .replay-actions { transition: opacity 0.25s ease; }
+.replay-player.is-idle .replay-progress, .replay-player.is-idle .replay-actions { opacity: 0; }
+.replay-player.is-idle { cursor: none; }

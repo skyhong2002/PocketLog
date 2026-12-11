@@ -9,7 +9,8 @@ import org.json.JSONObject
  */
 internal class LocalReplay(private val files: JournalFiles) {
     data class Frame(val app: String, val at: Long, val body: JSONObject)
-    data class Ref(val name: String, val at: Long, val archive: Boolean)
+    /** [pending]: the same capture still waits to upload, so its saved copy is not deletable on its own. */
+    data class Ref(val name: String, val at: Long, val archive: Boolean, val pending: Boolean = false)
 
     fun save(queueName: String, entry: JSONObject) {
         val body = entry.getJSONObject("body")
@@ -42,10 +43,11 @@ internal class LocalReplay(private val files: JournalFiles) {
     fun clear() = files.names(PREFIX).forEach(files::remove)
 
     /** Deletes one saved copy (never a capture still waiting to upload). */
-    fun delete(ref: Ref) { if (ref.archive && ref.name.startsWith(PREFIX)) remove(ref.name) }
+    fun delete(ref: Ref) { if (ref.archive && !ref.pending && ref.name.startsWith(PREFIX)) remove(ref.name) }
 
     fun candidates(from: Long, to: Long, now: Long): List<Ref> {
         val seen = mutableSetOf<String>()
+        val queued = (files.names("q_") + files.names("r_")).mapTo(HashSet()) { it.substringAfter('_') }
         return (files.names(PREFIX) + files.names("q_") + files.names("r_")).mapNotNull { name ->
             if (!name.endsWith("_ctx") || name.endsWith("_text_ctx")) return@mapNotNull null
             val archive = name.startsWith(PREFIX)
@@ -57,7 +59,7 @@ internal class LocalReplay(private val files: JournalFiles) {
             if (captureTime != null && captureTime !in from until to) return@mapNotNull null
             if (captureTime == null && (created < from || from >= to)) return@mapNotNull null
             if (!seen.add(name.substringAfter('_'))) return@mapNotNull null
-            Ref(name, captureTime ?: created, archive)
+            Ref(name, captureTime ?: created, archive, archive && name.substringAfter('_') in queued)
         }.sortedBy { it.at }
     }
 

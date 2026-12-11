@@ -69,8 +69,14 @@ class RecordingTest {
             .put("capture_gaps", JSONArray().put(JSONObject().put("start_ms", now - 20).put("end_ms", now - 10)))
         assertEquals(listOf(now - 10), refs.mapNotNull { replay.read(it, target, now - 20, now, card, now)?.at })
         assertTrue(refs.all { replay.read(it, "other", now - 20, now, null, now) == null })
+        // While the capture still waits to upload, its saved copy is marked pending and is not deletable.
+        val waiting = replay.candidates(now - 20, now, now).single { it.archive }
+        assertTrue(waiting.pending)
+        replay.delete(waiting)
+        assertTrue(files.names("preview_").isNotEmpty())
         queue.entries(owner).forEach(queue::acknowledge)
         val saved = replay.candidates(now - 20, now, now).single()
+        assertFalse(saved.pending)
         assertEquals(now - 10, replay.read(saved, target, now - 20, now, null, now)?.at)
         // The index reads the small sidecar and applies the same destination, range and card checks.
         assertEquals(now - 10 to "reader", replay.moment(saved, target, now - 20, now, card, now))

@@ -274,11 +274,11 @@ object TimelineReading {
         if (durationMs == null) "$PLAY_REPLAY，$source，準備中"
         else "$PLAY_REPLAY，$source，長度 ${ReplayTimeline.spoken(durationMs)}"
 
-    /** In-card replay header; each part stays whole so 「24 小時」 never splits at large text sizes. */
+    /** In-card replay header: only the source (both keep at most 256 moments for 24 hours, see settings). */
     fun replayHeader(phone: Boolean, offline: Boolean): String = when {
         phone && offline -> keepTokens("手機回放", "離線")
-        phone -> keepTokens("手機回放", "保留 24 小時")
-        else -> keepTokens("伺服器回放", "保留 24 小時")
+        phone -> unbreakable("手機回放")
+        else -> unbreakable("伺服器回放")
     }
 
     /** The replay control row (play, ±5 s, speed, full screen); the scroll guard keeps it in view. */
