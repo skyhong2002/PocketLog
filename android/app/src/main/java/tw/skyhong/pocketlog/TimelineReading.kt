@@ -277,7 +277,7 @@ object TimelineReading {
     /** In-card replay header; each part stays whole so 「24 小時」 never splits at large text sizes. */
     fun replayHeader(phone: Boolean, offline: Boolean): String = when {
         phone && offline -> keepTokens("手機回放", "離線")
-        phone -> unbreakable("手機回放")
+        phone -> keepTokens("手機回放", "保留 24 小時")
         else -> keepTokens("伺服器回放", "保留 24 小時")
     }
 

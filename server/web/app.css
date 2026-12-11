@@ -3557,7 +3557,6 @@ button.week-chart-day:hover {
 .replay-frame { background: var(--wash); border: 1px solid var(--edge); border-radius: 12px; margin: 10px 0; padding: 8px; }
 .replay-frame a { display: grid; gap: 8px; text-align: center; color: inherit; }
 .replay-frame img { display: block; width: 100%; height: 280px; object-fit: contain; }
-.replay-frame.is-large img { height: 560px; }
 .replay-progress { display: grid; gap: 0; font-size: 13px; }
 .replay-progress input { width: 100%; height: 48px; padding: 0; accent-color: var(--accent-deep); }
 .week-chart-bar.is-partial { background: repeating-linear-gradient(135deg, var(--accent) 0 5px, var(--wash) 5px 8px); }
@@ -3754,9 +3753,7 @@ button.week-chart-day:hover {
 .replay-collapse { min-height: 44px; }
 .inline-card-replay .replay-retention { display: none; }
 .replay-frame { position: relative; margin: 6px 0 8px; padding: 6px; overflow: auto; max-height: min(70vh, 640px); cursor: zoom-in; }
-.replay-frame.is-large { cursor: zoom-out; }
 .replay-frame img { width: 100%; height: auto; max-height: min(32vh, 300px); object-fit: contain; }
-.replay-frame.is-large img { width: auto; max-width: none; height: auto; max-height: none; }
 .replay-frame-error { display: grid; place-content: center; justify-items: center; gap: 8px; min-height: min(24vh, 160px); text-align: center; color: #8b3c35; }
 .replay-frame-error p { margin: 0; }
 .replay-frame-error button { min-height: 44px; }
@@ -3949,7 +3946,6 @@ button.secondary:not(:disabled) {
 .replay-player { display: grid; gap: 0; min-width: 0; }
 .replay-frame.replay-stage { position: relative; display: grid; place-items: center; margin: 6px 0 4px; padding: 0; height: min(40vh, 320px); max-height: none; overflow: hidden; background: #1b201c; border: 0; border-radius: 10px; cursor: pointer; }
 .replay-stage img { grid-area: 1 / 1; width: 100%; height: 100%; max-height: none; object-fit: contain; }
-.replay-stage.is-large { cursor: zoom-out; }
 .replay-stamp { position: absolute; left: 8px; bottom: 8px; max-width: calc(100% - 16px); padding: 3px 8px; border-radius: 8px; background: rgb(0 0 0 / 0.6); color: #fff; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .replay-stamp[hidden] { display: none; }
 .replay-spinner { position: absolute; inset: 50% auto auto 50%; width: 28px; height: 28px; margin: -14px 0 0 -14px; border: 3px solid rgb(255 255 255 / 0.35); border-top-color: #fff; border-radius: 50%; animation: replay-spin 0.9s linear infinite; }
@@ -3977,3 +3973,19 @@ button.secondary:not(:disabled) {
 /* Secondary video controls are plain icons, like the Android player; only play/pause is filled. */
 .replay-player .replay-actions button:not(.replay-play) { background: transparent; border-color: transparent; color: var(--accent-deep); }
 .replay-player .replay-actions button:not(.replay-play):hover { background: var(--wash); }
+/* Pictures stack in one cell so the outgoing one can fade over the incoming one. */
+.replay-stage img { transition: transform 0.2s ease; }
+.replay-stage img.is-leaving { z-index: 1; animation: replay-fade-out 0.14s ease forwards; pointer-events: none; }
+@keyframes replay-fade-out { to { opacity: 0; } }
+.replay-stage.is-zoomed { cursor: zoom-out; }
+.replay-stage.is-zoomed img { transform: scale(2.5); transform-origin: var(--zoom-x, 50%) var(--zoom-y, 50%); }
+@media (prefers-reduced-motion: reduce) { .replay-stage img { transition: none; } }
+/* Full screen without the Fullscreen API (iPhone Safari): the player fills the window. */
+.replay-player.is-filling { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; padding: max(12px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom)); background: #1b201c; color: #fff; }
+.replay-player.is-filling .replay-stage { flex: 1; height: auto; margin: 0; border-radius: 0; }
+.replay-player.is-filling .replay-ends { color: rgb(255 255 255 / 0.8); }
+.replay-player.is-filling .replay-actions button { color: #fff; }
+.replay-player.is-filling .replay-actions .replay-play { background: #fff; color: #1b201c; }
+html.replay-filling { overflow: hidden; }
+.replay-player:is(:fullscreen, .is-filling) .replay-actions button:not(.replay-play) { color: #fff; }
+.replay-player:is(:fullscreen, .is-filling) .replay-actions button:not(.replay-play):hover { background: rgb(255 255 255 / 0.12); }

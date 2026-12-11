@@ -2437,19 +2437,25 @@ class MainActivity : Activity() {
         val connection = credentials
         val target = connection?.let(JournalQueue::destination)
         val store = LocalReplay(PrivateFiles(this))
+        val refs = java.util.concurrent.ConcurrentHashMap<String, LocalReplay.Ref>()
         return ReplayPlayer(this, card?.let(::cardTitle) ?: dateTitle(day),
             allowed = { !isFinishing && settings.localReplay && credentials == connection }, load = {
-                // Oldest first, like any video. Only the time and app are kept while indexing.
+                // Oldest first, like any video. The index reads only each copy's small time/app
+                // sidecar, so the controls are ready almost at once; pictures are read when shown.
+                fun read(ref: LocalReplay.Ref) = if (settings.localReplay)
+                    store.read(ref, target, from, to, card, System.currentTimeMillis()) else null
                 store.candidates(from, to, System.currentTimeMillis()).asSequence().mapNotNull { ref ->
                     if (Thread.currentThread().isInterrupted) throw InterruptedException()
-                    fun read() = if (settings.localReplay)
-                        store.read(ref, target, from, to, card, System.currentTimeMillis()) else null
-                    val frame = runCatching { read() }.getOrNull() ?: return@mapNotNull null
-                    ReplayFrame(ref.name, frame.at, sourceClock(frame.at), appNames.name(frame.app)) { edge ->
-                        read()?.let { ContextImage.decodeReplay(it.body, edge) }
+                    if (!settings.localReplay) return@mapNotNull null
+                    val (at, app) = runCatching { store.moment(ref, target, from, to, card, System.currentTimeMillis()) }.getOrNull()
+                        ?: return@mapNotNull null
+                    refs[ref.name] = ref
+                    ReplayFrame(ref.name, at, sourceClock(at), appNames.name(app), ref.archive) { edge ->
+                        read(ref)?.let { ContextImage.decodeReplay(it.body, edge) }
                     }
                 }.iterator()
-            }, emptyHint = TimelineReading.NO_REPLAY_HERE)
+            }, emptyHint = TimelineReading.NO_REPLAY_HERE, autoplay = true, removeFrom = "手機",
+            remove = { frame -> refs[frame.key]?.let { synchronized(SyncEngine.lock) { store.delete(it) } } })
     }
 
     private fun openReplay(browser: ReplayPlayer) {
@@ -2474,11 +2480,11 @@ class MainActivity : Activity() {
                 items.map { item ->
                     val id = item.getString("id")
                     val at = item.getLong("at_ms")
-                    ReplayFrame(id, at, sourceClock(at), appNames.name(item.getString("app"))) { edge ->
+                    ReplayFrame(id, at, sourceClock(at), appNames.name(item.getString("app")), true) { edge ->
                         ContextImage.decodeReplay(replay.request("/v1/replay/$id"), edge)
                     }
                 }.iterator()
-            }, initialKey = selected, emptyHint = TimelineReading.NO_REPLAY_HERE,
+            }, initialKey = selected, emptyHint = TimelineReading.NO_REPLAY_HERE, autoplay = true,
             remove = { frame -> replay.request("/v1/replay/${frame.key}", method = "DELETE") },
             onRemoved = onRemoved)
     }

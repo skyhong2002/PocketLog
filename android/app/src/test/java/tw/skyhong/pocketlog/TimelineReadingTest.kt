@@ -224,7 +224,7 @@ class TimelineReadingTest {
     @Test fun replayHeaderNamesOnlyTheSource() {
         assertEquals("伺服器回放 · 保留 24 小時", TimelineReading.plain(TimelineReading.replayHeader(phone = false, offline = false)))
         assertEquals("手機回放 · 離線", TimelineReading.plain(TimelineReading.replayHeader(phone = true, offline = true)))
-        assertEquals("手機回放", TimelineReading.plain(TimelineReading.replayHeader(phone = true, offline = false)))
+        assertEquals("手機回放 · 保留 24 小時", TimelineReading.plain(TimelineReading.replayHeader(phone = true, offline = false)))
         assertTrue(TimelineReading.replayHeader(false, false).endsWith("24\u00A0小\u2060時"))
     }
 

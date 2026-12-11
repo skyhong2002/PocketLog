@@ -100,12 +100,14 @@ internal class LocalReplayView(
             val result = runCatching {
                 for (ref in store.candidates(from, to, System.currentTimeMillis())) {
                     if (Thread.currentThread().isInterrupted) throw InterruptedException()
-                    val frame = runCatching { store.read(ref, destination, from, to, card, System.currentTimeMillis()) }.getOrNull() ?: continue
+                    val (at, _) = runCatching { store.moment(ref, destination, from, to, card, System.currentTimeMillis()) }.getOrNull() ?: continue
                     if (times.isEmpty()) {
-                        val shot = runCatching { ContextImage.decodeReplay(frame.body, 160) }.getOrNull()
+                        val shot = runCatching {
+                            store.read(ref, destination, from, to, card, System.currentTimeMillis())?.let { ContextImage.decodeReplay(it.body, 160) }
+                        }.getOrNull()
                         main.post { if (version == generation && isAttachedToWindow && settings.localReplay) poster(shot) }
                     }
-                    times += frame.at
+                    times += at
                 }
             }
             main.post {

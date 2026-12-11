@@ -72,6 +72,11 @@ class RecordingTest {
         queue.entries(owner).forEach(queue::acknowledge)
         val saved = replay.candidates(now - 20, now, now).single()
         assertEquals(now - 10, replay.read(saved, target, now - 20, now, null, now)?.at)
+        // The index reads the small sidecar and applies the same destination, range and card checks.
+        assertEquals(now - 10 to "reader", replay.moment(saved, target, now - 20, now, card, now))
+        assertNull(replay.moment(saved, "other", now - 20, now, null, now))
+        assertNull(replay.moment(saved, target, now - 20, now, JSONObject(card.toString()).put("app", "other"), now))
+        assertNull(replay.moment(saved, target, now - 20, now, null, now + RecordingRules.RAW_TTL))
         assertNull(replay.read(saved, target, now - 20, now, null, now + RecordingRules.RAW_TTL))
         replay.prune(now + RecordingRules.RAW_TTL)
         assertTrue(files.names("preview_").isEmpty())
@@ -90,8 +95,10 @@ class RecordingTest {
         body.remove("protected_screen")
         for (i in 0..256) replay.save("q_${now + i}_sample_${now + i}_ctx", entry)
         replay.prune(now + 256)
-        assertEquals(256, files.data.size)
+        // 256 pictures, each with its small time/app sidecar.
+        assertEquals(512, files.data.size)
         assertFalse(files.data.containsKey("preview_${now}_sample_${now}_ctx"))
+        assertFalse(files.data.containsKey("preview_${now}_sample_${now}_ctxmeta"))
         replay.clear()
         assertTrue(files.data.isEmpty())
     }
