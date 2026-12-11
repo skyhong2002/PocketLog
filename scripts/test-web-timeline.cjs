@@ -620,6 +620,8 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
   assert.equal(m.replayTimeline([]).frameAt(0), -1);
   assert.equal(m.replayClock(31400), '0:31');
   assert.equal(m.replayClock(3723000), '1:02:03');
+  assert.equal(m.replaySpoken(65000), '1 分 5 秒');
+  assert.equal(m.replaySpoken(8000), '8 秒');
   // Card line 2 parts.
   const continued = { start_ms: at('2026-12-10T04:00:00'), stored_start_ms: at('2026-12-10T03:55:00'), end_ms: at('2026-12-10T04:05:00') };
   assert.equal(m.cardContinued(continued), true);

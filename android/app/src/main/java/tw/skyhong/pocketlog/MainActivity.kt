@@ -190,7 +190,9 @@ class MainActivity : Activity() {
     override fun onStop() {
         visible = false
         albumDialog?.dismiss()
-        replayDialog?.dismiss()
+        // An in-card replay pauses and stays; a stand-alone replay window closes (it remembers its place).
+        val inline = inlineReplay
+        if (inline != null && replayDialog === inline) inline.background() else replayDialog?.dismiss()
         timelineWatch?.pause()
         super.onStop()
     }
@@ -2017,8 +2019,11 @@ class MainActivity : Activity() {
             val connection = credentials
             // Switching source keeps the moment on screen.
             val at = active?.currentAt()
-            val browser = if (phone) phonePlayer(start, end, scope, at)
-                else serverPlayer(connection ?: return, scope, at = at, alternative = TimelineReading.replaySourceSwitch(false, false) to {
+            // ...and its speed, and stays paused if it was paused.
+            val play = active?.isPlaying() ?: true
+            val speed = active?.speedIndex() ?: 0
+            val browser = if (phone) phonePlayer(start, end, scope, at, play, speed)
+                else serverPlayer(connection ?: return, scope, at = at, play = play, speed = speed, alternative = TimelineReading.replaySourceSwitch(false, false) to {
                     if (!settings.localReplay) toggleLocalReplay(settings, cancel = {}) { open(true) } else open(true)
                 })
             replayDialog?.dismiss()
@@ -2436,14 +2441,15 @@ class MainActivity : Activity() {
         }, ui.lp(bottom = 4))
     }
 
-    private fun phonePlayer(from: Long, to: Long, card: JSONObject?, at: Long? = null): ReplayPlayer {
+    private fun phonePlayer(from: Long, to: Long, card: JSONObject?, at: Long? = null, play: Boolean = true, speed: Int = 0): ReplayPlayer {
         val settings = RecordingSettings(this)
         val connection = credentials
         val target = connection?.let(JournalQueue::destination)
         val store = LocalReplay(PrivateFiles(this))
         val refs = java.util.concurrent.ConcurrentHashMap<String, LocalReplay.Ref>()
         return ReplayPlayer(this, card?.let(::cardTitle) ?: dateTitle(day),
-            allowed = { !isFinishing && settings.localReplay && credentials == connection }, initialAt = at, load = {
+            allowed = { !isFinishing && settings.localReplay && credentials == connection }, initialAt = at, initialSpeed = speed,
+            clockLabel = ::sourceClock, load = {
                 // Oldest first, like any video. The index reads only each copy's small time/app
                 // sidecar, so the controls are ready almost at once; pictures are read when shown.
                 fun read(ref: LocalReplay.Ref) = if (settings.localReplay)
@@ -2458,8 +2464,8 @@ class MainActivity : Activity() {
                         read(ref)?.let { ContextImage.decodeReplay(it.body, edge) }
                     }
                 }.iterator()
-            }, emptyHint = TimelineReading.NO_REPLAY_HERE, autoplay = true, removeFrom = "手機",
-            memoryKey = "phone:$from:$to:${card?.optString("id").orEmpty()}",
+            }, emptyHint = TimelineReading.NO_REPLAY_HERE, autoplay = play, removeFrom = "手機",
+            memoryKey = "replay:$from:$to",
             remove = { frame -> refs[frame.key]?.let { synchronized(SyncEngine.lock) { store.delete(it) } } })
     }
 
@@ -2472,13 +2478,23 @@ class MainActivity : Activity() {
 
     private fun serverReplay(card: JSONObject, selected: String? = null, onRemoved: () -> Unit = {}) {
         val connection = credentials ?: return
-        openReplay(serverPlayer(connection, card, selected, onRemoved))
+        val settings = RecordingSettings(this)
+        val start = card.getLong("start_ms")
+        val end = card.getLong("end_ms")
+        // The same offer as the in-card player when the server cannot be read.
+        val phone = TimelineReading.replaySourceSwitch(false, false) to {
+            fun open() = openReplay(phonePlayer(start, end, card))
+            if (!settings.localReplay) toggleLocalReplay(settings, cancel = {}) { open() } else open()
+        }
+        openReplay(serverPlayer(connection, card, selected, onRemoved, alternative = phone))
     }
 
     private fun serverPlayer(connection: Credentials, card: JSONObject, selected: String? = null,
-                             onRemoved: () -> Unit = {}, alternative: Pair<String, () -> Unit>? = null, at: Long? = null): ReplayPlayer {
+                             onRemoved: () -> Unit = {}, alternative: Pair<String, () -> Unit>? = null, at: Long? = null,
+                             play: Boolean = true, speed: Int = 0): ReplayPlayer {
         val replay = PocketLogApi(connection)
-        return ReplayPlayer(this, card.optString("title").ifBlank { dateTitle(day) }, allowed = { credentials == connection && !isFinishing }, initialAt = at,
+        return ReplayPlayer(this, card.optString("title").ifBlank { dateTitle(day) }, allowed = { credentials == connection && !isFinishing }, initialAt = at, initialSpeed = speed,
+            clockLabel = ::sourceClock,
             load = {
                 val window = ReplayFrames.window(card, System.currentTimeMillis())
                 val items = if (window == null) emptyList() else ReplayFrames.matching(replay.request(window), card)
@@ -2489,8 +2505,8 @@ class MainActivity : Activity() {
                         ContextImage.decodeReplay(replay.request("/v1/replay/$id"), edge)
                     }
                 }.iterator()
-            }, initialKey = selected, emptyHint = TimelineReading.NO_REPLAY_HERE, autoplay = true, alternative = alternative,
-            memoryKey = "server:${card.optLong("start_ms")}:${card.optLong("end_ms")}:${card.optString("id")}",
+            }, initialKey = selected, emptyHint = TimelineReading.NO_REPLAY_HERE, autoplay = play, alternative = alternative,
+            memoryKey = "replay:${card.optLong("start_ms")}:${card.optLong("end_ms")}",
             remove = { frame -> replay.request("/v1/replay/${frame.key}", method = "DELETE") },
             onRemoved = onRemoved)
     }

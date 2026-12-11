@@ -73,6 +73,8 @@ internal class ReplayPlayer(
     private val cache: ReplayCache = ReplayCache(),
     /** Set when this dialog is the full-screen view of an in-card player: position, playing, speed, removed keys. */
     private val onExitFullscreen: ((Long, Boolean, Int, Set<String>) -> Unit)? = null,
+    /** Formats a capture time; the caption then runs continuously between captures while playing. */
+    private val clockLabel: ((Long) -> String)? = null,
 ) : Dialog(activity, android.R.style.Theme_Material_NoActionBar) {
     private val ui = Ui(activity)
     private val main = Handler(Looper.getMainLooper())
@@ -111,6 +113,7 @@ internal class ReplayPlayer(
     private lateinit var bar: LinearLayout
     private var chromeHidden = false
     private var shownBitmap: Bitmap? = null
+    private var tapUndo: Pair<Long, Long>? = null // tap time, position before it
     private val hideChrome = Runnable { setChrome(false) }
     private lateinit var announcer: TextView
     private var playIcon = 0
@@ -164,10 +167,18 @@ internal class ReplayPlayer(
         }
     }
 
-    /** Mount the player inside one expanded timeline period; collapsed cards read nothing. */
     /** Capture time on screen now, handed to the other source when switching. */
     fun currentAt(): Long? = frames.getOrNull(timeline.frameAt(position))?.at?.takeIf { indexed }
+    fun isPlaying() = playing
+    fun speedIndex() = speed
 
+    /** The app went to the background: pause like a video and keep the panel, position and picture. */
+    fun background() {
+        fullscreen?.dismiss()
+        if (playing) pause(announce = false)
+    }
+
+    /** Mount the player inside one expanded timeline period; collapsed cards read nothing. */
     fun showIn(host: LinearLayout, sourceStatus: String, onClose: () -> Unit) {
         inline = true
         inlineClosed = onClose
@@ -217,7 +228,14 @@ internal class ReplayPlayer(
             background = ui.shape(STAGE, if (dark) 0f else 10f); clipToOutline = true
         }
         canvas = ScreenshotCanvas(activity, onTap = { tapped() }, tapLabel = { if (playing) "暫停" else if (position >= timeline.duration && frames.isNotEmpty()) "重新播放" else "播放" }) { enlarged ->
-            if (enlarged) pause()
+            if (enlarged) {
+                // The first tap of a double tap already toggled playback: undo it, then zoom.
+                tapUndo?.takeIf { SystemClock.uptimeMillis() - it.first < DOUBLE_TAP_MS }?.let { (_, at) ->
+                    pause(announce = false); seekTo(at, announce = false)
+                }
+                tapUndo = null
+                pause()
+            }
         }
         canvas.setOnKeyListener { _, code, event -> key(code, event) }
         stage.addView(canvas, FrameLayout.LayoutParams(-1, -1))
@@ -363,7 +381,9 @@ internal class ReplayPlayer(
                     val frame = stream.next()
                     list += frame
                     // The first moment is shown as the poster while the rest of the index is checked.
-                    if (first && initialKey == null && initialPosition == null) {
+                    // Not when resuming elsewhere: the first moment would flash before the target.
+                    if (first && initialKey == null && initialPosition == null && initialAt == null &&
+                        memoryKey?.let { positions.get(it) } == null) {
                         first = false
                         main.post { if (usable() && !indexed) poster(frame) }
                     }
@@ -418,8 +438,8 @@ internal class ReplayPlayer(
         position = when {
             initialPosition != null -> initialPosition.coerceIn(0, timeline.duration)
             initialKey != null -> list.indexOfFirst { it.key == initialKey }.takeIf { it >= 0 }?.let(timeline::startOf) ?: 0L
-            initialAt != null -> timeline.startOf(list.indexOfFirst { it.at >= initialAt }.takeIf { it >= 0 } ?: list.lastIndex)
-            else -> memoryKey?.let { positions.get(it) }?.coerceIn(0, timeline.duration) ?: 0L
+            else -> (initialAt ?: memoryKey?.let { positions.get(it) })
+                ?.let { at -> timeline.startOf(list.indexOfFirst { it.at >= at }.takeIf { it >= 0 } ?: list.lastIndex) } ?: 0L
         }
         setRange()
         status()
@@ -467,6 +487,7 @@ internal class ReplayPlayer(
         if (frames.isEmpty()) return
         // Full screen first brings back hidden controls, like a video player.
         if (chromeHidden) { setChrome(true); return }
+        tapUndo = SystemClock.uptimeMillis() to position
         toggle()
         flash.setImageResource(if (playing) R.drawable.ic_play else R.drawable.ic_pause)
         flash.animate().cancel()
@@ -479,12 +500,16 @@ internal class ReplayPlayer(
         main.removeCallbacks(hideChrome)
         if (inline || !::bar.isInitialized) return
         chromeHidden = !visible
-        for (view in listOf(bar, seek, times, controls)) {
+        for (view in listOf(bar, seek, times, controls, stamp)) {
+            if (view === stamp && stamp.visibility == View.GONE) continue
             view.animate().cancel()
             if (visible) { view.visibility = View.VISIBLE; view.animate().alpha(1f).setDuration(150).start() }
             else view.animate().alpha(0f).setDuration(250).withEndAction { if (chromeHidden) view.visibility = View.INVISIBLE }.start()
         }
-        if (visible && playing) main.postDelayed(hideChrome, CHROME_MS)
+        // Never hide controls from TalkBack users: hidden views leave the accessibility tree.
+        val exploring = activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
+        val keyboard = root.findFocus()?.let { it !== canvas } == true && !root.isInTouchMode
+        if (visible && playing && !exploring && !keyboard) main.postDelayed(hideChrome, CHROME_MS)
     }
 
     private fun display(index: Int, bitmap: Bitmap) {
@@ -494,7 +519,7 @@ internal class ReplayPlayer(
             android.animation.ValueAnimator.areAnimatorsEnabled()) {
             fade.animate().cancel()
             fade.setImageBitmap(previous); fade.alpha = 1f; fade.visibility = View.VISIBLE
-            fade.animate().alpha(0f).setDuration(FADE_MS).withEndAction {
+            fade.animate().alpha(0f).setDuration((FADE_MS / ReplayTimeline.SPEEDS[speed]).toLong()).withEndAction {
                 fade.setImageDrawable(null); fade.visibility = View.GONE
             }.start()
         }
@@ -590,6 +615,17 @@ internal class ReplayPlayer(
     }
 
     private fun renderClock() {
+        // While playing, the caption runs between captures (10 s of capture per second at 1×).
+        val label = clockLabel
+        val index = timeline.frameAt(position)
+        if (label != null && playing && index == shown && index in frames.indices) {
+            val frame = frames[index]
+            val next = frames.getOrNull(index + 1)?.at ?: (frame.at + ReplayTimeline.MAX_FRAME_MS * ReplayTimeline.SPEED)
+            val at = (frame.at + (position - timeline.startOf(index)) * ReplayTimeline.SPEED).coerceAtMost(next - 1000)
+                .coerceAtLeast(frame.at)
+            val text = TimelineReading.keepTokens(label(at), frame.app)
+            if (stamp.text.toString() != text) stamp.text = text
+        }
         if (!dragging) seek.progress = position.toInt()
         elapsed.text = ReplayTimeline.clock(position)
         total.text = ReplayTimeline.clock(timeline.duration)
@@ -610,6 +646,7 @@ internal class ReplayPlayer(
         if (position >= timeline.duration) seekTo(0, announce = false)
         playing = true
         lastTick = SystemClock.uptimeMillis()
+        canvas.keepScreenOn = true // the screen stays on while a replay plays, like a video
         setChrome(true)
         main.removeCallbacks(tick); main.post(tick)
         updateControls()
@@ -618,12 +655,17 @@ internal class ReplayPlayer(
     private fun pause(announce: Boolean = true) {
         val was = playing
         playing = false
+        if (::canvas.isInitialized) canvas.keepScreenOn = false
         if (chromeHidden || was) setChrome(true)
         bufferingSince = 0L
         main.removeCallbacks(tick)
         if (overlay.visibility == View.VISIBLE && retryAction == null && message.text.isEmpty()) status()
         if (was && frames.getOrNull(wanted)?.key in failed) unavailable(wanted)
-        frames.getOrNull(shown)?.let { canvas.contentDescription = "回放畫面，${it.time}，${it.app}" }
+        // Paused, the caption shows the real capture time of the picture on screen.
+        frames.getOrNull(shown)?.let {
+            canvas.contentDescription = "回放畫面，${it.time}，${it.app}"
+            stamp.text = TimelineReading.keepTokens(it.time, it.app)
+        }
         if (::play.isInitialized) updateControls()
         if (was && announce) describe()
     }
@@ -688,7 +730,7 @@ internal class ReplayPlayer(
         val snapshot = frames.toList()
         val view = ReplayPlayer(activity, heading, allowed, { snapshot.iterator() }, emptyHint,
             initialPosition = position, startPlaying = resumeThere, initialSpeed = speed,
-            removeFrom = removeFrom, remove = remove, onRemoved = onRemoved, cache = cache,
+            removeFrom = removeFrom, remove = remove, onRemoved = onRemoved, cache = cache, clockLabel = clockLabel,
             onExitFullscreen = { at, wasPlaying, chosenSpeed, removed ->
                 fullscreen = null
                 if (usable()) {
@@ -753,10 +795,14 @@ internal class ReplayPlayer(
 
     override fun dismiss() {
         if (!closed) {
+            // A full-screen view hands its position back first, so that is what gets remembered.
+            fullscreen?.dismiss()
             val wasPlaying = playing
             main.removeCallbacks(hideChrome)
             if (memoryKey != null && indexed && frames.isNotEmpty()) {
-                if (position < timeline.duration - 500) positions.put(memoryKey, position) else positions.remove(memoryKey)
+                // The capture time, not the playback position: it survives expiry, deletion and a source switch.
+                val at = currentAt()
+                if (at != null && position < timeline.duration - 500) positions.put(memoryKey, at) else positions.remove(memoryKey)
             }
             closed = true; confirmation?.dismiss(); fullscreen?.dismiss()
             playing = false; main.removeCallbacks(tick)
@@ -781,7 +827,9 @@ internal class ReplayPlayer(
         const val CONTROLS_TAG = "replay-controls"
         private const val STAGE = 0xFF1B201C.toInt()
         private const val FRAME_MS = 33L
-        private const val FADE_MS = 140L
+        /** About a third of a frame at 1×; shorter at higher speeds. */
+        private const val FADE_MS = 300f
+        private const val DOUBLE_TAP_MS = 400L
         private const val CHROME_MS = 3_000L
         private val positions = LruCache<String, Long>(32)
         private const val JUMP_MS = 5_000L

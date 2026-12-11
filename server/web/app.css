@@ -3751,7 +3751,6 @@ button.week-chart-day:hover {
 .replay-heading { justify-content: space-between; }
 .replay-source { color: var(--muted); font-size: 13px; flex: 1 1 auto; min-width: 0; }
 .replay-collapse { min-height: 44px; }
-.inline-card-replay .replay-retention { display: none; }
 .replay-frame { position: relative; margin: 6px 0 8px; padding: 6px; overflow: auto; max-height: min(70vh, 640px); cursor: zoom-in; }
 .replay-frame img { width: 100%; height: auto; max-height: min(32vh, 300px); object-fit: contain; }
 .replay-frame-error { display: grid; place-content: center; justify-items: center; gap: 8px; min-height: min(24vh, 160px); text-align: center; color: #8b3c35; }
@@ -3972,7 +3971,7 @@ button.secondary:not(:disabled) {
 .replay-player .replay-actions button:not(.replay-play):hover { background: var(--wash); }
 /* Pictures stack in one cell so the outgoing one can fade over the incoming one. */
 .replay-stage img { transition: transform 0.2s ease; }
-.replay-stage img.is-leaving { z-index: 1; animation: replay-fade-out 0.14s ease forwards; pointer-events: none; }
+.replay-stage img.is-leaving { z-index: 1; animation: replay-fade-out var(--replay-fade, 300ms) ease forwards; pointer-events: none; }
 @keyframes replay-fade-out { to { opacity: 0; } }
 .replay-stage.is-zoomed { cursor: zoom-out; }
 .replay-stage.is-zoomed img { transform: scale(2.5); transform-origin: var(--zoom-x, 50%) var(--zoom-y, 50%); }
@@ -3994,9 +3993,15 @@ html.replay-filling { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { .replay-flash.is-on { animation-duration: 0.01s; } }
 .replay-stage.is-zoomed { touch-action: none; cursor: grab; }
 /* Delete appears in full screen only, as on Android. */
-.replay-player .replay-delete { display: none; }
-.replay-player:is(:fullscreen, .is-filling) .replay-delete:not([hidden]) { display: inline-flex; color: #fff; }
+.replay-player .replay-top { display: none; }
+.replay-player:is(:fullscreen, .is-filling) .replay-top { display: flex; align-items: center; gap: 8px; color: #fff; transition: opacity 0.25s ease; }
+.replay-top .replay-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
+.replay-top button { min-width: 44px; min-height: 44px; color: #fff; background: transparent; border-color: transparent; }
+.replay-top .replay-delete[hidden] { display: none; }
 /* Full screen: after three seconds of playback the controls fade until the next touch or key. */
 .replay-player .replay-progress, .replay-player .replay-actions { transition: opacity 0.25s ease; }
-.replay-player.is-idle .replay-progress, .replay-player.is-idle .replay-actions { opacity: 0; }
+.replay-player.is-idle :is(.replay-top, .replay-progress, .replay-actions, .replay-stamp) { opacity: 0; visibility: hidden; transition: opacity 0.25s ease, visibility 0s 0.25s; }
 .replay-player.is-idle { cursor: none; }
+.replay-top .replay-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; }
+.replay-top .replay-confirm[hidden] { display: none; }
+.replay-top .replay-confirm-yes { color: #ffb4a8; }
