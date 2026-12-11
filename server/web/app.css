@@ -4005,3 +4005,5 @@ html.replay-filling { overflow: hidden; }
 .replay-top .replay-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; }
 .replay-top .replay-confirm[hidden] { display: none; }
 .replay-top .replay-confirm-yes { color: #ffb4a8; }
+/* A click plays or pauses; only an enlarged picture shows the zoom-out cursor. */
+.replay-frame.replay-stage { cursor: pointer; }

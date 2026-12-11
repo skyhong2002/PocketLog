@@ -69,22 +69,22 @@ internal class ReplayPlayer(
     private val memoryKey: String? = null,
     /** Offered next to 重試 when the index cannot be read, e.g. 「改看手機回放」. */
     private val alternative: Pair<String, () -> Unit>? = null,
+    /** Pictures read at once: 2 for the server (network), 1 for the phone (local decrypt). */
+    private val readers: Int = 1,
     private val onRemoved: () -> Unit = {},
     private val cache: ReplayCache = ReplayCache(),
     /** Set when this dialog is the full-screen view of an in-card player: position, playing, speed, removed keys. */
     private val onExitFullscreen: ((Long, Boolean, Int, Set<String>) -> Unit)? = null,
-    /** Formats a capture time; the caption then runs continuously between captures while playing. */
-    private val clockLabel: ((Long) -> String)? = null,
 ) : Dialog(activity, android.R.style.Theme_Material_NoActionBar) {
     private val ui = Ui(activity)
     private val main = Handler(Looper.getMainLooper())
     private val indexWorker = Executors.newSingleThreadExecutor()
-    private val imageWorker = Executors.newSingleThreadExecutor()
+    private val imageWorker = Executors.newFixedThreadPool(readers.coerceIn(1, 3))
     private var frames: List<ReplayFrame> = emptyList()
     private var timeline = ReplayTimeline(emptyList())
     private val failed = mutableMapOf<String, Boolean>() // key -> true when reading threw (vs expired/removed)
     private val removedKeys = mutableSetOf<String>()
-    private var inflight: String? = null
+    private val inflight = mutableSetOf<String>()
     private var indexed = false
     private var closed = false
     private var inlineClosed: (() -> Unit)? = null
@@ -167,6 +167,12 @@ internal class ReplayPlayer(
         }
     }
 
+    /**
+     * The stage caption shows hours and minutes only, so it never ticks in 10-second steps or jumps
+     * back on pause; the exact second stays in the spoken labels.
+     */
+    private fun caption(frame: ReplayFrame) = TimelineReading.keepTokens(frame.time.take(5), frame.app)
+
     /** Capture time on screen now, handed to the other source when switching. */
     fun currentAt(): Long? = frames.getOrNull(timeline.frameAt(position))?.at?.takeIf { indexed }
     fun isPlaying() = playing
@@ -174,8 +180,16 @@ internal class ReplayPlayer(
 
     /** The app went to the background: pause like a video and keep the panel, position and picture. */
     fun background() {
-        fullscreen?.dismiss()
-        if (playing) pause(announce = false)
+        val top = fullscreen
+        if (top != null) top.background() else if (playing) pause(announce = false)
+        remember()
+    }
+
+    private fun remember() {
+        if (memoryKey == null || !indexed || frames.isEmpty()) return
+        // The capture time, not the playback position: it survives expiry, deletion and a source switch.
+        val at = currentAt()
+        if (at != null && position < timeline.duration - 500) positions.put(memoryKey, at) else positions.remove(memoryKey)
     }
 
     /** Mount the player inside one expanded timeline period; collapsed cards read nothing. */
@@ -202,6 +216,11 @@ internal class ReplayPlayer(
                 background = ui.shape(Palette.PAPER, 10f)
             }
             accessibilityPaneTitle = if (dark) "$heading · 回放" else null
+            // Full screen: a tap anywhere (including the dark bands) brings hidden controls back. A touch
+            // listener, not a click listener, so TalkBack does not merge the player into one item.
+            if (dark) setOnTouchListener { _, event ->
+                if (chromeHidden && event.actionMasked == android.view.MotionEvent.ACTION_UP) { setChrome(true); true } else chromeHidden
+            }
         }
         // 1. Header: inline shows the source and 收合; full screen shows close, the title and 刪除.
         bar = ui.horizontal(root, 4).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -232,6 +251,7 @@ internal class ReplayPlayer(
                 // The first tap of a double tap already toggled playback: undo it, then zoom.
                 tapUndo?.takeIf { SystemClock.uptimeMillis() - it.first < DOUBLE_TAP_MS }?.let { (_, at) ->
                     pause(announce = false); seekTo(at, announce = false)
+                    flash.animate().cancel(); flash.alpha = 0f
                 }
                 tapUndo = null
                 pause()
@@ -350,6 +370,7 @@ internal class ReplayPlayer(
             background = ui.ripple(fill?.let { ui.shape(it, size / 2f) }, size / 2f)
             contentDescription = label; scaleType = ImageView.ScaleType.CENTER
             setOnClickListener { onClick() }
+            setOnKeyListener { _, code, event -> code != KeyEvent.KEYCODE_SPACE && key(code, event) }
             parent.addView(this, LinearLayout.LayoutParams(ui.dp(size), ui.dp(size)))
         }
 
@@ -359,6 +380,7 @@ internal class ReplayPlayer(
             KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_K -> { toggle(); true }
             KeyEvent.KEYCODE_J -> { jump(-JUMP_MS); true }
             KeyEvent.KEYCODE_L -> { jump(JUMP_MS); true }
+            KeyEvent.KEYCODE_Z -> { canvas.toggleZoom(); true }
             else -> false
         }
     }
@@ -373,17 +395,16 @@ internal class ReplayPlayer(
         status("正在載入回放…", loading = true)
         updateControls()
         indexWorker.execute {
-            var first = true
+            var first = initialKey == null && initialPosition == null
+            // The poster is the moment playback will start from: the first one, or where it resumes.
+            val target = initialAt ?: memoryKey?.let { positions.get(it) } ?: Long.MIN_VALUE
             val result = runCatching {
                 val list = ArrayList<ReplayFrame>()
                 val stream = load()
                 while (!Thread.currentThread().isInterrupted && stream.hasNext()) {
                     val frame = stream.next()
                     list += frame
-                    // The first moment is shown as the poster while the rest of the index is checked.
-                    // Not when resuming elsewhere: the first moment would flash before the target.
-                    if (first && initialKey == null && initialPosition == null && initialAt == null &&
-                        memoryKey?.let { positions.get(it) } == null) {
+                    if (first && frame.at >= target) {
                         first = false
                         main.post { if (usable() && !indexed) poster(frame) }
                     }
@@ -527,7 +548,7 @@ internal class ReplayPlayer(
         shownBitmap = bitmap
         canvas.show(bitmap)
         val frame = frames[index]
-        stamp.text = TimelineReading.keepTokens(frame.time, frame.app)
+        stamp.text = caption(frame)
         stamp.visibility = View.VISIBLE
         // Not refreshed every second while playing, so TalkBack does not keep re-reading the picture.
         canvas.contentDescription = if (playing) "回放畫面，播放中" else "回放畫面，${frame.time}，${frame.app}"
@@ -548,16 +569,22 @@ internal class ReplayPlayer(
 
     /** Decode one picture at a time: the wanted one first, then a few ahead of it. */
     private fun pump() {
-        if (inflight != null || closed || wanted !in frames.indices) return
+        if (closed || wanted !in frames.indices) return
         // Read further ahead at higher speeds, so 4× keeps pace on a slow connection too.
         val ahead = (PREFETCH * ReplayTimeline.SPEEDS[speed]).toInt()
-        val target = (wanted..minOf(frames.lastIndex, wanted + ahead)).firstOrNull { !ready(it) } ?: return
-        val frame = frames[target]
-        inflight = frame.key
+        while (inflight.size < readers.coerceIn(1, 3)) {
+            val target = (wanted..minOf(frames.lastIndex, wanted + ahead))
+                .firstOrNull { !ready(it) && frames[it].key !in inflight } ?: return
+            read(frames[target])
+        }
+    }
+
+    private fun read(frame: ReplayFrame) {
+        inflight += frame.key
         imageWorker.execute {
             val result = runCatching { frame.read(EDGE) }
             main.post {
-                inflight = null
+                inflight -= frame.key
                 val bitmap = result.getOrNull()
                 if (!usable()) return@post
                 if (bitmap == null) failed[frame.key] = result.isFailure else cache.put(frame.key, bitmap)
@@ -615,17 +642,6 @@ internal class ReplayPlayer(
     }
 
     private fun renderClock() {
-        // While playing, the caption runs between captures (10 s of capture per second at 1×).
-        val label = clockLabel
-        val index = timeline.frameAt(position)
-        if (label != null && playing && index == shown && index in frames.indices) {
-            val frame = frames[index]
-            val next = frames.getOrNull(index + 1)?.at ?: (frame.at + ReplayTimeline.MAX_FRAME_MS * ReplayTimeline.SPEED)
-            val at = (frame.at + (position - timeline.startOf(index)) * ReplayTimeline.SPEED).coerceAtMost(next - 1000)
-                .coerceAtLeast(frame.at)
-            val text = TimelineReading.keepTokens(label(at), frame.app)
-            if (stamp.text.toString() != text) stamp.text = text
-        }
         if (!dragging) seek.progress = position.toInt()
         elapsed.text = ReplayTimeline.clock(position)
         total.text = ReplayTimeline.clock(timeline.duration)
@@ -664,15 +680,17 @@ internal class ReplayPlayer(
         // Paused, the caption shows the real capture time of the picture on screen.
         frames.getOrNull(shown)?.let {
             canvas.contentDescription = "回放畫面，${it.time}，${it.app}"
-            stamp.text = TimelineReading.keepTokens(it.time, it.app)
+            stamp.text = caption(it)
         }
         if (::play.isInitialized) updateControls()
         if (was && announce) describe()
     }
 
     private fun cycleSpeed() {
+        if (playing) setChrome(true)
         speed = (speed + 1) % ReplayTimeline.SPEEDS.size
         showSpeed()
+        announce("播放速度 ${ReplayTimeline.speedLabel(ReplayTimeline.SPEEDS[speed])}")
     }
 
     private fun showSpeed() {
@@ -730,7 +748,7 @@ internal class ReplayPlayer(
         val snapshot = frames.toList()
         val view = ReplayPlayer(activity, heading, allowed, { snapshot.iterator() }, emptyHint,
             initialPosition = position, startPlaying = resumeThere, initialSpeed = speed,
-            removeFrom = removeFrom, remove = remove, onRemoved = onRemoved, cache = cache, clockLabel = clockLabel,
+            removeFrom = removeFrom, remove = remove, onRemoved = onRemoved, cache = cache, readers = readers,
             onExitFullscreen = { at, wasPlaying, chosenSpeed, removed ->
                 fullscreen = null
                 if (usable()) {
@@ -799,11 +817,7 @@ internal class ReplayPlayer(
             fullscreen?.dismiss()
             val wasPlaying = playing
             main.removeCallbacks(hideChrome)
-            if (memoryKey != null && indexed && frames.isNotEmpty()) {
-                // The capture time, not the playback position: it survives expiry, deletion and a source switch.
-                val at = currentAt()
-                if (at != null && position < timeline.duration - 500) positions.put(memoryKey, at) else positions.remove(memoryKey)
-            }
+            remember()
             closed = true; confirmation?.dismiss(); fullscreen?.dismiss()
             playing = false; main.removeCallbacks(tick)
             imageWorker.shutdownNow(); indexWorker.shutdownNow()
@@ -825,6 +839,9 @@ internal class ReplayPlayer(
 
     companion object {
         const val CONTROLS_TAG = "replay-controls"
+
+        /** Where a replay of this range was left (capture time), for 「從 0:12 繼續」 on its entry. */
+        fun rememberedAt(key: String): Long? = positions.get(key)
         private const val STAGE = 0xFF1B201C.toInt()
         private const val FRAME_MS = 33L
         /** About a third of a frame at 1×; shorter at higher speeds. */

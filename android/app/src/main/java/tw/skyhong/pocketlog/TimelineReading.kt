@@ -267,12 +267,17 @@ object TimelineReading {
     const val NO_REPLAY_HERE = "這段時間沒有可回放的畫面。"
 
     /** 「0:31 · 手機」; 「手機 · 準備中…」 while the length is still being counted. */
-    fun replayEntryCaption(durationMs: Long?, source: String): String =
-        if (durationMs == null) "$source · 準備中…" else keepTokens(ReplayTimeline.clock(durationMs), source)
+    fun replayEntryCaption(durationMs: Long?, source: String, resumeMs: Long? = null): String = when {
+        durationMs == null -> "$source · 準備中…"
+        resumeMs != null && resumeMs > 0 -> keepTokens(ReplayTimeline.clock(durationMs), source, "從 ${ReplayTimeline.clock(resumeMs)} 繼續")
+        else -> keepTokens(ReplayTimeline.clock(durationMs), source)
+    }
 
-    fun replayEntryDescription(durationMs: Long?, source: String): String =
-        if (durationMs == null) "$PLAY_REPLAY，$source，準備中"
-        else "$PLAY_REPLAY，$source，長度 ${ReplayTimeline.spoken(durationMs)}"
+    fun replayEntryDescription(durationMs: Long?, source: String, resumeMs: Long? = null): String = when {
+        durationMs == null -> "$PLAY_REPLAY，$source，準備中"
+        resumeMs != null && resumeMs > 0 -> "$PLAY_REPLAY，$source，長度 ${ReplayTimeline.spoken(durationMs)}，從 ${ReplayTimeline.spoken(resumeMs)} 繼續"
+        else -> "$PLAY_REPLAY，$source，長度 ${ReplayTimeline.spoken(durationMs)}"
+    }
 
     /** In-card replay header: only the source (both keep at most 256 moments for 24 hours, see settings). */
     fun replayHeader(phone: Boolean, offline: Boolean): String = when {

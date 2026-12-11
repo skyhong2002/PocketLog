@@ -2934,7 +2934,7 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
   const top = add(el("div", null, "replay-top"), closeFull, el("strong", heading, "replay-title"), remove, ask);
   const actions = add(el("div", null, "replay-actions"), back, play, ahead, add(el("span", null, "replay-actions-end"), speedBtn, full));
   const player = add(el("div", null, "replay-player"), top, stage, slider, actions, announcer);
-  player.setAttribute("aria-keyshortcuts", "Space K J L Z");
+  stage.setAttribute("aria-keyshortcuts", "Space K J L Z");
 
   const ready = (i) => i < 0 || i >= images.length || decoded.has(images[i].id);
   const trim = () => {
@@ -3001,10 +3001,12 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
     place(pictures.get(item.id));
     frameError.hidden = true; spinner.hidden = true; bufferingSince = 0;
     stamp.hidden = false;
-    stamp.dataset.text = `${sourceTime(item.at_ms)} · ${appName(item.app)}`;
-    stamp.replaceChildren(...tokenText("span", stamp.dataset.text).childNodes);
+    // Hours and minutes only, so the caption never ticks in 10-second steps or jumps back on
+    // pause; the exact second stays in the spoken labels.
+    stamp.replaceChildren(...tokenText("span", `${sourceTime(item.at_ms).slice(0, 5)} · ${appName(item.app)}`).childNodes);
     // Not refreshed every second while playing, so screen readers do not keep re-reading it.
-    stage.setAttribute("aria-label", playing ? "回放畫面，播放中" : `回放畫面，${sourceTime(item.at_ms)}，${appName(item.app)}`);
+    // The label says what pressing it does, like Android's click-action name.
+    stage.setAttribute("aria-label", playing ? "播放中，按下暫停" : `${sourceTime(item.at_ms)}，${appName(item.app)}，按下播放`);
     remove.disabled = false;
     if (!readyOnce) { readyOnce = true; onReady?.(); }
     sync();
@@ -3020,22 +3022,6 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
     }
     if (!dragging) progress.value = String(Math.round(position));
     elapsed.textContent = replayClock(position);
-    // While playing, the caption runs between captures (10 s of capture per second at 1×).
-    const index = timeline.frameAt(position);
-    if (playing && index === shown && images[index]) {
-      const item = images[index], next = images[index + 1]?.at_ms ?? item.at_ms + 10000;
-      const at = Math.max(item.at_ms, Math.min(next - 1000, item.at_ms + (position - timeline.startOf(index)) * 10));
-      const text = `${sourceTime(at)} · ${appName(item.app)}`;
-      if (stamp.dataset.text !== text) { stamp.dataset.text = text; stamp.replaceChildren(...tokenText("span", text).childNodes); }
-    }
-    const state = playing ? "pause" : position >= timeline.duration ? "restart" : "play";
-    if (play.dataset.state !== state) {
-      play.dataset.state = state;
-      const label = { pause: "暫停", restart: "重新播放", play: "播放" }[state];
-      play.replaceChildren(icon(state));
-      play.setAttribute("aria-label", label);
-      play.title = label;
-    }
   };
   const tick = (now) => {
     if (!playing || !current() || !player.isConnected) { pause(); return; }
@@ -3079,12 +3065,7 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
     if (was && decoded.get(images[wanted]?.id) === "failed") show(wanted);
     // Paused, the caption shows the real capture time of the picture on screen.
     const item = images[shown];
-    if (item) {
-      stage.setAttribute("aria-label", `回放畫面，${sourceTime(item.at_ms)}，${appName(item.app)}`);
-      const text = `${sourceTime(item.at_ms)} · ${appName(item.app)}`;
-      stamp.dataset.text = text;
-      stamp.replaceChildren(...tokenText("span", text).childNodes);
-    }
+    if (item) stage.setAttribute("aria-label", `${sourceTime(item.at_ms)}，${appName(item.app)}，按下播放`);
     sync();
     if (was && announce) describe();
   };
@@ -3114,7 +3095,7 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
   stage.addEventListener("dblclick", (event) => {
     const box = stage.getBoundingClientRect();
     const on = !stage.classList.contains("is-zoomed");
-    if (on && tapUndo && performance.now() - tapUndo.t < 500) { pause(false); seek(tapUndo.position, false); }
+    if (on && tapUndo && performance.now() - tapUndo.t < 400) { pause(false); seek(tapUndo.position, false); flash.classList.remove("is-on"); }
     tapUndo = null;
     if (on) pause();
     setZoom(on, ((event.clientX - box.left) / box.width) * 100, ((event.clientY - box.top) / box.height) * 100);
@@ -3136,23 +3117,36 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
     stage.style.setProperty("--zoom-x", `${clamp(pan.zx - (dx / (1.5 * pan.w)) * 100)}%`);
     stage.style.setProperty("--zoom-y", `${clamp(pan.zy - (dy / (1.5 * pan.h)) * 100)}%`);
   });
-  addEventListener("pointerup", () => { setTimeout(() => { pan = null; }, 0); });
+  const endPan = () => { setTimeout(() => { pan = null; }, 0); };
+  stage.addEventListener("pointerup", endPan);
+  stage.addEventListener("pointercancel", endPan);
+  stage.addEventListener("pointerleave", endPan);
   // Full screen: controls fade after three seconds of playback and come back on any touch or key.
   let idle = 0;
   const filling = () => document.fullscreenElement === player || player.classList.contains("is-filling");
   const wake = () => {
     player.classList.remove("is-idle");
     clearTimeout(idle);
-    if (playing && filling()) idle = setTimeout(() => { if (playing && filling()) player.classList.add("is-idle"); }, 3000);
+    // Never while a keyboard user is on a control: hiding it would drop their focus.
+    const onControl = () => player.contains(document.activeElement) && document.activeElement !== stage &&
+      document.activeElement.matches(":focus-visible");
+    if (playing && filling()) idle = setTimeout(() => { if (playing && filling() && !onControl()) player.classList.add("is-idle"); }, 3000);
   };
   player.addEventListener("pointermove", (event) => { if (event.pointerType === "mouse") wake(); });
-  // While controls are hidden, the first touch only brings them back.
+  // While controls are hidden, the first touch only brings them back; any touch resets the timer.
+  let swallow = false;
   player.addEventListener("pointerdown", (event) => {
-    if (!player.classList.contains("is-idle")) return;
+    if (!player.classList.contains("is-idle")) { wake(); return; }
     event.preventDefault(); event.stopPropagation();
+    swallow = true;
     wake();
-    player.addEventListener("click", (e) => { e.stopPropagation(); e.preventDefault(); }, { capture: true, once: true });
   }, true);
+  player.addEventListener("click", (event) => {
+    if (!swallow) return;
+    swallow = false;
+    event.stopPropagation(); event.preventDefault();
+  }, true);
+  player.addEventListener("pointerup", () => { setTimeout(() => { swallow = false; }, 400); }, true);
   player.addEventListener("focusin", wake);
   const say = (text) => {
     announcer.textContent = "";
@@ -3169,6 +3163,8 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
   document.addEventListener("visibilitychange", function onVisible() {
     if (!player.isConnected) { document.removeEventListener("visibilitychange", onVisible); return; }
     last = 0;
+    // Like Android leaving the app: another tab pauses the replay.
+    if (document.hidden && playing) pause(false);
   });
   const fullscreenSupported = document.fullscreenEnabled && player.requestFullscreen;
   const showFull = (on) => {
@@ -3239,6 +3235,7 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
   speedBtn.onclick = () => {
     speed = (speed + 1) % REPLAY_SPEEDS.length;
     stage.style.setProperty("--replay-fade", `${Math.round(300 / REPLAY_SPEEDS[speed])}ms`);
+    say(`播放速度 ${REPLAY_SPEEDS[speed]}×`);
     speedBtn.textContent = `${REPLAY_SPEEDS[speed]}×`;
     speedBtn.setAttribute("aria-label", `播放速度 ${REPLAY_SPEEDS[speed]}×`);
   };

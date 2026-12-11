@@ -56,11 +56,33 @@ internal open class ReplayEntryView(context: Context, protected val ui: Ui, onOp
 
     fun poster(bitmap: Bitmap?) { poster.setImageBitmap(bitmap) }
 
+    /** TalkBack announces the entry as a button. */
+    override fun getAccessibilityClassName(): CharSequence = android.widget.Button::class.java.name
+
     /** [durationMs] null while still counting; [source] is 「手機」 or 「伺服器」. */
-    fun summary(durationMs: Long?, source: String) {
+    fun summary(durationMs: Long?, source: String, resumeMs: Long? = null) {
         title.text = TimelineReading.PLAY_REPLAY
-        caption.text = TimelineReading.replayEntryCaption(durationMs, source)
-        contentDescription = TimelineReading.replayEntryDescription(durationMs, source)
+        caption.text = TimelineReading.replayEntryCaption(durationMs, source, resumeMs)
+        contentDescription = TimelineReading.replayEntryDescription(durationMs, source, resumeMs)
+    }
+
+    private var resume: Triple<String, List<Long>, String>? = null
+
+    /** Length plus 「從 0:12 繼續」 when this range was left part-way; refreshed whenever the player closes. */
+    fun summaryWithResume(key: String, times: List<Long>, source: String) {
+        resume = Triple(key, times, source)
+        summary(ReplayTimeline(times).duration, source, resumeFor(key, times))
+    }
+
+    private fun resumeFor(key: String, times: List<Long>): Long? {
+        val at = ReplayPlayer.rememberedAt(key) ?: return null
+        val index = times.indexOfFirst { it >= at }.takeIf { it >= 0 } ?: return null
+        return ReplayTimeline(times).startOf(index)
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus) resume?.let { (key, times, source) -> summaryWithResume(key, times, source) }
     }
 
     fun unavailable(text: String) {
@@ -115,7 +137,7 @@ internal class LocalReplayView(
                 when {
                     result.isFailure -> unavailable("點開重新讀取")
                     times.isEmpty() -> unavailable(TimelineReading.NO_REPLAY_HERE)
-                    else -> summary(ReplayTimeline(times).duration, SOURCE)
+                    else -> summaryWithResume("replay:$from:$to", times, SOURCE)
                 }
             }
         }

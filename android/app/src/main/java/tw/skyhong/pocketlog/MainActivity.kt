@@ -190,9 +190,8 @@ class MainActivity : Activity() {
     override fun onStop() {
         visible = false
         albumDialog?.dismiss()
-        // An in-card replay pauses and stays; a stand-alone replay window closes (it remembers its place).
-        val inline = inlineReplay
-        if (inline != null && replayDialog === inline) inline.background() else replayDialog?.dismiss()
+        // Every replay pauses and stays, like a video app, whether in a card or in its own window.
+        replayDialog?.background()
         timelineWatch?.pause()
         super.onStop()
     }
@@ -2020,7 +2019,7 @@ class MainActivity : Activity() {
             // Switching source keeps the moment on screen.
             val at = active?.currentAt()
             // ...and its speed, and stays paused if it was paused.
-            val play = active?.isPlaying() ?: true
+            val play = active?.takeIf { it.currentAt() != null }?.isPlaying() ?: true
             val speed = active?.speedIndex() ?: 0
             val browser = if (phone) phonePlayer(start, end, scope, at, play, speed)
                 else serverPlayer(connection ?: return, scope, at = at, play = play, speed = speed, alternative = TimelineReading.replaySourceSwitch(false, false) to {
@@ -2449,7 +2448,7 @@ class MainActivity : Activity() {
         val refs = java.util.concurrent.ConcurrentHashMap<String, LocalReplay.Ref>()
         return ReplayPlayer(this, card?.let(::cardTitle) ?: dateTitle(day),
             allowed = { !isFinishing && settings.localReplay && credentials == connection }, initialAt = at, initialSpeed = speed,
-            clockLabel = ::sourceClock, load = {
+            load = {
                 // Oldest first, like any video. The index reads only each copy's small time/app
                 // sidecar, so the controls are ready almost at once; pictures are read when shown.
                 fun read(ref: LocalReplay.Ref) = if (settings.localReplay)
@@ -2494,7 +2493,6 @@ class MainActivity : Activity() {
                              play: Boolean = true, speed: Int = 0): ReplayPlayer {
         val replay = PocketLogApi(connection)
         return ReplayPlayer(this, card.optString("title").ifBlank { dateTitle(day) }, allowed = { credentials == connection && !isFinishing }, initialAt = at, initialSpeed = speed,
-            clockLabel = ::sourceClock,
             load = {
                 val window = ReplayFrames.window(card, System.currentTimeMillis())
                 val items = if (window == null) emptyList() else ReplayFrames.matching(replay.request(window), card)
@@ -2505,7 +2503,7 @@ class MainActivity : Activity() {
                         ContextImage.decodeReplay(replay.request("/v1/replay/$id"), edge)
                     }
                 }.iterator()
-            }, initialKey = selected, emptyHint = TimelineReading.NO_REPLAY_HERE, autoplay = play, alternative = alternative,
+            }, initialKey = selected, emptyHint = TimelineReading.NO_REPLAY_HERE, autoplay = play, alternative = alternative, readers = 2,
             memoryKey = "replay:${card.optLong("start_ms")}:${card.optLong("end_ms")}",
             remove = { frame -> replay.request("/v1/replay/${frame.key}", method = "DELETE") },
             onRemoved = onRemoved)
@@ -2613,7 +2611,7 @@ class MainActivity : Activity() {
             // Same entry as the phone copy: poster from the first moment, 「播放回放」 and its length.
             val first = items.first()
             val entry = ReplayEntryView(this, ui) { serverReplay(card) { refresh(null) } }
-            entry.summary(ReplayTimeline(items.map { it.getLong("at_ms") }).duration, "伺服器")
+            entry.summaryWithResume("replay:${card.getLong("start_ms")}:${card.getLong("end_ms")}", items.map { it.getLong("at_ms") }, "伺服器")
             slot.addView(entry, ui.lp(bottom = 4))
             cover = entry
             read({ ContextImage.decodeReplay(replay.request("/v1/replay/${first.getString("id")}"), 160) }) { result ->
