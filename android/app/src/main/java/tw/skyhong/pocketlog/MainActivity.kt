@@ -2573,7 +2573,9 @@ class MainActivity : Activity() {
         fun frame(moment: ReplayMoment, key: String = moment.local?.name ?: "s:${moment.serverId}"): ReplayFrame {
             return ReplayFrame(key, moment.at, sourceClock(moment.at), appNames.name(moment.app),
                 moment.removable, connection != null && moment.unsynced, onPhone = moment.local != null,
-                expiresAt = moment.expiresAt, moment = moment,
+                expiresAt = moment.expiresAt, moment = moment, activityDescription = {
+                    card?.let { CardCapture.replayDescription(it, moment.at, moment.app, appNames.name(moment.app)) }
+                },
                 recheckAt = if (moment.local?.archive == false) moment.at + RecordingRules.RAW_TTL else Long.MAX_VALUE,
                 remoteFallback = if (moment.local != null && connection != null && (moment.serverId != null || moment.unsynced && moment.captureId != null))
                     { edge -> remotePicture(moment, edge, connection) } else null) { edge ->

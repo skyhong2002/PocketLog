@@ -2976,3 +2976,35 @@ online event retries a disconnected picture and keeps playback paused.
   Time to completion was polled every 20 ms. These are individual runs
   with one reusable input file, excluding indexing, network and real
   screenshot diversity. They do not measure display presentation or battery.
+
+### Restoring a missing middle capture and reading activity context
+
+- Android emulator, paused start. A saved position at 09:10 lay between
+  the two phone captures at 09:00 and 09:20. The phone picture at 09:20
+  appeared first. Releasing the delayed index restored the picture and
+  accessible description at 09:10. In a second run, seeking back to 09:00
+  before releasing the response kept the new position. Automatic restoration
+  only targets an exact capture time. If its pixels cannot be loaded, the
+  existing opening preview can still use a phone picture.
+- Chromium, three synthetic pictures. The last request failed during
+  playback. The player paused with 09:00:10 still visible and the progress
+  control identified the unavailable 09:00:20 target. A failed retry kept
+  the visible picture. Pressing I read its time, and 查看已載入的 returned
+  to it. Explicitly seeking to 09:00:20 removed the old picture.
+- On both clients the user can request the visible capture's time and app
+  plus an activity description from the journal card. Only a single
+  matching visit qualifies. The label 活動說明 introduces up to 60 code
+  points of title and summary. Tests cover overlap, gaps, a different app
+  and app-only records. This uses existing card text. It does not transcribe
+  the screenshot, access analysis-only text, or send a new request.
+- The Android period fixture checked the synthetic garden activity text
+  in the polite live region. On the muted Android 16 emulator, TalkBack
+  exercised the description action, play/pause, seek, zoom, delete focus
+  and return to the card. Accessibility was restored to off. TalkBack
+  stayed off on Pixel 7. No human evaluated speech.
+- All 17 Chromium continuation cases passed. The long-visit case activated
+  朗讀畫面資訊 by keyboard. With AXE_PATH set to axe-core 4.10.2, the
+  fixture also scanned the player with that control focused and with the
+  disconnected tail message present at 320, 390, 960 and 1280 CSS pixels.
+  No violations were reported in those scopes. Mobile Safari and VoiceOver
+  remain untested.

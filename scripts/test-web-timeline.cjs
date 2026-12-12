@@ -626,6 +626,14 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
   assert.equal(m.pastDayReplayNote([empty], 5000), false);
   assert.equal(m.replayAvailable(m.replayPeriods([empty, {start_ms: 2000, end_ms: 3000, has_replay: true}])[0], 5000), true);
   assert.equal(m.replayTimeline(Array.from({ length: 60 }, (_, i) => i * 10000)).jumpMs, 5000);
+  const picture = { app: "org.example.notes", at_ms: 1500 };
+  const note = { ...empty, app: picture.app, title: "花園筆記", summary: "播種工作" };
+  assert.equal(m.replayActivityDescription(note, picture), "活動說明，花園筆記，播種工作");
+  assert.equal(m.replayActivityDescription({ members: [note, { ...note, app: "other" }] }, picture), "活動說明，花園筆記，播種工作");
+  assert.equal(m.replayActivityDescription({ members: [note, note] }, picture), "");
+  assert.equal(m.replayActivityDescription({ ...note, source: "app_only" }, picture), "");
+  assert.equal(m.replayActivityDescription({ ...note, capture_gaps: [{ start_ms: 1500, end_ms: 1800 }] }, picture), "");
+  assert.equal(m.replayActivityDescription({ ...note, app: "other" }, picture), "");
   const recording = { id: "original", start_ms: 0, end_ms: 2700000, replay_linked: true, replay_parts: [0, 1] };
   const parts = m.replayParts(recording, 2700001);
   assert.deepEqual(parts.map(c => [c.start_ms, c.end_ms]), [[0, 1350000], [1350000, 2700000]]);

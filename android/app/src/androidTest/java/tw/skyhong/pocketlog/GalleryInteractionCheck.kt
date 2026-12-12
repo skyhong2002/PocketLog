@@ -400,7 +400,7 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         button("暫停")
         onMain {
             val node = canvas.createAccessibilityNodeInfo()
-            check(node.actionList.any { it.id == R.id.replay_describe && it.label == "朗讀擷取時間與 App" })
+            check(node.actionList.any { it.id == R.id.replay_describe && it.label.toString().startsWith("朗讀擷取時間") })
             check(canvas.performAccessibilityAction(R.id.replay_describe, null))
         }
         until("On-demand description while playing") {

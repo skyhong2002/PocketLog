@@ -51,9 +51,13 @@ internal class ReplayFrame @JvmOverloads constructor(
     // After the shorter archive lifetime, require a fresh queue read even on cache hits.
     val recheckAt: Long = Long.MAX_VALUE,
     val moment: ReplayMoment? = null,
+    activityDescription: () -> String? = { null },
     val remoteFallback: ((Int) -> Bitmap?)? = null,
     val read: (Int) -> Bitmap?,
-)
+) {
+    // Resolve the matching visit only if an accessibility service or keyboard user asks.
+    val activityDescription by lazy(activityDescription)
+}
 
 /** Decoded pictures shared by an in-card player and its full-screen view. */
 internal class ReplayCache : LruCache<String, Bitmap>(
@@ -322,6 +326,7 @@ internal class ReplayPlayer(
         }
         canvas = ScreenshotCanvas(activity, onTap = { tapped() }, onScrub = ::scrub,
             describePicture = ::describePicture,
+            hasActivityDescription = { frames.getOrNull(shown)?.activityDescription != null },
             tapLabel = { if (playing || resumeAfterIndex) "暫停" else if (position >= timeline.duration && frames.isNotEmpty()) "重新播放" else "播放" }) { enlarged ->
             if (::zoom.isInitialized) labelZoom(enlarged)
             if (enlarged) {
@@ -687,7 +692,9 @@ internal class ReplayPlayer(
         val destination = next.indexOfFirst { it.key == anchor?.key }.takeIf { it >= 0 }
             ?: next.indexOfFirst { it.at >= (anchor?.at ?: Long.MIN_VALUE) }.takeIf { it >= 0 }
             ?: next.lastIndex
-        val restored = bookmark?.let { at -> next.indexOfFirst { it.at >= at }.takeIf { it >= 0 } }
+        // A later local capture is only a provisional start. If the full index
+        // also lacks the actual bookmark, keep the current capture and its hold.
+        val restored = bookmark?.let { at -> next.indexOfFirst { it.at == at }.takeIf { it >= 0 } }
         position = when {
             restored != null -> updated.startOf(restored)
             anchor == null -> 0
@@ -701,6 +708,7 @@ internal class ReplayPlayer(
         failed.clear()
         missingLocal.clear()
         setRange()
+        if (restored != null) prepareOpening(next[restored])
         render()
         updateControls()
         if (resumeAfterIndex && position < timeline.duration && !backgrounded && fullscreen == null) {
@@ -827,7 +835,7 @@ internal class ReplayPlayer(
             else -> bookmark()
                 ?.let { at ->
                     val index = list.indexOfFirst { it.at >= at }
-                    if (index < 0 && awaitingIndex) pendingBookmark = at
+                    if (awaitingIndex && list.getOrNull(index)?.at != at) pendingBookmark = at
                     timeline.startOf(if (index < 0) list.lastIndex else index)
                 } ?: 0L
         }
@@ -835,12 +843,7 @@ internal class ReplayPlayer(
         status()
         // A warm detail index can start on a server-only picture just as connectivity fails.
         // Race a local preview without changing the chosen start on a healthy connection.
-        val first = list[timeline.frameAt(position)]
-        if (initialPosition == null && initialKey == null && list.size > 1 && list.any(::local)) {
-            openingKey = first.key
-            openingDeadline = SystemClock.uptimeMillis() + LOCAL_FALLBACK_MS
-            main.postDelayed({ if (usable() && openingKey == first.key) pump() }, LOCAL_FALLBACK_MS)
-        }
+        if (initialPosition == null && initialKey == null) prepareOpening(list[timeline.frameAt(position)])
         render()
         val exploring = activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
         val calm = !android.animation.ValueAnimator.areAnimatorsEnabled()
@@ -1022,6 +1025,13 @@ internal class ReplayPlayer(
             }
         }
         updateControls()
+    }
+
+    private fun prepareOpening(first: ReplayFrame) {
+        if (frames.size <= 1 || frames.none(::local)) return
+        openingKey = first.key
+        openingDeadline = SystemClock.uptimeMillis() + LOCAL_FALLBACK_MS
+        main.postDelayed({ if (usable() && openingKey == first.key) pump() }, LOCAL_FALLBACK_MS)
     }
 
     /** Only during initial loading. An explicit seek always waits at its requested position. */
@@ -1228,7 +1238,7 @@ internal class ReplayPlayer(
     // Report what is actually visible, even when the next picture is still buffering.
     private fun describePicture(): Boolean {
         val frame = frames.getOrNull(shown) ?: return false
-        announce(spoken(frame))
+        announce(listOfNotNull(spoken(frame), frame.activityDescription).joinToString("。"))
         return true
     }
 

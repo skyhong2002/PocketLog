@@ -17,6 +17,7 @@ import android.widget.ImageView
 internal class ScreenshotCanvas(
     context: Context, private val onTap: () -> Unit, private val tapLabel: () -> String = { "播放或暫停" },
     private val describePicture: () -> Boolean,
+    private val hasActivityDescription: () -> Boolean,
     private val onScrub: (Float?) -> Unit,
     private val onZoom: (Boolean) -> Unit,
 ) : ImageView(context) {
@@ -86,7 +87,8 @@ internal class ScreenshotCanvas(
         super.onInitializeAccessibilityNodeInfo(info)
         info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, tapLabel()))
         if (drawable != null) {
-            info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.replay_describe, "朗讀擷取時間與 App"))
+            val description = if (hasActivityDescription()) "朗讀擷取時間、App 與活動說明" else "朗讀擷取時間與 App"
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.replay_describe, description))
             info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.replay_zoom, if (enlarged) "縮回全圖" else "放大畫面"))
         }
         if (enlarged) {

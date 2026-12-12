@@ -45,6 +45,8 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         try {
             checkChaptersAndPoster()
             checkTailResume()
+            checkMiddleBookmark(seekAway = false)
+            checkMiddleBookmark(seekAway = true)
             checkQueuedRevalidation()
             checkExpiryAndRetry()
             checkMixedStart(quick = false)
@@ -103,6 +105,45 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 player.dismiss()
                 (host.parent as ViewGroup).removeView(host)
             }
+        }
+    }
+
+    private fun checkMiddleBookmark(seekAway: Boolean) {
+        val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
+        val gate = CountDownLatch(1)
+        val key = RecordingRules.digest("middle-bookmark-$seekAway")
+        val all = List(3) { i ->
+            ReplayFrame("middle-$i", i * 600_000L, "09:${i}0:00", "Synthetic", onPhone = i != 1) {
+                Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
+            }
+        }
+        val seed = main {
+            ReplayPlayer(activity, "合成資料", { true }, { _, _ -> all }, "無回放",
+                initialKey = "middle-1", memoryKey = key).also { it.showIn(host) {} }
+        }
+        waitFor("Middle bookmark not ready") { seed.currentAt() == all[1].at }
+        main { seed.dismiss() }
+        val player = main {
+            ReplayPlayer(activity, "合成資料", { true }, { _, partial ->
+                partial(listOf(all.first(), all.last()))
+                check(gate.await(5, TimeUnit.SECONDS))
+                all
+            }, "無回放", memoryKey = key).also { it.showIn(host) {} }
+        }
+        try {
+            waitFor("Later phone picture not visible") {
+                player.currentAt() == all[2].at && views(host).filterIsInstance<ScreenshotCanvas>().single().drawable != null
+            }
+            if (seekAway) main { check(views(host).single { it.contentDescription == "回放倒退 1 秒" }.performClick()) }
+            gate.countDown()
+            val expected = all[if (seekAway) 0 else 1]
+            waitFor("Late index did not respect bookmark or manual seek") {
+                views(host).filterIsInstance<SeekBar>().single().max == 3000 && player.currentAt() == expected.at &&
+                    !player.isPlaying() && views(host).filterIsInstance<ScreenshotCanvas>().single().contentDescription.contains(expected.time)
+            }
+        } finally {
+            gate.countDown()
+            main { player.dismiss(); (host.parent as ViewGroup).removeView(host) }
         }
     }
 

@@ -68,10 +68,25 @@ internal object CardCapture {
             end = maxOf(end, range.end)
         }
         return JSONObject().put("start_ms", first.start).put("end_ms", end).put("capture_gaps", gaps)
-            .put("screen_derived", true).put("title", title).apply {
+            .put("screen_derived", true).put("title", title)
+            .put("replay_activities", org.json.JSONArray(cards)).apply {
                 val ids = cards.map { it.optString("id") }
                 if (ids.all { it.isNotBlank() }) put("replay_members", org.json.JSONArray(ids))
             }
+    }
+
+    /** Activity copy already available to the reader. Avoid guessing when visits overlap. */
+    fun replayDescription(card: JSONObject, at: Long, app: String, appName: String): String? {
+        val members = card.optJSONArray("replay_activities")
+        val candidates = if (members == null) sequenceOf(card) else (0 until members.length()).asSequence()
+            .mapNotNull(members::optJSONObject)
+        val match = candidates.singleOrNull { member ->
+            member.optString("app") == app && intervals(member).any { at in it.start until it.end }
+        } ?: return null
+        if (match.optString("source") == "app_only") return null
+        val title = match.optString("title").takeUnless { it == app || it == appName }
+        val text = listOfNotNull(title, match.optString("summary")).filter { it.isNotBlank() }.distinct().joinToString("，")
+        return TimelineReading.spokenSummary(text).takeIf { it.isNotBlank() }?.let { "活動說明，$it" }
     }
 
     fun duration(ms: Long): String {

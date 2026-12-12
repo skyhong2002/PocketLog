@@ -2920,6 +2920,17 @@ function replayBookmarkKey(c) {
   return JSON.stringify([c.id, origin, range, c.app, !!c.screen_derived,
     !!c.replay_linked, c.members?.map(m => m.id), c.capture_gaps || []]);
 }
+// Read only journal copy that the user can already see. A visit summary
+// describes the activity, not the pixels or private analysis text.
+function replayActivityDescription(card, image) {
+  const matches = (card.members || [card]).filter(member => member.app === image.app &&
+    capturedIntervals(member).some(range => image.at_ms >= range.start_ms && image.at_ms < range.end_ms));
+  if (matches.length !== 1 || matches[0].source === "app_only") return "";
+  const { title, summary, app } = matches[0];
+  const name = title === app || title === appName(app) ? "" : title;
+  const text = clipText([...new Set([name, summary].filter(Boolean))].join("，"));
+  return text ? `活動說明，${text}` : "";
+}
 function cardReplay(c, current, inlineHeading = null) {
   const holder = el("details", null, "card-replay");
   const memoryKey = replayBookmarkKey(c);
@@ -3050,6 +3061,7 @@ function cardReplay(c, current, inlineHeading = null) {
               if (!inlineHeading && current()) cover(images);
             };
           }, autoplay: true, memoryKey, heading: cardTitle(c),
+          activityDescription: item => replayActivityDescription(c, item),
           onDelete: (item) => api(`/v1/replay/${encodeURIComponent(item.id)}`, null, "DELETE", current),
           onEmpty: () => {
             holder.stop();
@@ -3086,7 +3098,7 @@ function cardReplay(c, current, inlineHeading = null) {
 
 /* The video player itself. Returns its nodes: the stage, progress, controls and footer. */
 const replayMemory = new Map(); // replay range -> capture time on screen, so reopening resumes there
-function replayPlayer(images, { current, refreshIndex = null, inlineHeading = null, startId, onSelect, onReady, setStop, autoplay = false, memoryKey = null, onDelete = null, onEmpty = null, heading = "" }) {
+function replayPlayer(images, { current, refreshIndex = null, inlineHeading = null, startId, onSelect, onReady, setStop, autoplay = false, memoryKey = null, onDelete = null, onEmpty = null, heading = "", activityDescription = () => "" }) {
   let timeline = replayTimeline(images.map(i => i.at_ms), replaySpeed === "慢讀");
   // Only this open player holds compressed responses. No browser storage, object
   // URLs or HTTP caching. Retain a full typical period without keeping hundreds
@@ -3137,7 +3149,14 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const zoom = el("button", "放大", "replay-zoom");
   zoom.type = "button";
   zoom.setAttribute("aria-label", "放大畫面");
-  const info = add(el("div", null, "replay-info"), stamp, zoom);
+  const readPicture = el("button", "朗讀畫面資訊", "replay-read-picture");
+  readPicture.type = "button";
+  readPicture.setAttribute("aria-keyshortcuts", "I");
+  readPicture.onclick = () => {
+    const item = images[shown];
+    if (item) say([`回放畫面，${sourceTime(item.at_ms)}，${appName(item.app)}`, activityDescription(item)].filter(Boolean).join("。"));
+  };
+  const info = add(el("div", null, "replay-info"), stamp, readPicture, zoom);
   const directions = el("div", null, "replay-pan");
   directions.hidden = true;
   for (const [arrow, label, dx, dy] of [["←", "向左", -1, 0], ["↑", "向上", 0, -1], ["↓", "向下", 0, 1], ["→", "向右", 1, 0]]) {
@@ -3354,6 +3373,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     } else old.remove();
   };
   const nextBuffered = i => images.findIndex((image, j) => j > i && (pictures.has(image.id) || encoded.has(image.id)));
+  let interruptedId = null;
   const show = (i) => {
     const item = images[i];
     const state = decoded.get(item.id);
@@ -3361,21 +3381,33 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       if (state === "disconnected" && playing) {
         // Let the clock cross a hole in the buffer. Explicit paused seeks still name the missing frame.
         if (nextBuffered(i) >= 0) return;
+        interruptedId = item.id;
         pause(false);
+        describe();
       }
       if (playing) return; // dropped frame: keep the last picture while playing
-      shown = -1;
-      onStage?.remove(); onStage = null; stamp.hidden = true;
+      // Hold the last visible picture through a network interruption and retries.
+      // Explicit seeks and removals must not display stale pixels at a new time.
+      const keep = interruptedId === item.id && state === "disconnected" && shown >= 0 && onStage;
+      if (!keep) {
+        shown = -1;
+        onStage?.remove(); onStage = null; stamp.hidden = true;
+      }
       const available = image => pictures.has(image.id) || encoded.has(image.id);
       const previous = images.slice(0, i).findLastIndex(available);
-      const fallback = previous >= 0 ? previous : images.findIndex(available);
+      const fallback = keep ? shown : previous >= 0 ? previous : images.findIndex(available);
       buffered.hidden = fallback < 0;
       if (fallback >= 0) {
         buffered.textContent = `查看已載入的 ${sourceTime(images[fallback].at_ms)}`;
-        buffered.onclick = () => seek(timeline.startOf(fallback), true);
+        const id = images[fallback].id;
+        buffered.onclick = () => {
+          const index = images.findIndex(image => image.id === id);
+          if (index >= 0) seek(timeline.startOf(index), true);
+        };
       }
       frameMessage.textContent = state === "disconnected"
         ? "暫時連不上伺服器。請稍後重試。" : "這段畫面暫時無法載入";
+      if (keep) frameMessage.textContent = `${sourceTime(item.at_ms)} 暫時無法載入，畫面停在 ${sourceTime(images[shown].at_ms)}`;
       stage.setAttribute("aria-label", frameMessage.textContent);
       remove.disabled = true;
       frameError.hidden = false; spinner.hidden = true;
@@ -3384,6 +3416,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       return;
     }
     if (state !== "ok") return;
+    interruptedId = null;
     const gap = item.at_ms - images[i - 1]?.at_ms;
     if (i !== shown) {
       if (gap >= 60000 && i === shown + 1 && playing) {
@@ -3418,6 +3451,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     const seeking = dragging || (pan?.moved && !pan.zoomed);
     scrubTime.hidden = !seeking;
     stamp.hidden = shown < 0;
+    readPicture.disabled = shown < 0;
     zoom.disabled = shown < 0 || shown !== wanted;
     if (seeking) {
       const time = sourceTime(images[timeline.frameAt(position)].at_ms);
@@ -3563,6 +3597,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   setStop(dispose);
   const toggle = () => playing || waiting ? pause() : resume();
   const seek = (to, announce) => {
+    interruptedId = null;
     if (waiting) pause(false);
     bufferingSince = 0;
     position = Math.max(0, Math.min(timeline.duration, to));
@@ -3964,8 +3999,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     else if (event.key === "z") { event.preventDefault(); toggleZoom(); }
     else if (event.key === "i" && images[shown]) {
       event.preventDefault();
-      const item = images[shown];
-      say(`回放畫面，${sourceTime(item.at_ms)}，${appName(item.app)}`);
+      readPicture.click();
     }
     else if (scale > 1 && event.target !== progress && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
       event.preventDefault();
@@ -5961,7 +5995,7 @@ if (typeof module !== "undefined")
     timeAxis, isPrivateHost, originHints, proxyBase, collapseAppOnly, replayPeriods, aiSummary, providerName, recordState, deviceStatus, storageLine, weekAverage, askDisclosure, badgeClass, modelsRequest, parseModels, topicsVisible,
     askExamples, weekHours, weekActivityRows, gib, cardSummary,
     shortDate, weekRange, cardLength, cardTimes, cardBadges,
-    weekRowStatus, weekTopText, searchOrder, replayAvailable, pastDayReplayNote, replayScroll, bannerState, nearestRecordedDay, timelineDayOf, searchGroups, replayParts, replayBookmarkKey, replayTimeline, replayClock, replaySpoken, cardRange, cardContinued, eventLabel,
+    weekRowStatus, weekTopText, searchOrder, replayAvailable, pastDayReplayNote, replayScroll, bannerState, nearestRecordedDay, timelineDayOf, searchGroups, replayParts, replayActivityDescription, replayBookmarkKey, replayTimeline, replayClock, replaySpoken, cardRange, cardContinued, eventLabel,
     nearestLookupPath, nearestFromActivities, searchHeading, clipText, weekAverageText, dateTokens, compactDate,
     customOutputLanguage,
   };

@@ -8,6 +8,19 @@ async function check(browser, action) {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   page.setDefaultTimeout(5000);
+  async function auditPlayer() {
+    if (!process.env.AXE_PATH) return;
+    await page.addScriptTag({ path: process.env.AXE_PATH });
+    for (const width of [320, 390, 960, 1280]) {
+      await page.setViewportSize({ width, height: 740 });
+      const issues = await page.evaluate(async () => {
+        const report = await axe.run(document.querySelector(".replay-player"));
+        return report.violations.map(v => [v.id, v.nodes.map(node => node.target)]);
+      });
+      assert.deepEqual(issues, [], `${action} at ${width}px: ${JSON.stringify(issues)}`);
+    }
+    await page.setViewportSize({ width: 320, height: 740 });
+  }
   let disconnected = false;
   let release;
   const gate = new Promise(resolve => { release = resolve; });
@@ -43,6 +56,7 @@ async function check(browser, action) {
     if (url.pathname.endsWith("/image")) {
       requests.push(url.pathname);
       if (action === "stall" && url.pathname.endsWith("/demo-1/image")) await gate;
+      if (action === "tail" && url.pathname.endsWith("/demo-2/image")) return route.abort();
       if (disconnected) return route.abort();
       return route.fulfill({ contentType: "image/png", body });
     }
@@ -76,7 +90,7 @@ async function check(browser, action) {
     await page.evaluate(from => {
       prefs = { categories: [{ id: "learning", name: "學習", color: "#425545" }] };
       window.longVisit = length => activityList(document.body, [{ id: "long", start_ms: from, end_ms: from + length, category: "learning",
-        app: "org.example.notes", title: "合成資料", source: "user", replay_linked: true, has_replay: true, replay_parts: [0, 1] }]);
+        app: "org.example.notes", title: "合成資料", summary: "安排週末的播種工作", source: "user", replay_linked: true, has_replay: true, replay_parts: [0, 1] }]);
       window.longVisit(2700000);
     }, from);
     const parts = page.locator(".activity-replay-parts button");
@@ -86,7 +100,13 @@ async function check(browser, action) {
     await page.locator(".replay-stage canvas").waitFor();
     assert.deepEqual(requests[0], [from + 1350000, from + 2700000, "long"]);
     assert.equal(await parts.nth(1).getAttribute("aria-expanded"), "true");
+    const read = page.getByRole("button", { name: "朗讀畫面資訊" });
+    await read.focus();
+    await read.press("Enter");
+    await page.getByRole("status").filter({ hasText: "09:22:30，Notes。活動說明，合成資料，安排週末的播種工作" }).waitFor({ state: "attached" });
+    assert(await read.evaluate(node => node.getBoundingClientRect().width >= 44 && document.documentElement.scrollWidth <= innerWidth));
     assert(await parts.nth(1).evaluate(node => node.offsetHeight >= 44 && document.documentElement.scrollWidth <= innerWidth));
+    await auditPlayer();
     const progress = page.locator(".replay-slider-input");
     await progress.evaluate(input => { input.value = 1000; input.dispatchEvent(new Event("input")); });
     await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
@@ -104,7 +124,7 @@ async function check(browser, action) {
     return;
   }
   await page.evaluate(action => {
-    const total = { chapters: 91, offline: 32, capacity: 90, gap: 12, resume: 24, expiry: 2, stall: 3, fullscreen: 24 }[action];
+    const total = { tail: 3, chapters: 91, offline: 32, capacity: 90, gap: 12, resume: 24, expiry: 2, stall: 3, fullscreen: 24 }[action];
     const images = Array.from({length: total || 4}, (_, i) => i).map(i => ({ id: "demo-" + i, at_ms: Date.UTC(2026, 0, 1, 9, 0, i * (action === "chapters" ? 30 : 10)), app: "org.example.notes" }));
     const replace = action === "replace" || action === "evict";
     const gate = new Promise(resolve => { window.releaseIndex = () => resolve(replace ? images.slice(1) : images.slice(0, 3)); });
@@ -121,6 +141,30 @@ async function check(browser, action) {
   const play = page.locator(".replay-play");
   const first = page.locator('.replay-stage canvas[data-position="0"]');
   await first.waitFor();
+  if (action === "tail") {
+    const held = page.locator('.replay-stage canvas[data-position="1"]');
+    await play.click();
+    await page.locator(".replay-frame-error:visible").waitFor();
+    assert(await held.isVisible());
+    await auditPlayer();
+    assert.equal(await play.getAttribute("data-state"), "play");
+    assert.match(await track.getAttribute("aria-valuetext"), /09:00:20/);
+    await page.getByRole("button", { name: "重試", exact: true }).click();
+    await page.locator(".replay-frame-error:visible").waitFor();
+    assert(await held.isVisible());
+    await page.locator(".replay-stage").press("i");
+    await page.getByRole("status").filter({ hasText: "回放畫面，09:00:10，Notes" }).waitFor({ state: "attached" });
+    await page.getByRole("button", { name: "查看已載入的 09:00:10" }).click();
+    assert.equal(await track.inputValue(), "1000");
+    assert(await held.isVisible());
+    await track.evaluate(input => { input.value = 2000; input.dispatchEvent(new Event("input")); });
+    await page.locator(".replay-frame-error:visible").waitFor();
+    assert.equal(await page.locator(".replay-stage canvas").count(), 0);
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
   if (action === "chapters") {
     await page.setViewportSize({ width: 320, height: 740 });
     const menu = page.getByRole("combobox", { name: "跳至時段" });
@@ -354,6 +398,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["poster", "parts", "chapters", "resume", "gap", "continue", "cancel", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen"]) await check(browser, action);
+    for (const action of ["poster", "parts", "tail", "chapters", "resume", "gap", "continue", "cancel", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

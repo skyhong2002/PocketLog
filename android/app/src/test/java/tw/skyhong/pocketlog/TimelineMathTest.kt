@@ -116,6 +116,20 @@ class TimelineMathTest {
             CardCapture.intervals(scope))
     }
 
+    @Test fun spokenReplayDescriptionUsesOnlyOneMatchingVisit() {
+        val note = JSONObject().put("start_ms", 1000).put("end_ms", 2000).put("app", "notes")
+            .put("title", "花園筆記").put("summary", "播種工作")
+        fun describe(scope: JSONObject) = CardCapture.replayDescription(scope, 1500L, "notes", "Notes")
+        val other = JSONObject(note.toString()).put("app", "other")
+        assertEquals("活動說明，花園筆記，播種工作", describe(note))
+        assertEquals(describe(note), describe(requireNotNull(CardCapture.periodScope(listOf(note, other), "test"))))
+        assertEquals(null, describe(requireNotNull(CardCapture.periodScope(listOf(note, note), "test"))))
+        assertEquals(null, describe(other))
+        assertEquals(null, describe(JSONObject(note.toString()).put("source", "app_only")))
+        val gap = JSONObject().put("start_ms", 1500).put("end_ms", 1800)
+        assertEquals(null, describe(note.put("capture_gaps", JSONArray().put(gap))))
+    }
+
     @Test fun weeklyDurationClipsDateBoundariesAndMergesOverlap() {
         val day = LocalDate.of(2026, 11, 16)
         val start = TimelineMath.dayStart(day, taipei)
