@@ -2138,8 +2138,9 @@ class MainActivity : Activity() {
             val current = active
             when {
                 current != null -> current.dismiss()
-                credentials != null && (!settings.localReplay ||
-                    (loaded?.optBoolean("offline") != true && loaded?.optBoolean("local_preview") != true)) -> open(false)
+                // Checked on every tap: a card opened before the network dropped goes to the phone copy.
+                credentials != null && (!settings.localReplay || (!networkDown() &&
+                    loaded?.optBoolean("offline") != true && loaded?.optBoolean("local_preview") != true)) -> open(false)
                 settings.localReplay -> open(true)
                 else -> toggleLocalReplay(settings, cancel = {}) { open(true) }
             }

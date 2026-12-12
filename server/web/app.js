@@ -2902,7 +2902,9 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
   // show their own play button).
   const flash = el("span", null, "replay-flash");
   flash.setAttribute("aria-hidden", "true");
-  add(stage, stamp, spinner, flash, frameError);
+  add(stage, stamp, spinner, flash);
+  // The error and its 重試 sit beside the picture control, not inside its role=button.
+  const stageWrap = add(el("div", null, "replay-stage-wrap"), stage, frameError);
   const announcer = el("p", "", "sr-only");
   announcer.setAttribute("role", "status");
   // 2. Continuous progress with elapsed and total time under its ends.
@@ -2940,7 +2942,7 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
   add(ask, askText, confirmDelete, cancelDelete);
   const top = add(el("div", null, "replay-top"), closeFull, el("strong", heading, "replay-title"), remove, ask);
   const actions = add(el("div", null, "replay-actions"), back, play, ahead, add(el("span", null, "replay-actions-end"), speedBtn, full));
-  const player = add(el("div", null, "replay-player"), top, stage, slider, actions, announcer);
+  const player = add(el("div", null, "replay-player"), top, stageWrap, slider, actions, announcer);
   stage.setAttribute("aria-keyshortcuts", "Space K J L Z");
 
   const ready = (i) => i < 0 || i >= images.length || decoded.has(images[i].id);
@@ -3296,7 +3298,8 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
     else if (event.key === "Escape" && player.classList.contains("is-filling")) { event.preventDefault(); event.stopPropagation(); toggleFullscreen(); }
     else if (event.key === "Tab" && player.classList.contains("is-filling")) {
       // Keep keyboard focus inside the window-filling player.
-      const stops = [...player.querySelectorAll("button:not([hidden]):not(:disabled), input")];
+      const stops = [...player.querySelectorAll('[tabindex="0"], button:not([hidden]):not(:disabled), input')]
+        .filter((node) => !node.closest("[hidden]"));
       const first = stops[0], end = stops.at(-1);
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); end.focus(); }
       else if (!event.shiftKey && document.activeElement === end) { event.preventDefault(); first.focus(); }
