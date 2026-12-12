@@ -113,14 +113,17 @@ internal class LocalTimeline(private val files: JournalFiles) {
                 }
                 return checked[ref.name]
             }
-            // Try the small indexes and one full envelope first. Expand the search
-            // if the first record belongs elsewhere. Never offer playback on a
-            // filename alone. Reuse verified metadata when resolving exact ranges.
+            // Start with the small indexes and the edges of older data. Never
+            // offer playback on a filename alone. Reuse verified metadata when
+            // resolving exact ranges.
             if (onPlayable != null) {
                 val (indexed, legacy) = refs.partition(store::hasIndex)
                 var limit = 1
                 while (limit < legacy.size) {
-                    checkCards(cards, indexed + legacy.take(limit), ::moment, ranges = false)
+                    // Check in chronological order so the first match can stop
+                    // the probe. Include a pair at the end for short clips.
+                    val tail = legacy.drop(maxOf(limit, legacy.size - maxOf(2, limit)))
+                    checkCards(cards, indexed + legacy.take(limit) + tail, ::moment, ranges = false)
                     if (cards.any { it.optBoolean("phone_replay") }) {
                         onPlayable(JSONObject(result.toString()))
                         break
@@ -173,6 +176,9 @@ internal class LocalTimeline(private val files: JournalFiles) {
             }
             if (parts.isNotEmpty()) card.put("phone_parts", JSONArray(available))
             card.put("phone_replay", first != null)
+            // A provisional start is a scheduling hint only. Do not present it
+            // as the beginning of the available range or save it in the day.
+            card.put("phone_probe_ms", first.takeUnless { ranges })
             card.put("phone_first_ms", first.takeIf { ranges })
             card.put("phone_last_ms", last)
         }

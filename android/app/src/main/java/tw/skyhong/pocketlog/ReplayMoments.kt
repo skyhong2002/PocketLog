@@ -5,6 +5,10 @@ package tw.skyhong.pocketlog
  * the server may hold it, or both: the replay is one timeline either way.
  */
 internal class ReplayMoment(val at: Long, val app: String, val local: LocalReplay.Ref?, val serverId: String?, val captureId: String? = null) {
+    // Only used to disambiguate captures with the same time. A saved copy
+    // and its queued predecessor have the same suffix, even on old phones.
+    fun bookmarkDigest() = (captureId ?: serverId ?: local?.name?.substringAfter('_'))?.let(RecordingRules::digest)
+
     /** Still waiting to upload: the only thing a replay ever says about where a moment lives. */
     val unsynced get() = local != null && serverId == null && (!local.archive || local.pending)
 
@@ -14,9 +18,10 @@ internal class ReplayMoment(val at: Long, val app: String, val local: LocalRepla
         val ref = local ?: return this
         if (ref.archive || ref.name.substringAfter('_') != receipt.suffix) return this
         val saved = if (receipt.saved) ref.copy(name = "preview_" + receipt.suffix, archive = true, pending = false) else null
-        val remote = serverId ?: captureId?.takeIf { receipt.remote }
-        if (saved == null && remote == null) return null
-        return ReplayMoment(at, app, saved, remote, captureId)
+        // A receipt confirms upload, not validation or card membership. Only the
+        // scoped server index can establish a readable replacement.
+        if (saved == null && serverId == null) return null
+        return ReplayMoment(at, app, saved, serverId, captureId)
     }
 
     /** A capture waiting to upload is not deletable on its own; any saved copy is. */
@@ -46,7 +51,7 @@ internal object ReplayMoments {
 }
 
 /** Only active views listen. No image, text, credential or persistent upload history. */
-internal data class ReplayUpload(val suffix: String, val saved: Boolean, val remote: Boolean) {
+internal data class ReplayUpload(val suffix: String, val saved: Boolean, val replayRequested: Boolean) {
     companion object {
         private val listeners = java.util.concurrent.CopyOnWriteArraySet<(ReplayUpload) -> Unit>()
         fun observe(callback: (ReplayUpload) -> Unit) { listeners.add(callback) }

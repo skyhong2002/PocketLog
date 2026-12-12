@@ -128,7 +128,12 @@ internal class ReplayPlayer(
     }
     private lateinit var pending: TextView
     private var awaitingIndex = false
-    private var pendingBookmark: Long? = null
+    private data class Bookmark(val time: Long, val digest: String? = null) {
+        fun exact(frames: List<ReplayFrame>) = frames.indexOfFirst {
+            it.at == time && (digest == null || it.moment?.bookmarkDigest() == digest)
+        }
+    }
+    private var pendingBookmark: Bookmark? = null
     // Bound the wait at the local end independently of the network deadline.
     // Full screen inherits the same deadline. A later index can still extend the paused replay.
     private val stopWaiting = Runnable {
@@ -266,16 +271,24 @@ internal class ReplayPlayer(
         remember()
     }
 
-    private fun bookmark() = memoryKey?.let { rememberedAt(it, rangeStart) }
-        ?.takeIf { bookmarkWindow == null || it in bookmarkWindow }
+    private fun bookmark() = memoryKey?.let { positions.get(it) }
+        ?.let { it.copy(time = it.time + rangeStart) }
+        ?.takeIf { bookmarkWindow == null || it.time in bookmarkWindow }
 
     private fun remember() {
         val source = fullscreen?.takeIf { it.indexed } ?: this
         if (memoryKey == null || !source.indexed || source.frames.isEmpty()) return
-        val at = source.pendingBookmark ?: source.currentAt()
-        if (at != null && (source.pendingBookmark != null || source.position < source.timeline.duration)) {
-            positions.put(memoryKey, at - rangeStart)
-        } else positions.remove(memoryKey)
+        if (source.pendingBookmark == null && source.position >= source.timeline.duration) {
+            positions.remove(memoryKey)
+            return
+        }
+        val point = source.pendingBookmark ?: run {
+            val index = source.timeline.frameAt(source.position)
+            val frame = source.frames[index]
+            val tied = source.frames.getOrNull(index - 1)?.at == frame.at || source.frames.getOrNull(index + 1)?.at == frame.at
+            Bookmark(frame.at, if (tied) frame.moment?.bookmarkDigest() else null)
+        }
+        positions.put(memoryKey, point.copy(time = point.time - rangeStart))
     }
 
     /** Mount the player inside one expanded timeline period; collapsed cards read nothing. */
@@ -595,10 +608,21 @@ internal class ReplayPlayer(
                 val previous = frames[index]
                 val updated = reconciled(previous)
                 if (updated == null || updated.expiresAt <= System.currentTimeMillis()) {
-                    expireFrames(previous.key)
+                    val pending = updated == null && receipt.replayRequested && previous.at + RecordingRules.RAW_TTL > System.currentTimeMillis()
+                    expireFrames(previous.key, pending)
+                    if (pending && onExitFullscreen == null && !loading) {
+                        offerRetry {
+                            offerRetry(null)
+                            restoreStage()
+                            start()
+                        }
+                    }
                 } else {
                     frames = frames.toMutableList().apply { set(index, updated) }
+                    failed.remove(previous.key)
+                    missingLocal.remove(previous.key)
                     setRange()
+                    if (index == wanted && index != shown) want(index)
                     updateControls()
                     if (!playing && index == shown) canvas.contentDescription = spoken(updated)
                 }
@@ -719,7 +743,7 @@ internal class ReplayPlayer(
             ?: next.lastIndex
         // A later local capture is only a provisional start. If the full index
         // also lacks the actual bookmark, keep the current capture and its hold.
-        val restored = bookmark?.let { at -> next.indexOfFirst { it.at == at }.takeIf { it >= 0 } }
+        val restored = bookmark?.exact(next)?.takeIf { it >= 0 }
         if (restored != null || !partial) pendingBookmark = null
         position = when {
             restored != null -> updated.startOf(restored)
@@ -777,7 +801,7 @@ internal class ReplayPlayer(
         expireFrames()
     }
 
-    private fun expireFrames(removed: String? = null) {
+    private fun expireFrames(removed: String? = null, pendingValidation: Boolean = false) {
         val now = System.currentTimeMillis()
         val expired = frames.filter { it.key == removed || it.expiresAt <= now }.mapTo(mutableSetOf()) { it.key }
         val due = frames.filter { it.recheckAt <= now && rechecked.add(it.key) }.mapTo(mutableSetOf()) { it.key }
@@ -797,7 +821,7 @@ internal class ReplayPlayer(
         }
         val anchor = frames.getOrNull(timeline.frameAt(position))
         val visible = frames.getOrNull(shown)
-        if (anchor?.key in expired) announce("原畫面已到期")
+        if (anchor?.key in expired) announce(if (pendingValidation) "畫面已上傳，尚未確認可回放" else "原畫面已到期")
         val remaining = frames.filterNot { it.key in expired }
         expired.forEach(cache::remove)
         confirmation?.dismiss()
@@ -808,6 +832,11 @@ internal class ReplayPlayer(
             memoryKey?.let(positions::remove)
             pause(announce = false)
             dropFrames(expired)
+            if (pendingValidation) {
+                // A verified index already in flight can still name this same capture.
+                removed?.let(removedKeys::remove)
+                status("畫面已上傳，尚未確認可回放。")
+            }
             return
         }
         val target = remaining.indexOfFirst { it.key == anchor?.key }
@@ -858,6 +887,7 @@ internal class ReplayPlayer(
         val list = input.filter { it.expiresAt > now && it.key !in removedKeys }
         indexed = true
         val keep = frames.getOrNull(shown)?.key
+        if (inline && frames.isEmpty() && list.isNotEmpty()) restoreStage()
         frames = list
         timeline = clockFor(list)
         reconcileShown(keep)
@@ -875,9 +905,10 @@ internal class ReplayPlayer(
             initialPosition != null -> initialPosition.coerceIn(0, timeline.duration)
             initialKey != null -> list.indexOfFirst { it.key == initialKey }.takeIf { it >= 0 }?.let(timeline::startOf) ?: 0L
             else -> bookmark()
-                ?.let { at ->
-                    val index = list.indexOfFirst { it.at >= at }
-                    if (awaitingIndex && list.getOrNull(index)?.at != at) pendingBookmark = at
+                ?.let { point ->
+                    val match = point.exact(list)
+                    if (awaitingIndex && match < 0) pendingBookmark = point
+                    val index = if (match >= 0) match else list.indexOfFirst { it.at >= point.time }
                     timeline.startOf(if (index < 0) list.lastIndex else index)
                 } ?: 0L
         }
@@ -1155,6 +1186,12 @@ internal class ReplayPlayer(
                 val now = System.currentTimeMillis()
                 if (frame.expiresAt <= now || index < 0 || beforeRecheck && frame.recheckAt <= now) {
                     checkExpiry()
+                    pump()
+                    return@post
+                }
+                if (phone && bitmap == null && frames[index] !== frame && frames[index].moment?.local?.archive != false) {
+                    // The queue disappeared while this read was running. Retry
+                    // against the replacement already confirmed by the receipt.
                     pump()
                     return@post
                 }
@@ -1615,12 +1652,23 @@ internal class ReplayPlayer(
         const val CONTROLS_TAG = "replay-controls"
 
         /** Where a replay of this range was left (capture time), for 「從 0:12 繼續」 on its entry. */
-        fun rememberedAt(key: String, from: Long = 0L): Long? = positions.get(key)?.plus(from)
+        fun rememberedAt(key: String, from: Long = 0L): Long? = positions.get(key)?.time?.plus(from)
+
+        fun rememberedIndex(key: String, from: Long, moments: List<ReplayMoment>): Int? {
+            val point = positions.get(key) ?: return null
+            val at = from + point.time
+            if (point.digest != null) {
+                val exact = moments.indexOfFirst { it.at == at && it.bookmarkDigest() == point.digest }
+                if (exact >= 0) return exact
+            }
+            return moments.indexOfFirst { it.at >= at }.takeIf { it >= 0 } ?: moments.lastIndex
+        }
         @Volatile var sessionSpeed = ReplaySpeed.NORMAL
             private set
 
         // Navigation state only. Keys are destination-scoped digests, values are
-        // offsets within a range. No capture times, app names or pictures.
+        // relative offsets with a digest only for ties. No raw IDs, capture
+        // times, app names or pictures.
         fun clearNavigation() {
             positions.evictAll()
             sessionSpeed = ReplaySpeed.NORMAL
@@ -1628,10 +1676,15 @@ internal class ReplayPlayer(
 
         fun saveNavigation(out: android.os.Bundle) {
             val offsets = android.os.Bundle()
-            positions.snapshot().forEach { (key, offset) ->
-                if (key.length == 64 && offset in 0..RecordingRules.CONTEXT_TTL) offsets.putLong(key, offset)
+            val ties = android.os.Bundle()
+            positions.snapshot().forEach { (key, point) ->
+                if (key.length == 64 && point.time in 0..RecordingRules.CONTEXT_TTL) {
+                    offsets.putLong(key, point.time)
+                    point.digest?.let { ties.putString(key, it) }
+                }
             }
             out.putBundle("replay_offsets", offsets)
+            if (!ties.isEmpty) out.putBundle("replay_ties", ties)
             out.putString("replay_speed", sessionSpeed.name)
         }
 
@@ -1640,7 +1693,10 @@ internal class ReplayPlayer(
             val offsets = state.getBundle("replay_offsets") ?: return
             for (key in offsets.keySet().take(32)) {
                 val offset = offsets.getLong(key, -1L)
-                if (key.length == 64 && offset in 0..RecordingRules.CONTEXT_TTL && positions.get(key) == null) positions.put(key, offset)
+                if (key.length == 64 && offset in 0..RecordingRules.CONTEXT_TTL && positions.get(key) == null) {
+                    val tie = state.getBundle("replay_ties")?.getString(key)?.takeIf { it.length == 64 }
+                    positions.put(key, Bookmark(offset, tie))
+                }
             }
         }
         private const val STAGE = 0xFF1B201C.toInt()
@@ -1648,7 +1704,7 @@ internal class ReplayPlayer(
         private const val FADE_MS = 90f
         private const val DOUBLE_TAP_MS = 400L
         private const val CHROME_MS = 3_000L
-        private val positions = LruCache<String, Long>(32)
+        private val positions = LruCache<String, Bookmark>(32)
         private const val PREFETCH = 3
         private const val EDGE = 2560
         private const val LOCAL_FALLBACK_MS = 900L

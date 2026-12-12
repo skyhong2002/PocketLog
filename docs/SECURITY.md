@@ -105,7 +105,9 @@ report suspected vulnerabilities privately through the repository owner.
   time and observation ID. It counts toward the queue byte quota and follows the
   capture through quarantine and retry. Acknowledgement, clearing and expiry remove
   it. Pruning also removes orphaned lookup records. Playback rechecks the full
-  record before decoding.
+  record before decoding. An upload acknowledgement alone does not make a
+  server replay readable. The phone uses only image IDs confirmed by the
+  authenticated replay index for the current scope to request remote pixels.
   With the default-off offline replay switch enabled, an encrypted marker
   reserves one of 256 slots at capture time. Pending and quarantined pictures
   use the existing encrypted queue payload. On upload acknowledgement the
@@ -128,7 +130,9 @@ report suspected vulnerabilities privately through the repository owner.
   the device key or resetting the phone journal erases these copies. The local
   switch grants no server replay or model permission. Android task state
   can restore speed and up to 32 relative replay offsets keyed by a digest
-  of the destination and range. These contain no pictures or app names.
+  of the destination and range. For simultaneous captures an additional digest
+  distinguishes the selected observation or legacy file suffix. These values
+  contain no pictures, raw capture IDs or app names.
   Pending replay deletes are encrypted,
   scoped to the original destination and pruned after the 24-hour replay window. Automatic
   sync retries up to four per pass. The system photo picker

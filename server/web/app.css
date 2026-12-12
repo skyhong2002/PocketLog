@@ -3947,13 +3947,13 @@ button.secondary:not(:disabled) {
 .replay-stage canvas { grid-area: 1 / 1; width: 100%; height: 100%; max-height: none; object-fit: contain; }
 .replay-info, .replay-pan { display: flex; align-items: center; gap: 6px; padding: 0 6px; }
 .replay-info { justify-content: space-between; position: relative; }
-/* Touch exploration and keyboard users can request the visible picture without pausing. */
-.replay-info .replay-read-picture:not(:focus-visible) { position: absolute; inset-inline-start: 0; clip-path: inset(50%); }
-.replay-info .replay-read-picture:focus-visible { font-size: 14px; }
+.replay-info .replay-read-picture { font-size: 14px; }
+.replay-info .replay-stamp.is-expanded { white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
 .replay-pan { justify-content: center; flex-wrap: wrap; }
 .replay-pan[hidden] { display: none; }
 .replay-info button, .replay-pan button { min-width: 44px; min-height: 44px; padding: 4px 8px; color: var(--accent-deep); background: transparent; border-color: transparent; }
-.replay-info button { margin-inline-start: auto; white-space: nowrap; }
+.replay-info button { flex: none; white-space: nowrap; }
+.replay-info .replay-stamp { flex: 1; min-width: 0; }
 .replay-stamp, .replay-gap { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .replay-stamp { color: var(--muted); font-size: 13px; }
 .replay-player:is(:fullscreen, .is-filling) :is(.replay-stamp, .replay-info button, .replay-pan button) { color: white; }

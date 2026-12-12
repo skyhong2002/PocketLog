@@ -82,7 +82,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             for (i in 0 until 24) {
                 val at = start + i * 50_000L
                 val body = JSONObject().put("id", "demo-$i").put("app", app).put("at_ms", at)
-                    .put("image_consent", true).put("screenshot", notes[i / 4])
+                    .put("image_consent", true).put("replay_consent", i == 22).put("screenshot", notes[i / 4])
                 if (i < 22) {
                     val name = "q_${at}_demo_${at}_ctx"
                     saved.add(name.replaceFirst("q_", "preview_"))
@@ -328,7 +328,8 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(views(card).any { it.contentDescription == "刪除這張回放畫面" && it.isEnabled })
                 check(views(card).filterIsInstance<SeekBar>().single().progress == 23_700)
             }
-            // Restrict the detail to the last two pictures. The first will be removed on ACK.
+            // Server replay requested for the first picture, but the server has not
+            // listed a validated replacement. Neither entry may assume one exists.
             val detail = main {
                 val method = MainActivity::class.java.getDeclaredMethod("replayEntry", LinearLayout::class.java,
                     java.lang.Long.TYPE, java.lang.Long.TYPE, JSONObject::class.java).apply { isAccessible = true }

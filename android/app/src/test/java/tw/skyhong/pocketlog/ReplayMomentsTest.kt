@@ -45,6 +45,21 @@ class ReplayMomentsTest {
         assertEquals(phone.size + 1, ReplayMoments.merge(phone, listOf(server(20, "other")), linked = true).size)
     }
 
+    @Test fun uploadConsentCannotStandInForTheVerifiedServerIndex() {
+        val item = ReplayMoment(20, "chat", LocalReplay.Ref("q_20", 20, false), null, "id20")
+        val receipt = ReplayUpload("20", saved = false, replayRequested = true)
+        assertEquals(null, item.acknowledged(receipt))
+        val saved = checkNotNull(item.acknowledged(receipt.copy(saved = true)))
+        assertEquals("preview_20", saved.local?.name)
+        assertEquals(null, saved.serverId)
+        val verified = ReplayMoments.merge(listOf(item), listOf(server(20)), linked = true).single()
+        val handedOff = checkNotNull(verified.acknowledged(receipt))
+        assertEquals(null, handedOff.local)
+        assertEquals("id20", handedOff.serverId)
+        assertTrue(handedOff.removable)
+        assertFalse(handedOff.unsynced)
+    }
+
     @Test fun sameInstantOnAnotherDeviceIsNotTheSameCapture() {
         val phone = ReplayMoment(20, "chat", LocalReplay.Ref("q_20", 20, false), null, "second")
         val merged = ReplayMoments.merge(listOf(phone), listOf(server(20), ReplayMoment(20, "chat", null, "second")))

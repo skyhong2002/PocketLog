@@ -110,19 +110,14 @@ internal open class ReplayEntryView(context: Context, protected val ui: Ui, priv
         contentDescription = TimelineReading.replayEntryDescription(durationMs, unsynced, resumeMs)
     }
 
-    private var resume: Triple<String, List<Long>, Int>? = null
+    private var resume: Triple<String, List<ReplayMoment>, Int>? = null
 
     /** Length plus 「從 0:12 繼續」 when this range was left part-way; refreshed whenever the player closes. */
-    fun summaryWithResume(key: String, times: List<Long>, unsynced: Int) {
-        resume = Triple(key, times, unsynced)
-        summary(ReplayTimeline(times, ReplayPlayer.sessionSpeed == ReplaySpeed.READING).duration, unsynced, resumeFor(key, times))
-    }
-
-    private fun resumeFor(key: String, times: List<Long>): Long? {
-        val at = ReplayPlayer.rememberedAt(key, rangeStart) ?: return null
-        val index = times.indexOfFirst { it >= at }.takeIf { it >= 0 } ?: times.lastIndex
-        if (index < 0) return null
-        return ReplayTimeline(times, ReplayPlayer.sessionSpeed == ReplaySpeed.READING).startOf(index)
+    fun summaryWithResume(key: String, moments: List<ReplayMoment>, unsynced: Int) {
+        resume = Triple(key, moments, unsynced)
+        val clock = ReplayTimeline(moments.map { it.at }, ReplayPlayer.sessionSpeed == ReplaySpeed.READING)
+        val index = ReplayPlayer.rememberedIndex(key, rangeStart, moments)?.takeIf { it >= 0 }
+        summary(clock.duration, unsynced, index?.let(clock::startOf))
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
@@ -131,7 +126,7 @@ internal open class ReplayEntryView(context: Context, protected val ui: Ui, priv
             checkPoster()
             if (onExpiry != null) checkSummary.run()
         }
-        if (hasWindowFocus) resume?.let { (key, times, unsynced) -> summaryWithResume(key, times, unsynced) }
+        if (hasWindowFocus) resume?.let { (key, moments, unsynced) -> summaryWithResume(key, moments, unsynced) }
     }
 
     fun unavailable(text: String) {

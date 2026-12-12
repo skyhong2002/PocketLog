@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright-core");
 
 async function check(browser, action) {
-  const page = await browser.newPage({ viewport: { width: 390, height: 860 }, timezoneId: "UTC", reducedMotion: "reduce" });
+  const page = await browser.newPage({ hasTouch: action === "parts", viewport: { width: 390, height: 860 }, timezoneId: "UTC", reducedMotion: "reduce" });
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   page.setDefaultTimeout(5000);
@@ -101,15 +101,28 @@ async function check(browser, action) {
     assert.deepEqual(requests[0], [from + 1350000, from + 2700000, "long"]);
     assert.equal(await parts.nth(1).getAttribute("aria-expanded"), "true");
     const read = page.getByRole("button", { name: "朗讀畫面資訊" });
-    await read.focus();
-    await read.press("Enter");
+    assert(await read.evaluate(node => {
+      const box = node.getBoundingClientRect();
+      return box.width >= 44 && box.height >= 44 && getComputedStyle(node).clipPath === "none";
+    }));
+    await read.tap();
+    assert.equal(await read.getAttribute("aria-expanded"), "true");
+    assert.equal(await page.locator(".replay-stamp").getAttribute("aria-hidden"), "false");
+    assert.match(await page.locator(".replay-stamp").innerText(), /09:22:30，Notes。活動說明，合成資料，安排週末的播種工作/);
+    assert(await page.locator(".replay-stamp").evaluate(node => node.scrollWidth <= node.offsetWidth));
     await page.getByRole("status").filter({ hasText: "09:22:30，Notes。活動說明，合成資料，安排週末的播種工作" }).waitFor({ state: "attached" });
     assert(await read.evaluate(node => node.getBoundingClientRect().width >= 44 && document.documentElement.scrollWidth <= innerWidth));
     assert(await parts.nth(1).evaluate(node => node.offsetHeight >= 44 && document.documentElement.scrollWidth <= innerWidth));
     await auditPlayer();
+    await read.press("Enter");
+    assert.equal(await read.getAttribute("aria-expanded"), "false");
+    assert.equal(await page.locator(".replay-stamp").getAttribute("aria-hidden"), "true");
+    await read.press("Enter");
+    assert.equal(await read.getAttribute("aria-expanded"), "true");
     const progress = page.locator(".replay-slider-input");
     await progress.evaluate(input => { input.value = 1000; input.dispatchEvent(new Event("input")); });
     await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
+    assert.equal(await read.getAttribute("aria-expanded"), "false");
     await page.locator(".replay-player").evaluate(node => {
       node.requestFullscreen = () => Promise.reject(new Error("Denied"));
     });
@@ -139,6 +152,11 @@ async function check(browser, action) {
     window.openClip = key => document.body.replaceChildren(...replayPlayer(images.slice(), {
       memoryKey: key, current: () => true, setStop: stop => { window.stopPlayer = stop; },
     }));
+    if (action === "simultaneous") {
+      images[1].at_ms = images[0].at_ms;
+      window.removeSecond = () => images.splice(1, 1);
+      return window.openClip("same-time");
+    }
     if (action === "resume") return window.openClip("first");
     if (action === "fallback" || action === "expiry") {
       Object.defineProperty(document, "fullscreenEnabled", { value: false });
@@ -191,6 +209,21 @@ async function check(browser, action) {
     await first.waitFor();
     await menu.selectOption("demo-45");
     assert.equal(await track.inputValue(), "90000");
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
+  if (action === "simultaneous") {
+    await track.evaluate(input => { input.value = input.replayStarts[1]; input.dispatchEvent(new Event("input")); });
+    const second = page.locator('.replay-stage canvas[data-position="1"]');
+    await second.waitFor();
+    await page.evaluate(() => { window.stopPlayer(); window.openClip("same-time"); });
+    await second.waitFor();
+    assert.equal(await track.inputValue(), "500");
+    await page.evaluate(() => { window.stopPlayer(); window.removeSecond(); window.openClip("same-time"); });
+    await first.waitFor();
+    assert.equal(await track.inputValue(), "0");
     assert.deepEqual(errors, []);
     await page.close();
     console.log("Passed", action);
@@ -464,6 +497,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["poster", "parts", "tail", "chapters", "resume", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen", "fallback"]) await check(browser, action);
+    for (const action of ["poster", "parts", "tail", "chapters", "resume", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen", "fallback"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

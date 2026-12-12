@@ -2506,7 +2506,7 @@ class MainActivity : Activity() {
      * read in parallel and given a few seconds; without it the phone's moments play alone.
      */
     private fun replayMoments(from: Long, to: Long, card: JSONObject?, store: LocalReplay, connection: Credentials?,
-                              previewAt: Long, progressive: Boolean = false, localReady: (List<ReplayMoment>) -> Unit = {},
+                              previewAt: Long?, progressive: Boolean = false, localReady: (List<ReplayMoment>) -> Unit = {},
                               preview: ((ReplayMoment) -> Unit)? = null): List<ReplayMoment> {
         val target = connection?.let(JournalQueue::destination)
         val now = System.currentTimeMillis()
@@ -2568,7 +2568,7 @@ class MainActivity : Activity() {
 
     private fun remotePicture(moment: ReplayMoment, edge: Int, connection: Credentials?): Bitmap? {
         if (connection == null || credentials != connection || moment.at <= System.currentTimeMillis() - RecordingRules.RAW_TTL) return null
-        val id = moment.serverId ?: moment.captureId?.takeIf { moment.unsynced } ?: return null
+        val id = moment.serverId ?: return null
         if (networkDown()) throw ReplayOffline()
         return ContextImage.decodeReplay(PocketLogApi(connection).request("/v1/replay/$id"), edge)
     }
@@ -2584,7 +2584,7 @@ class MainActivity : Activity() {
                     card?.let { CardCapture.replayDescription(it, moment.at, moment.app, appNames.name(moment.app)) }
                 },
                 recheckAt = if (moment.local?.archive == false) moment.at + RecordingRules.RAW_TTL else Long.MAX_VALUE,
-                remoteFallback = if (moment.local != null && connection != null && (moment.serverId != null || moment.unsynced && moment.captureId != null))
+                remoteFallback = if (moment.local != null && connection != null && moment.serverId != null)
                     { edge -> remotePicture(moment, edge, connection) } else null) { edge ->
                 if (moment.local == null) remotePicture(moment, edge, connection)
                 else localPicture(moment, from, to, card, store, edge, connection)
@@ -2592,11 +2592,13 @@ class MainActivity : Activity() {
         }
         val key = replayKey(from, to, card)
         val origin = card?.optLong("replay_part_origin", from) ?: from
+        // A retry must re-read availability after uploads, expiry or validation.
+        var initial = prepared
         return ReplayPlayer(this, card?.let(::cardTitle) ?: dateTitle(day),
             allowed = { !isFinishing && credentials == connection },
             load = { poster, partial ->
-                val index = prepared ?: replayMoments(from, to, card, store, connection,
-                    previewAt = ReplayPlayer.rememberedAt(key, origin)?.takeIf { it in from until to } ?: from,
+                val index = initial.also { initial = null } ?: replayMoments(from, to, card, store, connection,
+                    previewAt = ReplayPlayer.rememberedAt(key, origin)?.takeIf { it in from until to },
                     progressive = true, localReady = { partial(it.map(::frame)) }, preview = { poster(frame(it)) })
                 index.map(::frame)
             }, emptyHint = emptyReplayHint(card), autoplay = true, readers = 2, memoryKey = key,
@@ -2681,7 +2683,7 @@ class MainActivity : Activity() {
                 entry.unavailable(emptyReplayHint(card))
                 return
             }
-            entry.summaryWithResume(key, displayed.map { it.at }, if (connection == null) 0 else displayed.count { it.unsynced })
+            entry.summaryWithResume(key, displayed, if (connection == null) 0 else displayed.count { it.unsynced })
             entry.expireSummaryAt(displayed.minOf { it.expiresAt }) {
                 if (entry.isAttachedToWindow && !isFinishing && credentials == connection) summarize(displayed)
             }
@@ -2747,7 +2749,7 @@ class MainActivity : Activity() {
                 var first: ReplayMoment? = null
                 var hasLocal = false
                 val result = runCatching {
-                    val previewAt = ReplayPlayer.rememberedAt(key, from)?.takeIf { it in from until to } ?: from
+                    val previewAt = ReplayPlayer.rememberedAt(key, from)?.takeIf { it in from until to }
                     replayMoments(from, to, card, store, connection, previewAt, localReady = { local ->
                         hasLocal = true
                         runOnUiThread {
@@ -2770,8 +2772,7 @@ class MainActivity : Activity() {
                         prepared = moments
                         expires = android.os.SystemClock.elapsedRealtime() + 5_000
                         entry.postDelayed({ if (request == revision) prepared = null }, 5_000)
-                        val at = ReplayPlayer.rememberedAt(key, from) ?: Long.MIN_VALUE
-                        val start = moments.firstOrNull { it.at >= at } ?: moments.last()
+                        val start = moments[ReplayPlayer.rememberedIndex(key, from, moments) ?: 0]
                         if (start.local == null || first != null && first.local != start.local) pendingCover = remotePosterExecutor.submit poster@{
                             val image = cover(start) ?: runCatching { remotePicture(start, 160, connection) }.getOrNull() ?: return@poster
                             runOnUiThread { if (current() && start in displayed) showPoster(start, image) }

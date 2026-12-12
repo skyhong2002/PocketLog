@@ -3196,3 +3196,61 @@ online event retries a disconnected picture and keeps playback paused.
   it for the whole day. The Android test uses an in-memory file substitute.
   A live network and the Android keystore are outside this contract test.
   Old snapshots and phone-only images still have the limitations above.
+
+### Sparse tail, verified handoff, simultaneous captures and touch information
+
+- Reversed the sparse fixture so the first 119 envelopes belong to a
+  different app. With missing lookup headers Android now checks both ends,
+  expanding the search if needed. An early day snapshot gives the player
+  a provisional starting time. A bookmark has priority. The player still
+  checks the destination, app, gaps, exclusions, deletion marks and expiry.
+  The full day drops the hint and reports actual coverage. In the unit
+  cases with only the last one or two pictures eligible, the day found a
+  playable card within three envelope reads. Two matching pictures at
+  the end produced two playable updates on the first two player reads.
+- The following Pixel 7 trials use the synthetic setup above with
+  `-e synthetic yes -e denseReplay yes -e legacy yes -e sparse yes -e tail yes`.
+  Trial B also sets `-e progressiveFirst yes`. All columns are cumulative
+  milliseconds from the start of the local day read. The comparison mode
+  waits for full scans and begins the player scan at the range start.
+
+| Last two of 121 eligible | Mount | Seek enabled | First draw | Second draw | Index complete |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A1, full scans | 12,355 | 22,153 | 22,185 | 23,187 | 22,145 |
+| A2, progressive | 302 | 487 | 620 | 1,588 | 8,477 |
+| B1, progressive | 281 | 462 | 540 | 1,551 | 8,218 |
+| B2, full scans | 12,214 | 22,959 | 22,992 | 23,984 | 22,950 |
+
+- An earlier probe that waited for the four-record step to check the tail
+  drew the second picture at 2,058 ms. The table uses the first-step probe.
+  These are warm, automatically mounted trials with a repeated JPEG.
+  TalkBack stayed off. A match in the middle of a large unindexed range
+  can still take longer. An early picture at the tail can precede discovery
+  of older matching pictures. Those become seekable when verified. The
+  player keeps the current picture as the range grows.
+- Upload consent and an acknowledgement cannot supply a readable server
+  image ID. The scoped index must list it. In the emulator, acknowledging
+  a consented upload with no retained copy or validated replacement removed
+  that moment, updated the count and replaced the detail cover with the
+  remaining phone picture. A separate test blocked the queue read during
+  acknowledgement. With no verified replacement the player made zero
+  remote reads before a manual refresh. Once listed, the replacement was
+  read once. With verification already known it was read once without a
+  refresh. These are controlled index and reader callbacks. Actual worker
+  delay and mobile network transfer time were outside this test.
+- With two pictures at the same millisecond, the Android test selected
+  the second, round-tripped task state, checked the reversed list and
+  removal of that ID, then delivered only the first picture before the
+  complete index. The paused position moved to 500 ms on the second
+  picture. Only tied positions need an extra digest in task state.
+  Chromium reopened on the second picture and fell back to the first
+  when the second was removed. Web navigation remains in page memory.
+- The updated Web samples show 資訊 beside 放大. At 320 px a simulated
+  touch opened the visible capture time, app and matching journal activity
+  description. The button met 44 by 44 CSS pixels. Enter collapsed and
+  reopened the text, and changing pictures cleared it. The expanded text
+  is available to accessibility services. Opening it pauses playback so
+  the viewer can read it. I still requests an announcement without pausing.
+  All 20 Chromium continuation cases passed, including the player-scoped
+  axe checks at 320, 390, 960 and 1280 px. Mobile Safari and real speech
+  quality remain unverified.

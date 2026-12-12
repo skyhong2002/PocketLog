@@ -2934,7 +2934,7 @@ function replayActivityDescription(card, image) {
 function cardReplay(c, current, inlineHeading = null) {
   const holder = el("details", null, "card-replay");
   const memoryKey = replayBookmarkKey(c);
-  const previous = replayMemory.get(memoryKey);
+  const previous = replayMemory.get(memoryKey)?.at;
   if (c.replay_part && (previous < c.start_ms || previous >= c.end_ms)) replayMemory.delete(memoryKey);
   const poster = el("span", null, "replay-poster");
   poster.setAttribute("aria-hidden", "true");
@@ -2989,9 +2989,7 @@ function cardReplay(c, current, inlineHeading = null) {
     if (holder.open) return;
     action.textContent = "播放回放";
     const timeline = replayTimeline(images.map(item => item.at_ms), replaySpeed === "慢讀");
-    const at = replayMemory.get(memoryKey) ?? -Infinity;
-    const found = images.findIndex(item => item.at_ms >= at);
-    const start = found < 0 ? images.length - 1 : found;
+    const start = replayResumeIndex(images, replayMemory.get(memoryKey));
     const resume = timeline.startOf(start);
     length.textContent = replayClock(timeline.duration) + (resume >= 1000 ? ` · 從 ${replayClock(resume)} 繼續` : "");
     const img = new Image();
@@ -3097,7 +3095,14 @@ function cardReplay(c, current, inlineHeading = null) {
 }
 
 /* The video player itself. Returns its nodes: the stage, progress, controls and footer. */
-const replayMemory = new Map(); // replay range -> capture time on screen, so reopening resumes there
+const replayMemory = new Map(); // Page lifetime only. An ID distinguishes simultaneous captures.
+function replayResumeIndex(images, bookmark) {
+  if (!bookmark) return 0;
+  const exact = images.findIndex(item => item.at_ms === bookmark.at && item.id === bookmark.id);
+  if (exact >= 0) return exact;
+  const next = images.findIndex(item => item.at_ms >= bookmark.at);
+  return next < 0 ? images.length - 1 : next;
+}
 function replayPlayer(images, { current, refreshIndex = null, inlineHeading = null, startId, onSelect, onReady, setStop, autoplay = false, memoryKey = null, onDelete = null, onEmpty = null, heading = "", activityDescription = () => "" }) {
   let timeline = replayTimeline(images.map(i => i.at_ms), replaySpeed === "慢讀");
   // Only this open player holds compressed responses. No browser storage, object
@@ -3116,11 +3121,9 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const decoded = new Map(); // id -> ok, failed or disconnected
   const loading = new Map(); // id -> abort controller
   const reduceMotion = matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-  // The capture time is remembered (not the playback position), so it survives expiry and deletion.
-  const remembered = memoryKey !== null && !startId ? replayMemory.get(memoryKey) : undefined;
-  const startIndex = remembered !== undefined ? images.findIndex(i => i.at_ms >= remembered)
-    : images.findIndex(i => i.id === startId);
-  let position = Math.max(0, timeline.startOf(startIndex < 0 ? (remembered !== undefined ? images.length - 1 : 0) : startIndex));
+  const startIndex = startId ? Math.max(0, images.findIndex(item => item.id === startId))
+    : replayResumeIndex(images, replayMemory.get(memoryKey));
+  let position = timeline.startOf(startIndex);
   let playing = false, speed = replaySpeed === "慢讀" ? 1 : parseFloat(replaySpeed), shown = -1, wanted = -1, onStage = null;
   let last = 0, frameId = 0, bufferingSince = 0, readyOnce = false, resumeAfterDrag = false, dragging = false, screenLock = null;
   // 1. Stage: the picture and the capture moment as a quiet caption. No play mark over the
@@ -3149,12 +3152,29 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const zoom = el("button", "放大", "replay-zoom");
   zoom.type = "button";
   zoom.setAttribute("aria-label", "放大畫面");
-  const readPicture = el("button", "朗讀畫面資訊", "replay-read-picture");
+  const readPicture = el("button", "資訊", "replay-read-picture");
   readPicture.type = "button";
+  readPicture.title = "顯示並朗讀畫面資訊";
+  readPicture.setAttribute("aria-label", "朗讀畫面資訊");
   readPicture.setAttribute("aria-keyshortcuts", "I");
+  readPicture.setAttribute("aria-expanded", "false");
+  const pictureInfo = item => [`回放畫面，${sourceTime(item.at_ms)}，${appName(item.app)}`, activityDescription(item)].filter(Boolean).join("。");
+  const caption = (item, expanded = false) => {
+    stamp.classList.toggle("is-expanded", expanded);
+    stamp.setAttribute("aria-hidden", String(!expanded));
+    readPicture.setAttribute("aria-expanded", String(expanded));
+    if (expanded) stamp.textContent = pictureInfo(item);
+    else stamp.replaceChildren(...tokenText("span", `${sourceTime(item.at_ms).slice(0, 5)} · ${appName(item.app)}`).childNodes);
+  };
   readPicture.onclick = () => {
     const item = images[shown];
-    if (item) say([`回放畫面，${sourceTime(item.at_ms)}，${appName(item.app)}`, activityDescription(item)].filter(Boolean).join("。"));
+    if (!item) return;
+    const expand = !stamp.classList.contains("is-expanded");
+    if (expand) {
+      if (playing || waiting) pause(false);
+      say(pictureInfo(item));
+    }
+    caption(item, expand);
   };
   const info = add(el("div", null, "replay-info"), stamp, readPicture, zoom);
   const directions = el("div", null, "replay-pan");
@@ -3430,9 +3450,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (scale > 1) placeZoom(parseFloat(stage.style.getPropertyValue("--zoom-x")), parseFloat(stage.style.getPropertyValue("--zoom-y")));
     hideError(); spinner.hidden = true; bufferingSince = 0;
     stamp.hidden = false;
-    // Hours and minutes only, so the caption never ticks in 10-second steps or jumps back on
-    // pause; the exact second stays in the spoken labels.
-    stamp.replaceChildren(...tokenText("span", `${sourceTime(item.at_ms).slice(0, 5)} · ${appName(item.app)}`).childNodes);
+    caption(item);
     // Not refreshed every second while playing, so screen readers do not keep re-reading it.
     // The label says what pressing it does, like Android's click-action name.
     stage.setAttribute("aria-label", playing ? "播放中，按下暫停" : `${sourceTime(item.at_ms)}，${appName(item.app)}，按下播放`);
@@ -3452,17 +3470,23 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     scrubTime.hidden = !seeking;
     stamp.hidden = shown < 0;
     readPicture.disabled = shown < 0;
+    if (shown < 0 && stamp.classList.contains("is-expanded")) {
+      stamp.replaceChildren();
+      stamp.classList.remove("is-expanded");
+      stamp.setAttribute("aria-hidden", "true");
+      readPicture.setAttribute("aria-expanded", "false");
+    }
     zoom.disabled = shown < 0 || shown !== wanted;
     if (seeking) {
       const time = sourceTime(images[timeline.frameAt(position)].at_ms);
       if (scrubTime.textContent !== time) scrubTime.textContent = time;
     }
     if (memoryKey !== null && current()) {
-      const at = images[timeline.frameAt(position)].at_ms;
+      const { id, at_ms: at } = images[timeline.frameAt(position)];
       if (position >= timeline.duration) replayMemory.delete(memoryKey);
-      else if (replayMemory.get(memoryKey) !== at) {
+      else if (replayMemory.get(memoryKey)?.id !== id || replayMemory.get(memoryKey)?.at !== at) {
         replayMemory.delete(memoryKey);
-        replayMemory.set(memoryKey, at);
+        replayMemory.set(memoryKey, { id, at });
         if (replayMemory.size > 32) replayMemory.delete(replayMemory.keys().next().value);
       }
     }
@@ -4026,7 +4050,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     else if (event.key === "z") { event.preventDefault(); toggleZoom(); }
     else if (event.key === "i" && images[shown]) {
       event.preventDefault();
-      readPicture.click();
+      say(pictureInfo(images[shown]));
     }
     else if (scale > 1 && event.target !== progress && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
       event.preventDefault();

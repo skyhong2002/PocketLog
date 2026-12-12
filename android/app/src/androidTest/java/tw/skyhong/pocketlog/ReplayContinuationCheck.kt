@@ -45,6 +45,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         try {
             checkChaptersAndPoster()
             checkTailResume()
+            checkSimultaneousResume()
             checkMiddleBookmark(seekAway = false)
             checkMiddleBookmark(seekAway = true)
             checkQueuedRevalidation()
@@ -56,6 +57,8 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkMixedResolutionZoom()
             checkProgressivePlayback()
             checkScopedReplacement()
+            checkValidationHandoff(verified = false)
+            checkValidationHandoff(verified = true)
             checkOfflineTail()
             checkStalledConnection(false)
             checkStalledConnection(true)
@@ -144,6 +147,51 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             waitFor("Late index did not respect bookmark or manual seek") {
                 views(host).filterIsInstance<SeekBar>().single().max == 3000 && player.currentAt() == expected.at &&
                     !player.isPlaying() && views(host).filterIsInstance<ScreenshotCanvas>().single().contentDescription.contains(expected.time)
+            }
+        } finally {
+            gate.countDown()
+            main { player.dismiss(); (host.parent as ViewGroup).removeView(host) }
+        }
+    }
+
+    private fun checkSimultaneousResume() {
+        val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
+        val key = RecordingRules.digest("same-millisecond")
+        val at = System.currentTimeMillis() - 1000
+        val moments = listOf("one", "two").map { id -> ReplayMoment(at, "Synthetic", null, id) }
+        val frames = moments.map { moment ->
+            ReplayFrame("s:${moment.serverId}", at, "09:00", "Synthetic", moment = moment) {
+                Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
+            }
+        }
+        val gate = CountDownLatch(1)
+        val seed = main {
+            ReplayPlayer(activity, "合成資料", { true }, { _, _ -> frames }, "無回放",
+                initialKey = "s:two", memoryKey = key, rangeStart = at).also { it.showIn(host) {} }
+        }
+        waitFor("Second tied picture not selected") { views(host).filterIsInstance<SeekBar>().single().progress == 500 }
+        val player = main {
+            seed.dismiss()
+            val state = android.os.Bundle()
+            ReplayPlayer.saveNavigation(state)
+            ReplayPlayer.clearNavigation()
+            check(state.getBundle("replay_ties")?.getString(key) == RecordingRules.digest("two"))
+            ReplayPlayer.restoreNavigation(state)
+            check(ReplayPlayer.rememberedIndex(key, at, moments) == 1)
+            check(ReplayPlayer.rememberedIndex(key, at, moments.reversed()) == 0)
+            check(ReplayPlayer.rememberedIndex(key, at, moments.take(1)) == 0)
+            ReplayPlayer(activity, "合成資料", { true }, { _, partial ->
+                partial(frames.take(1))
+                check(gate.await(5, TimeUnit.SECONDS))
+                frames
+            }, "無回放", memoryKey = key, rangeStart = at).also { it.showIn(host) {} }
+        }
+        try {
+            waitFor("Tied provisional frame missing") { views(host).filterIsInstance<SeekBar>().single().max == 1000 }
+            gate.countDown()
+            waitFor("Tied bookmark lost on late index") {
+                val seek = views(host).filterIsInstance<SeekBar>().single()
+                seek.max == 1500 && seek.progress == 500
             }
         } finally {
             gate.countDown()
@@ -349,6 +397,65 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             next.countDown()
             scan.countDown()
             server.countDown()
+            main { player.dismiss(); (host.parent as ViewGroup).removeView(host) }
+        }
+    }
+
+    private fun checkValidationHandoff(verified: Boolean) {
+        val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        val at = System.currentTimeMillis() - 10_000
+        val queued = ReplayMoment(at, "Synthetic", LocalReplay.Ref("q_sample", at, false),
+            if (verified) "sample" else null, "sample")
+        val remote = ReplayMoment(at, "Synthetic", null, "sample")
+        val bitmap = Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
+        fun frame(moment: ReplayMoment) = ReplayFrame(moment.local?.name ?: "s:sample", at, "09:00", "Synthetic",
+            onPhone = moment.local != null, moment = moment) {
+            if (moment.local != null) {
+                started.countDown()
+                check(release.await(6, TimeUnit.SECONDS))
+                null
+            } else {
+                reads.incrementAndGet()
+                bitmap
+            }
+        }
+        var initial = true
+        val player = main {
+            ReplayPlayer(activity, "合成資料", { true }, { _, _ ->
+                listOf(frame(if (initial) queued else remote)).also { initial = false }
+            }, "無回放", afterUpload = { old, receipt ->
+                old.moment?.acknowledged(receipt)?.let { replacement ->
+                    ReplayFrame(old.key, at, "09:00", "Synthetic", moment = replacement) {
+                        reads.incrementAndGet()
+                        bitmap
+                    }
+                }
+            }).also { it.showIn(host) {} }
+        }
+        try {
+            check(started.await(5, TimeUnit.SECONDS))
+            ReplayUpload.publish(ReplayUpload("sample", saved = false, replayRequested = true))
+            test.waitForIdleSync()
+            if (!verified) {
+                main {
+                    check(player.currentAt() == null && reads.get() == 0)
+                    check(views(host).filterIsInstance<android.widget.TextView>().any {
+                        it.isShown && it.text.contains("尚未確認可回放")
+                    })
+                    check(views(host).single { it.isShown && it.contentDescription == "部分時段尚未載入，重試" }.performClick())
+                }
+            }
+            release.countDown()
+            waitFor("Verified replacement missing") {
+                val canvas = views(host).filterIsInstance<ScreenshotCanvas>().single()
+                (canvas.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap === bitmap && player.currentAt() == at
+            }
+            check(reads.get() == 1)
+        } finally {
+            release.countDown()
             main { player.dismiss(); (host.parent as ViewGroup).removeView(host) }
         }
     }

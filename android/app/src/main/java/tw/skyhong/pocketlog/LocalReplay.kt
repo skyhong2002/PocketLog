@@ -156,12 +156,16 @@ internal class LocalReplay(private val files: JournalFiles) {
     /** Start the preview at the bookmark, then fill in the earlier part of the timeline.
      * A filename is only a scheduling hint. Every candidate still passes the usual checks. */
     fun index(from: Long, to: Long, now: Long, target: String?, card: JSONObject?, deleted: List<Deletion>,
-              previewAt: Long, playable: ((List<ReplayMoment>) -> Unit)? = null,
+              previewAt: Long?, playable: ((List<ReplayMoment>) -> Unit)? = null,
               preview: ((ReplayMoment) -> Unit)?): List<ReplayMoment> {
         val refs = candidates(from, to, now)
         // Try the bookmark and its successors first, then work back from the
         // closest earlier capture if none of them are eligible on this phone.
-        val earlier = refs.indexOfFirst { it.at >= previewAt }.let { if (it < 0) refs.size else it }
+        // A day preview may already have located the only eligible capture
+        // after a long unrelated prefix. Prefer an explicit resume position.
+        val hint = card?.optLong("phone_probe_ms", card.optLong("phone_first_ms", from))
+        val start = previewAt ?: hint?.takeIf { it in from until to } ?: from
+        val earlier = refs.indexOfFirst { it.at >= start }.let { if (it < 0) refs.size else it }
         val order = (earlier until refs.size).asSequence() + (earlier - 1 downTo 0).asSequence()
         var poster = preview
         val moments = mutableListOf<ReplayMoment>()
@@ -175,7 +179,7 @@ internal class LocalReplay(private val files: JournalFiles) {
             val item = runCatching { moment(ref, target, from, to, card, now) }.getOrNull()
                 ?: continue
             if (deleted.any { it.matches(item) }) continue
-            if (item.at >= previewAt || i < earlier) {
+            if (item.at >= start || i < earlier) {
                 poster?.invoke(item)
                 poster = null
             }

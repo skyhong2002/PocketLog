@@ -110,7 +110,7 @@ class RecordingTest {
     @Test fun sparseLegacyDayAndControlsDoNotWaitForUnrelatedEnvelopes() {
         val now = System.currentTimeMillis()
         val from = now - 1_200_000
-        for ((skip, matches) in (0..4).map { 0 to it } + (2 to 2)) {
+        for ((skip, matches) in (0..4).map { 0 to it } + listOf(2 to 2, 119 to 2, 120 to 1)) {
             val files = MemoryFiles()
             for (i in 0..120) {
                 val at = from + i * 10_000L
@@ -129,19 +129,22 @@ class RecordingTest {
             val card = JSONObject().put("id", "visit").put("app", "notes").put("start_ms", from).put("end_ms", now + 1)
             var early: JSONObject? = null
             LocalTimeline(counted).render(from, now + 1, JSONObject().put("cards", JSONArray().put(card))) { snapshot ->
-                assertEquals(skip + 1, reads)
-                early = snapshot.getJSONArray("cards").getJSONObject(0)
-                assertTrue(early!!.getBoolean("phone_replay"))
+                assertTrue(reads <= if (skip >= 119) 3 else 5)
+                val preview = snapshot.getJSONArray("cards").getJSONObject(0)
+                assertTrue(preview.getBoolean("phone_replay"))
+                assertEquals(from + skip * 10_000L, preview.getLong("phone_probe_ms"))
+                early = preview
             }
             assertEquals(matches > 0, early != null)
             assertEquals(matches > 0, card.getBoolean("phone_replay"))
             assertFalse(early?.has("phone_last_ms") == true)
+            assertFalse(card.has("phone_probe_ms"))
             if (matches > 0) assertEquals(from + (skip + matches - 1) * 10_000L, card.getLong("phone_last_ms"))
             assertTrue(reads <= 121)
             reads = 0
             val batches = mutableListOf<Int>()
-            LocalReplay(counted).index(from, now + 1, now, null, card, emptyList(), from, playable = {
-                assertEquals(skip + it.size, reads)
+            LocalReplay(counted).index(from, now + 1, now, null, early ?: card, emptyList(), null, playable = {
+                assertEquals(it.size, reads)
                 batches.add(it.size)
             }, preview = null)
             assertEquals((1..matches).toList(), batches)
