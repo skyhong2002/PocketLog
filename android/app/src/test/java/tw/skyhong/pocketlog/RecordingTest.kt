@@ -80,6 +80,14 @@ class RecordingTest {
         }
         assertEquals(listOf(bookmark), previews)
         assertEquals((0..120).filter { it != 119 }.map { from + it * 10_000 }, moments.map { it.at })
+        reads.clear()
+        val batches = mutableListOf<Int>()
+        replay.index(from, now + 1, now, null, null, emptyList(), from, playable = { list ->
+            batches.add(list.size)
+            assertEquals(2 * list.size, reads.size)
+            assertEquals((0 until list.size).map { from + it * 10_000 }, list.map { it.at })
+        }, preview = null)
+        assertEquals(listOf(5, 13, 52), batches)
         val deleted = LocalReplay.Deletion(bookmark, "notes", null, "deleted")
         previews.clear()
         replay.index(from, now + 1, now, null, null, listOf(deleted), bookmark) { previews.add(it.at) }
@@ -97,6 +105,37 @@ class RecordingTest {
         previews.clear()
         replay.index(from, now + 60_000, now, null, null, listOf(hidden), now + 30_000) { previews.add(it.at) }
         assertEquals(listOf(bookmark), previews)
+    }
+
+    @Test fun offlineCardRechecksCollisionHintsBeforePreviewAndPixelRead() {
+        val files = MemoryFiles()
+        val now = System.currentTimeMillis()
+        val store = LocalReplay(files)
+        val queue = JournalQueue(files) {}
+        val from = now - 1000
+        val card = JSONObject().put("id", "visit").put("replay_linked", true).put("screen_derived", true)
+            .put("start_ms", from).put("end_ms", now).put("app", "chat")
+            .put("replay_exclusions", JSONArray().put(RecordingRules.digest("visit\nunrelated")))
+        val day = JSONObject().put("cards", JSONArray().put(card))
+        fun add(id: String) {
+            queue.enqueue(null, "/v1/observations", JSONObject().put("id", id).put("app", "chat")
+                .put("at_ms", from).put("image_consent", true).put("jpeg_base64", "test"), from)
+        }
+        add("unrelated")
+        val ref = store.candidates(from, now, now).single()
+        assertNull(store.moment(ref, null, from, now, card, now))
+        assertNull(store.withFrame(ref, null, from, now, card, now) { _, _, _ -> true })
+        assertNotNull(store.moment(ref, null, from, now, null, now))
+        val timeline = LocalTimeline(files)
+        timeline.render(from, now, day)
+        assertFalse(card.getBoolean("phone_replay"))
+        add("matching")
+        timeline.render(from, now, day)
+        assertTrue(card.getBoolean("phone_replay"))
+        assertEquals("matching", store.index(from, now, now, null, card, emptyList(), from, preview = null).single().captureId)
+        assertFalse(CardCapture.withoutReplayHints(day).toString().contains("replay_exclusions"))
+        assertTrue(card.has("replay_exclusions"))
+        assertFalse(CardCapture.excludes(JSONObject(card.toString()).put("id", "other"), "unrelated"))
     }
 
     @Test fun localPreviewRetainsOnlyApprovedCopiesAndReadsLegacyPendingFramesInScope() {

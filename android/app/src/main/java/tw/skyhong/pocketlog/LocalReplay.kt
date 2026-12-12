@@ -156,25 +156,35 @@ internal class LocalReplay(private val files: JournalFiles) {
     /** Start the preview at the bookmark, then fill in the earlier part of the timeline.
      * A filename is only a scheduling hint. Every candidate still passes the usual checks. */
     fun index(from: Long, to: Long, now: Long, target: String?, card: JSONObject?, deleted: List<Deletion>,
-              previewAt: Long, preview: ((ReplayMoment) -> Unit)?): List<ReplayMoment> {
+              previewAt: Long, playable: ((List<ReplayMoment>) -> Unit)? = null,
+              preview: ((ReplayMoment) -> Unit)?): List<ReplayMoment> {
         val refs = candidates(from, to, now)
         // Try the bookmark and its successors first, then work back from the
         // closest earlier capture if none of them are eligible on this phone.
         val earlier = refs.indexOfFirst { it.at >= previewAt }.let { if (it < 0) refs.size else it }
         val order = (earlier until refs.size).asSequence() + (earlier - 1 downTo 0).asSequence()
         var poster = preview
-        return order.mapNotNull { i ->
+        val moments = mutableListOf<ReplayMoment>()
+        // Five pictures start the two-per-second clock, thirteen the normal
+        // four-per-second clock. Grow geometrically after that to bound UI work.
+        var batch = 5
+        for (i in order) {
             if (Thread.currentThread().isInterrupted) throw InterruptedException()
             val ref = refs[i]
             val item = runCatching { moment(ref, target, from, to, card, now) }.getOrNull()
-                ?: return@mapNotNull null
-            if (deleted.any { it.matches(item) }) return@mapNotNull null
+                ?: continue
+            if (deleted.any { it.matches(item) }) continue
             if (item.at >= previewAt || i < earlier) {
                 poster?.invoke(item)
                 poster = null
             }
-            item
-        }.toList().sortedBy { it.at }
+            moments.add(item)
+            if (playable != null && moments.size == batch && batch < refs.size) {
+                playable(moments.sortedBy { it.at })
+                batch = if (batch == 5) 13 else batch * 4
+            }
+        }
+        return moments.sortedBy { it.at }
     }
 
     /**
@@ -197,7 +207,7 @@ internal class LocalReplay(private val files: JournalFiles) {
             if (target != "local" && target != destination) return null
             val at = meta.getLong("at_ms")
             val app = meta.getString("app")
-            if (at !in from until to || at <= now - ttl || !allowed(card, app, at)) null else index(at, app, meta)
+            if (at !in from until to || at <= now - ttl || !allowed(card, app, at, meta)) null else index(at, app, meta)
         } finally { bytes.fill(0) }
     }
 
@@ -234,15 +244,16 @@ internal class LocalReplay(private val files: JournalFiles) {
             val body = if (offset > 0) entry else entry.getJSONObject("body")
             val at = body.getLong("at_ms")
             val app = body.getString("app")
-            if (at !in from until to || at <= now - ttl || !allowed(card, app, at)) return null
+            if (at !in from until to || at <= now - ttl || !allowed(card, app, at, body)) return null
             if (offset == 0 && !hasImage(body)) return null
             consume(body, bytes, offset)
         } finally { bytes.fill(0) }
     }
 
-    private fun allowed(card: JSONObject?, app: String, at: Long) = card == null ||
+    private fun allowed(card: JSONObject?, app: String, at: Long, record: JSONObject) = card == null ||
         ((card.optBoolean("screen_derived") || app == card.optString("app")) &&
-            CardCapture.intervals(card).any { at in it.start until it.end })
+            CardCapture.intervals(card).any { at in it.start until it.end } &&
+            !CardCapture.excludes(card, record.optString("id")))
 
     companion object {
         const val QUEUE_META = "queuedmeta_"

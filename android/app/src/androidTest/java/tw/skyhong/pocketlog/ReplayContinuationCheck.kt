@@ -53,6 +53,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkMixedStart(quick = true)
             checkMixedStart(quick = false, lostLocal = true)
             checkMixedStart(quick = false, full = true)
+            checkProgressivePlayback()
             checkScopedReplacement()
             checkOfflineTail()
             checkStalledConnection(false)
@@ -247,6 +248,49 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 player.dismiss()
                 (host.parent as ViewGroup).removeView(host)
             }
+        }
+    }
+
+    private fun checkProgressivePlayback() {
+        val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
+        val scan = CountDownLatch(1)
+        val server = CountDownLatch(1)
+        val frames = List(121) { i ->
+            ReplayFrame("partial-$i", i * 10_000L, "09:00", "Synthetic", onPhone = true) {
+                Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
+            }
+        }
+        val player = main {
+            ReplayPlayer(activity, "合成資料", { true }, { poster, partial ->
+                poster(frames.first())
+                partial(frames.take(5))
+                check(scan.await(6, TimeUnit.SECONDS))
+                partial(frames.take(13))
+                partial(frames.take(52))
+                partial(frames)
+                check(server.await(6, TimeUnit.SECONDS))
+                frames
+            }, "無回放", startPlaying = true).also { it.showIn(host) {} }
+        }
+        try {
+            val seek = main { views(host).filterIsInstance<SeekBar>().single() }
+            val canvas = main { views(host).filterIsInstance<ScreenshotCanvas>().single() }
+            waitFor("First batch did not start playback") { seek.max == 2500 && player.isPlaying() && canvas.drawable != null }
+            val first = main { (canvas.drawable as android.graphics.drawable.BitmapDrawable).bitmap }
+            waitFor("Playback waited for the full scan") {
+                (canvas.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap?.let { it !== first } == true
+            }
+            val at = main {
+                check(views(host).single { it.contentDescription == "暫停" }.performClick())
+                player.currentAt()
+            }
+            scan.countDown()
+            waitFor("Later phone batches stalled on server") { seek.max == 30_250 }
+            main { check(!player.isPlaying() && player.currentAt() == at) }
+        } finally {
+            scan.countDown()
+            server.countDown()
+            main { player.dismiss(); (host.parent as ViewGroup).removeView(host) }
         }
     }
 

@@ -115,8 +115,16 @@ report suspected vulnerabilities privately through the repository owner.
   Clearing copies revokes outstanding reservations. The original WebP or JPEG
   bytes, app, capture time and observation ID share one authenticated record
   with a separately encrypted lookup header.
-  The timeline uses a per-card presence hint. Reading an image still requires
-  matching its destination, time window and capture scope. Disabling local preview, clearing timeline copies, rejection of
+  The timeline uses a per-card presence hint. An authenticated phone timeline
+  request with `X-PocketLog-Replay-Hints: 1` can also receive up to 256 exclusion
+  digests across the day. Only a validated replay image within an explicitly
+  linked card's time range and absent from its link set qualifies. A digest
+  binds the card ID and the unlinked capture ID. It can only exclude a local match. It grants no access to an image. These hints
+  share the destination-bound encrypted timeline cache and its limits, are
+  omitted before truncating a large response and are stripped from phone
+  journal exports. The Web client does not request them. Reading an image
+  still requires matching its destination, time window and capture scope.
+  Disabling local preview, clearing timeline copies, rejection of
   the device key or resetting the phone journal erases these copies. The local
   switch grants no server replay or model permission. Android task state
   can restore speed and up to 32 relative replay offsets keyed by a digest

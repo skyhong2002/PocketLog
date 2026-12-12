@@ -28,6 +28,23 @@ internal object CardCapture {
         return List(count) { i -> TimelineMath.Interval(from + length * i / count, from + length * (i + 1) / count) }
     }
 
+    /** Only validated pictures known to belong outside this linked card. */
+    fun excludes(card: JSONObject, captureId: String?): Boolean {
+        val hints = card.optJSONArray("replay_exclusions") ?: return false
+        if (!card.optBoolean("replay_linked") || captureId.isNullOrBlank()) return false
+        val digest = RecordingRules.digest(card.getString("id") + "\n" + captureId)
+        return (0 until minOf(256, hints.length())).any { hints.optString(it) == digest }
+    }
+
+    fun withoutReplayHints(data: JSONObject): JSONObject {
+        val cards = data.optJSONArray("cards") ?: return data
+        if ((0 until cards.length()).none { cards.optJSONObject(it)?.has("replay_exclusions") == true }) return data
+        return JSONObject(data.toString()).apply {
+            val copy = getJSONArray("cards")
+            for (i in 0 until copy.length()) copy.optJSONObject(i)?.remove("replay_exclusions")
+        }
+    }
+
     fun timelineEntry(card: JSONObject): TimelineMath.TimelineEntry {
         val span = TimelineMath.Interval(card.getLong("start_ms"), card.getLong("end_ms"))
         val canGroup = card.optString("source") != "user" && !card.optBoolean("pending_edit") &&

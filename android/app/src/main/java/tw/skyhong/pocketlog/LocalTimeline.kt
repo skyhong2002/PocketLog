@@ -138,7 +138,7 @@ internal class LocalTimeline(private val files: JournalFiles) {
                         if (start >= end) return
                         val range = lowerBound(start) until lowerBound(end)
                         fun matching(i: Int) = moment(candidates[i].second)?.takeIf {
-                            (crossApp || it.app == app) && it.at in start until end
+                            (crossApp || it.app == app) && it.at in start until end && !CardCapture.excludes(card, it.captureId)
                         }?.at
                         val at = range.firstNotNullOfOrNull(::matching) ?: return
                         if (first == null) first = at

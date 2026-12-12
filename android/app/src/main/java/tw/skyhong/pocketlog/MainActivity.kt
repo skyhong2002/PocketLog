@@ -2491,7 +2491,7 @@ class MainActivity : Activity() {
      * read in parallel and given a few seconds; without it the phone's moments play alone.
      */
     private fun replayMoments(from: Long, to: Long, card: JSONObject?, store: LocalReplay, connection: Credentials?,
-                              previewAt: Long, localReady: (List<ReplayMoment>) -> Unit = {},
+                              previewAt: Long, progressive: Boolean = false, localReady: (List<ReplayMoment>) -> Unit = {},
                               preview: ((ReplayMoment) -> Unit)? = null): List<ReplayMoment> {
         val target = connection?.let(JournalQueue::destination)
         val now = System.currentTimeMillis()
@@ -2504,7 +2504,8 @@ class MainActivity : Activity() {
             // Captures waiting to upload are always part of the replay (they are on the phone anyway);
             // 離線回放 only decides whether saved copies are also kept after upload.
             val deleted = target?.let { store.deleted(it, now) }.orEmpty()
-            val local = store.index(from, to, now, target, card, deleted, previewAt, preview)
+            val local = store.index(from, to, now, target, card, deleted, previewAt,
+                playable = if (progressive) localReady else null, preview = preview)
             // Play immediately. Keep the in-flight request alive for the API's connect + read budget.
             if (window != null && remote == null) {
                 if (local.isNotEmpty()) localReady(local)
@@ -2581,7 +2582,7 @@ class MainActivity : Activity() {
             load = { poster, partial ->
                 val index = prepared ?: replayMoments(from, to, card, store, connection,
                     previewAt = ReplayPlayer.rememberedAt(key, origin)?.takeIf { it in from until to } ?: from,
-                    localReady = { partial(it.map(::frame)) }, preview = { poster(frame(it)) })
+                    progressive = true, localReady = { partial(it.map(::frame)) }, preview = { poster(frame(it)) })
                 index.map(::frame)
             }, emptyHint = emptyReplayHint(card), autoplay = true, readers = 2, memoryKey = key,
             rangeStart = origin,
@@ -3876,7 +3877,7 @@ class MainActivity : Activity() {
     }
 
     private fun export() {
-        task("讀取這一天…", { readJournal(dayPath()) }) { data ->
+        task("讀取這一天…", { CardCapture.withoutReplayHints(readJournal(dayPath())) }) { data ->
             dialog().setTitle("匯出 ${md(day)}").setMessage("檔案含這天的活動卡標題與摘要。請存到你信任的位置；匯出的檔案不受 app 加密保護。")
                 .setNegativeButton("取消", null).setPositiveButton("選擇位置") { _, _ ->
                     exportBytes?.fill(0); exportBytes = data.toString(2).toByteArray()

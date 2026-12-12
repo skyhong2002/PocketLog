@@ -78,7 +78,7 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
             }
             if (args == null || !"yes".equals(args.getString("synthetic"))) throw new IllegalStateException("Explicit synthetic=yes required");
             if ("yes".equals(args.getString("denseReplay"))) {
-                result.putString("stream", new GalleryInteractionCheck(this).denseReplay() + "\n");
+                result.putString("stream", new GalleryInteractionCheck(this).denseReplay("yes".equals(args.getString("legacy")), "yes".equals(args.getString("progressiveFirst"))) + "\n");
                 finish(Activity.RESULT_OK, result); return;
             }
             if ("yes".equals(args.getString("periodFixture"))) {

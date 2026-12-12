@@ -3089,3 +3089,52 @@ online event retries a disconnected picture and keeps playback paused.
   image finished decoding. Before a response, or offline, the phone can
   only infer membership from the available time, app and gap information.
   No new list of server capture IDs is persisted.
+
+### Playback during local indexing and cached card membership
+
+- The Android player now receives the first five eligible phone captures,
+  then thirteen, then batches growing by a factor of four. Each update
+  contains the timeline so far. The full phone list can arrive before the
+  server answers. A 121-observation unit test checked delivery after 5, 13
+  and 52 records while older envelopes lacked lookup headers. In an emulator
+  run the first two bitmaps appeared while the scan was held at five.
+  Pausing there kept the selected capture as the seek range grew from
+  2.5 seconds to 30.25 seconds with the server response still blocked.
+- On Pixel 7, the sandbox fixture used 121 separate encrypted queue envelopes
+  without sidecars, a single synthetic 249,633-byte JPEG repeated at ten-second
+  intervals, and no replay network requests. A random test prefix kept the
+  envelopes out of normal sync. Each comparison used the same records in
+  both modes. Timing started at mounting the in-card player. The first two
+  distinct bitmap objects and the enabled, visible seek bar were observed
+  in draw callbacks. The scan time came from the index worker. These
+  measurements exclude opening the day, fixture setup and display presentation.
+  TalkBack stayed off.
+- The initial full-scan comparison exceeded the original 10-second fixture
+  timeout. With a 30-second limit, the first version that started at thirteen
+  records drew the second picture at 1,353 ms. Starting at five drew the
+  second picture at 904 ms in a subsequent development run. The final
+  fixture also measures when the progress bar becomes usable.
+
+| Trial and run order | First draw (ms) | Seek enabled (ms) | Second draw (ms) | Full scan (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| A1, wait for all records | 237 | 11,925 | 12,203 | 11,904 |
+| A2, start at five | 183 | 283 | 727 | 8,368 |
+| B1, start at five | 236 | 336 | 847 | 8,492 |
+| B2, wait for all records | 283 | 12,302 | 12,583 | 12,279 |
+
+- These are individual observations with warm files and one repeated image.
+  The full scan still costs seconds in this deliberately old format. A
+  provisional slider covers only indexed captures. Its range grows during
+  playback. Neither energy use nor performance with diverse screenshots
+  was measured.
+- The authenticated Android timeline now asks for card-specific exclusions
+  for validated replay images known to be outside an explicit link set.
+  Rust tests cover same-time collisions, other times and apps, two linked
+  pictures, an unverified picture and the exclusive end. Android tests
+  applied the hint to offline card availability, index, preview and full
+  record reads. Another activity and whole-day playback retained the image.
+  The export test checked removal of the digest without altering the cached
+  day. This supersedes the previous limitation for known conflicts on
+  refreshed days. Older snapshots, omitted hints and phone-only pictures
+  still rely on local scope checks. The two client/server tests used
+  synthetic inputs separately.

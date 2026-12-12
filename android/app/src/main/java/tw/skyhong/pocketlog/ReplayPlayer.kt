@@ -114,7 +114,8 @@ internal class ReplayPlayer(
     private fun local(frame: ReplayFrame) = frame.onPhone && frame.key !in missingLocal
     private var localReads = 0
     private var indexed = false
-    private var deferredIndex: List<ReplayFrame>? = null
+    private data class IndexUpdate(val frames: List<ReplayFrame>, val partial: Boolean)
+    private var deferredIndex: IndexUpdate? = null
     private lateinit var gapHint: TextView
     private lateinit var chapters: android.widget.Button
     private val clearGap = Runnable {
@@ -584,7 +585,7 @@ internal class ReplayPlayer(
         main.post {
             if (!usable()) return@post
             receipts[receipt.suffix] = receipt
-            deferredIndex = deferredIndex?.mapNotNull(::reconciled)
+            deferredIndex = deferredIndex?.let { it.copy(frames = it.frames.mapNotNull(::reconciled)) }
             val index = frames.indexOfFirst { it.moment?.local?.archive == false && it.key.substringAfter('_') == receipt.suffix }
             if (index >= 0) {
                 val previous = frames[index]
@@ -619,9 +620,14 @@ internal class ReplayPlayer(
                     main.post { if (usable() && !indexed) reconciled(frame)?.let(::poster) }
                 }, { local ->
                     main.post {
-                        if (usable() && !indexed) {
+                        if (!usable()) return@post
+                        val list = local.mapNotNull(::reconciled)
+                        if (list.isEmpty()) return@post
+                        if (!indexed) {
                             awaitingIndex = true
-                            loaded(local.mapNotNull(::reconciled))
+                            loaded(list)
+                        } else if (awaitingIndex) {
+                            extend(list, partial = true)
                         }
                     }
                 })
@@ -670,20 +676,20 @@ internal class ReplayPlayer(
 
     private fun applyDeferredIndex() {
         if (!indexed || dragging) return
-        val list = deferredIndex ?: return
+        val update = deferredIndex ?: return
         deferredIndex = null
-        extend(list)
+        extend(update.frames, update.partial)
     }
 
     /** Late network results can insert moments on either side of the current picture. Keep the
      * current capture and its fractional hold, including while paused, zoomed or in full screen. */
-    private fun extend(list: List<ReplayFrame>) {
+    private fun extend(list: List<ReplayFrame>, partial: Boolean = false) {
         if (!indexed || dragging) {
-            deferredIndex = list
+            deferredIndex = IndexUpdate(list, partial)
             return
         }
-        awaitingIndex = false
-        fullscreen?.extend(list)
+        if (!partial) awaitingIndex = false
+        fullscreen?.extend(list, partial)
         val now = System.currentTimeMillis()
         val next = list.filter { it.key !in removedKeys && it.expiresAt > now }
         if (next.isEmpty()) {
@@ -696,7 +702,6 @@ internal class ReplayPlayer(
             status()
         }
         val bookmark = pendingBookmark
-        pendingBookmark = null
         val anchor = frames.getOrNull(timeline.frameAt(position))
         val visibleKey = frames.getOrNull(shown)?.key
         val updated = clockFor(next)
@@ -706,6 +711,7 @@ internal class ReplayPlayer(
         // A later local capture is only a provisional start. If the full index
         // also lacks the actual bookmark, keep the current capture and its hold.
         val restored = bookmark?.let { at -> next.indexOfFirst { it.at == at }.takeIf { it >= 0 } }
+        if (restored != null || !partial) pendingBookmark = null
         position = when {
             restored != null -> updated.startOf(restored)
             anchor == null -> 0
@@ -724,7 +730,7 @@ internal class ReplayPlayer(
         updateControls()
         if (resumeAfterIndex && position < timeline.duration && !backgrounded && fullscreen == null) {
             resume()
-        } else if (!playing) {
+        } else if (!playing && !(partial && resumeAfterIndex && position >= timeline.duration)) {
             if (resumeAfterIndex) announce("播放結束")
             waitUntil = 0L
             describe()
