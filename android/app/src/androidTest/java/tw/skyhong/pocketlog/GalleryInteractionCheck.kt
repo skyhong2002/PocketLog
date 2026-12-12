@@ -286,6 +286,17 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         }
         activateControl("播放")
         button("暫停")
+        onMain {
+            val node = canvas.createAccessibilityNodeInfo()
+            check(node.actionList.any { it.id == R.id.replay_describe && it.label == "朗讀擷取時間與 App" })
+            check(canvas.performAccessibilityAction(R.id.replay_describe, null))
+        }
+        until("On-demand description while playing") {
+            onMain { views().filterIsInstance<TextView>().any { it.accessibilityLiveRegion == View.ACCESSIBILITY_LIVE_REGION_POLITE &&
+                it.text.startsWith("回放畫面，") && it.text.contains(Regex("[0-9]{2}:[0-9]{2}:[0-9]{2}，.+")) } }
+        }
+        button("暫停")
+        mark("Current picture description available on demand during playback")
         activateControl("暫停")
         button("播放")
         mark("TalkBack double tap played and paused the replay")
@@ -300,6 +311,15 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         onMain { canvas.performAccessibilityAction(R.id.replay_zoom, null) }
         until("fit action") { onMain { !canvas.enlarged } }
         mark("TalkBack custom action zoomed in and back to fit")
+        activateControl("放大")
+        until("Zoom button did not magnify") { onMain { canvas.enlarged } }
+        activateControl("縮回")
+        until("Fit button did not reset zoom") { onMain { !canvas.enlarged } }
+        val remove = button("刪除這張")
+        focus(remove)
+        val expectedLabel = if (onMain { remove.isEnabled }) "刪除這張回放畫面" else "上傳完成後才能刪除這張回放畫面"
+        until("Delete label not available to service") { focused()?.contentDescription == expectedLabel }
+        mark("TalkBack activated caption zoom and fit, and focused the single-frame delete control")
         val opener = onMain {
             views().single { it.tag?.toString()?.startsWith("card:") == true && it.contentDescription?.startsWith("收合時段回放") == true }
         }

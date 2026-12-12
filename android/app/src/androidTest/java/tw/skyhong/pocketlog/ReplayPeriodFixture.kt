@@ -133,6 +133,19 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             }
             if (talkBack) return GalleryInteractionCheck(test).verifyTalkBack(picture)
             main {
+                val info = picture.createAccessibilityNodeInfo()
+                check(info.actionList.any { it.id == R.id.replay_describe && it.label == "朗讀擷取時間與 App" })
+                check(picture.performAccessibilityAction(R.id.replay_describe, null))
+                val delete = views(card).filterIsInstance<android.widget.Button>().single { it.text == "刪除這張" }
+                check(delete.createAccessibilityNodeInfo().contentDescription == "刪除這張回放畫面")
+            }
+            test.waitForIdleSync()
+            main {
+                check(views(card).filterIsInstance<TextView>().any {
+                    it.accessibilityLiveRegion == View.ACCESSIBILITY_LIVE_REGION_POLITE &&
+                        it.text.matches(Regex("回放畫面，[0-9]{2}:[0-9]{2}:[0-9]{2}，Notes"))
+                }) { "No on-demand picture announcement" }
+                check(views(card).any { it.contentDescription == "暫停" })
                 picture.performClick()
                 val seek = views(card).filterIsInstance<SeekBar>().single()
                 check(seek.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, android.os.Bundle().apply {

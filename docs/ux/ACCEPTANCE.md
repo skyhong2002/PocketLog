@@ -2688,6 +2688,7 @@ Neither capture cadence nor retention changed.
   Both period runs checked full-screen handoff. Decoder bounds still apply
   on smaller heaps and larger captures. TalkBack remained off. The earlier
   muted TalkBack test predates the caption row and explicit zoom button.
+  The later emulator run below covers both.
 - The emulator held two simulated server reads open at once. The player
   reached the following saved picture within three seconds while both gates
   remained closed. After 900 ms of buffering the player can skip to a ready
@@ -2711,7 +2712,8 @@ The retention policy and default-off switch are unchanged.
 The web player still needs a server to open a period. While that player
 remains open it reuses up to 24 MiB of compressed responses in memory.
 Decoded pictures around the playhead use additional graphics memory.
-A missing connection pauses playback at an unavailable picture. A button
+When playback encounters an unavailable picture, it can now jump to a
+later buffered picture. With none ahead, playback pauses and a button
 returns to an already loaded picture when one is available. The browser's
 online event retries a disconnected picture and keeps playback paused.
 
@@ -2768,3 +2770,34 @@ online event retries a disconnected picture and keeps playback paused.
   passed reading speed, pinch, fit and horizontal seeking. Both period runs
   passed full-screen position checks. TalkBack stayed off. The name change
   after this device run was checked on the emulator and in Chromium.
+
+### Reading the current picture and crossing gaps in an open replay
+
+- With focus in the player, press I to request the capture time to the
+  second and the app on screen. Android also offers 朗讀擷取時間與 App
+  in the picture's accessibility actions. The progress control gives the
+  time and app at the selected position. The two can differ during loading.
+  The synthetic Chromium test held the second request open, requested the
+  description of the first picture and focused the slider. It found
+  09:00:00 and 09:00:10 respectively, both with the synthetic app name.
+  Playback continued. A separate check activated the zoomed picture via
+  a non-pointer click and verified that playback resumed at fit.
+- On the muted Android 16 emulator, the synthetic period test ran with
+  TalkBack and touch exploration enabled. Double taps played, paused,
+  zoomed in from the caption row, returned to fit and collapsed the player.
+  The test checked the focused name 刪除這張回放畫面 and the restored
+  card focus. It invoked the picture description, progress and zoom actions
+  through Android's accessibility API and checked the live region during
+  playback. The emulator's accessibility settings were restored afterward.
+  Pixel 7 TalkBack stayed off. No human listened to or rated the speech.
+- When a network request stalls, both players briefly show how many
+  pictures they skip. The Android emulator verified 略過 2 張 while two
+  simulated requests remained blocked. In a 12-picture Chromium fixture
+  the test loaded pictures near the end, sought to the start and blocked
+  further image requests. Playback crossed the unbuffered stretch and
+  reached picture 11. A paused seek into the gap stayed at the requested
+  two-second position and exposed the error controls. Web still requires
+  a connection to open a period. No new browser storage is used.
+- All 12 synthetic Chromium continuation cases passed, as did the scoped
+  axe checks at 320, 390, 960 and 1280 CSS pixels. These tests do not
+  measure cellular throughput or mobile Safari behavior.

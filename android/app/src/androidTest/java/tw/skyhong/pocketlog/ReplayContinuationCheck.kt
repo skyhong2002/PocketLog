@@ -105,6 +105,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 player.currentAt() == 40_000L && views(host).filterIsInstance<ScreenshotCanvas>().single().drawable != null
             }
             check(SystemClock.uptimeMillis() - start < 3000 && gate.count == 1L)
+            check(main { views(host).filterIsInstance<android.widget.TextView>().any { it.isShown && it.text == "略過 2 張" } })
         } finally {
             gate.countDown()
             main {

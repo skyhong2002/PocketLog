@@ -3086,6 +3086,11 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   scrubTime.hidden = true;
   const stageWrap = add(el("div", null, "replay-stage-wrap"), stage, scrubTime, frameError);
   let gapTimer;
+  const showGap = text => {
+    gapHint.textContent = text;
+    clearTimeout(gapTimer);
+    gapTimer = setTimeout(() => { gapHint.textContent = "縮時"; }, 1100);
+  };
   const announcer = el("p", "", "sr-only");
   announcer.setAttribute("role", "status");
   // 2. Continuous progress with elapsed and total time under its ends.
@@ -3137,7 +3142,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   placeRemoval(false);
   const actions = add(el("div", null, "replay-actions"), back, play, ahead, add(el("span", null, "replay-actions-end"), speedBtn, full));
   const player = add(el("div", null, "replay-player"), top, stageWrap, info, directions, slider, actions, announcer);
-  stage.setAttribute("aria-keyshortcuts", "Space K J L Z");
+  stage.setAttribute("aria-keyshortcuts", "Space K J L Z I");
 
   const ready = (i) => i < 0 || i >= images.length || decoded.has(images[i].id);
   const trim = () => {
@@ -3252,11 +3257,16 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       setTimeout(() => { if (old !== onStage) old.remove(); old.classList.remove("is-leaving"); }, 100 / speed);
     } else old.remove();
   };
+  const nextBuffered = i => images.findIndex((image, j) => j > i && (pictures.has(image.id) || encoded.has(image.id)));
   const show = (i) => {
     const item = images[i];
     const state = decoded.get(item.id);
     if (state === "failed" || state === "disconnected") {
-      if (state === "disconnected" && playing) pause(false);
+      if (state === "disconnected" && playing) {
+        // Let the clock cross a hole in the buffer. Explicit paused seeks still name the missing frame.
+        if (nextBuffered(i) >= 0) return;
+        pause(false);
+      }
       if (playing) return; // dropped frame: keep the last picture while playing
       shown = -1;
       onStage?.remove(); onStage = null; stamp.hidden = true;
@@ -3281,10 +3291,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     const gap = item.at_ms - images[i - 1]?.at_ms;
     if (i !== shown) {
       if (gap >= 60000 && i === shown + 1 && playing) {
-        gapHint.textContent = `跳過 ${duration(gap)}`;
-        clearTimeout(gapTimer);
-        gapTimer = setTimeout(() => { gapHint.textContent = "縮時"; }, 1100);
-      } else if (!playing || i !== shown + 1) gapHint.textContent = "縮時";
+        showGap(`跳過 ${duration(gap)}`);
+      } else if (!playing) gapHint.textContent = "縮時";
     }
     shown = i;
     onSelect?.(item.id);
@@ -3306,7 +3314,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const describe = () => {
     const item = images[timeline.frameAt(position)];
     if (!item) return;
-    progress.setAttribute("aria-valuetext", `${replaySpoken(position)}，共 ${replaySpoken(timeline.duration)}，${sourceTime(item.at_ms)}`);
+    progress.setAttribute("aria-valuetext", `${replaySpoken(position)}，共 ${replaySpoken(timeline.duration)}，${sourceTime(item.at_ms)}，${appName(item.app)}`);
   };
   let waiting = false, waitTimer;
   const sync = () => {
@@ -3349,18 +3357,24 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     const dt = last ? Math.min(250, now - last) : 0; // same cap as Android
     last = now;
     let next = Math.min(timeline.duration, position + dt * speed);
-    let target = timeline.frameAt(next);
+    const requested = timeline.frameAt(next);
+    let target = requested;
     while (target < images.length - 1 && decoded.get(images[target].id) === "failed" && target !== shown) target++;
     if (target !== timeline.frameAt(next)) next = Math.max(next, timeline.startOf(target));
     // As on Android, a stalled response must not hold up decoded pictures.
     // A paused seek still waits for the exact frame the reader selected.
-    if (target !== shown && !ready(target) && bufferingSince && now - bufferingSince >= 900) {
-      const following = images.findIndex((image, i) => i > target && pictures.has(image.id));
+    const disconnected = decoded.get(images[target].id) === "disconnected";
+    if (target !== shown && (disconnected || (!ready(target) && bufferingSince && now - bufferingSince >= 900))) {
+      const following = nextBuffered(target);
       if (following >= 0) {
         target = following;
         next = timeline.startOf(target);
-        say("略過尚未載入的片段");
+        bufferingSince = 0;
       }
+    }
+    if (target > requested) {
+      showGap(`略過 ${target - requested} 張`);
+      say(`略過 ${target - requested} 張尚未載入的畫面`);
     }
     if (target !== shown && !ready(target)) {
       next = Math.max(position, Math.min(next, timeline.startOf(target)));
@@ -3653,8 +3667,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   play.onclick = toggle;
   stage.addEventListener("click", (event) => {
     if (event.detail >= 2 || pinch || (event.isPrimary === false && event.pointerType === "touch")) return;
-    // While enlarged a click does nothing, so a double-click reliably returns to the whole picture.
-    if (stage.classList.contains("is-zoomed") || pan?.moved) return;
+    // A pointer double-click returns to fit. Assistive activation still performs the labelled action.
+    if (event.detail && (stage.classList.contains("is-zoomed") || pan?.moved)) return;
     // Hidden full-screen controls come back first, like a video player.
     if (player.classList.contains("is-idle")) { wake(); return; }
     tapUndo = { t: performance.now(), position };
@@ -3851,6 +3865,11 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     else if (event.key === "j") { event.preventDefault(); jump(-timeline.jumpMs); }
     else if (event.key === "l") { event.preventDefault(); jump(timeline.jumpMs); }
     else if (event.key === "z") { event.preventDefault(); toggleZoom(); }
+    else if (event.key === "i" && images[shown]) {
+      event.preventDefault();
+      const item = images[shown];
+      say(`回放畫面，${sourceTime(item.at_ms)}，${appName(item.app)}`);
+    }
     else if (scale > 1 && event.target !== progress && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
       event.preventDefault();
       moveZoom(Number(event.key === "ArrowRight") - Number(event.key === "ArrowLeft"),

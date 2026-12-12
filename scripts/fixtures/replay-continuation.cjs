@@ -42,7 +42,7 @@ async function check(browser, action) {
   await page.addStyleTag({ path: "server/web/app.css" });
   await page.addScriptTag({ content: fs.readFileSync("server/web/app.js", "utf8").split("if (inBrowser) {")[0] });
   await page.evaluate(action => {
-    const total = { offline: 32, capacity: 90, expiry: 2, stall: 3, fullscreen: 24 }[action];
+    const total = { offline: 32, capacity: 90, gap: 12, expiry: 2, stall: 3, fullscreen: 24 }[action];
     const images = Array.from({length: total || 4}, (_, i) => i).map(i => ({ id: "demo-" + i, at_ms: Date.UTC(2026, 0, 1, 9, 0, i * 10), app: "org.example.notes" }));
     const replace = action === "replace" || action === "evict";
     const gate = new Promise(resolve => { window.releaseIndex = () => resolve(replace ? images.slice(1) : images.slice(0, 3)); });
@@ -69,13 +69,33 @@ async function check(browser, action) {
     console.log("Passed", action);
     return;
   }
-  if (action === "offline" || action === "capacity") {
+  if (["offline", "capacity", "gap"].includes(action)) {
     const seek = async index => {
       await track.evaluate((input, i) => {
         input.value = input.replayStarts[i];
         input.dispatchEvent(new Event("input"));
       }, index);
     };
+    if (action === "gap") {
+      // Keep the first two and the last two pictures, with an uncached stretch in between.
+      await seek(10);
+      await page.locator('.replay-stage canvas[data-position="10"]').waitFor();
+      await seek(0);
+      await first.waitFor();
+      disconnected = true;
+      await play.click();
+      await page.locator('.replay-stage canvas[data-position="10"]').waitFor();
+      assert.equal(await play.getAttribute("data-state"), "pause");
+      assert.match(await page.locator(".replay-gap").textContent(), /^略過 [89] 張$/);
+      await play.click();
+      await seek(4);
+      await page.locator(".replay-frame-error:visible").waitFor();
+      assert.equal(await track.inputValue(), "2000");
+      assert.deepEqual(errors, []);
+      await page.close();
+      console.log("Passed", action);
+      return;
+    }
     for (let i = 1; i < (action === "capacity" ? 90 : 24); i++) {
       await seek(i);
       await page.locator(`.replay-stage canvas[data-position="${i}"]`).waitFor();
@@ -132,6 +152,13 @@ async function check(browser, action) {
   }
   if (action === "stall") {
     await play.click();
+    const stage = page.locator(".replay-stage");
+    await page.locator(".replay-spinner:visible").waitFor();
+    await stage.press("i");
+    await page.getByRole("status").filter({ hasText: "回放畫面，09:00:00，Notes" }).waitFor({ state: "attached" });
+    assert.equal(await play.getAttribute("data-state"), "pause");
+    await track.focus();
+    assert.match(await track.getAttribute("aria-valuetext"), /09:00:10，Notes/);
     const third = page.locator('.replay-stage canvas[data-position="2"]');
     await third.waitFor({ timeout: 3500 });
     await play.click();
@@ -175,6 +202,11 @@ async function check(browser, action) {
     await zoom.click();
     assert(await page.locator(".replay-pan").isHidden());
     assert.equal(await track.inputValue(), "0");
+    await zoom.click();
+    await stage.evaluate(node => node.click());
+    assert.equal(await play.getAttribute("data-state"), "pause");
+    assert(await page.locator(".replay-pan").isHidden());
+    await play.click();
     await page.evaluate(() => window.releaseIndex());
   } else if (action === "drag") {
     const rect = await track.boundingBox();
@@ -210,6 +242,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["continue", "cancel", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen"]) await check(browser, action);
+    for (const action of ["gap", "continue", "cancel", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

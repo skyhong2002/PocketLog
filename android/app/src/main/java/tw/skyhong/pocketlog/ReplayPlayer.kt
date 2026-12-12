@@ -298,6 +298,7 @@ internal class ReplayPlayer(
             background = ui.shape(STAGE, if (dark) 0f else 10f); clipToOutline = true
         }
         canvas = ScreenshotCanvas(activity, onTap = { tapped() }, onScrub = ::scrub,
+            describePicture = ::describePicture,
             tapLabel = { if (playing || resumeAfterIndex) "暫停" else if (position >= timeline.duration && frames.isNotEmpty()) "重新播放" else "播放" }) { enlarged ->
             if (::zoom.isInitialized) {
                 zoom.text = if (enlarged) "縮回" else "放大"
@@ -514,6 +515,7 @@ internal class ReplayPlayer(
             KeyEvent.KEYCODE_J -> { jump(-timeline.jumpMs); true }
             KeyEvent.KEYCODE_L -> { jump(timeline.jumpMs); true }
             KeyEvent.KEYCODE_Z -> { canvas.toggleZoom(); true }
+            KeyEvent.KEYCODE_I -> describePicture()
             else -> false
         }
     }
@@ -835,6 +837,12 @@ internal class ReplayPlayer(
         if (visible && playing && !assisted()) main.postDelayed(hideChrome, delay)
     }
 
+    private fun showGap(message: String) {
+        gapHint.text = message
+        main.removeCallbacks(clearGap)
+        main.postDelayed(clearGap, 1_100)
+    }
+
     private fun display(index: Int, bitmap: Bitmap) {
         // ImageView reuses its BitmapDrawable, so keep the outgoing Bitmap itself for the fade.
         val previous = shownBitmap
@@ -849,9 +857,7 @@ internal class ReplayPlayer(
         if (index != shown) {
             val gap = frames.getOrNull(index - 1)?.let { frames[index].at - it.at } ?: 0L
             if (gap >= 60_000 && index == shown + 1 && playing) {
-                gapHint.text = "跳過 ${TimelineMath.duration(gap)}"
-                main.removeCallbacks(clearGap)
-                main.postDelayed(clearGap, 1_100)
+                showGap("跳過 ${TimelineMath.duration(gap)}")
             } else if (!playing || index != shown + 1) clearGap.run()
         }
         shown = index
@@ -936,7 +942,8 @@ internal class ReplayPlayer(
     private fun advance(dt: Long) {
         if (frames.isEmpty() || !indexed) return
         var next = (position + (dt * speed.rate).toLong()).coerceAtMost(timeline.duration)
-        var target = timeline.frameAt(next)
+        val requested = timeline.frameAt(next)
+        var target = requested
         // Skip pictures that cannot be read while playing, like dropped video frames.
         while (target < frames.lastIndex && frames[target].key in failed && target != shown) target++
         if (target != timeline.frameAt(next)) next = maxOf(next, timeline.startOf(target))
@@ -953,7 +960,6 @@ internal class ReplayPlayer(
                 if (cache.get(frame.key) != null) {
                     target = following
                     next = timeline.startOf(target)
-                    announce("略過尚未載入的片段")
                 } else if (localReads == 0 && frame.key !in inflight) read(frame)
             }
         }
@@ -965,6 +971,10 @@ internal class ReplayPlayer(
         }
         position = next
         if (target != wanted || (target != shown && ready(target))) want(target)
+        if (target > requested) {
+            showGap("略過 ${target - requested} 張")
+            announce("略過 ${target - requested} 張尚未載入的畫面")
+        }
         if (position >= timeline.duration) {
             position = timeline.duration
             if (awaitingIndex) {
@@ -1013,10 +1023,17 @@ internal class ReplayPlayer(
         updatePlayIcon()
     }
 
+    // Report what is actually visible, even when the next picture is still buffering.
+    private fun describePicture(): Boolean {
+        val frame = frames.getOrNull(shown) ?: return false
+        announce(spoken(frame))
+        return true
+    }
+
     /** What TalkBack says for the progress bar; not refreshed every tick while playing. */
     private fun describe() {
         val frame = frames.getOrNull(timeline.frameAt(position)) ?: return
-        seek.stateDescription = "${ReplayTimeline.spoken(position)}，共 ${ReplayTimeline.spoken(timeline.duration)}，${frame.time}"
+        seek.stateDescription = "${ReplayTimeline.spoken(position)}，共 ${ReplayTimeline.spoken(timeline.duration)}，${frame.time}，${frame.app}"
     }
 
     private fun toggle() = if (playing || resumeAfterIndex) pause() else resume()

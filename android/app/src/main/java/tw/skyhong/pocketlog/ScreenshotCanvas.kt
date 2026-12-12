@@ -16,6 +16,7 @@ import android.widget.ImageView
  */
 internal class ScreenshotCanvas(
     context: Context, private val onTap: () -> Unit, private val tapLabel: () -> String = { "播放或暫停" },
+    private val describePicture: () -> Boolean,
     private val onScrub: (Float?) -> Unit,
     private val onZoom: (Boolean) -> Unit,
 ) : ImageView(context) {
@@ -84,7 +85,10 @@ internal class ScreenshotCanvas(
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
         info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, tapLabel()))
-        if (drawable != null) info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.replay_zoom, if (enlarged) "縮回全圖" else "放大畫面"))
+        if (drawable != null) {
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.replay_describe, "朗讀擷取時間與 App"))
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.replay_zoom, if (enlarged) "縮回全圖" else "放大畫面"))
+        }
         if (enlarged) {
             if (left < 0) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT)
             if (top < 0) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP)
@@ -94,6 +98,7 @@ internal class ScreenshotCanvas(
     }
 
     override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+        if (action == R.id.replay_describe) return drawable != null && describePicture()
         if (action == R.id.replay_zoom) { toggleZoom(); return true }
         if (enlarged) {
             when (action) {
