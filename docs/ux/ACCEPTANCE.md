@@ -2761,8 +2761,8 @@ online event retries a disconnected picture and keeps playback paused.
   with the retry action. Production supplies a 24-hour expiry for saved and
   server pictures and a 72-hour expiry for queue-only captures. The day
   bookmark test checked identical keys across two changing request ends
-  within one journal day and distinct keys for fixed ranges. Positions are
-  held in memory and do not survive process loss or page reload.
+  within one journal day and distinct keys for fixed ranges. At this point
+  positions were in memory only. See the Android restoration test below.
 - Pixel 7 sandbox, same adjusted private sample, three playable periods.
   The selected card produced its first drawable at the 180 ms observation
   in both runs (75 ms polling). Day readiness took 1.096 s connected and
@@ -2781,7 +2781,8 @@ online event retries a disconnected picture and keeps playback paused.
   description of the first picture and focused the slider. It found
   09:00:00 and 09:00:10 respectively, both with the synthetic app name.
   Playback continued. A separate check activated the zoomed picture via
-  a non-pointer click and verified that playback resumed at fit.
+  a non-pointer click. The later zoom test below now keeps magnification
+  while playback advances.
 - On the muted Android 16 emulator, the synthetic period test ran with
   TalkBack and touch exploration enabled. Double taps played, paused,
   zoomed in from the caption row, returned to fit and collapsed the player.
@@ -2801,3 +2802,50 @@ online event retries a disconnected picture and keeps playback paused.
 - All 12 synthetic Chromium continuation cases passed, as did the scoped
   axe checks at 320, 390, 960 and 1280 CSS pixels. These tests do not
   measure cellular throughput or mobile Safari behavior.
+
+### Queue handoff, interrupted playback and resuming near the end
+
+- Android reads pending screenshots directly, including captures marked for
+  offline replay. For a synthetic 200,000-byte JPEG payload the upload envelope,
+  lookup record and reservation together took under 268,000 bytes before
+  encryption. There is no second copy of the pixels while waiting. After
+  acknowledgement the saved image and header took under 201,000 bytes.
+  The queue and archive coexist briefly while the new record is committed.
+  These figures exclude filesystem allocation and encryption overhead.
+- Unit tests follow a queue reference through rejection, retry and acknowledgement,
+  verify that disabling or clearing retention prevents a later save, and check
+  that a still-queued legacy picture survives the loss of its saved copy.
+  The same 256 slots and 24-hour cutoff apply to reservations and copies.
+  The queue retains its independent 72-hour limit and quotas.
+- The server hint test checks app identity, the exclusive end time, gaps,
+  cross-app cards and explicit image links. Validation in progress can still
+  expose an entry before the worker finishes. Android's first local preview
+  requires evidence on the phone. Closing a detail cancels its pending index
+  wait and network poster work uses a separate executor. This cancellation
+  was verified by code review only.
+- The Android emulator blocked two remote reads with the next local picture
+  available. A second case started with two local files that disappeared
+  during playback and stalled both network fallbacks. In both runs the next
+  phone picture appeared within three seconds, while both gates remained
+  closed. A short synthetic expiry rechecked a paused queued picture when
+  its shorter archive window ended. The queue still supplied that picture.
+- Both players keep the selected speed for the next card. Magnifying pauses
+  for reading. Pressing play keeps the zoom and pan on same-size captures.
+  Normal playback still starts fitted on a new card. The Android emulator
+  checked a zoomed and panned view across a picture change and reopened at
+  2× speed. The Chromium test played through a picture change while zoomed,
+  switched cards and changed from 2× to reading mode.
+- Android paused at 23.7 s of 24 s in the synthetic test, saved the navigation
+  bundle, cleared memory, restored it and reopened the last picture. Reaching
+  the natural end cleared the bookmark. This exercises task state restoration
+  without killing the process. Android can restore the speed and 32 relative
+  positions if the system returns that task state. A fresh task has no such
+  guarantee. Web resumed the same capture from 5.7 s of 6 s at 44 s in the
+  48-second reading mode. Reloading the page still clears the in-memory marks.
+- Pixel 7 sandbox with the isolated sample, three playable periods. The first
+  drawable after the selected card click was observed at 182 ms connected and
+  198 ms with the service stopped and forwarding removed. Day readiness was
+  1.127 s and 1.073 s. These were single observations with 75 ms polling.
+  Both paths checked pinch, fit, horizontal seeking and reading mode. Period
+  runs checked full screen. TalkBack stayed off. The four Chromium widths
+  passed scoped axe checks and all 13 synthetic continuation cases passed.

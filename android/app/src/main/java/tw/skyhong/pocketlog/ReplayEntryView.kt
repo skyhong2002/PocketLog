@@ -14,7 +14,7 @@ import android.widget.TextView
  * The one replay entry: a poster with a play mark, 「播放回放」, its length, where it was left and
  * how many moments are not on the server yet. It never names a source.
  */
-internal open class ReplayEntryView(context: Context, protected val ui: Ui, onOpen: () -> Unit) : LinearLayout(context) {
+internal open class ReplayEntryView(context: Context, protected val ui: Ui, private val rangeStart: Long, onOpen: () -> Unit) : LinearLayout(context) {
     private val poster = ImageView(context).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -74,14 +74,14 @@ internal open class ReplayEntryView(context: Context, protected val ui: Ui, onOp
     /** Length plus 「從 0:12 繼續」 when this range was left part-way; refreshed whenever the player closes. */
     fun summaryWithResume(key: String, times: List<Long>, unsynced: Int) {
         resume = Triple(key, times, unsynced)
-        summary(ReplayTimeline(times).duration, unsynced, resumeFor(key, times))
+        summary(ReplayTimeline(times, ReplayPlayer.sessionSpeed == ReplaySpeed.READING).duration, unsynced, resumeFor(key, times))
     }
 
     private fun resumeFor(key: String, times: List<Long>): Long? {
-        val at = ReplayPlayer.rememberedAt(key) ?: return null
+        val at = ReplayPlayer.rememberedAt(key, rangeStart) ?: return null
         val index = times.indexOfFirst { it >= at }.takeIf { it >= 0 } ?: times.lastIndex
         if (index < 0) return null
-        return ReplayTimeline(times).startOf(index)
+        return ReplayTimeline(times, ReplayPlayer.sessionSpeed == ReplaySpeed.READING).startOf(index)
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {

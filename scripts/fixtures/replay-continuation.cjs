@@ -42,10 +42,14 @@ async function check(browser, action) {
   await page.addStyleTag({ path: "server/web/app.css" });
   await page.addScriptTag({ content: fs.readFileSync("server/web/app.js", "utf8").split("if (inBrowser) {")[0] });
   await page.evaluate(action => {
-    const total = { offline: 32, capacity: 90, gap: 12, expiry: 2, stall: 3, fullscreen: 24 }[action];
+    const total = { offline: 32, capacity: 90, gap: 12, resume: 24, expiry: 2, stall: 3, fullscreen: 24 }[action];
     const images = Array.from({length: total || 4}, (_, i) => i).map(i => ({ id: "demo-" + i, at_ms: Date.UTC(2026, 0, 1, 9, 0, i * 10), app: "org.example.notes" }));
     const replace = action === "replace" || action === "evict";
     const gate = new Promise(resolve => { window.releaseIndex = () => resolve(replace ? images.slice(1) : images.slice(0, 3)); });
+    window.openClip = key => document.body.replaceChildren(...replayPlayer(images.slice(), {
+      memoryKey: key, current: () => true, setStop: stop => { window.stopPlayer = stop; },
+    }));
+    if (action === "resume") return window.openClip("first");
     document.body.append(...replayPlayer(images.slice(0, total || (replace ? 3 : 1)), {
       current: () => true, setStop: stop => { window.stopPlayer = stop; }, refreshIndex: total ? null : () => gate,
       onEmpty: () => { window.stopPlayer(); document.body.replaceChildren(); },
@@ -55,6 +59,30 @@ async function check(browser, action) {
   const play = page.locator(".replay-play");
   const first = page.locator('.replay-stage canvas[data-position="0"]');
   await first.waitFor();
+  if (action === "resume") {
+    const speed = page.locator(".replay-speed");
+    await speed.selectOption("2×");
+    await page.locator(".replay-zoom").click();
+    await play.click();
+    await page.locator('.replay-stage canvas[data-position="2"]').waitFor();
+    await play.click();
+    assert(await page.locator(".replay-stage.is-zoomed").isVisible());
+    await track.evaluate(input => { input.value = 5700; input.dispatchEvent(new Event("input")); });
+    await page.evaluate(() => { window.stopPlayer(); window.openClip("second"); });
+    assert.equal(await speed.inputValue(), "2×");
+    await speed.selectOption("慢讀");
+    await page.evaluate(() => { window.stopPlayer(); window.openClip("first"); });
+    assert.equal(await speed.inputValue(), "慢讀");
+    assert.equal(await track.inputValue(), "44000");
+    await play.click();
+    await page.locator('.replay-play[data-state="restart"]').waitFor();
+    await page.evaluate(() => { window.stopPlayer(); window.openClip("first"); });
+    assert.equal(await track.inputValue(), "0");
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
   if (action === "expiry") {
     await first.evaluate(node => { window.oldFrame = node; });
     await page.clock.fastForward(1100);
@@ -205,7 +233,7 @@ async function check(browser, action) {
     await zoom.click();
     await stage.evaluate(node => node.click());
     assert.equal(await play.getAttribute("data-state"), "pause");
-    assert(await page.locator(".replay-pan").isHidden());
+    assert(await page.locator(".replay-pan").isVisible());
     await play.click();
     await page.evaluate(() => window.releaseIndex());
   } else if (action === "drag") {
@@ -242,6 +270,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["gap", "continue", "cancel", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen"]) await check(browser, action);
+    for (const action of ["resume", "gap", "continue", "cancel", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

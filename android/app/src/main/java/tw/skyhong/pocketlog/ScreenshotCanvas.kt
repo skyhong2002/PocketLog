@@ -145,10 +145,8 @@ internal class ScreenshotCanvas(
 
     fun restore(view: Viewport?) {
         if (drawable == null) return
-        val was = enlarged
         zoom = view?.scale ?: 1f
         position(view)
-        if (was != enlarged) onZoom(enlarged)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {

@@ -92,6 +92,7 @@ class MainActivity : Activity() {
     private val uploadStatusExecutor = Executors.newSingleThreadExecutor()
     private val timelinePreviewExecutor = Executors.newSingleThreadExecutor()
     private val localMediaExecutor = Executors.newSingleThreadExecutor()
+    private val remotePosterExecutor = Executors.newSingleThreadExecutor()
     private val updateExecutor = Executors.newSingleThreadExecutor()
     private var updateChecking = false
     private val appNames = LocalAppNames()
@@ -151,6 +152,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        state?.let(ReplayPlayer::restoreNavigation)
         (lastNonConfigurationInstance as? RetainedEditors)?.let {
             questionDrafts = it.questions; conversations = it.conversations; reviewWeekly = it.weekly
             pendingAsk = it.ask; pendingBrief = it.brief; exportBytes = it.export
@@ -181,6 +183,7 @@ class MainActivity : Activity() {
         out.putString("tab", tab.name); out.putString("day", day.toString()); out.putBoolean("review_weekly", reviewWeekly)
         categoryFilter?.let { out.putString("category_filter", it) }
         out.putBoolean("timeline_list", timelineList)
+        ReplayPlayer.saveNavigation(out)
     }
 
     override fun onStart() {
@@ -2021,7 +2024,8 @@ class MainActivity : Activity() {
                 if (single) cardDetail(first) else hourDetails("${clock(start)}–${clock(end)}", cards)
             }
             val phoneReplay = cards.any { it.optBoolean("phone_replay") }
-            val remoteReplay = loaded?.optBoolean("offline") != true && cards.any { it.optBoolean("has_replay", true) }
+            val remoteReplay = loaded?.optBoolean("offline") != true && loaded?.optBoolean("local_preview") != true &&
+                cards.any { it.optBoolean("has_replay", !it.optBoolean("local_record")) }
             if (scope != null && (phoneReplay || (remoteReplay && ReplayFrames.window(scope, System.currentTimeMillis()) != null))) {
                 contentDescription = TimelineReading.cardDescription(title, appName, meta, summary, listOf("播放時段回放"))
                 row.addView(ImageView(this@MainActivity).apply {
@@ -2501,20 +2505,18 @@ class MainActivity : Activity() {
         card?.optBoolean("screen_derived"), card?.optJSONArray("capture_gaps"),
     ).joinToString("\n"))
 
-    /** Reads one moment's picture: the phone copy first (fast, offline), else the server copy. */
-    private fun replayPicture(moment: ReplayMoment, from: Long, to: Long, card: JSONObject?, store: LocalReplay, edge: Int, connection: Credentials?): Bitmap? {
+    private fun localPicture(moment: ReplayMoment, from: Long, to: Long, card: JSONObject?, store: LocalReplay,
+                             edge: Int, connection: Credentials?): Bitmap? {
         if (credentials != connection) return null
-        val local = moment.local?.let { ref ->
-            // An unreadable phone copy falls back to the server copy below.
-            runCatching {
-                store.picture(ref, connection?.let(JournalQueue::destination), from, to, card, System.currentTimeMillis(), edge)
-            }.getOrNull()
-        }
-        if (local != null) return local
-        // Sync may have removed the queue file between indexing and decoding.
-        if (networkDown()) throw ReplayOffline()
+        val ref = moment.local ?: return null
+        return store.picture(ref, connection?.let(JournalQueue::destination), from, to, card, System.currentTimeMillis(), edge)
+    }
+
+    private fun remotePicture(moment: ReplayMoment, edge: Int, connection: Credentials?): Bitmap? {
+        if (connection == null || credentials != connection || moment.at <= System.currentTimeMillis() - RecordingRules.RAW_TTL) return null
         val id = moment.serverId ?: moment.captureId?.takeIf { moment.unsynced } ?: return null
-        return ContextImage.decodeReplay(PocketLogApi(connection ?: return null).request("/v1/replay/$id"), edge)
+        if (networkDown()) throw ReplayOffline()
+        return ContextImage.decodeReplay(PocketLogApi(connection).request("/v1/replay/$id"), edge)
     }
 
     /** The one replay player for a range, whichever copies exist. */
@@ -2527,8 +2529,12 @@ class MainActivity : Activity() {
             moments[key] = moment
             return ReplayFrame(key, moment.at, sourceClock(moment.at), appNames.name(moment.app),
                 moment.removable, connection != null && moment.unsynced, onPhone = moment.local != null,
-                expiresAt = moment.at + if (moment.local?.archive == false) RecordingRules.CONTEXT_TTL else RecordingRules.RAW_TTL) { edge ->
-                replayPicture(moment, from, to, card, store, edge, connection)
+                expiresAt = moment.at + if (moment.local?.archive == false) RecordingRules.CONTEXT_TTL else RecordingRules.RAW_TTL,
+                recheckAt = if (moment.local?.archive == false) moment.at + RecordingRules.RAW_TTL else Long.MAX_VALUE,
+                remoteFallback = if (moment.local != null && connection != null && (moment.serverId != null || moment.unsynced && moment.captureId != null))
+                    { edge -> remotePicture(moment, edge, connection) } else null) { edge ->
+                if (moment.local == null) remotePicture(moment, edge, connection)
+                else localPicture(moment, from, to, card, store, edge, connection)
             }
         }
         return ReplayPlayer(this, card?.let(::cardTitle) ?: dateTitle(day),
@@ -2537,7 +2543,7 @@ class MainActivity : Activity() {
                 val index = prepared ?: replayMoments(from, to, card, store, connection,
                     localReady = { partial(it.map(::frame)) }, preview = { poster(frame(it)) })
                 index.map(::frame)
-            }, emptyHint = emptyReplayHint(card), autoplay = true, readers = 2, memoryKey = replayKey(from, to, card),
+            }, emptyHint = emptyReplayHint(card), autoplay = true, readers = 2, memoryKey = replayKey(from, to, card), rangeStart = from,
             // Deleting a moment removes every copy of it.
             remove = { frame ->
                 val moment = moments[frame.key]
@@ -2573,7 +2579,7 @@ class MainActivity : Activity() {
         var expires = 0L
         var revision = 0
         var checkAgain = false
-        val entry = ReplayEntryView(this, ui) {
+        val entry = ReplayEntryView(this, ui, from) {
             if (credentials == connection && checkAgain) load()
             else if (credentials == connection) {
                 val ready = prepared?.takeIf { android.os.SystemClock.elapsedRealtime() < expires &&
@@ -2582,6 +2588,15 @@ class MainActivity : Activity() {
                 openReplay(replayPlayer(from, to, card, ready) { load() })
             }
         }
+        var pendingCover: java.util.concurrent.Future<*>? = null
+        entry.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) = Unit
+            override fun onViewDetachedFromWindow(view: View) {
+                revision++
+                pendingCover?.cancel(true)
+                prepared = null
+            }
+        })
         parent.addView(entry, ui.lp(bottom = 4))
         load = {
             val request = ++revision
@@ -2590,8 +2605,9 @@ class MainActivity : Activity() {
             entry.poster(null)
             entry.summary(null)
             fun current() = request == revision && entry.isAttachedToWindow && !isFinishing && credentials == connection
-            localMediaExecutor.execute {
-                fun cover(moment: ReplayMoment) = runCatching { replayPicture(moment, from, to, card, store, 160, connection) }.getOrNull()
+            pendingCover?.cancel(true)
+            pendingCover = localMediaExecutor.submit {
+                fun cover(moment: ReplayMoment) = runCatching { localPicture(moment, from, to, card, store, 160, connection) }.getOrNull()
                 var first: ReplayMoment? = null
                 var hasLocal = false
                 val result = runCatching {
@@ -2619,10 +2635,10 @@ class MainActivity : Activity() {
                         expires = android.os.SystemClock.elapsedRealtime() + 5_000
                         entry.postDelayed({ if (request == revision) prepared = null }, 5_000)
                         entry.summaryWithResume(key, moments.map { it.at }, if (connection == null) 0 else moments.count { it.unsynced })
-                        val at = ReplayPlayer.rememberedAt(key) ?: Long.MIN_VALUE
+                        val at = ReplayPlayer.rememberedAt(key, from) ?: Long.MIN_VALUE
                         val start = moments.firstOrNull { it.at >= at } ?: moments.last()
-                        if (first?.local != start.local || first == null) localMediaExecutor.execute {
-                            val image = cover(start) ?: return@execute
+                        if (first?.local != start.local || first == null) pendingCover = remotePosterExecutor.submit poster@{
+                            val image = cover(start) ?: runCatching { remotePicture(start, 160, connection) }.getOrNull() ?: return@poster
                             runOnUiThread { if (current()) entry.poster(image) }
                         }
                     }.onFailure {
@@ -2652,7 +2668,10 @@ class MainActivity : Activity() {
         confirm(title, message, if (enabled) "關閉並刪除" else "開啟回放", cancel ?: after) {
             task("更新離線回放…", { synchronized(SyncEngine.lock) {
                 settings.localReplay = !enabled
-                if (enabled) LocalReplay(PrivateFiles(this)).clearCopies()
+                if (enabled) {
+                    LocalReplay(PrivateFiles(this)).clearCopies()
+                    ReplayPlayer.clearNavigation()
+                }
             } }, failed = { after() }) { after() }
         }
     }
@@ -4219,7 +4238,7 @@ class MainActivity : Activity() {
         activityDetail?.dismiss(); activityDetail = null
         handler.removeCallbacksAndMessages(null)
         if (backRegistered) onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backCallback)
-        executor.shutdown(); statusExecutor.shutdown(); uploadStatusExecutor.shutdown(); timelinePreviewExecutor.shutdown(); localMediaExecutor.shutdownNow(); updateExecutor.shutdown(); exportBytes?.fill(0); if (!isChangingConfigurations) clearDrafts(); pendingAsk = null; pendingBrief = null; credentials = null
+        executor.shutdown(); statusExecutor.shutdown(); uploadStatusExecutor.shutdown(); timelinePreviewExecutor.shutdown(); localMediaExecutor.shutdownNow(); remotePosterExecutor.shutdownNow(); updateExecutor.shutdown(); exportBytes?.fill(0); if (!isChangingConfigurations) clearDrafts(); pendingAsk = null; pendingBrief = null; credentials = null
         super.onDestroy()
     }
 }

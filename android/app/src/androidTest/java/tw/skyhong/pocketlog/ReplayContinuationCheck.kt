@@ -40,8 +40,11 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         val resources = activity.resources
         val original = Configuration(resources.configuration)
         try {
+            checkTailResume()
+            checkQueuedRevalidation()
             checkExpiryAndRetry()
-            checkStalledConnection()
+            checkStalledConnection(false)
+            checkStalledConnection(true)
             main { resources.updateConfiguration(Configuration(original).apply { fontScale = 2f }, null) }
             checkIndex(append = true, paused = false)
             checkIndex(append = false, paused = false)
@@ -51,6 +54,75 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkIndex(append = true, paused = false, bookmark = true, failOnce = true)
         } finally {
             main { resources.updateConfiguration(original, null) }
+        }
+    }
+
+    private fun checkTailResume() {
+        val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
+        val key = RecordingRules.digest("synthetic-tail")
+        val from = 1_800_000_000_000L
+        val frames = List(24) { i ->
+            ReplayFrame("tail-$i", from + i * 50_000, "09:00", "Synthetic") {
+                Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
+            }
+        }
+        fun open() = main {
+            ReplayPlayer(activity, "合成資料", { true }, { _, _ -> frames }, "無回放",
+                memoryKey = key, rangeStart = from).also { it.showIn(host) {} }
+        }
+        var player = open()
+        try {
+            waitFor("Initial frame missing") { player.currentAt() == from }
+            main {
+                val seek = views(host).filterIsInstance<SeekBar>().single()
+                check(seek.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id,
+                    android.os.Bundle().apply {
+                        putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 23_700f)
+                    }))
+                check(player.currentAt() == frames.last().at)
+                player.dismiss()
+                val state = android.os.Bundle()
+                ReplayPlayer.saveNavigation(state)
+                check(state.getBundle("replay_offsets")?.getLong(key) == 1_150_000L)
+                ReplayPlayer.clearNavigation()
+                check(ReplayPlayer.rememberedAt(key, from) == null)
+                ReplayPlayer.restoreNavigation(state)
+            }
+            player = open()
+            waitFor("Last picture not restored") { player.currentAt() == frames.last().at }
+            main { views(host).single { it.contentDescription == "播放" }.performClick() }
+            waitFor("Natural end missing") { views(host).any { it.contentDescription == "重新播放" } }
+            main { player.dismiss() }
+            check(ReplayPlayer.rememberedAt(key, from) == null)
+        } finally {
+            main {
+                player.dismiss()
+                (host.parent as ViewGroup).removeView(host)
+            }
+        }
+    }
+
+    private fun checkQueuedRevalidation() {
+        val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        val player = main {
+            ReplayPlayer(activity, "合成資料", { true }, { _, _ ->
+                listOf(ReplayFrame("pending", 1L, "09:00", "Synthetic", onPhone = true,
+                    recheckAt = System.currentTimeMillis() + 800) {
+                    reads.incrementAndGet()
+                    Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
+                })
+            }, "無回放").also { it.showIn(host) {} }
+        }
+        try {
+            waitFor("Pending source not rechecked at archive expiry") {
+                reads.get() == 2 && player.currentAt() == 1L && views(host).filterIsInstance<ScreenshotCanvas>().single().drawable != null
+            }
+        } finally {
+            main {
+                player.dismiss()
+                (host.parent as ViewGroup).removeView(host)
+            }
         }
     }
 
@@ -82,15 +154,21 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
-    private fun checkStalledConnection() {
+    private fun checkStalledConnection(lostLocal: Boolean) {
         val gate = CountDownLatch(1)
         val blocked = CountDownLatch(2)
-        fun frame(i: Int, phone: Boolean) = ReplayFrame("stall-$i", i * 10_000L, "09:00", "Synthetic", onPhone = phone) {
-            if (!phone) {
-                blocked.countDown()
-                check(gate.await(8, TimeUnit.SECONDS))
+        fun remote(): Bitmap {
+            blocked.countDown()
+            check(gate.await(8, TimeUnit.SECONDS))
+            return Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
+        }
+        fun frame(i: Int, phone: Boolean) = ReplayFrame("stall-$i", i * 10_000L, "09:00", "Synthetic",
+            onPhone = phone || lostLocal, remoteFallback = if (!phone && lostLocal) { _ -> remote() } else null) {
+            when {
+                phone -> Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
+                lostLocal -> null
+                else -> remote()
             }
-            Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
         }
         val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
         val player = main {

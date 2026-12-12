@@ -101,19 +101,27 @@ report suspected vulnerabilities privately through the repository owner.
   days or 48 MiB. No image is copied into that store or the timeline cache. An
   acknowledged upload removes the image-bearing queue entry. The owner can view
   image-consented captures still in the phone queue, including uploads awaiting retry.
-  New queue-only captures have an encrypted lookup record with the destination, app,
+  New queued images have an encrypted lookup record with the destination, app,
   time and observation ID. It counts toward the queue byte quota and follows the
   capture through quarantine and retry. Acknowledgement, clearing and expiry remove
   it. Pruning also removes orphaned lookup records. Playback rechecks the full
   record before decoding.
-  New captures made with the default-off offline replay switch enabled also get an encrypted, destination-scoped
-  replay copy with the image, app, capture time and observation ID, limited to 256 copies
-  and 24 hours. New copies contain a header and the original WebP or JPEG bytes
-  in a single authenticated record, plus a separately encrypted lookup header.
+  With the default-off offline replay switch enabled, an encrypted marker
+  reserves one of 256 slots at capture time. Pending and quarantined pictures
+  use the existing encrypted queue payload. On upload acknowledgement the
+  phone checks the marker and the setting. If both permit retention, it
+  writes a destination-scoped replay copy before removing the queue entry. Reservations
+  and copies share the 24-hour limit from capture and the same slot cap.
+  Clearing copies revokes outstanding reservations. The original WebP or JPEG
+  bytes, app, capture time and observation ID share one authenticated record
+  with a separately encrypted lookup header.
   The timeline uses a per-card presence hint. Reading an image still requires
   matching its destination, time window and capture scope. Disabling local preview, clearing timeline copies, rejection of
   the device key or resetting the phone journal erases these copies. The local
-  switch grants no server replay or model permission. Pending replay deletes are encrypted,
+  switch grants no server replay or model permission. Android task state
+  can restore speed and up to 32 relative replay offsets keyed by a digest
+  of the destination and range. These contain no pictures or app names.
+  Pending replay deletes are encrypted,
   scoped to the original destination and pruned after the 24-hour replay window. Automatic
   sync retries up to four per pass. The system photo picker
   grants access to a user-selected photo or video for display only. PocketLog

@@ -108,6 +108,12 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 scope.remove("replay_day_end_ms")
                 check(key(start + 60_000) != key(start + 120_000))
                 val method = MainActivity::class.java.getDeclaredMethod("timelineBlock", List::class.java).apply { isAccessible = true }
+                val initial = field("loaded").get(activity)
+                field("loaded").set(activity, JSONObject().put("local_preview", true))
+                val empty = JSONObject(period.toString()).put("phone_replay", false)
+                val unavailable = method.invoke(activity, listOf(empty)) as View
+                check(unavailable.contentDescription?.contains("播放時段回放") != true)
+                field("loaded").set(activity, initial)
                 val card = method.invoke(activity, listOf(period)) as View
                 page.addView(card, Ui(activity).lp())
                 card
@@ -223,6 +229,13 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             test.waitForIdleSync()
             main {
                 verify(changed, checkNotNull(picture.viewport()))
+                check(views(card).single { it.contentDescription == "播放" }.performClick())
+            }
+            SystemClock.sleep(1350)
+            main {
+                check(views(card).filterIsInstance<SeekBar>().single().progress > position + 1000)
+                verify(changed, checkNotNull(picture.viewport()))
+                check(views(card).single { it.contentDescription == "暫停" }.performClick())
                 picture.toggleZoom()
                 check(views(card).single { it.contentDescription == "全螢幕" }.performClick())
             }
@@ -252,7 +265,17 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     check(views(large.rootView).single { it.contentDescription == "結束全螢幕" }.performClick())
                 }
             }
-            return "Full-screen zoom and pan round trip passed. 20-minute card opened, 22 saved + 2 queued. Reading mode 24s to 48s and back preserved the paused picture and playhead."
+            controls.selectSpeed("2×")
+            main {
+                check(card.performClick())
+                check(card.performClick())
+            }
+            val deadlineSpeed = SystemClock.uptimeMillis() + 5000
+            while (!main { views(card).any { it.isShown && it.contentDescription == "播放速度 2×" } }) {
+                check(SystemClock.uptimeMillis() < deadlineSpeed) { "Speed was reset on reopen" }
+                SystemClock.sleep(50)
+            }
+            return "Zoomed playback and speed on reopen passed. Full-screen zoom and pan round trip passed. 20-minute card opened, 22 saved + 2 queued. Reading mode 24s to 48s and back preserved the paused picture and playhead."
         } finally {
             main { activity.finish() }
             pending().forEach(queue::acknowledge)

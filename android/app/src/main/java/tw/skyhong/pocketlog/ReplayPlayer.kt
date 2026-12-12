@@ -48,6 +48,9 @@ internal class ReplayFrame @JvmOverloads constructor(
     val unsynced: Boolean = false,
     val onPhone: Boolean = false,
     val expiresAt: Long = Long.MAX_VALUE,
+    // After the shorter archive lifetime, require a fresh queue read even on cache hits.
+    val recheckAt: Long = Long.MAX_VALUE,
+    val remoteFallback: ((Int) -> Bitmap?)? = null,
     val read: (Int) -> Bitmap?,
 )
 
@@ -74,12 +77,13 @@ internal class ReplayPlayer(
     private val initialKey: String? = null,
     private val initialPosition: Long? = null,
     private val startPlaying: Boolean = false,
-    initialSpeed: ReplaySpeed = ReplaySpeed.NORMAL,
+    initialSpeed: ReplaySpeed = sessionSpeed,
     /** Start playing once ready, like opening a video, unless TalkBack is exploring the screen. */
     private val autoplay: Boolean = false,
     private val remove: ((ReplayFrame) -> Unit)? = null,
     /** Where this replay was last left, so leaving the app and coming back resumes there. */
     private val memoryKey: String? = null,
+    private val rangeStart: Long = 0L,
     /** Pictures read at once: 2 for the server (network), 1 for the phone (local decrypt). */
     private val readers: Int = 1,
     private val onRemoved: () -> Unit = {},
@@ -98,6 +102,9 @@ internal class ReplayPlayer(
     private val failed = mutableMapOf<String, Boolean>() // key -> true when reading threw (vs expired/removed)
     private val removedKeys = mutableSetOf<String>()
     private val inflight = mutableSetOf<String>()
+    private val missingLocal = mutableSetOf<String>()
+    private val rechecked = mutableSetOf<String>()
+    private fun local(frame: ReplayFrame) = frame.onPhone && frame.key !in missingLocal
     private var localReads = 0
     private var indexed = false
     private var deferredIndex: List<ReplayFrame>? = null
@@ -148,7 +155,7 @@ internal class ReplayPlayer(
     private var backgrounded = false
     private var tapUndo: Pair<Long, Long>? = null // tap time, position before it
     // Rechecked when it fires: TalkBack or keyboard focus may have arrived during the delay.
-    private val hideChrome = Runnable { if (playing && !assisted()) setChrome(false) }
+    private val hideChrome = Runnable { if (playing && !canvas.enlarged && !assisted()) setChrome(false) }
     private lateinit var announcer: TextView
     private var playIcon = 0
     private lateinit var overlay: LinearLayout
@@ -225,15 +232,16 @@ internal class ReplayPlayer(
         backgrounded = true // a replay still loading must not start playing behind the user's back
         val top = fullscreen
         if (top != null) top.background() else if (playing) pause(announce = false, keepBookmark = true)
-        remember(top?.pendingBookmark ?: top?.currentAt())
+        remember()
     }
 
-    /** [shownAt]: the moment a full-screen view shows, which is newer than this player's own. */
-    private fun remember(shownAt: Long? = null) {
-        if (memoryKey == null || !indexed || frames.isEmpty()) return
-        // The capture time, not the playback position: it survives expiry, deletion and a source switch.
-        val at = pendingBookmark ?: shownAt ?: currentAt()
-        if (at != null && (pendingBookmark != null || position < timeline.duration - 500)) positions.put(memoryKey, at) else positions.remove(memoryKey)
+    private fun remember() {
+        val source = fullscreen?.takeIf { it.indexed } ?: this
+        if (memoryKey == null || !source.indexed || source.frames.isEmpty()) return
+        val at = source.pendingBookmark ?: source.currentAt()
+        if (at != null && (source.pendingBookmark != null || source.position < source.timeline.duration)) {
+            positions.put(memoryKey, at - rangeStart)
+        } else positions.remove(memoryKey)
     }
 
     /** Mount the player inside one expanded timeline period; collapsed cards read nothing. */
@@ -300,10 +308,7 @@ internal class ReplayPlayer(
         canvas = ScreenshotCanvas(activity, onTap = { tapped() }, onScrub = ::scrub,
             describePicture = ::describePicture,
             tapLabel = { if (playing || resumeAfterIndex) "暫停" else if (position >= timeline.duration && frames.isNotEmpty()) "重新播放" else "播放" }) { enlarged ->
-            if (::zoom.isInitialized) {
-                zoom.text = if (enlarged) "縮回" else "放大"
-                zoom.contentDescription = if (enlarged) "縮回全圖" else "放大畫面"
-            }
+            if (::zoom.isInitialized) labelZoom(enlarged)
             if (enlarged) {
                 // The first tap of a double tap already toggled playback: undo it, then zoom.
                 tapUndo?.takeIf { SystemClock.uptimeMillis() - it.first < DOUBLE_TAP_MS }?.let { (_, at) ->
@@ -533,7 +538,7 @@ internal class ReplayPlayer(
             updateControls()
         }
         indexWorker.execute {
-            val target = memoryKey?.let { positions.get(it) } ?: Long.MIN_VALUE
+            val target = memoryKey?.let { rememberedAt(it, rangeStart) } ?: Long.MIN_VALUE
             val result = runCatching {
                 load({ frame ->
                     if (frame.at >= target) main.post { if (usable() && !indexed) poster(frame) }
@@ -632,6 +637,7 @@ internal class ReplayPlayer(
         timeline = updated
         shown = next.indexOfFirst { it.key == visibleKey }
         failed.clear()
+        missingLocal.clear()
         setRange()
         render()
         updateControls()
@@ -662,7 +668,9 @@ internal class ReplayPlayer(
 
     private fun scheduleExpiry() {
         main.removeCallbacks(expiry)
-        val next = frames.minOfOrNull { it.expiresAt } ?: return
+        val next = frames.minOfOrNull {
+            if (it.key in rechecked) it.expiresAt else minOf(it.expiresAt, it.recheckAt)
+        } ?: return
         if (next != Long.MAX_VALUE) main.postDelayed(expiry, (next - System.currentTimeMillis()).coerceAtLeast(1L))
     }
 
@@ -672,7 +680,21 @@ internal class ReplayPlayer(
         fullscreen?.checkExpiry()
         val now = System.currentTimeMillis()
         val expired = frames.filter { it.expiresAt <= now }.mapTo(mutableSetOf()) { it.key }
-        if (expired.isEmpty()) return scheduleExpiry()
+        val due = frames.filter { it.recheckAt <= now && rechecked.add(it.key) }.mapTo(mutableSetOf()) { it.key }
+        due.forEach(cache::remove)
+        if (frames.getOrNull(shown)?.key in due) {
+            shown = -1
+            shownBitmap = null
+            canvas.show(null)
+            stamp.visibility = View.GONE
+            fade.animate().cancel()
+            fade.setImageDrawable(null)
+            fade.visibility = View.GONE
+        }
+        if (expired.isEmpty()) {
+            if (frames.getOrNull(wanted)?.key in due) want(wanted)
+            return scheduleExpiry()
+        }
         val anchor = frames.getOrNull(timeline.frameAt(position))
         val visible = frames.getOrNull(shown)
         if (anchor?.key in expired) announce("原畫面已到期")
@@ -736,7 +758,7 @@ internal class ReplayPlayer(
         position = when {
             initialPosition != null -> initialPosition.coerceIn(0, timeline.duration)
             initialKey != null -> list.indexOfFirst { it.key == initialKey }.takeIf { it >= 0 }?.let(timeline::startOf) ?: 0L
-            else -> memoryKey?.let { positions.get(it) }
+            else -> memoryKey?.let { rememberedAt(it, rangeStart) }
                 ?.let { at ->
                     val index = list.indexOfFirst { it.at >= at }
                     if (index < 0 && awaitingIndex) pendingBookmark = at
@@ -834,7 +856,12 @@ internal class ReplayPlayer(
         // The system "time to take action" setting (and Switch/Voice Access) can lengthen the delay.
         val delay = activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
             ?.getRecommendedTimeoutMillis(CHROME_MS.toInt(), android.view.accessibility.AccessibilityManager.FLAG_CONTENT_CONTROLS)?.toLong() ?: CHROME_MS
-        if (visible && playing && !assisted()) main.postDelayed(hideChrome, delay)
+        if (visible && playing && !canvas.enlarged && !assisted()) main.postDelayed(hideChrome, delay)
+    }
+
+    private fun labelZoom(enlarged: Boolean) {
+        zoom.text = if (enlarged) "縮回" else "放大"
+        zoom.contentDescription = if (enlarged) "縮回全圖" else "放大畫面"
     }
 
     private fun showGap(message: String) {
@@ -866,9 +893,10 @@ internal class ReplayPlayer(
         val frame = frames[index]
         restoreView?.let { (key, view) ->
             restoreView = null
-            if (key == frame.key && !playing) {
+            if (key == frame.key) {
                 tapUndo = null
                 canvas.restore(view)
+                labelZoom(canvas.enlarged)
             }
         }
         stamp.text = caption(frame)
@@ -887,7 +915,7 @@ internal class ReplayPlayer(
         canvas.show(null); stamp.visibility = View.GONE
         canvas.contentDescription = "回放畫面，${frame.time}，無法顯示"
         status(if (failed[frame.key] == true) "這段畫面暫時無法載入" else "這段畫面已到期或移除",
-            retry = { failed.remove(frame.key); status("正在載入…", loading = true); want(index) })
+            retry = { failed.remove(frame.key); missingLocal.remove(frame.key); status("正在載入…", loading = true); want(index) })
         updateControls()
     }
 
@@ -906,25 +934,35 @@ internal class ReplayPlayer(
         for (i in window) {
             val frame = frames[i]
             if (ready(i) || frame.key in inflight) continue
-            if (frame.onPhone && localReads == 0 || !frame.onPhone && inflight.size - localReads < parallelReads) {
-                read(frame)
-            }
+            val available = if (local(frame)) localReads == 0 else inflight.size - localReads < parallelReads
+            if (available) read(frame)
         }
     }
 
     private fun read(frame: ReplayFrame) {
         inflight += frame.key
-        if (frame.onPhone) localReads++
+        val phone = local(frame)
+        val beforeRecheck = frame.key !in rechecked
+        if (phone) localReads++
+        val decode = if (phone) frame.read else frame.remoteFallback ?: frame.read
         imageWorker.execute {
-            val result = runCatching { frame.read(EDGE) }
+            val result = runCatching { decode(EDGE) }
             main.post {
                 inflight -= frame.key
-                if (frame.onPhone) localReads--
+                if (phone) localReads--
                 val bitmap = result.getOrNull()
                 if (!usable()) return@post
                 val index = frames.indexOfFirst { it.key == frame.key }
-                if (frame.expiresAt <= System.currentTimeMillis() || index < 0) {
+                val now = System.currentTimeMillis()
+                if (frame.expiresAt <= now || index < 0 || beforeRecheck && frame.recheckAt <= now) {
                     checkExpiry()
+                    pump()
+                    return@post
+                }
+                if (phone && bitmap == null && frames[index].remoteFallback != null) {
+                    // Sync removed the local file. Queue the network retry against the remote
+                    // budget, leaving this slot available for the next phone picture.
+                    missingLocal += frame.key
                     pump()
                     return@post
                 }
@@ -946,14 +984,14 @@ internal class ReplayPlayer(
         var target = requested
         // Skip pictures that cannot be read while playing, like dropped video frames.
         while (target < frames.lastIndex && frames[target].key in failed && target != shown) target++
-        if (target != timeline.frameAt(next)) next = maxOf(next, timeline.startOf(target))
-        if (target != shown && !ready(target) && !frames[target].onPhone && bufferingSince != 0L &&
+        if (target != requested) next = maxOf(next, timeline.startOf(target))
+        if (target != shown && !ready(target) && !local(frames[target]) && bufferingSince != 0L &&
             SystemClock.uptimeMillis() - bufferingSince >= LOCAL_FALLBACK_MS) {
             // If a connection stalls mid-clip, continue on the first reachable picture.
             // Do not invalidate the pending reads: scrubbing back can still show them.
             val following = (target + 1..frames.lastIndex).firstOrNull {
                 val frame = frames[it]
-                frame.key !in failed && (frame.onPhone || cache.get(frame.key) != null)
+                frame.key !in failed && (local(frame) || cache.get(frame.key) != null)
             }
             if (following != null) {
                 val frame = frames[following]
@@ -1042,7 +1080,6 @@ internal class ReplayPlayer(
         if (frames.isEmpty() || !indexed || closed) return
         resumeAfterIndex = false
         backgrounded = false
-        if (canvas.enlarged) canvas.toggleZoom()
         if (position >= timeline.duration) seekTo(0, announce = false)
         playing = true
         frames.getOrNull(shown)?.let { stamp.text = caption(it) }
@@ -1087,7 +1124,8 @@ internal class ReplayPlayer(
         }
         menu.setOnMenuItemClickListener { item ->
             if (!closed && frames.isNotEmpty()) {
-                changeSpeed(ReplaySpeed.entries[item.itemId])
+                sessionSpeed = ReplaySpeed.entries[item.itemId]
+                changeSpeed(sessionSpeed)
                 announce("播放速度 ${speed.description}")
             }
             true
@@ -1310,7 +1348,34 @@ internal class ReplayPlayer(
         const val CONTROLS_TAG = "replay-controls"
 
         /** Where a replay of this range was left (capture time), for 「從 0:12 繼續」 on its entry. */
-        fun rememberedAt(key: String): Long? = positions.get(key)
+        fun rememberedAt(key: String, from: Long = 0L): Long? = positions.get(key)?.plus(from)
+        @Volatile var sessionSpeed = ReplaySpeed.NORMAL
+            private set
+
+        // Navigation state only. Keys are destination-scoped digests, values are
+        // offsets within a range. No capture times, app names or pictures.
+        fun clearNavigation() {
+            positions.evictAll()
+            sessionSpeed = ReplaySpeed.NORMAL
+        }
+
+        fun saveNavigation(out: android.os.Bundle) {
+            val offsets = android.os.Bundle()
+            positions.snapshot().forEach { (key, offset) ->
+                if (key.length == 64 && offset in 0..RecordingRules.CONTEXT_TTL) offsets.putLong(key, offset)
+            }
+            out.putBundle("replay_offsets", offsets)
+            out.putString("replay_speed", sessionSpeed.name)
+        }
+
+        fun restoreNavigation(state: android.os.Bundle) {
+            sessionSpeed = ReplaySpeed.entries.firstOrNull { it.name == state.getString("replay_speed") } ?: ReplaySpeed.NORMAL
+            val offsets = state.getBundle("replay_offsets") ?: return
+            for (key in offsets.keySet().take(32)) {
+                val offset = offsets.getLong(key, -1L)
+                if (key.length == 64 && offset in 0..RecordingRules.CONTEXT_TTL && positions.get(key) == null) positions.put(key, offset)
+            }
+        }
         private const val STAGE = 0xFF1B201C.toInt()
         private const val FRAME_MS = 33L
         private const val FADE_MS = 90f

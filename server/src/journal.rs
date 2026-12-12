@@ -335,24 +335,44 @@ impl Card {
 /// a newly received capture remains reachable. Replay reads still check consent,
 /// validation, card scope and expiry independently.
 pub(super) fn replay_availability(db: &Connection, cards: &mut [Card]) -> Result<()> {
-    let times = db
-        .prepare("SELECT at_ms FROM image_replay ORDER BY at_ms DESC LIMIT 256")
+    let images = db
+        .prepare("SELECT at_ms,app FROM image_replay ORDER BY at_ms DESC LIMIT 256")
         .map_err(storage_error)?
-        .query_map([], |row| row.get::<_, i64>(0))
+        .query_map([], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })
         .map_err(storage_error)?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(storage_error)?;
+    let mut linked = db
+        .prepare(
+            "SELECT EXISTS(SELECT 1 FROM screen_card_replay r
+             JOIN image_replay i ON i.id=r.image_id
+             WHERE r.card_id=?1 AND i.at_ms>=?2 AND i.at_ms<?3)",
+        )
+        .map_err(storage_error)?;
     for card in cards {
-        let first = times.partition_point(|&at| at >= card.end_ms);
+        if card.replay_linked {
+            card.has_replay = Some(
+                linked
+                    .query_row(params![card.id, card.start_ms, card.end_ms], |row| {
+                        row.get(0)
+                    })
+                    .map_err(storage_error)?,
+            );
+            continue;
+        }
+        let first = images.partition_point(|(at, _)| *at >= card.end_ms);
         card.has_replay = Some(
-            times[first..]
+            images[first..]
                 .iter()
-                .take_while(|&&at| at >= card.start_ms)
-                .any(|&at| {
-                    !card
-                        .capture_gaps
-                        .iter()
-                        .any(|gap| gap.start_ms <= at && at < gap.end_ms)
+                .take_while(|(at, _)| *at >= card.start_ms)
+                .any(|(at, app)| {
+                    (card.screen_derived || *app == card.app)
+                        && !card
+                            .capture_gaps
+                            .iter()
+                            .any(|gap| gap.start_ms <= *at && *at < gap.end_ms)
                 }),
         );
     }
@@ -658,6 +678,39 @@ mod pending_context_tests {
             params![id, at, app],
         )
         .unwrap();
+    }
+
+    #[test]
+    fn replay_hints_follow_app_gaps_and_explicit_links() {
+        let (state, activity) = setup();
+        let db = state.db.lock().unwrap();
+        let mut items = cards(&db, &[activity]).unwrap();
+        db.execute_batch(
+            "INSERT INTO image_replay(id,at_ms,app,jpeg,validated) VALUES
+             ('other',120,'other','',1),('end',200,'org.example.reader','',1);",
+        )
+        .unwrap();
+        let available = |items: &mut [Card]| {
+            replay_availability(&db, items).unwrap();
+            items[0].has_replay.unwrap()
+        };
+        assert!(!available(&mut items));
+        items[0].screen_derived = true;
+        assert!(available(&mut items));
+        items[0].capture_gaps.push(CaptureGap {
+            start_ms: 120,
+            end_ms: 130,
+        });
+        assert!(!available(&mut items));
+        items[0].capture_gaps.clear();
+        items[0].replay_linked = true;
+        assert!(!available(&mut items));
+        db.execute(
+            "INSERT INTO screen_card_replay VALUES (?1,'other')",
+            [&items[0].id],
+        )
+        .unwrap();
+        assert!(available(&mut items));
     }
 
     #[test]

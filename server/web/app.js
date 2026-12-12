@@ -1027,6 +1027,7 @@ function resetPrivateState() {
   search = null;
   readingPositions.clear(); displayedReadingKey = null;
   replayMemory.clear();
+  replaySpeed = "1×";
   clearInterval(timelineWatch);
 }
 function gate() {
@@ -2880,6 +2881,7 @@ function cardDetail(box, c, { current, saved, openVisit }) {
    progress bar with elapsed / total time, rewind · play · forward · speed · full screen.
    Pictures load a few ahead of the playhead; the last one stays until the next is decoded and
    then cross-fades in, so playback never flashes. */
+let replaySpeed = "1×";
 const REPLAY_SPEEDS = ["慢讀", "0.5×", "1×", "2×", "4×"];
 function cardReplay(c, current, inlineHeading = null) {
   const holder = el("details", null, "card-replay");
@@ -2923,7 +2925,7 @@ function cardReplay(c, current, inlineHeading = null) {
       return;
     }
     action.textContent = "播放回放";
-    const timeline = replayTimeline(images.map(item => item.at_ms));
+    const timeline = replayTimeline(images.map(item => item.at_ms), replaySpeed === "慢讀");
     const at = replayMemory.get(memoryKey) ?? -Infinity;
     const found = images.findIndex(item => item.at_ms >= at);
     const start = found < 0 ? images.length - 1 : found;
@@ -3021,7 +3023,7 @@ function cardReplay(c, current, inlineHeading = null) {
 /* The video player itself. Returns its nodes: the stage, progress, controls and footer. */
 const replayMemory = new Map(); // replay range -> capture time on screen, so reopening resumes there
 function replayPlayer(images, { current, refreshIndex = null, inlineHeading = null, startId, onSelect, onReady, setStop, autoplay = false, memoryKey = null, onDelete = null, onEmpty = null, heading = "" }) {
-  let timeline = replayTimeline(images.map(i => i.at_ms));
+  let timeline = replayTimeline(images.map(i => i.at_ms), replaySpeed === "慢讀");
   // Only this open player holds compressed responses. No browser storage, object
   // URLs or HTTP caching. Retain a full typical period without keeping hundreds
   // of decoded phone screens in graphics memory.
@@ -3043,7 +3045,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const startIndex = remembered !== undefined ? images.findIndex(i => i.at_ms >= remembered)
     : images.findIndex(i => i.id === startId);
   let position = Math.max(0, timeline.startOf(startIndex < 0 ? (remembered !== undefined ? images.length - 1 : 0) : startIndex));
-  let playing = false, speed = 1, shown = -1, wanted = -1, onStage = null;
+  let playing = false, speed = replaySpeed === "慢讀" ? 1 : parseFloat(replaySpeed), shown = -1, wanted = -1, onStage = null;
   let last = 0, frameId = 0, bufferingSince = 0, readyOnce = false, resumeAfterDrag = false, dragging = false, screenLock = null;
   // 1. Stage: the picture and the capture moment as a quiet caption. No play mark over the
   //    picture: captured screens often show a video app's own play button.
@@ -3117,7 +3119,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const speedBtn = el("select", null, "replay-speed");
   speedBtn.setAttribute("aria-label", "播放速度");
   for (const label of REPLAY_SPEEDS) speedBtn.add(new Option(label, label));
-  speedBtn.value = "1×";
+  speedBtn.value = replaySpeed;
+  stage.style.setProperty("--replay-fade", `${Math.round(90 / speed)}ms`);
   const full = iconBtn("fullscreen", "全螢幕", () => toggleFullscreen(), "replay-full");
   // Reuse the same deletion and confirmation controls in both layouts.
   const remove = el("button", "刪除這張", "replay-delete");
@@ -3329,7 +3332,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     }
     if (memoryKey !== null && current()) {
       const at = images[timeline.frameAt(position)].at_ms;
-      if (position >= timeline.duration - 500) replayMemory.delete(memoryKey);
+      if (position >= timeline.duration) replayMemory.delete(memoryKey);
       else if (replayMemory.get(memoryKey) !== at) {
         replayMemory.delete(memoryKey);
         replayMemory.set(memoryKey, at);
@@ -3360,7 +3363,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     const requested = timeline.frameAt(next);
     let target = requested;
     while (target < images.length - 1 && decoded.get(images[target].id) === "failed" && target !== shown) target++;
-    if (target !== timeline.frameAt(next)) next = Math.max(next, timeline.startOf(target));
+    if (target !== requested) next = Math.max(next, timeline.startOf(target));
     // As on Android, a stalled response must not hold up decoded pictures.
     // A paused seek still waits for the exact frame the reader selected.
     const disconnected = decoded.get(images[target].id) === "disconnected";
@@ -3404,7 +3407,6 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const resume = () => {
     if (!current() || document.hidden || !images.length) return;
     if (position >= timeline.duration) position = 0;
-    setZoom(false);
     playing = true; last = 0;
     wake();
     // The screen stays on while a replay plays, like a video.
@@ -3606,7 +3608,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     // Never while a keyboard user is on a control: hiding it would drop their focus.
     const onControl = () => player.contains(document.activeElement) && document.activeElement !== stage &&
       document.activeElement.matches(":focus-visible");
-    if (playing && filling()) idle = setTimeout(() => { if (playing && filling() && !onControl()) player.classList.add("is-idle"); }, 3000);
+    if (playing && filling() && scale <= 1) idle = setTimeout(() => { if (playing && filling() && scale <= 1 && !onControl()) player.classList.add("is-idle"); }, 3000);
   };
   player.addEventListener("pointermove", (event) => { if (event.pointerType === "mouse") wake(); });
   // While controls are hidden, the first touch only brings them back; any touch resets the timer.
@@ -3813,6 +3815,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   speedBtn.onchange = () => {
     const index = timeline.frameAt(position);
     const fraction = (position - timeline.startOf(index)) / timeline.holdAt(index);
+    replaySpeed = speedBtn.value;
     const reading = speedBtn.value === "慢讀";
     speed = reading ? 1 : parseFloat(speedBtn.value);
     resetRange();

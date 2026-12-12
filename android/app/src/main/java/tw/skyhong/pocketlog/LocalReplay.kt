@@ -43,11 +43,26 @@ internal class LocalReplay(private val files: JournalFiles) {
         try { files.write(queueIndex(name), bytes) } finally { bytes.fill(0) }
     }
 
+    // A reservation consumes a saved-copy slot from capture time, without duplicating pixels.
+    // Clearing copies revokes it even if the switch is later turned back on before upload.
+    fun reserve(name: String) = files.write(reservation(name), byteArrayOf(1))
+
+    fun finishUpload(name: String, entry: JSONObject, now: Long) {
+        val marker = reservation(name)
+        if (files.size(marker) == 0L || timestamp(name) <= now - RecordingRules.RAW_TTL ||
+            entry.getJSONObject("body").getLong("at_ms") <= now - RecordingRules.RAW_TTL) return
+        if (files.read(marker)?.singleOrNull() == 1.toByte()) save(name, entry)
+    }
+
+    fun release(name: String) = files.remove(reservation(name))
+
     fun prune(now: Long) {
         files.names(DELETED).filter { timestamp(it) <= now - RecordingRules.RAW_TTL }.forEach(files::remove)
         val names = files.names(PREFIX).toSet()
         names.filter { it.endsWith(META) && it.removeSuffix(META) !in names }.forEach(files::remove)
-        names.filterNot { it.endsWith(META) }.sortedDescending().filter { name ->
+        // A crash after writing the archive can leave its reservation alongside it.
+        names.filter { it.endsWith(HOLD) && it.removeSuffix(HOLD) in names }.forEach(files::remove)
+        names.filterNot { it.endsWith(META) || it.endsWith(HOLD) && it.removeSuffix(HOLD) in names }.sortedDescending().filter { name ->
             val at = timestamp(name)
             if (at <= now - RecordingRules.RAW_TTL || at > now + 60_000) {
                 remove(name)
@@ -121,8 +136,9 @@ internal class LocalReplay(private val files: JournalFiles) {
     fun candidates(from: Long, to: Long, now: Long): List<Ref> {
         val seen = mutableSetOf<String>()
         val pending = files.names("q_") + files.names("r_")
-        val queued = pending.mapTo(HashSet()) { it.substringAfter('_') }
-        return (files.names(PREFIX) + pending).mapNotNull { name ->
+        // Prefer the queue even for legacy captures with a second saved copy. Its
+        // independent 72-hour lifetime survives expiry or eviction of that copy.
+        return (pending + files.names(PREFIX)).mapNotNull { name ->
             if (!name.endsWith("_ctx") || name.endsWith("_text_ctx")) return@mapNotNull null
             val archive = name.startsWith(PREFIX)
             val created = timestamp(name)
@@ -133,7 +149,7 @@ internal class LocalReplay(private val files: JournalFiles) {
             if (captureTime != null && captureTime !in from until to) return@mapNotNull null
             if (captureTime == null && (created < from || from >= to)) return@mapNotNull null
             if (!seen.add(name.substringAfter('_'))) return@mapNotNull null
-            Ref(name, captureTime ?: created, archive, archive && name.substringAfter('_') in queued, captureTime != null)
+            Ref(name, captureTime ?: created, archive, exactTime = captureTime != null)
         }.sortedBy { it.at }
     }
 
@@ -171,6 +187,17 @@ internal class LocalReplay(private val files: JournalFiles) {
     // Old archives and pending uploads use the original JSON envelope (offset zero).
     internal fun <T> withFrame(ref: Ref, destination: String?, from: Long, to: Long, card: JSONObject?, now: Long,
                               consume: (JSONObject, ByteArray, Int) -> T): T? {
+        val value = readFrame(ref, destination, from, to, card, now, consume)
+        if (value != null || ref.archive) return value
+        // The queue can move to quarantine or be acknowledged after this index was built.
+        val suffix = ref.name.substringAfter('_')
+        val other = if (ref.name.startsWith("r_")) "q_" else "r_"
+        return readFrame(ref.copy(name = other + suffix), destination, from, to, card, now, consume)
+            ?: readFrame(ref.copy(name = PREFIX + suffix, archive = true), destination, from, to, card, now, consume)
+    }
+
+    private fun <T> readFrame(ref: Ref, destination: String?, from: Long, to: Long, card: JSONObject?, now: Long,
+                              consume: (JSONObject, ByteArray, Int) -> T): T? {
         val ttl = if (ref.archive) RecordingRules.RAW_TTL else RecordingRules.CONTEXT_TTL
         if (timestamp(ref.name) <= now - ttl) return null
         val bytes = files.read(ref.name) ?: return null
@@ -198,6 +225,8 @@ internal class LocalReplay(private val files: JournalFiles) {
         fun queueIndex(name: String) = QUEUE_META + name.substringAfter('_')
         private const val PREFIX = "preview_"
         private const val META = "meta"
+        private const val HOLD = "hold"
+        private fun reservation(name: String) = PREFIX + name.substringAfter('_') + HOLD
         private const val DELETED = "replaydeleted_"
         private fun timestamp(name: String) = name.substringAfter('_').substringBefore('_').toLongOrNull() ?: 0L
         fun hasImage(body: JSONObject) = body.optBoolean("image_consent") && !body.optBoolean("protected_screen") &&

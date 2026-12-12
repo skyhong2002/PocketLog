@@ -28,12 +28,9 @@ class JournalQueue internal constructor(private val files: JournalFiles, private
         try { files.write(name, clear) } finally { clear.fill(0) }
         if (path == CONTEXT_PATH && LocalReplay.hasImage(body)) {
             val replay = LocalReplay(files)
-            if (saveLocalReplay) {
-                try { replay.save(name, entry) } catch (_: Exception) { dropped() }
-            } else {
-                // A missing index only makes lookup slower. The upload is already durable.
-                runCatching { replay.indexQueued(name, entry) }
-            }
+            // A missing lookup record only makes replay slower. The queue is already durable.
+            runCatching { replay.indexQueued(name, entry) }
+            if (saveLocalReplay) try { replay.reserve(name) } catch (_: Exception) { dropped() }
         }
         prune(now)
     }
@@ -82,9 +79,21 @@ class JournalQueue internal constructor(private val files: JournalFiles, private
 
     private fun discard(name: String) {
         files.remove(name)
-        if (name.endsWith(CONTEXT_SUFFIX)) files.remove(LocalReplay.queueIndex(name))
+        if (name.endsWith(CONTEXT_SUFFIX)) {
+            files.remove(LocalReplay.queueIndex(name))
+            LocalReplay(files).release(name)
+        }
     }
-    fun acknowledge(entry: Entry) = discard(entry.name)
+    fun acknowledge(entry: Entry) = acknowledge(entry, allowSavedCopy = false)
+
+    internal fun acknowledge(entry: Entry, allowSavedCopy: Boolean) {
+        if (allowSavedCopy && entry.name.endsWith(CONTEXT_SUFFIX)) {
+            // Save only the explicitly reserved, still eligible pictures before releasing the queue.
+            try { LocalReplay(files).finishUpload(entry.name, entry.data, System.currentTimeMillis()) }
+            catch (_: Exception) { dropped() }
+        }
+        discard(entry.name)
+    }
     fun reject(entry: Entry) {
         val bytes = entry.data.toString().toByteArray()
         try { files.write(entry.name.replaceFirst("q_", "r_"), bytes) } finally { bytes.fill(0) }

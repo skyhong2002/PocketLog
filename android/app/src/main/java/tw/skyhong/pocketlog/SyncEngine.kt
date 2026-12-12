@@ -172,6 +172,7 @@ object SyncEngine {
         if (!ConnectionRejection.isKnownFailure(failure)) return@synchronized false
         RecordingSettings(context).rejectCredentials(credentials)
         LocalReplay(PrivateFiles(context)).clear()
+        ReplayPlayer.clearNavigation()
         JournalQueue(context).clearCollected(); UsageCollector(context).reset()
         true
     }
@@ -268,7 +269,7 @@ object SyncEngine {
                             while (acceptedCardEdits.size > 64) acceptedCardEdits.removeFirst()
                         }
                     }
-                    queue.acknowledge(entry); count++; acknowledged(entry)
+                    queue.acknowledge(entry, allowSavedCopy = settings.localReplay); count++; acknowledged(entry)
                 } catch (failure: ApiFailure) {
                     if (failure.status == 423 && entry.data.getString("path") in setOf("/v1/activities", "/v1/observations")) {
                         settings.remotePaused = true
@@ -319,6 +320,7 @@ object SyncEngine {
             acceptedCardEdits.clear()
             LocalTimeline(context).clear()
             LocalReplay(PrivateFiles(context)).clear()
+            ReplayPlayer.clearNavigation()
             val files = PrivateFiles(context)
             files.names("cache_").forEach(files::remove)
         }
@@ -332,6 +334,7 @@ object SyncEngine {
             CaptureDiagnostics.clear()
             RecordingSettings(context).apply { enabled = false; contextEnabled = false; imagesEnabled = false; localReplay = false; replayConsent = false; analysisConsent = false; forgetLegacyAiGrant(); nextAttempt = 0 }
             WorkManager.getInstance(context).cancelAllWork()
+            ReplayPlayer.clearNavigation()
             PrivateFiles(context).clear()
             afterClear()
         }
