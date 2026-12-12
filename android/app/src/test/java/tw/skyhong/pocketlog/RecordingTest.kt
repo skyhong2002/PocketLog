@@ -186,6 +186,23 @@ class RecordingTest {
         assertFalse(cards.getJSONObject(3).getBoolean("phone_replay"))
     }
 
+    @Test fun legacyReplayHintChecksCaptureTimeAndDestination() {
+        val files = MemoryFiles()
+        val now = System.currentTimeMillis()
+        val body = JSONObject().put("app", "notes").put("at_ms", now - 150)
+            .put("image_consent", true).put("jpeg_base64", "test")
+        val entry = JSONObject().put("path", "/v1/observations").put("destination", "original").put("body", body)
+        files.write("q_${now}_legacy_ctx", entry.toString().toByteArray())
+        val cards = JSONArray(List(2) { i -> JSONObject().put("app", "notes").put("id", "period-$i")
+            .put("start_ms", now - 200 + i * 100).put("end_ms", now - 100 + i * 100) })
+        fun flags(target: String): List<Boolean> {
+            LocalTimeline(files).render(now - 200, now, JSONObject().put("cards", cards), destination = target)
+            return (0..1).map { cards.getJSONObject(it).getBoolean("phone_replay") }
+        }
+        assertEquals(listOf(false, false), flags("other"))
+        assertEquals(listOf(true, false), flags("original"))
+    }
+
     @Test fun offlineReplayPresenceFollowsQueueAndSkipsGaps() {
         val files = MemoryFiles()
         val local = LocalTimeline(files)
@@ -201,6 +218,12 @@ class RecordingTest {
             .put("image_consent", true).put("jpeg_base64", "test")
         queue.enqueue(null, "/v1/observations", body, now)
         assertTrue(playable())
+        card.put("app", "other")
+        assertFalse(playable())
+        card.put("screen_derived", true)
+        assertTrue(playable())
+        card.remove("screen_derived")
+        card.put("app", "notes")
         card.put("capture_gaps", JSONArray().put(JSONObject().put("start_ms", now - 30).put("end_ms", now)))
         assertFalse(playable())
         card.remove("capture_gaps")

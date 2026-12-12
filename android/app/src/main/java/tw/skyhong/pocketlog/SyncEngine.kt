@@ -413,7 +413,7 @@ object SyncEngine {
                 savedDays++
                 if (saved.optBoolean("truncated") || saved.optLong("cached_to_ms") < minOf(end, to)) complete = false
             }
-            val merged = LocalTimeline(files).render(start, end, saved, offline = true)
+            val merged = LocalTimeline(files).render(start, end, saved, offline = true, destination = JournalQueue.destination(credentials))
             val rows = merged.getJSONArray("cards")
             for (i in 0 until rows.length()) {
                 val card = rows.getJSONObject(i)

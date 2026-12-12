@@ -2522,7 +2522,7 @@ accepts late moments in place.
   confirmation open in both layouts reported zero violations. At 960 and
   1280 px selecting the same period from the schedule also played it.
 
-![Android 0.4.51 full-screen replay, synthetic missing-frame fixture](screenshots/android-replay-player-051.png)
+![Android 0.4.51 full-screen replay of the synthetic garden period](screenshots/android-replay-player-051.png)
 
 ## Screenshot storage efficiency
 
@@ -2731,3 +2731,40 @@ online event retries a disconnected picture and keeps playback paused.
 - Chromium also passed the four-width regression including the inline and
   full-screen scoped axe checks. This run did not cover mobile Safari or
   Android speech output.
+
+### Full-screen reading, expiry and availability
+
+- Android now transfers the magnification and the image point at the center
+  of the viewport in both directions, clamping at the picture edges. The
+  emulator opened the synthetic period, zoomed to 250%, scrolled down, went
+  full screen, scrolled up and returned. Both transfers kept the center
+  within two percent of each image dimension. When playback hid the controls,
+  the stage grew to at least 90% of the window height. The full-screen
+  image above shows the paused player with controls visible.
+- Both players say 刪除這張 and ask for confirmation with the capture time.
+  An initial axe run flagged a mismatch with the accessible name. After
+  aligning the names, all four Chromium widths passed the scoped checks.
+- The Chromium fixture held B open while A and C were available. Playback
+  advanced to C after the 900 ms stall allowance. Seeking back while paused
+  still showed B when released. The fixture also checked removal of the
+  paused A during an A/B/C to B/C/D rotation, access to D, and expansion
+  of the stage when full-screen controls hide.
+- Android checks the app, destination, capture time and gaps before showing
+  local availability. Unit tests cover differing apps in the same interval,
+  a cross-app scope and a legacy file with an enqueue time in another
+  interval. Playback rechecks permissions and contents. If a picture has
+  disappeared, the empty inline player can recheck without collapsing.
+- The Android emulator expired two pictures in sequence while paused,
+  checked that the last drawable was cleared, and reloaded a new picture
+  with the retry action. Production supplies a 24-hour expiry for saved and
+  server pictures and a 72-hour expiry for queue-only captures. The day
+  bookmark test checked identical keys across two changing request ends
+  within one journal day and distinct keys for fixed ranges. Positions are
+  held in memory and do not survive process loss or page reload.
+- Pixel 7 sandbox, same adjusted private sample, three playable periods.
+  The selected card produced its first drawable at the 180 ms observation
+  in both runs (75 ms polling). Day readiness took 1.096 s connected and
+  1.244 s after stopping the service and removing forwarding. All four runs
+  passed reading speed, pinch, fit and horizontal seeking. Both period runs
+  passed full-screen position checks. TalkBack stayed off. The name change
+  after this device run was checked on the emulator and in Chromium.

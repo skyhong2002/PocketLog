@@ -43,7 +43,8 @@ internal class LocalTimeline(private val files: JournalFiles) {
         }
     }
 
-    fun render(from: Long, to: Long, cached: JSONObject? = null, offline: Boolean = true, preview: List<Session> = emptyList()): JSONObject {
+    fun render(from: Long, to: Long, cached: JSONObject? = null, offline: Boolean = true, preview: List<Session> = emptyList(),
+               destination: String? = null): JSONObject {
         val existing = cached?.optJSONArray("cards") ?: JSONArray()
         val server = (0 until existing.length()).map(existing::getJSONObject)
         // Include sessions crossing the day boundary. UsageStats does not retain an unbounded open session.
@@ -98,27 +99,48 @@ internal class LocalTimeline(private val files: JournalFiles) {
             }
         }
         val cards = (server + unmatched).sortedBy { it.getLong("start_ms") }
-        // Compute the displayed range once off the UI thread. Legacy queue names can
-        // signal availability but do not provide a reliable capture time.
+        // Read only the first and last matching index entries for each card, off the UI
+        // thread. Old filenames lack capture times, so check their envelopes once per render.
         if (cards.isNotEmpty()) {
-            val candidates = LocalReplay(files).candidates(from, to, System.currentTimeMillis())
-            val legacy = candidates.any { !it.exactTime }
-            val times = candidates.filter { it.exactTime }.map { it.at }.distinct()
+            val now = System.currentTimeMillis()
+            val store = LocalReplay(files)
+            val refs = store.candidates(from, to, now)
+            val deleted = destination?.let { store.deleted(it, now) }.orEmpty()
+            val checked = mutableMapOf<String, ReplayMoment?>()
+            fun moment(ref: LocalReplay.Ref): ReplayMoment? {
+                if (ref.name !in checked) {
+                    checked[ref.name] = runCatching { store.moment(ref, destination, from, to, null, now) }
+                        .getOrNull()?.takeUnless { item -> deleted.any { it.matches(item) } }
+                }
+                return checked[ref.name]
+            }
+            val candidates = refs.mapNotNull { ref ->
+                (if (ref.exactTime) ref.at else moment(ref)?.at)?.let { it to ref }
+            }.sortedBy { it.first }
             fun lowerBound(at: Long): Int {
-                val index = times.binarySearch(at)
-                return if (index < 0) -index - 1 else index
+                var low = 0
+                var high = candidates.size
+                while (low < high) {
+                    val mid = (low + high) / 2
+                    if (candidates[mid].first < at) low = mid + 1 else high = mid
+                }
+                return low
             }
             for (card in cards) {
                 var first: Long? = null
                 var last: Long? = null
+                val crossApp = card.optBoolean("screen_derived")
+                val app = card.optString("app")
                 for (span in CardCapture.intervals(card)) {
-                    val start = lowerBound(span.start)
-                    val end = lowerBound(span.end)
-                    if (start >= end) continue
-                    if (first == null) first = times[start]
-                    last = times[end - 1]
+                    val range = lowerBound(span.start) until lowerBound(span.end)
+                    fun matching(i: Int) = moment(candidates[i].second)?.takeIf {
+                        (crossApp || it.app == app) && it.at in span.start until span.end
+                    }?.at
+                    val start = range.firstNotNullOfOrNull(::matching) ?: continue
+                    if (first == null) first = start
+                    last = range.reversed().firstNotNullOfOrNull(::matching)
                 }
-                card.put("phone_replay", legacy || first != null)
+                card.put("phone_replay", first != null)
                 card.put("phone_first_ms", first)
                 card.put("phone_last_ms", last)
             }

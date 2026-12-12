@@ -9,6 +9,8 @@ async function check(browser, action) {
   page.on("pageerror", error => errors.push(error.message));
   page.setDefaultTimeout(5000);
   let disconnected = false;
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
   const requests = [];
   const picture = await page.evaluate(() => {
     const image = document.createElement("canvas");
@@ -20,12 +22,13 @@ async function check(browser, action) {
   const payload = Buffer.from(picture, "base64");
   // Padding after the PNG end marker exercises the real encoded-byte cap.
   const body = action === "capacity" ? Buffer.concat([payload], 300000) : payload;
-  await page.route("**/*", route => {
+  await page.route("**/*", async route => {
     const url = new URL(route.request().url());
     if (url.host !== "fixture.invalid") return route.abort();
     if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" });
     if (url.pathname.endsWith("/image")) {
       requests.push(url.pathname);
+      if (action === "stall" && url.pathname.endsWith("/demo-1/image")) await gate;
       if (disconnected) return route.abort();
       return route.fulfill({ contentType: "image/png", body });
     }
@@ -39,9 +42,9 @@ async function check(browser, action) {
   await page.addStyleTag({ path: "server/web/app.css" });
   await page.addScriptTag({ content: fs.readFileSync("server/web/app.js", "utf8").split("if (inBrowser) {")[0] });
   await page.evaluate(action => {
-    const total = { offline: 32, capacity: 90, expiry: 2 }[action];
+    const total = { offline: 32, capacity: 90, expiry: 2, stall: 3, fullscreen: 24 }[action];
     const images = Array.from({length: total || 4}, (_, i) => i).map(i => ({ id: "demo-" + i, at_ms: Date.UTC(2026, 0, 1, 9, 0, i * 10), app: "org.example.notes" }));
-    const replace = action === "replace";
+    const replace = action === "replace" || action === "evict";
     const gate = new Promise(resolve => { window.releaseIndex = () => resolve(replace ? images.slice(1) : images.slice(0, 3)); });
     document.body.append(...replayPlayer(images.slice(0, total || (replace ? 3 : 1)), {
       current: () => true, setStop: stop => { window.stopPlayer = stop; }, refreshIndex: total ? null : () => gate,
@@ -111,7 +114,46 @@ async function check(browser, action) {
     console.log("Passed", action);
     return;
   }
-  if (action === "replace") {
+  if (action === "fullscreen") {
+    await page.locator(".replay-full").click();
+    const stage = page.locator(".replay-stage");
+    await page.waitForFunction(() => document.fullscreenElement || document.querySelector(".is-filling"));
+    const before = (await stage.boundingBox()).height;
+    await play.click();
+    await page.locator(".replay-player.is-idle").waitFor();
+    assert((await stage.boundingBox()).height > before);
+    await stage.press("k");
+    assert.equal(await play.getAttribute("data-state"), "play");
+    assert(await play.isVisible());
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
+  if (action === "stall") {
+    await play.click();
+    const third = page.locator('.replay-stage canvas[data-position="2"]');
+    await third.waitFor({ timeout: 3500 });
+    await play.click();
+    assert.equal(await play.getAttribute("data-state"), "play");
+    await track.evaluate(input => { input.value = 1100; input.dispatchEvent(new Event("input")); });
+    release();
+    await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
+    assert.equal(await track.inputValue(), "1100");
+    assert.equal(await play.getAttribute("data-state"), "play");
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
+  if (action === "evict") {
+    await page.evaluate(() => window.releaseIndex());
+    await page.waitForFunction(() => document.querySelector(".replay-slider-input")
+      .getAttribute("aria-valuetext").includes("09:00:10"));
+    await track.press("End");
+    await page.locator('.replay-stage canvas[data-position="2"]').waitFor();
+    assert.match(await track.getAttribute("aria-valuetext"), /09:00:30/);
+  } else if (action === "replace") {
     await track.evaluate(input => { input.value = 1500; input.dispatchEvent(new Event("input")); });
     await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
     await page.evaluate(() => window.releaseIndex());
@@ -155,7 +197,7 @@ async function check(browser, action) {
   if (action === "continue") {
     await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
     assert.equal(await play.getAttribute("data-state"), "pause");
-  } else if (action !== "replace") {
+  } else if (action !== "replace" && action !== "evict") {
     assert.equal(await play.getAttribute("data-state"), "play");
     assert(await first.isVisible());
     assert(+await track.inputValue() < 1000);
@@ -168,6 +210,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["continue", "cancel", "drag", "replace", "zoom", "offline", "expiry", "capacity"]) await check(browser, action);
+    for (const action of ["continue", "cancel", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

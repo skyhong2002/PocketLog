@@ -93,13 +93,20 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             val period = JSONObject().put("id", "garden").put("app", app).put("start_ms", start).put("end_ms", end)
                 .put("category", "learning").put("source", "user").put("title", "整理花園筆記").put("summary", "安排週末的播種工作")
             val snapshot = JSONObject().put("cards", org.json.JSONArray().put(period))
-            LocalTimeline(files).render(start, end, snapshot)
+            LocalTimeline(files).render(start, end, snapshot, destination = destination)
             check(period.getBoolean("phone_replay")) { "Offline period has no replay hint" }
             val card = main {
                 fun field(name: String) = MainActivity::class.java.getDeclaredField(name).apply { isAccessible = true }
                 val page = field("page").get(activity) as LinearLayout
                 page.removeAllViews()
                 field("credentials").set(activity, connection)
+                val replayKey = MainActivity::class.java.getDeclaredMethod("replayKey",
+                    java.lang.Long.TYPE, java.lang.Long.TYPE, JSONObject::class.java).apply { isAccessible = true }
+                val scope = JSONObject().put("screen_derived", true).put("replay_day_end_ms", end)
+                fun key(until: Long) = replayKey.invoke(activity, start, until, scope)
+                check(key(start + 60_000) == key(start + 120_000))
+                scope.remove("replay_day_end_ms")
+                check(key(start + 60_000) != key(start + 120_000))
                 val method = MainActivity::class.java.getDeclaredMethod("timelineBlock", List::class.java).apply { isAccessible = true }
                 val card = method.invoke(activity, listOf(period)) as View
                 page.addView(card, Ui(activity).lp())
@@ -175,7 +182,64 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val seek = views(card).filterIsInstance<SeekBar>().single()
                 check(seek.max == 24000 && seek.progress == position && (picture.drawable as android.graphics.drawable.BitmapDrawable).bitmap === original)
             }
-            return "20-minute card opened, 22 saved + 2 queued. Reading mode 24s to 48s and back preserved the paused picture and playhead."
+            // Preserve the actual part of the image being read across both changes of window.
+            val initial = main {
+                picture.toggleZoom()
+                check(picture.performAccessibilityAction(android.R.id.accessibilityActionScrollDown, null))
+                check(views(card).single { it.contentDescription == "全螢幕" }.performClick())
+                checkNotNull(picture.viewport())
+            }
+            fun windows() = android.view.inspector.WindowInspector.getGlobalWindowViews().asSequence().flatMap(::views)
+            val until = SystemClock.uptimeMillis() + 5_000
+            while (SystemClock.uptimeMillis() < until && !main {
+                windows().filterIsInstance<ScreenshotCanvas>().any { it !== picture && it.width > 0 && it.enlarged }
+            }) SystemClock.sleep(50)
+            test.waitForIdleSync()
+            fun verify(expected: ScreenshotCanvas.Viewport, actual: ScreenshotCanvas.Viewport) {
+                check(expected.scale == actual.scale && kotlin.math.abs(expected.y - actual.y) < .02f &&
+                    kotlin.math.abs(expected.x - actual.x) < .02f) { "Viewport changed: $expected to $actual" }
+            }
+            val changed = main {
+                val large = windows().filterIsInstance<ScreenshotCanvas>().single { it !== picture && it.enlarged }
+                check(large.stateDescription == "放大至 250%")
+                verify(initial, checkNotNull(large.viewport()))
+                check(large.performAccessibilityAction(android.R.id.accessibilityActionScrollUp, null))
+                checkNotNull(large.viewport()).also { check(it.y < initial.y) }
+            }
+            main { check(windows().single { it.contentDescription == "結束全螢幕" }.performClick()) }
+            test.waitForIdleSync()
+            main {
+                verify(changed, checkNotNull(picture.viewport()))
+                picture.toggleZoom()
+                check(views(card).single { it.contentDescription == "全螢幕" }.performClick())
+            }
+            test.waitForIdleSync()
+            SystemClock.sleep(500)
+            main {
+                val large = windows().filterIsInstance<ScreenshotCanvas>().single { it !== picture && it.drawable != null }
+                check(!large.enlarged)
+                val root = large.rootView
+                check(views(root).any { it.isShown && it.contentDescription == "放大畫面" })
+                val output = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+                root.draw(Canvas(output))
+                File(ctx.getExternalFilesDir(null), "synthetic-full.png").outputStream().use {
+                    check(output.compress(Bitmap.CompressFormat.PNG, 100, it))
+                }
+                output.recycle()
+                check(views(root).single { it.contentDescription == "播放" }.performClick())
+                large.height
+            }.let { before ->
+                SystemClock.sleep(3800)
+                main {
+                    val large = windows().filterIsInstance<ScreenshotCanvas>().single { it !== picture }
+                    check(large.height > before && large.height >= large.rootView.height * .9f) {
+                        "Hidden controls still occupy space: $before to ${large.height} of ${large.rootView.height}"
+                    }
+                    check(large.performClick())
+                    check(views(large.rootView).single { it.contentDescription == "結束全螢幕" }.performClick())
+                }
+            }
+            return "Full-screen zoom and pan round trip passed. 20-minute card opened, 22 saved + 2 queued. Reading mode 24s to 48s and back preserved the paused picture and playhead."
         } finally {
             main { activity.finish() }
             pending().forEach(queue::acknowledge)

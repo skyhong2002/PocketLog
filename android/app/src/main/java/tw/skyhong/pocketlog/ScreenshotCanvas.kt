@@ -19,6 +19,9 @@ internal class ScreenshotCanvas(
     private val onScrub: (Float?) -> Unit,
     private val onZoom: (Boolean) -> Unit,
 ) : ImageView(context) {
+    // The image point at the middle of the viewport survives a change in stage size.
+    data class Viewport(val scale: Float, val x: Float, val y: Float)
+
     private var zoom = 1f
     private var left = 0f
     private var top = 0f
@@ -130,20 +133,44 @@ internal class ScreenshotCanvas(
         position()
     }
 
+    fun viewport(w: Int = width, h: Int = height): Viewport? {
+        if (!enlarged || drawable == null || scaledWidth <= 0 || scaledHeight <= 0) return null
+        return Viewport(zoom, (w / 2f - left) / scaledWidth, (h / 2f - top) / scaledHeight)
+    }
+
+    fun restore(view: Viewport?) {
+        if (drawable == null) return
+        val was = enlarged
+        zoom = view?.scale ?: 1f
+        position(view)
+        if (was != enlarged) onZoom(enlarged)
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        val previous = viewport(oldw, oldh)
         super.onSizeChanged(w, h, oldw, oldh)
-        position()
+        position(previous)
     }
 
     private var scaledWidth = 0f
     private var scaledHeight = 0f
 
-    private fun position() {
+    private var beforeLayout: Viewport? = null
+
+    private fun position(view: Viewport? = null) {
         val image = drawable ?: return
-        if (width <= 0 || height <= 0) return
+        if (width <= 0 || height <= 0) {
+            beforeLayout = view
+            return
+        }
         val scale = minOf(width.toFloat() / image.intrinsicWidth, height.toFloat() / image.intrinsicHeight) * zoom
         val w = image.intrinsicWidth * scale
         val h = image.intrinsicHeight * scale
+        (view ?: beforeLayout)?.let {
+            left = width / 2f - it.x * w
+            top = height / 2f - it.y * h
+        }
+        beforeLayout = null
         scaledWidth = w
         scaledHeight = h
         stateDescription = if (enlarged) "放大至 ${(zoom * 100).toInt()}%" else null

@@ -47,6 +47,7 @@ internal class ReplayFrame @JvmOverloads constructor(
     /** Not on the server yet: the one place a replay says anything about where a moment lives. */
     val unsynced: Boolean = false,
     val onPhone: Boolean = false,
+    val expiresAt: Long = Long.MAX_VALUE,
     val read: (Int) -> Bitmap?,
 )
 
@@ -83,11 +84,12 @@ internal class ReplayPlayer(
     private val readers: Int = 1,
     private val onRemoved: () -> Unit = {},
     private val cache: ReplayCache = ReplayCache(),
-    /** Set when this dialog is the full-screen view of an in-card player: position, playing, speed, removed keys. */
-    private val onExitFullscreen: ((Long, Boolean, ReplaySpeed, Set<String>) -> Unit)? = null,
+    /** Set when this dialog is the full-screen view of an in-card player: position, playing, speed, removed keys and viewport. */
+    private val onExitFullscreen: ((Long, Boolean, ReplaySpeed, Set<String>, ScreenshotCanvas.Viewport?) -> Unit)? = null,
 ) : Dialog(activity, android.R.style.Theme_Material_NoActionBar) {
     private val ui = Ui(activity)
     private val main = Handler(Looper.getMainLooper())
+    private val expiry = Runnable { checkExpiry() }
     private val indexWorker = Executors.newSingleThreadExecutor()
     private val parallelReads = readers.coerceIn(1, 2)
     private val imageWorker = Executors.newFixedThreadPool(parallelReads + 1)
@@ -134,6 +136,7 @@ internal class ReplayPlayer(
     private lateinit var root: LinearLayout
     private lateinit var stage: FrameLayout
     private lateinit var canvas: ScreenshotCanvas
+    private var restoreView: Pair<String, ScreenshotCanvas.Viewport?>? = null
     private lateinit var stamp: TextView
     private lateinit var scrubTime: TextView
     private lateinit var fade: ImageView
@@ -283,11 +286,11 @@ internal class ReplayPlayer(
             tooltipText = contentDescription
             visibility = if (retryIndex != null) View.VISIBLE else View.GONE
         }
-        if (remove != null) deleteButton = ui.button(bar, "刪除", Ui.Tone.TEXT) { confirmRemoval() }.apply {
+        if (remove != null) deleteButton = ui.button(bar, "刪除這張", Ui.Tone.TEXT) { confirmRemoval() }.apply {
             layoutParams = ui.lp(-2)
             setPadding(ui.dp(8), 0, ui.dp(8), 0)
             setTextColor(ink)
-            contentDescription = "刪除這個回放畫面"
+            contentDescription = "刪除這張回放畫面"
         }
         if (!dark) icon(bar, R.drawable.ic_close, "收合時段回放", ink) { dismiss() }
         // 2. The picture: a dark video stage, with the capture moment as a quiet caption.
@@ -522,6 +525,7 @@ internal class ReplayPlayer(
 
     private fun start() {
         if (frames.isEmpty()) {
+            offerRetry(null)
             indexed = false
             status("正在載入回放…", loading = true)
             updateControls()
@@ -595,7 +599,8 @@ internal class ReplayPlayer(
         }
         awaitingIndex = false
         fullscreen?.extend(list)
-        val next = list.filterNot { it.key in removedKeys }
+        val now = System.currentTimeMillis()
+        val next = list.filter { it.key !in removedKeys && it.expiresAt > now }
         if (next.isEmpty()) {
             pause(announce = false)
             dropFrames(frames.mapTo(mutableSetOf()) { it.key })
@@ -653,23 +658,76 @@ internal class ReplayPlayer(
 
     private fun stageHeight() = ui.dp(minOf(560, activity.resources.configuration.screenHeightDp * 57 / 100))
 
+    private fun scheduleExpiry() {
+        main.removeCallbacks(expiry)
+        val next = frames.minOfOrNull { it.expiresAt } ?: return
+        if (next != Long.MAX_VALUE) main.postDelayed(expiry, (next - System.currentTimeMillis()).coerceAtLeast(1L))
+    }
+
+    // Handler delays exclude deep sleep. Check again when returning to the app.
+    fun checkExpiry() {
+        if (closed) return
+        fullscreen?.checkExpiry()
+        val now = System.currentTimeMillis()
+        val expired = frames.filter { it.expiresAt <= now }.mapTo(mutableSetOf()) { it.key }
+        if (expired.isEmpty()) return scheduleExpiry()
+        val anchor = frames.getOrNull(timeline.frameAt(position))
+        val visible = frames.getOrNull(shown)
+        if (anchor?.key in expired) announce("原畫面已到期")
+        val remaining = frames.filterNot { it.key in expired }
+        expired.forEach(cache::remove)
+        confirmation?.dismiss()
+        fade.animate().cancel()
+        fade.setImageDrawable(null)
+        fade.visibility = View.GONE
+        if (remaining.isEmpty()) {
+            memoryKey?.let(positions::remove)
+            pause(announce = false)
+            dropFrames(expired)
+            return
+        }
+        val target = remaining.indexOfFirst { it.key == anchor?.key }
+        val next = clockFor(remaining)
+        position = if (target >= 0) timeline.transfer(position, next, target) else {
+            val after = remaining.indexOfFirst { it.at >= (anchor?.at ?: 0L) }
+            next.startOf(if (after >= 0) after else remaining.lastIndex)
+        }
+        timeline = next
+        frames = remaining
+        shown = remaining.indexOfFirst { it.key == visible?.key }
+        if (shown < 0) {
+            shownBitmap = null
+            canvas.show(null)
+            stamp.visibility = View.GONE
+        }
+        setRange()
+        render()
+        if (!playing) describe()
+    }
+
     private fun poster(frame: ReplayFrame) {
+        if (frame.expiresAt <= System.currentTimeMillis() || frame.key in removedKeys) return
         frames = listOf(frame)
         timeline = ReplayTimeline(listOf(frame.at))
+        scheduleExpiry()
         want(0)
     }
 
-    private fun loaded(list: List<ReplayFrame>) {
+    private fun loaded(input: List<ReplayFrame>) {
+        val now = System.currentTimeMillis()
+        val list = input.filter { it.expiresAt > now && it.key !in removedKeys }
         indexed = true
         val keep = frames.getOrNull(shown)?.key
         frames = list
         timeline = clockFor(list)
         shown = keep?.let { k -> list.indexOfFirst { it.key == k } } ?: -1
         if (list.isEmpty()) {
+            main.removeCallbacks(expiry)
+            shownBitmap = null
             canvas.contentDescription = emptyHint
             canvas.show(null); stamp.visibility = View.GONE
             compactStage()
-            status(emptyHint)
+            showEmpty()
             updateControls()
             return
         }
@@ -723,6 +781,7 @@ internal class ReplayPlayer(
 
     /** D-pad and keyboard move one second; AbsSeekBar resets the step whenever the range changes. */
     private fun setRange() {
+        scheduleExpiry()
         val step = timeline.jumpMs / 1000
         rewind.contentDescription = "回放倒退 $step 秒"
         forward.contentDescription = "回放快轉 $step 秒"
@@ -767,7 +826,7 @@ internal class ReplayPlayer(
         for (view in listOf(bar, seek, times, controls, info)) {
             view.animate().cancel()
             if (visible) { view.visibility = View.VISIBLE; view.animate().alpha(1f).setDuration(150).start() }
-            else view.animate().alpha(0f).setDuration(250).withEndAction { if (chromeHidden) view.visibility = View.INVISIBLE }.start()
+            else view.animate().alpha(0f).setDuration(250).withEndAction { if (chromeHidden) view.visibility = View.GONE }.start()
         }
         // Never hide controls from TalkBack users: hidden views leave the accessibility tree.
         // The system "time to take action" setting (and Switch/Voice Access) can lengthen the delay.
@@ -799,6 +858,13 @@ internal class ReplayPlayer(
         shownBitmap = bitmap
         if (previous !== bitmap) canvas.show(bitmap)
         val frame = frames[index]
+        restoreView?.let { (key, view) ->
+            restoreView = null
+            if (key == frame.key && !playing) {
+                tapUndo = null
+                canvas.restore(view)
+            }
+        }
         stamp.text = caption(frame)
         stamp.visibility = View.VISIBLE
         // Not refreshed every second while playing, so TalkBack does not keep re-reading the picture.
@@ -850,9 +916,14 @@ internal class ReplayPlayer(
                 if (frame.onPhone) localReads--
                 val bitmap = result.getOrNull()
                 if (!usable()) return@post
-                if (bitmap == null) failed[frame.key] = result.isFailure else cache.put(frame.key, bitmap)
                 val index = frames.indexOfFirst { it.key == frame.key }
-                if (index >= 0 && index == wanted) {
+                if (frame.expiresAt <= System.currentTimeMillis() || index < 0) {
+                    checkExpiry()
+                    pump()
+                    return@post
+                }
+                if (bitmap == null) failed[frame.key] = result.isFailure else cache.put(frame.key, bitmap)
+                if (index == wanted) {
                     if (bitmap != null) display(index, bitmap) else if (!playing) unavailable(index)
                 }
                 pump()
@@ -1043,7 +1114,7 @@ internal class ReplayPlayer(
         canvas.importantForAccessibility = if (ready) View.IMPORTANT_FOR_ACCESSIBILITY_YES else View.IMPORTANT_FOR_ACCESSIBILITY_NO
         val show = when {
             indexed && !ready -> View.GONE
-            chromeHidden -> View.INVISIBLE
+            chromeHidden -> View.GONE
             else -> View.VISIBLE
         }
         seek.visibility = show; times.visibility = show; controls.visibility = show
@@ -1059,7 +1130,7 @@ internal class ReplayPlayer(
         deleteButton?.isEnabled = shown == wanted && frames.getOrNull(shown)?.removable == true
         deleteButton?.let { button ->
             val waiting = frames.getOrNull(shown)?.removable == false
-            button.contentDescription = if (waiting) "上傳完成後才能刪除這個回放畫面" else "刪除這個回放畫面"
+            button.contentDescription = if (waiting) "上傳完成後才能刪除這張回放畫面" else "刪除這張回放畫面"
             button.tooltipText = button.contentDescription
         }
         deleteButton?.alpha = if (deleteButton?.isEnabled == true) 1f else .45f
@@ -1095,14 +1166,16 @@ internal class ReplayPlayer(
         val view = ReplayPlayer(activity, heading, allowed, { _, _ -> snapshot }, emptyHint,
             initialPosition = position, startPlaying = resumeThere, initialSpeed = speed,
             remove = remove, onRemoved = onRemoved, cache = cache, readers = readers,
-            onExitFullscreen = { at, wasPlaying, chosenSpeed, removed ->
+            onExitFullscreen = { at, wasPlaying, chosenSpeed, removed, viewport ->
                 val unplayed = fullscreen?.pendingBookmark
+                val lastKey = fullscreen?.let { it.frames.getOrNull(it.shown)?.key }
                 val waiting = fullscreen?.resumeAfterIndex == true
                 fullscreen = null
                 if (usable()) {
                     changeSpeed(chosenSpeed)
                     if (removed.isNotEmpty()) dropFrames(removed)
                     if (frames.isNotEmpty()) {
+                        restoreView = lastKey?.let { it to viewport }
                         seekTo(at, announce = false)
                         pendingBookmark = unplayed
                         resumeAfterIndex = waiting && awaitingIndex
@@ -1115,6 +1188,7 @@ internal class ReplayPlayer(
                     }
                 }
             })
+        view.restoreView = frames.getOrNull(shown)?.let { it.key to canvas.viewport() }
         view.pendingBookmark = bookmark
         view.offerRetry(retryIndex)
         view.resumeAfterIndex = continueAtEnd
@@ -1135,18 +1209,24 @@ internal class ReplayPlayer(
         shown = -1; wanted = -1
         setRange()
         if (keep.isEmpty()) {
+            position = 0
             canvas.contentDescription = emptyHint
             compactStage()
-            status(emptyHint)
+            showEmpty()
         }
         updateControls()
+    }
+
+    private fun showEmpty() {
+        if (inline) status(emptyHint, retry = { restoreStage(); start() })
+        else status(emptyHint)
     }
 
     private fun confirmRemoval() {
         val action = remove ?: return
         val frame = frames.getOrNull(shown)?.takeIf { it.removable } ?: return
         pause()
-        confirmation = AlertDialog.Builder(activity).setTitle("刪除這個回放畫面？")
+        confirmation = AlertDialog.Builder(activity).setTitle("刪除這張回放畫面？")
             .setMessage("刪除 ${frame.time} 的回放畫面，無法復原。")
             .setNegativeButton("取消", null).setPositiveButton("刪除") { _, _ ->
                 if (!usable()) return@setPositiveButton
@@ -1187,10 +1267,12 @@ internal class ReplayPlayer(
             val wasPlaying = playing
             main.removeCallbacks(hideChrome)
             main.removeCallbacks(clearGap)
+            main.removeCallbacks(expiry)
             remember()
             closed = true; confirmation?.dismiss(); fullscreen?.dismiss()
             playing = false; main.removeCallbacks(tick)
             imageWorker.shutdownNow(); indexWorker.shutdownNow()
+            val viewport = if (::canvas.isInitialized) canvas.viewport() else null
             if (::canvas.isInitialized) { canvas.show(null); fade.animate().cancel(); fade.setImageDrawable(null) }
             shownBitmap = null
             // The shared cache belongs to the in-card player; a full-screen view leaves it warm.
@@ -1202,7 +1284,7 @@ internal class ReplayPlayer(
                 onClose()
                 return
             }
-            onExitFullscreen?.invoke(position, wasPlaying, speed, removedKeys.toSet())
+            onExitFullscreen?.invoke(position, wasPlaying, speed, removedKeys.toSet(), viewport)
         }
         super.dismiss()
     }

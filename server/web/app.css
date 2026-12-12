@@ -4018,7 +4018,8 @@ html.replay-filling { overflow: hidden; }
 /* Full screen: after three seconds of playback the controls fade until the next touch or key. */
 .replay-player .replay-progress, .replay-player .replay-actions { transition: opacity 0.25s ease; }
 /* Faded, not removed: screen readers still reach them (focus brings them back); touches cannot hit them. */
-.replay-player.is-idle :is(.replay-top, .replay-progress, .replay-actions, .replay-info) { opacity: 0; pointer-events: none; transition: opacity 0.25s ease; }
+/* Remove idle controls from the layout while keeping keyboard focus able to wake them. */
+.replay-player.is-idle :is(.replay-top, .replay-progress, .replay-actions, .replay-info) { position: absolute; inset-inline: 0; opacity: 0; pointer-events: none; transition: opacity 0.25s ease; }
 .replay-player.is-idle { cursor: none; }
 .replay-heading .replay-confirm, .replay-top .replay-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; }
 .replay-heading .replay-confirm[hidden], .replay-top .replay-confirm[hidden] { display: none; }

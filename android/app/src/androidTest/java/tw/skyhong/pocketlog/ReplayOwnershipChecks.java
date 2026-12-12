@@ -54,7 +54,7 @@ final class ReplayOwnershipChecks {
             if(imageAttached(preview) || preview()!=null) throw new IllegalStateException("Dismiss did not release bitmap/dialog");
             Bitmap second=syntheticBitmap(); show(second); settle();
             ReplayPlayer oldDialog=preview();
-            test.runOnMainSync(()->find(oldDialog.getWindow().getDecorView(), Button.class, "刪除").performClick());settle();
+            test.runOnMainSync(()->find(oldDialog.getWindow().getDecorView(), Button.class, "刪除這張").performClick());settle();
             final View[] confirm={null};test.runOnMainSync(()->{
                 for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews())if(root!=activity.getWindow().getDecorView()&&root!=oldDialog.getWindow().getDecorView()&&root.isShown())confirm[0]=root;
                 if(confirm[0]==null||!(confirm[0].getLayoutParams() instanceof WindowManager.LayoutParams p)||(p.flags&WindowManager.LayoutParams.FLAG_SECURE)==0)throw new IllegalStateException("Secure confirmation absent");

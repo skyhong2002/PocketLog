@@ -201,6 +201,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        replayDialog?.checkExpiry()
         // Observe permission restoration before the next normal scan; never query old events here.
         statusExecutor.execute {
             runCatching { synchronized(SyncEngine.lock) {
@@ -645,7 +646,7 @@ class MainActivity : Activity() {
         }
         val data = if (local != null) {
             local.render(requireNotNull(from), requireNotNull(to), remote, offline = remote?.optBoolean("offline") != false,
-                preview = usagePreview(to)).also { if (remote == null && unavailable != null) it.put("server_unreachable", true) }
+                preview = usagePreview(to), destination = credentials?.let(JournalQueue::destination)).also { if (remote == null && unavailable != null) it.put("server_unreachable", true) }
         } else if (overview) {
             val periodFrom = requireNotNull(scope.from)
             val periodTo = requireNotNull(scope.to)
@@ -1032,6 +1033,7 @@ class MainActivity : Activity() {
                     val sources = ui.column().apply { setPadding(ui.dp(20), 0, ui.dp(20), ui.dp(8)) }
                     val now = System.currentTimeMillis()
                     val scope = JSONObject().put("start_ms", mediaFrom).put("end_ms", minOf(mediaTo, now))
+                        .put("replay_day_end_ms", mediaTo)
                         .put("screen_derived", true).put("capture_gaps", org.json.JSONArray()).put("title", "${dateTitle(selected)} 全天")
                     val owner = sheet(sources)
                     val dispose = screenshotSection(sources, owner, scope, "全天回放")
@@ -1128,7 +1130,8 @@ class MainActivity : Activity() {
                     val refreshed = runCatching {
                         val server = JSONObject(previous.toString())
                             .put("cards", JSONArray(cardsOf(previous).filterNot { it.optBoolean("local_record") }))
-                        LocalTimeline(this).render(from, to, server, offline = previous.optBoolean("offline"), preview = usagePreview(to))
+                        LocalTimeline(this).render(from, to, server, offline = previous.optBoolean("offline"), preview = usagePreview(to),
+                            destination = connection?.let(JournalQueue::destination))
                             .also { data -> prepareApps(cardsOf(data).asSequence().map { it.getString("app") }) }
                     }
                     handler.post {
@@ -1148,7 +1151,8 @@ class MainActivity : Activity() {
         timelinePreviewExecutor.execute {
             val (from, to) = range(selected)
             val local = runCatching {
-                LocalTimeline(this).render(from, to, offline = connection == null, preview = usagePreview(to))
+                LocalTimeline(this).render(from, to, offline = connection == null, preview = usagePreview(to),
+                    destination = connection?.let(JournalQueue::destination))
                     .put("local_preview", connection != null)
                     .also { data -> prepareApps(cardsOf(data).asSequence().map { it.getString("app") }) }
             }
@@ -2491,7 +2495,9 @@ class MainActivity : Activity() {
     }
 
     private fun replayKey(from: Long, to: Long, card: JSONObject?) = RecordingRules.digest(listOf(
-        credentials?.let(JournalQueue::destination), from, to, card?.optString("id"), card?.optString("app"),
+        // Today's request ends at "now", but its bookmark belongs to the whole journal day.
+        credentials?.let(JournalQueue::destination), from, card?.optLong("replay_day_end_ms", to) ?: to,
+        card?.optString("id"), card?.optString("app"),
         card?.optBoolean("screen_derived"), card?.optJSONArray("capture_gaps"),
     ).joinToString("\n"))
 
@@ -2520,7 +2526,8 @@ class MainActivity : Activity() {
             val key = moment.local?.name ?: "s:${moment.serverId}"
             moments[key] = moment
             return ReplayFrame(key, moment.at, sourceClock(moment.at), appNames.name(moment.app),
-                moment.removable, connection != null && moment.unsynced, onPhone = moment.local != null) { edge ->
+                moment.removable, connection != null && moment.unsynced, onPhone = moment.local != null,
+                expiresAt = moment.at + if (moment.local?.archive == false) RecordingRules.CONTEXT_TTL else RecordingRules.RAW_TTL) { edge ->
                 replayPicture(moment, from, to, card, store, edge, connection)
             }
         }

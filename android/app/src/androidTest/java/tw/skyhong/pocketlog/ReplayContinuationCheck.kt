@@ -40,6 +40,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         val resources = activity.resources
         val original = Configuration(resources.configuration)
         try {
+            checkExpiryAndRetry()
             checkStalledConnection()
             main { resources.updateConfiguration(Configuration(original).apply { fontScale = 2f }, null) }
             checkIndex(append = true, paused = false)
@@ -50,6 +51,34 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkIndex(append = true, paused = false, bookmark = true, failOnce = true)
         } finally {
             main { resources.updateConfiguration(original, null) }
+        }
+    }
+
+    private fun checkExpiryAndRetry() {
+        val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
+        var attempt = 0
+        fun frame(index: Long, expires: Long) = ReplayFrame("expiry-$index", index, "09:00", "Synthetic", expiresAt = expires) {
+            Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
+        }
+        val player = main {
+            ReplayPlayer(activity, "合成資料", { true }, { _, _ ->
+                val now = System.currentTimeMillis()
+                if (++attempt == 1) listOf(frame(1, now + 1000), frame(2, now + 2000))
+                else listOf(frame(3, now + 10000))
+            }, "無回放").also { it.showIn(host) {} }
+        }
+        try {
+            val canvas = main { views(host).filterIsInstance<ScreenshotCanvas>().single() }
+            waitFor("First picture missing") { player.currentAt() == 1L && canvas.drawable != null }
+            waitFor("Paused picture did not expire") { player.currentAt() == 2L && canvas.drawable != null }
+            waitFor("Last picture did not expire") { player.currentAt() == null && canvas.drawable == null }
+            main { check(views(host).filterIsInstance<android.widget.Button>().single { it.text == "重試" && it.isShown }.performClick()) }
+            waitFor("Empty player did not reload") { player.currentAt() == 3L && canvas.drawable != null }
+        } finally {
+            main {
+                player.dismiss()
+                (host.parent as ViewGroup).removeView(host)
+            }
         }
     }
 

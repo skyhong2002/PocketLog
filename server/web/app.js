@@ -3115,9 +3115,9 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   speedBtn.value = "1×";
   const full = iconBtn("fullscreen", "全螢幕", () => toggleFullscreen(), "replay-full");
   // Reuse the same deletion and confirmation controls in both layouts.
-  const remove = el("button", "刪除", "replay-delete");
+  const remove = el("button", "刪除這張", "replay-delete");
   remove.type = "button";
-  remove.setAttribute("aria-label", "刪除這個回放畫面");
+  remove.setAttribute("aria-label", "刪除這張回放畫面");
   remove.hidden = !onDelete;
   // Full screen gets the same top bar as Android: close, the title, then 刪除.
   const closeFull = iconBtn("close", "結束全螢幕", () => toggleFullscreen(), "replay-close");
@@ -3352,6 +3352,16 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     let target = timeline.frameAt(next);
     while (target < images.length - 1 && decoded.get(images[target].id) === "failed" && target !== shown) target++;
     if (target !== timeline.frameAt(next)) next = Math.max(next, timeline.startOf(target));
+    // As on Android, a stalled response must not hold up decoded pictures.
+    // A paused seek still waits for the exact frame the reader selected.
+    if (target !== shown && !ready(target) && bufferingSince && now - bufferingSince >= 900) {
+      const following = images.findIndex((image, i) => i > target && pictures.has(image.id));
+      if (following >= 0) {
+        target = following;
+        next = timeline.startOf(target);
+        say("略過尚未載入的片段");
+      }
+    }
     if (target !== shown && !ready(target)) {
       next = Math.max(position, Math.min(next, timeline.startOf(target)));
       if (!bufferingSince) bufferingSince = now;
@@ -3445,6 +3455,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const toggle = () => playing || waiting ? pause() : resume();
   const seek = (to, announce) => {
     if (waiting) pause(false);
+    bufferingSince = 0;
     position = Math.max(0, Math.min(timeline.duration, to));
     want(timeline.frameAt(position));
     sync();
