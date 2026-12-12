@@ -5,7 +5,7 @@ package tw.skyhong.pocketlog
  * A typical period plays as a time-lapse at four captures per second. Short clips slow down
  * so even a single moment is readable. Web `replayTimeline` uses the same rules.
  */
-internal class ReplayTimeline(ats: List<Long>) {
+internal class ReplayTimeline(ats: List<Long>, reading: Boolean = false) {
     private val starts: LongArray
     val duration: Long
     val size = ats.size
@@ -18,7 +18,7 @@ internal class ReplayTimeline(ats: List<Long>) {
             starts[i] = clock
             val hold = when { size <= 4 -> 1000L; size <= 12 -> 500L; else -> 250L }
             val gap = ats.getOrNull(i + 1)?.let { it - ats[i] } ?: 10_000L
-            clock += gap.coerceIn(5_000L, 10_000L) * hold / 10_000L
+            clock += if (reading) 2000L else gap.coerceIn(5_000L, 10_000L) * hold / 10_000L
         }
         duration = clock
     }
@@ -47,8 +47,6 @@ internal class ReplayTimeline(ats: List<Long>) {
     }
 
     companion object {
-        val SPEEDS = floatArrayOf(1f, 2f, 4f, .5f)
-
         /** 「0:07」, 「12:30」, 「1:02:03」. */
         fun clock(ms: Long): String {
             val total = (ms.coerceAtLeast(0) / 1000)

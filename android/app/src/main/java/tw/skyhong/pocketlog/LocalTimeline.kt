@@ -98,17 +98,29 @@ internal class LocalTimeline(private val files: JournalFiles) {
             }
         }
         val cards = (server + unmatched).sortedBy { it.getLong("start_ms") }
-        // Only a presence hint, computed once off the UI thread. Never put local image
-        // data into a timeline card. Older queue names lack an exact capture time.
+        // Compute the displayed range once off the UI thread. Legacy queue names can
+        // signal availability but do not provide a reliable capture time.
         if (cards.isNotEmpty()) {
             val candidates = LocalReplay(files).candidates(from, to, System.currentTimeMillis())
-            val legacy = candidates.any { it.name.removeSuffix("_ctx").substringAfterLast('_').toLongOrNull() == null }
+            val legacy = candidates.any { !it.exactTime }
+            val times = candidates.filter { it.exactTime }.map { it.at }.distinct()
+            fun lowerBound(at: Long): Int {
+                val index = times.binarySearch(at)
+                return if (index < 0) -index - 1 else index
+            }
             for (card in cards) {
-                val available = legacy || CardCapture.intervals(card).any { span ->
-                    val found = candidates.binarySearchBy(span.start) { it.at }
-                    found >= 0 || candidates.getOrNull(-found - 1)?.at?.let { it < span.end } == true
+                var first: Long? = null
+                var last: Long? = null
+                for (span in CardCapture.intervals(card)) {
+                    val start = lowerBound(span.start)
+                    val end = lowerBound(span.end)
+                    if (start >= end) continue
+                    if (first == null) first = times[start]
+                    last = times[end - 1]
                 }
-                card.put("phone_replay", available)
+                card.put("phone_replay", legacy || first != null)
+                card.put("phone_first_ms", first)
+                card.put("phone_last_ms", last)
             }
         }
         return (cached ?: JSONObject()).put("offline", offline)

@@ -158,6 +158,34 @@ class RecordingTest {
         assertTrue(files.data.isEmpty())
     }
 
+    @Test fun twoHoursOfflineExposeOnlyRetainedRangesAndRemoveExpiredHints() {
+        val files = MemoryFiles()
+        val replay = LocalReplay(files)
+        val now = System.currentTimeMillis()
+        val start = now - 7_200_000
+        for (i in 0 until 720) {
+            val at = start + i * 10_000L
+            val body = JSONObject().put("at_ms", at).put("app", "notes")
+                .put("image_consent", true).put("jpeg_base64", "test")
+            replay.save("q_${at}_demo_${at}_ctx", JSONObject().put("destination", "local").put("body", body))
+        }
+        replay.prune(now)
+        val cards = JSONArray(List(4) { i ->
+            JSONObject().put("id", "period-$i").put("app", "notes")
+                .put("start_ms", start + i * 1_800_000L).put("end_ms", start + (i + 1) * 1_800_000L)
+        })
+        val day = JSONObject().put("cards", cards)
+        val local = LocalTimeline(files)
+        local.render(start, now, day)
+        assertEquals(listOf(false, false, true, true), (0..3).map { cards.getJSONObject(it).getBoolean("phone_replay") })
+        assertEquals(now - 256 * 10_000, cards.getJSONObject(2).getLong("phone_first_ms"))
+        assertEquals(now - 10_000, cards.getJSONObject(3).getLong("phone_last_ms"))
+        replay.prune(now + RecordingRules.RAW_TTL)
+        local.render(start, now, day)
+        assertFalse(cards.getJSONObject(2).has("phone_first_ms"))
+        assertFalse(cards.getJSONObject(3).getBoolean("phone_replay"))
+    }
+
     @Test fun offlineReplayPresenceFollowsQueueAndSkipsGaps() {
         val files = MemoryFiles()
         val local = LocalTimeline(files)

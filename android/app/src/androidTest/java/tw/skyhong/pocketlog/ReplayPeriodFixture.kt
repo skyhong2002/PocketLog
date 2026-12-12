@@ -134,7 +134,20 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 file.outputStream().use { check(output.compress(Bitmap.CompressFormat.PNG, 100, it)) }
                 output.recycle()
             }
-            return "20-minute card opened, 22 saved + 2 queued, paused midway through 6 seconds."
+            val controls = GalleryInteractionCheck(test)
+            val position = main { views(card).filterIsInstance<SeekBar>().single().progress }
+            val original = main { (picture.drawable as android.graphics.drawable.BitmapDrawable).bitmap }
+            controls.selectSpeed("慢讀 · 每個畫面 2 秒")
+            main {
+                val seek = views(card).filterIsInstance<SeekBar>().single()
+                check(seek.max == 48000 && seek.progress == position * 8 && (picture.drawable as android.graphics.drawable.BitmapDrawable).bitmap === original)
+            }
+            controls.selectSpeed("1×")
+            main {
+                val seek = views(card).filterIsInstance<SeekBar>().single()
+                check(seek.max == 6000 && seek.progress == position && (picture.drawable as android.graphics.drawable.BitmapDrawable).bitmap === original)
+            }
+            return "20-minute card opened, 22 saved + 2 queued. Reading mode 6s to 48s and back preserved the paused picture and playhead."
         } finally {
             main { activity.finish() }
             pending().forEach(queue::acknowledge)

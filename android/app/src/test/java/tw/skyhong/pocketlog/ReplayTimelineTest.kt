@@ -37,6 +37,17 @@ class ReplayTimelineTest {
         assertEquals(merged.duration, local.transfer(local.duration, merged, 4))
     }
 
+    @Test fun readingModeHoldsEachMomentForTwoSecondsAndKeepsThePlayhead() {
+        val times = List(24) { it * 50_000L }
+        val normal = ReplayTimeline(times)
+        val reading = ReplayTimeline(times, reading = true)
+        assertEquals(48_000, reading.duration)
+        assertEquals(11, reading.frameAt(23_999))
+        assertEquals(12, reading.frameAt(24_000))
+        assertEquals(25_000, normal.transfer(3_125, reading, 12))
+        assertEquals(3_125, reading.transfer(25_000, normal, 12))
+    }
+
     @Test fun clockAndSpokenFormats() {
         assertEquals("0:00", ReplayTimeline.clock(0))
         assertEquals("0:31", ReplayTimeline.clock(31_400))

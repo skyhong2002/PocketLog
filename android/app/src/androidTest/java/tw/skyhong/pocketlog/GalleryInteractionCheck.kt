@@ -52,6 +52,24 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         views().firstOrNull { (it is Button && it.text == label) || (it is ImageButton && it.contentDescription == label) }
     }
 
+    fun selectSpeed(label: String) {
+        val speed = waitFor { views().filterIsInstance<Button>().firstOrNull { it.contentDescription?.startsWith("播放速度 ") == true } }
+        onMain { check(speed.performClick()) }
+        val list = waitFor {
+            views().filterIsInstance<android.widget.ListView>().firstOrNull { menu ->
+                descendants(menu).filterIsInstance<TextView>().any { it.text == label }
+            }
+        }
+        onMain {
+            val choice = descendants(list).filterIsInstance<TextView>().first { it.text == label }
+            val index = list.getPositionForView(choice)
+            check(list.performItemClick(list.getChildAt(index - list.firstVisiblePosition), index, list.adapter.getItemId(index)))
+        }
+        // A dismissed PopupMenu keeps its input window during the exit animation.
+        waitFor { (!list.isAttachedToWindow && speed.hasWindowFocus()).takeIf { it } }
+        test.waitForIdleSync()
+    }
+
     /** Opens the first period replay (one replay for every copy) and returns its picture once decoded. */
     private fun openReplay(day: Boolean): ScreenshotCanvas {
         if (day) {
@@ -144,6 +162,19 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             }
             val initial = onMain { matrix(view) }
             val frame = onMain { (view.drawable as android.graphics.drawable.BitmapDrawable).bitmap }
+            val position = onMain { seek.progress }
+            val normalDuration = onMain { seek.max }
+            selectSpeed("慢讀 · 每個畫面 2 秒")
+            onMain {
+                check(seek.max > normalDuration && seek.max % 2000 == 0)
+                check((view.drawable as android.graphics.drawable.BitmapDrawable).bitmap === frame)
+            }
+            selectSpeed("1×")
+            onMain {
+                check(seek.max == normalDuration && abs(seek.progress - position) <= 1)
+                check((view.drawable as android.graphics.drawable.BitmapDrawable).bitmap === frame)
+            }
+            test.sendStatus(1, Bundle().apply { putString("stream", "Reading mode and back preserved the paused picture and playhead.\n") })
             val center = onMain {
                 val pos = IntArray(2).also(view::getLocationOnScreen)
                 floatArrayOf(pos[0] + view.width / 2f, pos[1] + view.height / 2f, view.width.toFloat())

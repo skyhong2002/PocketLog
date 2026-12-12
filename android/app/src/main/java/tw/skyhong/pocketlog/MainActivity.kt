@@ -1963,7 +1963,14 @@ class MainActivity : Activity() {
         val time = if (single) cardTime(first, withContinuation = false)
             else "${clock(start)}–${clock(end)} · 已記錄 ${CardCapture.duration(TimelineMath.covered(intervals(cards)))} · ${cards.size} 筆"
         val chip = category?.takeUnless { it == "unsorted" }
-        val meta = (listOfNotNull(time, chip?.let(::label)) + badgeList).joinToString(" · ")
+        val firstPicture = cards.minOf { it.optLong("phone_first_ms", Long.MAX_VALUE) }
+        val lastPicture = cards.maxOf { it.optLong("phone_last_ms", Long.MIN_VALUE) }
+        val limited = firstPicture <= lastPicture && (firstPicture - start >= 60_000 || end - lastPicture >= 60_000)
+        val replayRange = if (limited && loaded?.optBoolean("offline") == true) {
+            val span = listOf(clock(firstPicture), clock(lastPicture)).distinct().joinToString("–")
+            "可回放 $span"
+        } else null
+        val meta = (listOfNotNull(time, chip?.let(::label), replayRange) + badgeList).joinToString(" · ")
         val appName = app.takeIf { it.isNotBlank() }?.let(appNames::name)?.takeIf { it != title }
         val categoryColor = category?.let(::colorFor) ?: Palette.FALLBACK_CATEGORY
         val fill = Palette.tint(categoryColor, .20f)
@@ -1997,6 +2004,7 @@ class MainActivity : Activity() {
                 (layoutParams as LinearLayout.LayoutParams).apply { topMargin = ui.dp(2); bottomMargin = 0 }
                 ui.text(this, time, 12f, Palette.MUTED).layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 if (chip != null) categoryChip(this, chip)
+                if (replayRange != null) ui.badge(this, replayRange)
                 badgeList.forEach { ui.badge(this, it, badgeKind(it)) }
             }
             if (summary.isNotBlank()) ui.text(this, summary, 14f, Palette.INK, top = 4).apply {

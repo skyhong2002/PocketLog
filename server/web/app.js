@@ -2863,7 +2863,7 @@ function cardDetail(box, c, { current, saved, openVisit }) {
    progress bar with elapsed / total time, rewind · play · forward · speed · full screen.
    Pictures load a few ahead of the playhead; the last one stays until the next is decoded and
    then cross-fades in, so playback never flashes. */
-const REPLAY_SPEEDS = [1, 2, 4, 0.5];
+const REPLAY_SPEEDS = ["慢讀", "0.5×", "1×", "2×", "4×"];
 function cardReplay(c, current, inlineHeading = null) {
   const holder = el("details", null, "card-replay");
   const memoryKey = `${cardKey(c)}-${c.end_ms}-${c.members?.map(m => m.id).join(",") || ""}`;
@@ -3008,7 +3008,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const startIndex = remembered !== undefined ? images.findIndex(i => i.at_ms >= remembered)
     : images.findIndex(i => i.id === startId);
   let position = Math.max(0, timeline.startOf(startIndex < 0 ? (remembered !== undefined ? images.length - 1 : 0) : startIndex));
-  let playing = false, speed = 0, shown = -1, wanted = -1, onStage = null;
+  let playing = false, speed = 1, shown = -1, wanted = -1, onStage = null;
   let last = 0, frameId = 0, bufferingSince = 0, readyOnce = false, resumeAfterDrag = false, dragging = false, screenLock = null;
   // 1. Stage: the picture and the capture moment as a quiet caption. No play mark over the
   //    picture: captured screens often show a video app's own play button.
@@ -3063,9 +3063,10 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     }
   }
   labelSteps();
-  const speedBtn = el("button", "1×", "replay-speed");
-  speedBtn.type = "button";
-  speedBtn.setAttribute("aria-label", "播放速度 1×");
+  const speedBtn = el("select", null, "replay-speed");
+  speedBtn.setAttribute("aria-label", "播放速度");
+  for (const label of REPLAY_SPEEDS) speedBtn.add(new Option(label, label));
+  speedBtn.value = "1×";
   const full = iconBtn("fullscreen", "全螢幕", () => toggleFullscreen(), "replay-full");
   // Reuse the same deletion and confirmation controls in both layouts.
   const remove = el("button", "刪除", "replay-delete");
@@ -3118,7 +3119,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   };
   // Read further ahead at higher speeds, so 4× keeps pace on a slow connection too.
   const pump = () => {
-    const ahead = playing ? Math.min(8, Math.ceil(3 * REPLAY_SPEEDS[speed])) : 1;
+    const ahead = playing ? Math.min(8, Math.ceil(3 * speed)) : 1;
     for (let i = wanted; loading.size < 3 && i <= Math.min(images.length - 1, wanted + ahead); i++) preload(i);
     trim();
   };
@@ -3139,7 +3140,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       // The outgoing picture fades over the incoming one, so playback reads as motion, not slides.
       stage.insertBefore(old, spinner);
       old.classList.add("is-leaving");
-      setTimeout(() => { if (old !== onStage) old.remove(); old.classList.remove("is-leaving"); }, 100 / REPLAY_SPEEDS[speed]);
+      setTimeout(() => { if (old !== onStage) old.remove(); old.classList.remove("is-leaving"); }, 100 / speed);
     } else old.remove();
   };
   const show = (i) => {
@@ -3216,7 +3217,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     // Capped, so returning to a background tab does not jump ahead by the time spent away.
     const dt = last ? Math.min(250, now - last) : 0; // same cap as Android
     last = now;
-    let next = Math.min(timeline.duration, position + dt * REPLAY_SPEEDS[speed]);
+    let next = Math.min(timeline.duration, position + dt * speed);
     let target = timeline.frameAt(next);
     while (target < images.length - 1 && decoded.get(images[target].id) === "failed" && target !== shown) target++;
     if (target !== timeline.frameAt(next)) next = Math.max(next, timeline.startOf(target));
@@ -3469,7 +3470,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     cancelDelete.focus();
   };
   function resetRange() {
-    timeline = replayTimeline(images.map(i => i.at_ms));
+    timeline = replayTimeline(images.map(i => i.at_ms), speedBtn.value === "慢讀");
     labelSteps();
     progress.max = String(timeline.duration);
     progress.replayStarts = images.map((_, i) => timeline.startOf(i));
@@ -3529,12 +3530,18 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     progress.focus({ preventScroll: true });
     say("已刪除");
   };
-  speedBtn.onclick = () => {
-    speed = (speed + 1) % REPLAY_SPEEDS.length;
-    stage.style.setProperty("--replay-fade", `${Math.round(90 / REPLAY_SPEEDS[speed])}ms`);
-    say(`播放速度 ${REPLAY_SPEEDS[speed]}×`);
-    speedBtn.textContent = `${REPLAY_SPEEDS[speed]}×`;
-    speedBtn.setAttribute("aria-label", `播放速度 ${REPLAY_SPEEDS[speed]}×`);
+  speedBtn.onchange = () => {
+    const index = timeline.frameAt(position);
+    const fraction = (position - timeline.startOf(index)) / timeline.holdAt(index);
+    const reading = speedBtn.value === "慢讀";
+    speed = reading ? 1 : parseFloat(speedBtn.value);
+    resetRange();
+    position = timeline.startOf(index) + fraction * timeline.holdAt(index);
+    last = 0;
+    sync();
+    describe();
+    stage.style.setProperty("--replay-fade", `${Math.round(90 / speed)}ms`);
+    say(reading ? "慢讀，每個畫面 2 秒" : `播放速度 ${speedBtn.value}`);
   };
   reload.onclick = (event) => {
     event.stopPropagation();
@@ -3560,6 +3567,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   });
   player.addEventListener("keydown", (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.target === speedBtn && event.key !== "Tab") return;
     const onControl = event.target instanceof HTMLButtonElement || event.target instanceof HTMLAnchorElement;
     if ((event.key === " " && !onControl) || event.key === "k" || (event.key === "Enter" && event.target === stage)) { event.preventDefault(); toggle(); flashMark(); }
     else if (event.key === "j") { event.preventDefault(); jump(-timeline.jumpMs); }
@@ -3568,7 +3576,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     else if (event.key === "Escape" && player.classList.contains("is-filling")) { event.preventDefault(); event.stopPropagation(); toggleFullscreen(); }
     else if (event.key === "Tab" && player.classList.contains("is-filling")) {
       // Keep keyboard focus inside the window-filling player.
-      const stops = [...player.querySelectorAll('[tabindex="0"], button:not([hidden]):not(:disabled), input')]
+      const stops = [...player.querySelectorAll('[tabindex="0"], button:not([hidden]):not(:disabled), input, select')]
         .filter((node) => !node.closest("[hidden]"));
       const first = stops[0], end = stops.at(-1);
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); end.focus(); }
@@ -3585,14 +3593,14 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
 }
 
 /* Same time-lapse clock as Android's ReplayTimeline. Short clips slow down for readability. */
-function replayTimeline(ats) {
+function replayTimeline(ats, reading = false) {
   const starts = [];
   let clock = 0;
   ats.forEach((at, i) => {
     starts.push(clock);
     const hold = ats.length <= 4 ? 1000 : ats.length <= 12 ? 500 : 250;
     const gap = i + 1 < ats.length ? ats[i + 1] - at : 10000;
-    clock += Math.floor(Math.max(5000, Math.min(10000, gap)) * hold / 10000);
+    clock += reading ? 2000 : Math.floor(Math.max(5000, Math.min(10000, gap)) * hold / 10000);
   });
   return {
     duration: clock,

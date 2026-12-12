@@ -144,9 +144,10 @@ report suspected vulnerabilities privately through the repository owner.
   worker delays screenshot eviction, and freed SQLite pages are reused rather than
   returned to the filesystem. The API never decodes
   images. Worker decoding bounds dimensions, pixel count, encoded bytes and allocation.
-- Long-term compaction: each worker pass converts up to four analyzed screenshots
-  older than a day to AVIF (libaom, 4:4:4, crf 26; about 41 % of the size at SSIM
-  0.984 on real captures), after that pass's analysis work. The worker decodes the
+- Long-term compaction uses the minute between analysis runs. Each batch converts
+  up to four analyzed screenshots older than a day to AVIF (libaom, 4:4:4, crf 26,
+  about 41 % of the size at SSIM 0.984 on real captures). If the first batch saves
+  space within 30 seconds, a second batch starts at the half-minute mark. The worker decodes the
   image with the usual bounds and gives a fixed FFmpeg command (no shell) only raw RGB
   pixels on stdin, so FFmpeg never parses an uploaded file; its AVIF output goes to a
   fresh `0700` scratch directory (the muxer cannot write to a pipe) that is removed as

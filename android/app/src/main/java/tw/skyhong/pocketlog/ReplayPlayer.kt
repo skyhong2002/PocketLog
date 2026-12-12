@@ -32,6 +32,13 @@ internal class ReplayOffline : java.io.IOException() {
     }
 }
 
+internal enum class ReplaySpeed(val rate: Float) {
+    READING(1f), HALF(.5f), NORMAL(1f), DOUBLE(2f), QUADRUPLE(4f);
+
+    val label get() = if (this == READING) "慢讀" else ReplayTimeline.speedLabel(rate)
+    val description get() = if (this == READING) "慢讀 · 每個畫面 2 秒" else label
+}
+
 /** One moment of a replay, oldest first. [read] rechecks availability whenever pixels are requested. */
 internal class ReplayFrame @JvmOverloads constructor(
     val key: String, val at: Long, val time: String, val app: String,
@@ -65,7 +72,7 @@ internal class ReplayPlayer(
     private val initialKey: String? = null,
     private val initialPosition: Long? = null,
     private val startPlaying: Boolean = false,
-    private val initialSpeed: Int = 0,
+    initialSpeed: ReplaySpeed = ReplaySpeed.NORMAL,
     /** Start playing once ready, like opening a video, unless TalkBack is exploring the screen. */
     private val autoplay: Boolean = false,
     private val remove: ((ReplayFrame) -> Unit)? = null,
@@ -76,7 +83,7 @@ internal class ReplayPlayer(
     private val onRemoved: () -> Unit = {},
     private val cache: ReplayCache = ReplayCache(),
     /** Set when this dialog is the full-screen view of an in-card player: position, playing, speed, removed keys. */
-    private val onExitFullscreen: ((Long, Boolean, Int, Set<String>) -> Unit)? = null,
+    private val onExitFullscreen: ((Long, Boolean, ReplaySpeed, Set<String>) -> Unit)? = null,
 ) : Dialog(activity, android.R.style.Theme_Material_NoActionBar) {
     private val ui = Ui(activity)
     private val main = Handler(Looper.getMainLooper())
@@ -111,7 +118,7 @@ internal class ReplayPlayer(
     private var dragging = false
     private var resumeAfterDrag = false
     private var scrubOrigin = 0L
-    private var speed = initialSpeed.coerceIn(0, ReplayTimeline.SPEEDS.lastIndex)
+    private var speed = initialSpeed
     private var shown = -1
     private var wanted = -1
     private var lastTick = 0L
@@ -200,7 +207,8 @@ internal class ReplayPlayer(
     /** Capture time on screen now, handed to the other source when switching. */
     fun currentAt(): Long? = frames.getOrNull(timeline.frameAt(position))?.at?.takeIf { indexed }
     fun isPlaying() = playing
-    fun speedIndex() = speed
+    private fun clockFor(list: List<ReplayFrame>) =
+        ReplayTimeline(list.map { it.at }, reading = speed == ReplaySpeed.READING)
 
     /** The app went to the background: pause like a video and keep the panel, position and picture. */
     fun background() {
@@ -399,11 +407,11 @@ internal class ReplayPlayer(
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             layoutParams = ui.lp(-1)
         }
-        speedButton = ui.button(options, ReplayTimeline.speedLabel(ReplayTimeline.SPEEDS[speed]), Ui.Tone.TEXT) { cycleSpeed() }.apply {
+        speedButton = ui.button(options, speed.label, Ui.Tone.TEXT) { chooseSpeed() }.apply {
             layoutParams = LinearLayout.LayoutParams(-2, ui.dp(48)); setTextColor(ink)
             setPadding(ui.dp(4), 0, ui.dp(4), 0)
             isSingleLine = true
-            contentDescription = "播放速度 ${ReplayTimeline.speedLabel(ReplayTimeline.SPEEDS[speed])}"
+            contentDescription = "播放速度 ${speed.description}"
             setOnKeyListener { _, code, event -> code != KeyEvent.KEYCODE_SPACE && key(code, event) }
         }
         if (!dark) {
@@ -411,7 +419,8 @@ internal class ReplayPlayer(
         }
         else if (onExitFullscreen != null) icon(options, R.drawable.ic_fullscreen_exit, "結束全螢幕", ink) { dismiss() }
         // Reserve enough room for the widest speed before a change of speed can clip full screen.
-        val speedWidth = maxOf(ui.dp(48), speedButton.paint.measureText("0.5×").toInt() + ui.dp(9))
+        val widest = ReplaySpeed.entries.maxOf { speedButton.paint.measureText(it.label) }
+        val speedWidth = maxOf(ui.dp(48), widest.toInt() + ui.dp(9))
         controls.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
             val room = right - left - controls.paddingLeft - controls.paddingRight
             val fullWidth = if (inline || onExitFullscreen != null) ui.dp(48) else 0
@@ -575,7 +584,7 @@ internal class ReplayPlayer(
         pendingBookmark = null
         val anchor = frames.getOrNull(timeline.frameAt(position))
         val visibleKey = frames.getOrNull(shown)?.key
-        val updated = ReplayTimeline(next.map { it.at })
+        val updated = clockFor(next)
         val destination = next.indexOfFirst { it.key == anchor?.key }.takeIf { it >= 0 }
             ?: next.indexOfFirst { it.at >= (anchor?.at ?: Long.MIN_VALUE) }.takeIf { it >= 0 }
             ?: next.lastIndex
@@ -627,7 +636,7 @@ internal class ReplayPlayer(
         indexed = true
         val keep = frames.getOrNull(shown)?.key
         frames = list
-        timeline = ReplayTimeline(list.map { it.at })
+        timeline = clockFor(list)
         shown = keep?.let { k -> list.indexOfFirst { it.key == k } } ?: -1
         if (list.isEmpty()) {
             canvas.contentDescription = emptyHint
@@ -750,7 +759,7 @@ internal class ReplayPlayer(
             android.animation.ValueAnimator.areAnimatorsEnabled()) {
             fade.animate().cancel()
             fade.setImageBitmap(previous); fade.alpha = 1f; fade.visibility = View.VISIBLE
-            fade.animate().alpha(0f).setDuration((FADE_MS / ReplayTimeline.SPEEDS[speed]).toLong()).withEndAction {
+            fade.animate().alpha(0f).setDuration((FADE_MS / speed.rate).toLong()).withEndAction {
                 fade.setImageDrawable(null); fade.visibility = View.GONE
             }.start()
         }
@@ -794,7 +803,7 @@ internal class ReplayPlayer(
         // Bounded by what the cache can hold (so prefetch never evicts what it just read) and only
         // one ahead while paused.
         val fits = shownBitmap?.byteCount?.takeIf { it > 0 }?.let { (cache.maxSize() / it - 2).coerceAtLeast(1) } ?: PREFETCH
-        val ahead = if (!playing) 1 else minOf((PREFETCH * ReplayTimeline.SPEEDS[speed]).toInt(), fits)
+        val ahead = if (!playing) 1 else minOf((PREFETCH * speed.rate).toInt(), fits)
         while (inflight.size < readers.coerceIn(1, 3)) {
             val target = (wanted..minOf(frames.lastIndex, wanted + ahead))
                 .firstOrNull { !ready(it) && frames[it].key !in inflight } ?: return
@@ -824,7 +833,7 @@ internal class ReplayPlayer(
 
     private fun advance(dt: Long) {
         if (frames.isEmpty() || !indexed) return
-        var next = (position + (dt * ReplayTimeline.SPEEDS[speed]).toLong()).coerceAtMost(timeline.duration)
+        var next = (position + (dt * speed.rate).toLong()).coerceAtMost(timeline.duration)
         var target = timeline.frameAt(next)
         // Skip pictures that cannot be read while playing, like dropped video frames.
         while (target < frames.lastIndex && frames[target].key in failed && target != shown) target++
@@ -927,17 +936,41 @@ internal class ReplayPlayer(
         if (was && announce) describe()
     }
 
-    private fun cycleSpeed() {
-        if (playing) setChrome(true)
-        speed = (speed + 1) % ReplayTimeline.SPEEDS.size
-        showSpeed()
-        announce("播放速度 ${ReplayTimeline.speedLabel(ReplayTimeline.SPEEDS[speed])}")
+    private fun chooseSpeed() {
+        val menu = android.widget.PopupMenu(activity, speedButton)
+        for (choice in ReplaySpeed.entries) {
+            menu.menu.add(0, choice.ordinal, android.view.Menu.NONE, choice.description).apply {
+                isCheckable = true
+                isChecked = choice == speed
+            }
+        }
+        menu.setOnMenuItemClickListener { item ->
+            if (!closed && frames.isNotEmpty()) {
+                changeSpeed(ReplaySpeed.entries[item.itemId])
+                announce("播放速度 ${speed.description}")
+            }
+            true
+        }
+        main.removeCallbacks(hideChrome)
+        menu.setOnDismissListener { if (!closed && playing) setChrome(true) }
+        menu.show()
     }
 
-    private fun showSpeed() {
-        val label = ReplayTimeline.speedLabel(ReplayTimeline.SPEEDS[speed])
-        speedButton.text = label
-        speedButton.contentDescription = "播放速度 $label"
+    private fun changeSpeed(choice: ReplaySpeed) {
+        if (choice == speed) return
+        val switchClock = speed == ReplaySpeed.READING || choice == ReplaySpeed.READING
+        speed = choice
+        speedButton.text = speed.label
+        speedButton.contentDescription = "播放速度 ${speed.description}"
+        if (switchClock && frames.isNotEmpty()) {
+            val next = clockFor(frames)
+            position = timeline.transfer(position, next, timeline.frameAt(position))
+            timeline = next
+            setRange()
+            renderClock()
+            describe()
+        }
+        lastTick = SystemClock.uptimeMillis()
     }
 
     /** Play, pause, or replay from the start once the end is reached, like a video player. */
@@ -1008,7 +1041,7 @@ internal class ReplayPlayer(
                 val waiting = fullscreen?.resumeAfterIndex == true
                 fullscreen = null
                 if (usable()) {
-                    if (chosenSpeed != speed) { speed = chosenSpeed; showSpeed() }
+                    changeSpeed(chosenSpeed)
                     if (removed.isNotEmpty()) dropFrames(removed)
                     if (frames.isNotEmpty()) {
                         seekTo(at, announce = false)
@@ -1036,7 +1069,7 @@ internal class ReplayPlayer(
         val keep = frames.filterNot { it.key in keys }
         keys.forEach(cache::remove)
         frames = keep
-        timeline = ReplayTimeline(keep.map { it.at })
+        timeline = clockFor(keep)
         shownBitmap = null
         canvas.show(null)
         stamp.visibility = View.GONE

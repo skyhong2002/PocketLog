@@ -10,7 +10,8 @@ import java.util.Base64
  */
 internal class LocalReplay(private val files: JournalFiles) {
     /** [pending]: the same capture still waits to upload, so its saved copy is not deletable on its own. */
-    data class Ref(val name: String, val at: Long, val archive: Boolean, val pending: Boolean = false)
+    data class Ref(val name: String, val at: Long, val archive: Boolean, val pending: Boolean = false,
+                   val exactTime: Boolean = true)
 
     fun save(queueName: String, entry: JSONObject) {
         val body = entry.getJSONObject("body")
@@ -132,7 +133,7 @@ internal class LocalReplay(private val files: JournalFiles) {
             if (captureTime != null && captureTime !in from until to) return@mapNotNull null
             if (captureTime == null && (created < from || from >= to)) return@mapNotNull null
             if (!seen.add(name.substringAfter('_'))) return@mapNotNull null
-            Ref(name, captureTime ?: created, archive, archive && name.substringAfter('_') in queued)
+            Ref(name, captureTime ?: created, archive, archive && name.substringAfter('_') in queued, captureTime != null)
         }.sortedBy { it.at }
     }
 

@@ -2540,7 +2540,7 @@ image):
 On a Pixel 7, lossy WebP halved each capture (204 → 101 KB) but took 229 ms
 instead of 162 ms to encode. The owner chose to keep the faster phone encoder
 and let the server do the compression: the worker converts analyzed screenshots
-older than a day to AVIF, four per pass (about one core-second each), replacing
+older than a day to AVIF, four per batch (about one core-second each), replacing
 a row only when the result is at least 10 % smaller. Run inside the production
 image against real captures, the first pass stored four of them in 22 % of their
 previous size, and the model path read an AVIF back as a 720 px JPEG. Freed
@@ -2599,3 +2599,38 @@ fixture starts with 20 and receives four more while paused at three seconds.
   destination isolation and retry through quarantine. New records decode from
   the authenticated buffer directly. Existing copies remain readable until
   expiry. The phone capture encoder and sampling cadence are unchanged.
+
+### Reading speed, offline coverage and conversion throughput
+
+The playback speed menu now offers 慢讀, 0.5×, 1×, 2× and 4×. Reading speed
+gives every available moment two seconds. A 20-minute period with 24 captures
+takes six seconds at 1× and 48 seconds at reading speed. A denser 20-minute
+period with 120 evenly spaced ten-second captures takes 30 seconds at 1×.
+Both clocks preserve capture identity when switching.
+
+- Android 16 emulator and Chromium switched the synthetic period to reading
+  speed at its midpoint, retaining the same picture at 0:24 of 0:48, then
+  returned to the original playhead. Chromium also verified this on the
+  private sample at 320, 390, 960 and 1280 CSS px. The scoped inline and
+  full-screen confirmation scans still passed at all four widths.
+- Pixel 7 passed the same paused-picture and position checks on both a period
+  and the day player with the development service running and stopped. After
+  dismissing the speed menu the runner waits for the popup input window to
+  detach before pinching. Period zoom reached 1.62× and day zoom 1.91×.
+  Full-screen position and horizontal scrubbing passed. Day readiness was
+  1.291 s connected and 1.203 s offline. TalkBack stayed off for these runs.
+- A unit test generated two hours of ten-second samples, pruned 720 saved
+  copies to the newest 256 and checked four half-hour periods. Only the last
+  two remained playable. The third period began 17 minutes 20 seconds before
+  the first retained capture. Offline cards show the available time range
+  when either edge is short by at least one minute. Expiry clears that range.
+- An isolated development worker processed a disposable copy containing 12
+  time-shifted, already analyzed images with no provider configured. Four AVIF
+  conversions completed in 5.43 s and eight by 34.97 s, with zero skipped.
+  The second batch runs at 30 s if the first saves space before then. Eight
+  conversions per 60-second maintenance window can cover six captures per
+  minute when other work takes at most 20 s per cycle. App switches, slower
+  encodes and analysis load can create a backlog. This is a single development
+  cycle, with sustained production throughput still unmeasured.
+
+![Web reading speed at the midpoint of the synthetic garden period](screenshots/web-reading-051.png)
