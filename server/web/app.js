@@ -3022,6 +3022,14 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
     }
     if (!dragging) progress.value = String(Math.round(position));
     elapsed.textContent = replayClock(position);
+    const state = playing ? "pause" : position >= timeline.duration ? "restart" : "play";
+    if (play.dataset.state !== state) {
+      play.dataset.state = state;
+      const label = { pause: "暫停", restart: "重新播放", play: "播放" }[state];
+      play.replaceChildren(icon(state));
+      play.setAttribute("aria-label", label);
+      play.title = label;
+    }
   };
   const tick = (now) => {
     if (!playing || !current() || !player.isConnected) { pause(); return; }
