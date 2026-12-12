@@ -43,8 +43,7 @@ internal open class ReplayEntryView(context: Context, protected val ui: Ui, onOp
         info.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         title = ui.text(info, TimelineReading.PLAY_REPLAY, 16f, bold = true)
         caption = ui.meta(info, "準備回放…").apply {
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
+            maxLines = 3
         }
         setOnClickListener { onOpen() }
     }
@@ -56,6 +55,7 @@ internal open class ReplayEntryView(context: Context, protected val ui: Ui, onOp
 
     /** [durationMs] null while still counting. */
     fun summary(durationMs: Long?, unsynced: Int = 0, resumeMs: Long? = null) {
+        if (durationMs == null) resume = null
         title.text = TimelineReading.PLAY_REPLAY
         caption.text = TimelineReading.replayEntryCaption(durationMs, unsynced, resumeMs)
         contentDescription = TimelineReading.replayEntryDescription(durationMs, unsynced, resumeMs)
@@ -81,6 +81,8 @@ internal open class ReplayEntryView(context: Context, protected val ui: Ui, onOp
     }
 
     fun unavailable(text: String) {
+        resume = null
+        poster(null)
         caption.text = text
         contentDescription = "${TimelineReading.PLAY_REPLAY}，$text"
     }

@@ -79,7 +79,7 @@ class RecordingTest {
         assertFalse(saved.pending)
         assertEquals(now - 10, replay.read(saved, target, now - 20, now, null, now)?.at)
         // The index reads the small sidecar and applies the same destination, range and card checks.
-        assertEquals(now - 10 to "reader", replay.moment(saved, target, now - 20, now, card, now))
+        assertEquals(now - 10 to "reader", replay.moment(saved, target, now - 20, now, card, now)?.let { it.at to it.app })
         assertNull(replay.moment(saved, "other", now - 20, now, null, now))
         assertNull(replay.moment(saved, target, now - 20, now, JSONObject(card.toString()).put("app", "other"), now))
         assertNull(replay.moment(saved, target, now - 20, now, null, now + RecordingRules.RAW_TTL))
@@ -106,12 +106,19 @@ class RecordingTest {
         assertFalse(files.data.containsKey("preview_${now}_sample_${now}_ctx"))
         assertFalse(files.data.containsKey("preview_${now}_sample_${now}_ctxmeta"))
         // A moment deleted while the server was unreachable is remembered until it is reconciled.
-        replay.markDeleted(now + 5, "reader")
-        assertEquals(listOf(now + 5 to "reader"), replay.deleted(now).map { it.first to it.second })
-        assertTrue(replay.deleted(now + RecordingRules.RAW_TTL + 6).isEmpty())
-        replay.markDeleted(now + 5, "reader")
-        replay.forget(replay.deleted(now).single().third)
-        assertTrue(replay.deleted(now).isEmpty())
+        replay.markDeleted("owner", now + 5, "reader", "record")
+        assertTrue(replay.deleted("other", now).isEmpty())
+        assertTrue(replay.deleted("owner", now + RecordingRules.RAW_TTL + 6).isEmpty())
+        replay.markDeleted("owner", now + 5, "reader", "record")
+        replay.clearCopies()
+        runCatching { replay.syncDeletes("owner", now) { _, _ -> error("offline") } }
+        assertEquals("record", replay.deleted("owner", now).single().id)
+        replay.syncDeletes("owner", now) { path, method ->
+            assertEquals("DELETE", method)
+            assertEquals("/v1/replay/record", path)
+            JSONObject()
+        }
+        assertTrue(replay.deleted("owner", now).isEmpty())
         replay.clear()
         assertTrue(files.data.isEmpty())
     }

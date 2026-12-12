@@ -2384,20 +2384,21 @@ screenshots. Android and the web now use one player for both sources:
 
 - a dark video stage with the capture time and app as a quiet caption;
 - one continuous progress bar with elapsed and total time (`0:12 / 2:06`);
-- −5 s, play/pause (replay from the start at the end), +5 s, speed 1×/2×/4×,
+- horizontal scrubbing on the picture, −5 s, play/pause, +5 s, speed 1×/2×/4×/0.5×,
   and full screen, which keeps the position, speed and playing state;
 - every entry reads 「播放回放」 with the replay length; opening it starts playing.
 
 There is one replay per range, not a phone one and a server one. Android merges the
 phone's saved or pending captures with the server's copies by capture time (a moment
 held by both appears once and plays from the phone copy), reads the server list in
-parallel for at most four seconds, and plays the phone's moments alone when the
+parallel with a 650 ms wait after local indexing (four seconds without local moments), and plays the phone's moments alone when the
 server cannot be reached. No screen names a source; the only note is 「尚未上傳」 on
 moments that have not reached the server, and 「N 個尚未上傳」 on the entry. Deleting
 a moment removes every copy of it. The phone setting that keeps copies for offline
 use is called 「離線回放」.
 
-On a Pixel 7 with 107 real captures split three ways (40 only on the phone, 60 on
+Earlier clock measurements, before the move to time-lapse playback, used a Pixel 7
+with 107 real captures split three ways (40 only on the phone, 60 on
 both, 7 only on the server), the day entry read 「播放回放 · 1:36」; playback started
 on a phone-only moment and scrubbing to the end showed the last server-only moment.
 With the server unreachable the same entry read 1:30 (the phone's 100 moments)
@@ -2406,10 +2407,11 @@ of the replay, whether or not 離線回放 keeps saved copies; with five such ca
 queued, the entry read 「播放回放 · 1:41 · 5 個畫面尚未上傳」, their caption read
 a time and app followed by 「尚未上傳」 and 刪除 stayed in place but disabled for them. A moment
 deleted while the server cannot be reached is remembered and its server copy is
-deleted (and hidden) once the server answers again.
+hidden until automatic sync retries deletion on the original destination.
 
-Captures map onto one playback clock: the usual 10-second interval plays as one
-second, longer gaps shrink to one second and close captures stay at least 0.2 s.
+On the new time-lapse clock a typical 10-second interval plays in 250 ms.
+Short clips slow down and long gaps are capped. Pinching zooms into the paused
+picture. Returning to fit restores the horizontal scrub gesture.
 Android `ReplayTimeline` and web `replayTimeline` share these rules and their
 unit tests. Pictures load a few ahead of the playhead, the outgoing picture
 cross-fades over the next one (not with reduced motion), and an unreadable
@@ -2422,6 +2424,16 @@ phone index does not decrypt every picture. Copies saved before this change
 still work through the slower full read until they expire within 24 hours.
 
 ### Evidence
+
+For 0.4.51, the Pixel 7 sandbox played the private mixed-source day in 25.435 s
+of player time, with the first picture ready 1.55 s after starting the activity.
+After stopping the loopback server the same flow reached the first picture in
+1.267 s and offered 23.810 s of local playback. On both paths a two-pointer pinch
+reached 1.91×, returned to fit, and a horizontal drag moved the playhead.
+The list grouped 153 records into four periods. With the server running and
+again with it stopped, the period test verified playback, tap to pause, a 1.62×
+pinch, return to fit, horizontal scrubbing and the full-screen handoff. TalkBack
+was left off at the owner's request during these runs.
 
 A read-only copy of 140 real captures (8 apps, 87 minutes, gaps included) was
 loaded, time-shifted, into a disposable loopback server and into the sandbox
@@ -2439,7 +2451,7 @@ Earlier per-source measurements (before the merge):
 | Drag to the middle / end / tap to start | picture follows | picture follows |
 | Delete one saved moment | 2:06 → 2:05 | (server delete) |
 
-The web player on the same data opened playing, showed 49 cross-fade animation
+Before the time-lapse change the web player on the same data opened playing, showed 49 cross-fade animation
 frames and no empty frame in 3 s, advanced 4.0 s in 4 s of playback, moved one
 second per arrow key and fitted its control row at 412 px. The emulator replay
 ownership check (secure dialog, a missing middle frame while dragging, delete,

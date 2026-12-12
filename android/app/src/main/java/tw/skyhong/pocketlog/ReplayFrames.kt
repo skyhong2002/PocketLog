@@ -5,7 +5,7 @@ import org.json.JSONObject
 /** The private archive contains only thumbnails explicitly saved for replay by their source device. */
 internal object ReplayFrames {
     private const val DAY_MS = 86_400_000L
-    private val validId = Regex("[a-zA-Z0-9_-]{1,80}")
+    val validId = Regex("[a-zA-Z0-9_-]{1,80}")
 
     fun window(card: JSONObject, now: Long): String? {
         val start = card.getLong("start_ms").coerceAtLeast(0)

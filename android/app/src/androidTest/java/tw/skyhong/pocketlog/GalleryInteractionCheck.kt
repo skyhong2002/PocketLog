@@ -53,15 +53,43 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
     }
 
     /** Opens the first period replay (one replay for every copy) and returns its picture once decoded. */
-    private fun openReplay(phone: Boolean): ScreenshotCanvas {
-        val open = waitFor { views().filterIsInstance<Button>().firstOrNull { it.contentDescription?.startsWith("播放 ") == true && it.contentDescription?.endsWith("的回放") == true } }
-        onMain { open.performClick() }
+    private fun openReplay(day: Boolean): ScreenshotCanvas {
+        if (day) {
+            val more = waitFor { views().firstOrNull { it.contentDescription == "回放與相簿" } }
+            onMain { more.performClick() }
+            val option = waitFor { views().filterIsInstance<TextView>().firstOrNull { it.text == "全天回放" } }
+            onMain {
+                val list = option.parent as android.widget.ListView
+                list.performItemClick(option, 0, 0)
+            }
+            val entry = waitFor { views().filterIsInstance<ReplayEntryView>().firstOrNull { it.contentDescription.contains("長度") } }
+            onMain { entry.performClick() }
+        } else {
+            val periods = waitFor {
+                views().filterIsInstance<Button>().filter { it.contentDescription?.startsWith("播放 ") == true && it.contentDescription?.endsWith("的回放") == true }.toList().takeIf { it.isNotEmpty() }
+            }
+            test.sendStatus(1, Bundle().apply { putString("stream", "Found ${periods.size} periods.\n") })
+            for (open in periods.take(8)) {
+                onMain { open.performClick() }
+                val available = waitFor {
+                    val seek = views().filterIsInstance<SeekBar>().firstOrNull { it.contentDescription == "回放進度" }
+                    when {
+                        seek?.isEnabled == true -> seek.max >= 3000
+                        seek == null && views().any { it.contentDescription == "收合時段回放" } -> false
+                        else -> null
+                    }
+                }
+                if (available) break
+                button("收合時段回放").let { close -> onMain { close.performClick() } }
+                test.waitForIdleSync()
+            }
+        }
         return waitFor { views().filterIsInstance<ScreenshotCanvas>().firstOrNull { it.drawable != null && it.width > 0 } }
     }
 
-    fun run(talkBack: Boolean, phone: Boolean): String {
+    fun run(talkBack: Boolean, day: Boolean): String {
         val ctx = test.targetContext
-        check(ctx.packageName.endsWith(".sandbox.gallery"))
+        check(ctx.packageName.endsWith(".sandbox.gallery") || ctx.packageName == "tw.skyhong.pocketlog.sandbox")
         val origin = android.net.Uri.parse(requireNotNull(CredentialStore(ctx).load()).endpoint)
         check(origin.scheme == "http" && origin.host == "127.0.0.1")
         val settings = RecordingSettings(ctx)
@@ -70,25 +98,32 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         var activity: Activity? = null
         try {
             activity = test.startActivitySync(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            val view = openReplay(phone)
+            val started = SystemClock.uptimeMillis()
+            val view = openReplay(day)
+            val ready = SystemClock.uptimeMillis() - started
             if (talkBack) return verifyTalkBack(view)
             // Playback advances the picture continuously, then pauses on tap like a video.
             val seek = waitFor { views().filterIsInstance<SeekBar>().firstOrNull { it.contentDescription == "回放進度" && it.isEnabled } }
-            val firstFrame = onMain { view.drawable }
-            onMain { button("播放").performClick() }
-            waitFor { onMain { seek.progress >= 1_500 && view.drawable !== firstFrame }.takeIf { it } }
+            val firstFrame = onMain { (view.drawable as android.graphics.drawable.BitmapDrawable).bitmap }
+            val paused = onMain { views().any { it.contentDescription == "播放" && it is ImageButton } }
+            if (paused) button("播放").let { play -> onMain { play.performClick() } }
+            waitFor { (seek.progress >= 1_000 && (view.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap !== firstFrame).takeIf { it } }
             onMain { view.performClick() }
             button("播放")
             val initial = onMain { matrix(view) }
-            val frame = onMain { view.drawable }
+            val frame = onMain { (view.drawable as android.graphics.drawable.BitmapDrawable).bitmap }
             val center = onMain {
                 val pos = IntArray(2).also(view::getLocationOnScreen)
                 floatArrayOf(pos[0] + view.width / 2f, pos[1] + view.height / 2f, view.width.toFloat())
             }
+            if (day) test.sendStatus(1, Bundle().apply { putString("stream", "Day replay ready in ${ready}ms, duration ${seek.max}ms.\n") })
             pinch(center, .095f, .40f)
             val expanded = onMain { matrix(view) }
             val ratio = expanded[Matrix.MSCALE_X] / initial[Matrix.MSCALE_X]
-            check(ratio > 1.5f && onMain { view.drawable === frame }) { "Two contacts failed to enlarge the same frame" }
+            fun sameFrame() = onMain { (view.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap === frame }
+            check(ratio > 1.5f && sameFrame()) {
+                "Two contacts: scale=$ratio, same=${sameFrame()}, focused=${onMain { view.hasWindowFocus() }}, interactive=${ctx.getSystemService(android.os.PowerManager::class.java).isInteractive}, locked=${ctx.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked}"
+            }
             pinch(center, .42f, .025f)
             val contracted = onMain { matrix(view)[Matrix.MSCALE_X] }
             check(contracted < expanded[Matrix.MSCALE_X] * .8f) { "Two contacts failed to shrink the same frame" }
@@ -97,13 +132,24 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             check(abs(fitted[Matrix.MSCALE_X] / initial[Matrix.MSCALE_X] - 1f) < .02f &&
                 abs(fitted[Matrix.MTRANS_X] - initial[Matrix.MTRANS_X]) < 2f &&
                 abs(fitted[Matrix.MTRANS_Y] - initial[Matrix.MTRANS_Y]) < 2f &&
-                onMain { view.drawable === frame }) { "Pinch did not return to the original fit: relative scale ${fitted[0]/initial[0]}, offsets ${fitted[2]-initial[2]}, ${fitted[5]-initial[5]}" }
+                sameFrame()) { "Pinch did not return to the original fit: relative scale ${fitted[0]/initial[0]}, offsets ${fitted[2]-initial[2]}, ${fitted[5]-initial[5]}" }
             // Full screen continues from the same moment and hands it back on exit.
+            val before = onMain { seek.progress }
+            val down = SystemClock.uptimeMillis()
+            fun send(action: Int, x: Float) {
+                val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, center[1], 0)
+                try { test.sendPointerSync(event) } finally { event.recycle() }
+            }
+            send(MotionEvent.ACTION_DOWN, center[0])
+            send(MotionEvent.ACTION_MOVE, center[0] + .25f * center[2])
+            waitFor { (seek.progress > before + seek.max / 6).takeIf { it } }
+            send(MotionEvent.ACTION_UP, center[0] + .25f * center[2])
             val at = onMain { seek.progress }
-            onMain { button("全螢幕").performClick() }
+            if (day) return "Day playback, pause, pinch to %.2fx, fit and horizontal scrubbing passed.".format(java.util.Locale.ROOT, ratio)
+            button("全螢幕").let { full -> onMain { full.performClick() } }
             val big = waitFor { views().filterIsInstance<SeekBar>().firstOrNull { it !== seek && it.isEnabled } }
             check(abs(onMain { big.progress } - at) < 50) { "Full screen did not open at the same moment" }
-            onMain { button("結束全螢幕").performClick() }
+            button("結束全螢幕").let { exit -> onMain { exit.performClick() } }
             waitFor { views().filterIsInstance<SeekBar>().none { it !== seek }.takeIf { it } }
             return "Playback advanced and paused on tap; two contacts enlarged one decoded frame by %.2fx and returned it to fit; full screen kept the position.".format(java.util.Locale.ROOT, ratio)
         } finally {
@@ -163,7 +209,7 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         onMain { seek.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null) }
         until("progress did not move forward") { onMain { seek.progress } > before }
         until("progress has no spoken position") { onMain { seek.stateDescription?.toString().orEmpty() }.contains("共") }
-        mark("TalkBack scroll moved the progress and spoke the elapsed time")
+        mark("TalkBack scroll moved the progress and updated the accessible elapsed time")
         onMain { canvas.performAccessibilityAction(R.id.replay_zoom, null) }
         until("zoom action") { onMain { canvas.enlarged } }
         onMain { canvas.performAccessibilityAction(R.id.replay_zoom, null) }

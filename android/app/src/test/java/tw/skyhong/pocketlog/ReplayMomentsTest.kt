@@ -32,4 +32,12 @@ class ReplayMomentsTest {
         assertTrue(server(5_000).removable)
         assertFalse(server(5_000).unsynced)
     }
+
+    @Test fun sameInstantOnAnotherDeviceIsNotTheSameCapture() {
+        val phone = ReplayMoment(20, "chat", LocalReplay.Ref("q_20", 20, false), null, "second")
+        val merged = ReplayMoments.merge(listOf(phone), listOf(server(20), ReplayMoment(20, "chat", null, "second")))
+        assertEquals(2, merged.size)
+        assertEquals("second", merged.first().serverId)
+        assertFalse(merged.first().removable)
+    }
 }

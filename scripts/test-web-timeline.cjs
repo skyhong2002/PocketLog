@@ -610,13 +610,13 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
 
   // Replay plays on one continuous clock, the same rules as Android's ReplayTimeline.
   const tl = m.replayTimeline(Array.from({ length: 31 }, (_, i) => 1e6 + i * 10000));
-  assert.equal(tl.duration, 31000);
-  assert.equal(tl.frameAt(999), 0);
-  assert.equal(tl.frameAt(1000), 1);
-  assert.equal(tl.startOf(12), 12000);
+  assert.equal(tl.duration, 7750);
+  assert.equal(tl.frameAt(249), 0);
+  assert.equal(tl.frameAt(250), 1);
+  assert.equal(tl.startOf(12), 3000);
   const gaps = m.replayTimeline([0, 2000, 1802000, 1812000]);
-  assert.deepEqual([0, 1, 2, 3].map(gaps.startOf), [0, 200, 1200, 2200]);
-  assert.equal(gaps.duration, 3200);
+  assert.deepEqual([0, 1, 2, 3].map(gaps.startOf), [0, 500, 1500, 2500]);
+  assert.equal(gaps.duration, 3500);
   assert.equal(m.replayTimeline([]).frameAt(0), -1);
   assert.equal(m.replayClock(31400), '0:31');
   assert.equal(m.replayClock(3723000), '1:02:03');

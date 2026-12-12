@@ -3973,7 +3973,7 @@ button.secondary:not(:disabled) {
 .replay-player .replay-actions button:not(.replay-play):hover { background: var(--wash); }
 /* Pictures stack in one cell so the outgoing one can fade over the incoming one. */
 .replay-stage img { transition: transform 0.2s ease; }
-.replay-stage img.is-leaving { z-index: 1; animation: replay-fade-out var(--replay-fade, 300ms) ease forwards; pointer-events: none; }
+.replay-stage img.is-leaving { z-index: 1; animation: replay-fade-out var(--replay-fade, 90ms) ease forwards; pointer-events: none; }
 @keyframes replay-fade-out { to { opacity: 0; } }
 .replay-stage.is-zoomed { cursor: zoom-out; }
 .replay-stage.is-zoomed img { transform: scale(2.5); transform-origin: var(--zoom-x, 50%) var(--zoom-y, 50%); }
@@ -4010,6 +4010,17 @@ html.replay-filling { overflow: hidden; }
 .replay-top .replay-confirm[hidden] { display: none; }
 .replay-top .replay-confirm-yes { color: #ffb4a8; }
 /* A click plays or pauses; only an enlarged picture shows the zoom-out cursor. */
-.replay-frame.replay-stage { cursor: pointer; }
+.replay-frame.replay-stage:not(.is-zoomed) { cursor: pointer; touch-action: pan-y pinch-zoom; user-select: none; }
+.card-replay > summary { display: flex; align-items: center; gap: 12px; width: 100%; padding: 6px 10px 6px 6px; border: 1px solid var(--edge); border-radius: 12px; }
+.card-replay > summary::-webkit-details-marker { display: none; }
+.card-replay > summary small { display: block; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--muted); }
+.replay-poster { display: grid; place-items: center; position: relative; flex: 0 0 64px; height: 44px; border-radius: 8px; background: #1b201c; overflow: hidden; }
+.replay-poster img { position: absolute; width: 100%; height: 100%; object-fit: cover; }
+.replay-poster .icon { position: relative; padding: 5px; width: 28px; height: 28px; border-radius: 50%; fill: white; background: rgb(0 0 0 / .6); }
+.card-replay[open] > summary { padding: 0; border: 0; width: fit-content; }
+.card-replay[open] > summary > * { display: none; }
+.card-replay[open] > summary::after { content: "收合回放"; }
+.replay-player .replay-actions { flex-wrap: wrap; }
+.replay-player .replay-actions button { padding-inline: 4px; }
 /* Outline icons (restart, full screen, close) keep their stroke; only the solid shapes are filled. */
 .replay-player .icon:is([data-icon="restart"], [data-icon="fullscreen"], [data-icon="fullscreenExit"], [data-icon="close"]) { fill: none; stroke: currentColor; }

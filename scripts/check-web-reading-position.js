@@ -33,7 +33,7 @@
       progress.value = String(start); progress.dispatchEvent(new Event('input'));
       await until(() => replay.querySelector('.replay-stage img:not([hidden])')?.src.includes('/v1/replay/'));
       const image = replay.querySelector('.replay-stage img'); await image.decode();
-      assert(image.naturalWidth > 0 && progress.getAttribute('aria-valuetext').startsWith(replayClock(start)), 'Replay position/label mismatch');
+      assert(image.naturalWidth > 0 && progress.getAttribute('aria-valuetext').startsWith(replaySpoken(start)), 'Replay position/label mismatch');
     }
     evidence.checks.push('找到固定活動→展開回放→定位並解碼全部12張截圖');
     detail.querySelector('.replay-collapse').click();

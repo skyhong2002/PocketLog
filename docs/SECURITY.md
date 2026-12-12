@@ -99,14 +99,15 @@ report suspected vulnerabilities privately through the repository owner.
   timeline cache max 30 entries, roughly 2.5 MiB and 30 days. Saved daily cards also support bounded offline title/summary/app search and day/week review; missing days stay explicitly incomplete. Editing a saved server card uses the same encrypted 24-hour write queue. Pending edits are overlaid without changing the server snapshot; acknowledged fields update destination-bound saved copies without renewing their age. A read dispatched before an acknowledgment cannot replace that updated copy. Unsummarized local capture records are still shown honestly as local evidence, not fabricated AI cards. The phone also keeps
   recent app sessions and excerpts of captured text for its timeline, up to 30
   days or 48 MiB. No image is copied into that store or the timeline cache. An
-  acknowledged upload removes the image-bearing queue entry. Android's separate,
-  default-off local preview switch allows the owner to view image-consented
-  captures still in the phone queue (including older uploads awaiting retry).
-  New captures made with local preview enabled also get an encrypted, destination-scoped
-  replay copy with just the image, app and capture time, limited to 256 copies
+  acknowledged upload removes the image-bearing queue entry. The owner can view
+  image-consented captures still in the phone queue, including uploads awaiting retry.
+  New captures made with the default-off offline replay switch enabled also get an encrypted, destination-scoped
+  replay copy with the image, app, capture time and observation ID, limited to 256 copies
   and 24 hours. Disabling local preview, clearing timeline copies, rejection of
   the device key or resetting the phone journal erases these copies. The local
-  switch grants no server replay or model permission. The system photo picker
+  switch grants no server replay or model permission. Pending replay deletes are encrypted,
+  scoped to the original destination and pruned after the 24-hour replay window. Automatic
+  sync retries up to four per pass. The system photo picker
   grants access to a user-selected photo or video for display only. PocketLog
   neither copies it to the journal nor uploads it. With explicit
   recording consent the phone can record before pairing. Those queued captures

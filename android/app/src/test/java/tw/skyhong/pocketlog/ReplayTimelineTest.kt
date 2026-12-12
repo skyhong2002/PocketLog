@@ -4,21 +4,21 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ReplayTimelineTest {
-    @Test fun tenSecondCapturesPlayOneSecondEach() {
+    @Test fun tenSecondCapturesPlayAsATimeLapse() {
         val timeline = ReplayTimeline((0 until 31).map { 1_000_000L + it * 10_000L })
-        assertEquals(31_000, timeline.duration)
+        assertEquals(7_750, timeline.duration)
         assertEquals(0, timeline.frameAt(0))
-        assertEquals(0, timeline.frameAt(999))
-        assertEquals(1, timeline.frameAt(1_000))
-        assertEquals(30, timeline.frameAt(31_000))
-        assertEquals(12_000, timeline.startOf(12))
+        assertEquals(0, timeline.frameAt(249))
+        assertEquals(1, timeline.frameAt(250))
+        assertEquals(30, timeline.frameAt(7_750))
+        assertEquals(3_000, timeline.startOf(12))
     }
 
     @Test fun gapsAreCompressedAndBurstsStayVisible() {
         // 2 s burst, then a 30-minute gap, then a normal capture.
         val timeline = ReplayTimeline(listOf(0L, 2_000L, 1_802_000L, 1_812_000L))
-        assertEquals(listOf(0L, 200L, 1_200L, 2_200L), (0 until 4).map(timeline::startOf))
-        assertEquals(3_200, timeline.duration)
+        assertEquals(listOf(0L, 500L, 1_500L, 2_500L), (0 until 4).map(timeline::startOf))
+        assertEquals(3_500, timeline.duration)
         assertEquals(1, timeline.frameAt(500))
     }
 

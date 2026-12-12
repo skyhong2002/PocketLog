@@ -89,6 +89,7 @@ internal class ReplayPlayer(
     private var playing = false
     private var dragging = false
     private var resumeAfterDrag = false
+    private var scrubOrigin = 0L
     private var speed = initialSpeed.coerceIn(0, ReplayTimeline.SPEEDS.lastIndex)
     private var shown = -1
     private var wanted = -1
@@ -183,6 +184,7 @@ internal class ReplayPlayer(
 
     /** The app went to the background: pause like a video and keep the panel, position and picture. */
     fun background() {
+        resumeAfterDrag = false
         backgrounded = true // a replay still loading must not start playing behind the user's back
         val top = fullscreen
         if (top != null) top.background() else if (playing) pause(announce = false)
@@ -243,7 +245,8 @@ internal class ReplayPlayer(
         stage = FrameLayout(activity).apply {
             background = ui.shape(STAGE, if (dark) 0f else 10f); clipToOutline = true
         }
-        canvas = ScreenshotCanvas(activity, onTap = { tapped() }, tapLabel = { if (playing) "暫停" else if (position >= timeline.duration && frames.isNotEmpty()) "重新播放" else "播放" }) { enlarged ->
+        canvas = ScreenshotCanvas(activity, onTap = { tapped() }, onScrub = ::scrub,
+            tapLabel = { if (playing) "暫停" else if (position >= timeline.duration && frames.isNotEmpty()) "重新播放" else "播放" }) { enlarged ->
             if (enlarged) {
                 // The first tap of a double tap already toggled playback: undo it, then zoom.
                 tapUndo?.takeIf { SystemClock.uptimeMillis() - it.first < DOUBLE_TAP_MS }?.let { (_, at) ->
@@ -321,12 +324,15 @@ internal class ReplayPlayer(
                 }
             }
         }
-        root.addView(seek, ui.lp(height = ui.dp(48), top = ui.dp(2)))
-        times = ui.horizontal(root, 8).apply { setPadding(seek.paddingStart, 0, seek.paddingEnd, 0) }
+        val transport = ui.horizontal(root, 0).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
+        val track = ui.column(transport).apply { layoutParams = ui.lp(0, weight = 1f) }
+        track.addView(seek, ui.lp(height = ui.dp(48), top = 2))
+        times = ui.horizontal(track, 8).apply { setPadding(seek.paddingStart, 0, seek.paddingEnd, 0) }
+        if (!dark) icon(transport, R.drawable.ic_close, "收合時段回放", ink) { dismiss() }
         elapsed = ui.text(times, "0:00", 13f, muted).apply { layoutParams = ui.lp(0, weight = 1f); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
         total = ui.text(times, "0:00", 13f, muted).apply { layoutParams = ui.lp(-2); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
         // 4. Video controls: −5 s, play/pause, +5 s, then speed and full screen.
-        controls = ui.horizontal(root, 4).apply {
+        controls = ui.horizontal(root, 0).apply {
             gravity = Gravity.CENTER_VERTICAL
             tag = CONTROLS_TAG
             setPadding(0, ui.dp(2), 0, ui.dp(if (dark) 12 else 2))
@@ -338,13 +344,13 @@ internal class ReplayPlayer(
         View(activity).also { controls.addView(it, ui.lp(0, 1, weight = 1f)) }
         speedButton = ui.button(controls, ReplayTimeline.speedLabel(ReplayTimeline.SPEEDS[speed]), Ui.Tone.TEXT) { cycleSpeed() }.apply {
             layoutParams = LinearLayout.LayoutParams(-2, ui.dp(48)); setTextColor(ink)
-            setPadding(ui.dp(12), 0, ui.dp(12), 0)
+            setPadding(ui.dp(4), 0, ui.dp(4), 0)
+            isSingleLine = true
             contentDescription = "播放速度 ${ReplayTimeline.speedLabel(ReplayTimeline.SPEEDS[speed])}"
             setOnKeyListener { _, code, event -> code != KeyEvent.KEYCODE_SPACE && key(code, event) }
         }
         if (!dark) {
             fullButton = icon(controls, R.drawable.ic_fullscreen, "全螢幕", ink) { openFullscreen() }
-            icon(controls, R.drawable.ic_close, "收合時段回放", ink) { dismiss() }
         }
         else if (onExitFullscreen != null) icon(controls, R.drawable.ic_fullscreen_exit, "結束全螢幕", ink) { dismiss() }
         announcer = TextView(activity).apply {
@@ -354,19 +360,37 @@ internal class ReplayPlayer(
         root.addView(announcer, LinearLayout.LayoutParams(1, 1))
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onStartTrackingTouch(bar: SeekBar) {
-                dragging = true
-                resumeAfterDrag = playing
-                pause(announce = false)
+                startDrag()
             }
             override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
                 if (fromUser) seekTo(progress.toLong(), announce = !dragging)
             }
             override fun onStopTrackingTouch(bar: SeekBar) {
-                dragging = false
-                if (resumeAfterDrag) resume() else describe()
+                endDrag()
             }
         })
         updateControls()
+    }
+
+    private fun startDrag() {
+        dragging = true
+        scrubOrigin = position
+        resumeAfterDrag = playing
+        pause(announce = false)
+    }
+
+    private fun endDrag() {
+        dragging = false
+        if (resumeAfterDrag && position < timeline.duration) resume() else describe()
+    }
+
+    /** Dragging across the picture traverses the clip. Pinching and panning stay with the canvas. */
+    private fun scrub(fraction: Float?) {
+        if (!indexed || frames.isEmpty()) return
+        if (fraction == null) { endDrag(); return }
+        if (!dragging) startDrag()
+        seekTo(scrubOrigin + (fraction * timeline.duration).toLong(), announce = false)
+        seek.progress = position.toInt()
     }
 
     private fun icon(parent: ViewGroup, res: Int, label: String, tint: Int, size: Int = 48, fill: Int? = null, onClick: () -> Unit) =
@@ -419,6 +443,8 @@ internal class ReplayPlayer(
             main.post {
                 if (!usable()) return@post
                 result.onSuccess { list -> loaded(list) }.onFailure {
+                    indexed = true
+                    updateControls()
                     if (frames.isEmpty()) compactStage()
                     status("暫時無法讀取回放。請稍後再試。", retry = { restoreStage(); start() })
                 }
@@ -465,7 +491,7 @@ internal class ReplayPlayer(
             initialPosition != null -> initialPosition.coerceIn(0, timeline.duration)
             initialKey != null -> list.indexOfFirst { it.key == initialKey }.takeIf { it >= 0 }?.let(timeline::startOf) ?: 0L
             else -> memoryKey?.let { positions.get(it) }
-                ?.let { at -> timeline.startOf(list.indexOfFirst { it.at >= at }.takeIf { it >= 0 } ?: list.lastIndex) } ?: 0L
+                ?.let { at -> timeline.startOf(list.indexOfFirst { it.at >= at }.coerceAtLeast(0)) } ?: 0L
         }
         setRange()
         status()
@@ -490,6 +516,15 @@ internal class ReplayPlayer(
         when {
             bitmap != null -> display(index, bitmap)
             frame.key in failed && !playing -> unavailable(index)
+            else -> {
+                deleteButton?.isEnabled = false
+                if (!playing) {
+                    status()
+                    main.postDelayed({
+                        if (usable() && !playing && index == wanted && !ready(index)) status("", loading = true)
+                    }, BUFFER_HINT_MS)
+                }
+            }
         }
         pump()
     }
@@ -562,7 +597,7 @@ internal class ReplayPlayer(
         canvas.show(bitmap)
         val frame = frames[index]
         stamp.text = caption(frame)
-        stamp.visibility = View.VISIBLE
+        stamp.visibility = if (chromeHidden) View.INVISIBLE else View.VISIBLE
         // Not refreshed every second while playing, so TalkBack does not keep re-reading the picture.
         canvas.contentDescription = if (playing) "回放畫面，播放中" else spoken(frame)
         if (retryAction != null || overlay.visibility == View.VISIBLE) status()
@@ -573,6 +608,7 @@ internal class ReplayPlayer(
     private fun unavailable(index: Int) {
         val frame = frames[index]
         shown = -1
+        shownBitmap = null
         canvas.show(null); stamp.visibility = View.GONE
         canvas.contentDescription = "回放畫面，${frame.time}，無法顯示"
         status(if (failed[frame.key] == true) "這段畫面暫時無法載入" else "這段畫面已到期或移除",
@@ -659,8 +695,10 @@ internal class ReplayPlayer(
 
     private fun renderClock() {
         if (!dragging) seek.progress = position.toInt()
-        elapsed.text = ReplayTimeline.clock(position)
-        total.text = ReplayTimeline.clock(timeline.duration)
+        val clock = ReplayTimeline.clock(position)
+        if (elapsed.text != clock) elapsed.text = clock
+        val length = ReplayTimeline.clock(timeline.duration)
+        if (total.text != length) total.text = length
         updatePlayIcon()
     }
 
@@ -688,6 +726,9 @@ internal class ReplayPlayer(
     private fun pause(announce: Boolean = true) {
         val was = playing
         playing = false
+        fade.animate().cancel()
+        fade.setImageDrawable(null)
+        fade.visibility = View.GONE
         if (::canvas.isInitialized) canvas.keepScreenOn = false
         if (chromeHidden || was) setChrome(true)
         bufferingSince = 0L
@@ -738,7 +779,7 @@ internal class ReplayPlayer(
         }
         // The action stays in place for every moment; a capture still waiting to upload cannot be deleted yet.
         deleteButton?.visibility = if (ready) View.VISIBLE else View.GONE
-        deleteButton?.isEnabled = frames.getOrNull(shown)?.removable == true
+        deleteButton?.isEnabled = shown == wanted && frames.getOrNull(shown)?.removable == true
         deleteButton?.alpha = if (deleteButton?.isEnabled == true) 1f else .45f
         if (ready) renderClock()
         if (!ready) { elapsed.text = "0:00"; total.text = if (indexed) "0:00" else "" }
@@ -788,6 +829,9 @@ internal class ReplayPlayer(
         keys.forEach(cache::remove)
         frames = keep
         timeline = ReplayTimeline(keep.map { it.at })
+        shownBitmap = null
+        canvas.show(null)
+        stamp.visibility = View.GONE
         shown = -1; wanted = -1
         setRange()
         if (keep.isEmpty()) { canvas.show(null); stamp.visibility = View.GONE; compactStage(); status(emptyHint) }
@@ -807,11 +851,12 @@ internal class ReplayPlayer(
                     main.post {
                         if (!usable()) return@post
                         if (result.isFailure) { status("刪除未完成，請稍後再試。", retry = { status() }); return@post }
-                        val at = timeline.startOf(shown.coerceAtLeast(0))
+                        val index = frames.indexOfFirst { it.key == frame.key }
                         removedKeys += frame.key
                         dropFrames(setOf(frame.key))
                         onRemoved()
-                        if (frames.isNotEmpty()) seekTo(at, announce = true)
+                        if (frames.isNotEmpty()) seekTo(timeline.startOf(index), announce = true)
+                        announce("已刪除回放畫面")
                     }
                 }
             }.create().also {
@@ -863,8 +908,7 @@ internal class ReplayPlayer(
         fun rememberedAt(key: String): Long? = positions.get(key)
         private const val STAGE = 0xFF1B201C.toInt()
         private const val FRAME_MS = 33L
-        /** About a third of a frame at 1×; shorter at higher speeds. */
-        private const val FADE_MS = 300f
+        private const val FADE_MS = 90f
         private const val DOUBLE_TAP_MS = 400L
         private const val CHROME_MS = 3_000L
         private val positions = LruCache<String, Long>(32)

@@ -22,11 +22,13 @@ internal class LocalReplay(private val files: JournalFiles) {
         val bytes = JSONObject().put("destination", entry.getString("destination")).put("body", media).toString().toByteArray()
         try { files.write(name, bytes) } finally { bytes.fill(0) }
         val meta = JSONObject().put("destination", entry.getString("destination")).put("at_ms", body.getLong("at_ms"))
+            .put("id", body.optString("id"))
             .put("app", body.getString("app")).toString().toByteArray()
         try { files.write(name + META, meta) } finally { meta.fill(0) }
     }
 
     fun prune(now: Long) {
+        files.names(DELETED).filter { timestamp(it) <= now - RecordingRules.RAW_TTL }.forEach(files::remove)
         val names = files.names(PREFIX)
         names.filter { it.endsWith(META) && it.removeSuffix(META) !in names }.forEach(files::remove)
         names.filterNot { it.endsWith(META) }.sortedDescending().filter { name ->
@@ -40,8 +42,10 @@ internal class LocalReplay(private val files: JournalFiles) {
 
     private fun remove(name: String) { files.remove(name); files.remove(name + META) }
 
+    fun clearCopies() = files.names(PREFIX).forEach(files::remove)
+
     fun clear() {
-        files.names(PREFIX).forEach(files::remove)
+        clearCopies()
         files.names(DELETED).forEach(files::remove)
     }
 
@@ -49,22 +53,51 @@ internal class LocalReplay(private val files: JournalFiles) {
      * Remembers that the owner deleted the moment at [at] in [app] while the server could not be told,
      * so its server copy is deleted (and never shown) once the server is reachable again.
      */
-    fun markDeleted(at: Long, app: String) {
-        val bytes = JSONObject().put("at_ms", at).put("app", app).toString().toByteArray()
-        try { files.write("$DELETED${at}_${app.hashCode().toUInt()}", bytes) } finally { bytes.fill(0) }
+    fun markDeleted(target: String, at: Long, app: String, id: String?) {
+        val bytes = JSONObject().put("at_ms", at).put("app", app).put("id", id).put("destination", target).toString().toByteArray()
+        val key = RecordingRules.digest("$target\n$app\n$id")
+        try { files.write("$DELETED${at}_$key", bytes) } finally { bytes.fill(0) }
     }
 
-    /** Deletion marks still within the replay window, as (capture time, app) with their file names. */
-    fun deleted(now: Long): List<Triple<Long, String, String>> = files.names(DELETED).mapNotNull { name ->
+    data class Deletion(val at: Long, val app: String, val id: String?, val name: String) {
+        fun matches(moment: ReplayMoment) = moment.at == at && moment.app == app &&
+            (id == null || id == (moment.serverId ?: moment.captureId))
+    }
+
+    fun deleted(target: String, now: Long): List<Deletion> = files.names(DELETED).mapNotNull { name ->
         val bytes = files.read(name) ?: return@mapNotNull null
         try {
             val mark = JSONObject(String(bytes, Charsets.UTF_8))
             val at = mark.getLong("at_ms")
-            if (at <= now - RecordingRules.RAW_TTL) { files.remove(name); null } else Triple(at, mark.getString("app"), name)
+            if (at <= now - RecordingRules.RAW_TTL) { files.remove(name); return@mapNotNull null }
+            if (mark.optString("destination") != target) return@mapNotNull null
+            Deletion(at, mark.getString("app"), mark.optString("id").takeIf(ReplayFrames.validId::matches), name)
         } catch (_: Exception) { files.remove(name); null } finally { bytes.fill(0) }
     }
 
     fun forget(mark: String) { if (mark.startsWith(DELETED)) files.remove(mark) }
+
+    /** Use the existing automatic sync, even if the owner never opens this range again. */
+    fun syncDeletes(target: String, now: Long, request: (String, String) -> JSONObject) {
+        val marks = deleted(target, now)
+        if (marks.isEmpty()) return
+        val legacy = marks.filter { it.id == null }
+        val images = if (legacy.isEmpty()) emptyList() else {
+            val from = legacy.minOf { it.at }
+            val to = legacy.maxOf { it.at } + 1
+            val scope = JSONObject().put("start_ms", from).put("end_ms", to).put("screen_derived", true)
+            ReplayFrames.matching(request("/v1/replay?from_ms=$from&to_ms=$to", "GET"), scope)
+        }
+        var sent = 0
+        for (mark in marks) {
+            val id = mark.id ?: images.singleOrNull {
+                it.getLong("at_ms") == mark.at && it.optString("app") == mark.app
+            }?.getString("id") ?: continue
+            request("/v1/replay/$id", "DELETE")
+            forget(mark.name)
+            if (++sent >= 4) break
+        }
+    }
 
     /** Deletes one saved copy (never a capture still waiting to upload). */
     fun delete(ref: Ref) { if (ref.archive && !ref.pending && ref.name.startsWith(PREFIX)) remove(ref.name) }
@@ -91,17 +124,19 @@ internal class LocalReplay(private val files: JournalFiles) {
      * Time and app of a frame for the replay index, from the small sidecar when there is one; the same
      * checks as [read], without decrypting the picture. Falls back to [read] for older copies.
      */
-    fun moment(ref: Ref, destination: String?, from: Long, to: Long, card: JSONObject?, now: Long): Pair<Long, String>? {
+    fun moment(ref: Ref, destination: String?, from: Long, to: Long, card: JSONObject?, now: Long): ReplayMoment? {
+        fun index(at: Long, app: String, data: JSONObject) = ReplayMoment(at, app, ref, null,
+            data.optString("id").takeIf(ReplayFrames.validId::matches))
         val bytes = (if (ref.archive) files.read(ref.name + META) else null)
-            ?: return read(ref, destination, from, to, card, now)?.let { it.at to it.app }
-        if (timestamp(ref.name) <= now - RecordingRules.RAW_TTL) return null
+            ?: return read(ref, destination, from, to, card, now)?.let { index(it.at, it.app, it.body) }
         return try {
+            if (timestamp(ref.name) <= now - RecordingRules.RAW_TTL) return null
             val meta = JSONObject(String(bytes, Charsets.UTF_8))
             val target = meta.getString("destination")
             if (target != "local" && target != destination) return null
             val at = meta.getLong("at_ms")
             val app = meta.getString("app")
-            if (at !in from until to || at <= now - RecordingRules.RAW_TTL || !allowed(card, app, at)) null else at to app
+            if (at !in from until to || at <= now - RecordingRules.RAW_TTL || !allowed(card, app, at)) null else index(at, app, meta)
         } finally { bytes.fill(0) }
     }
 

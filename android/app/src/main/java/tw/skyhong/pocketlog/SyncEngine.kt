@@ -222,6 +222,11 @@ object SyncEngine {
             return@synchronized false
         }
         val paused = control.getBoolean("paused")
+        if (manual == null) runCatching {
+            LocalReplay(PrivateFiles(context)).syncDeletes(JournalQueue.destination(credentials), System.currentTimeMillis()) { path, method ->
+                api.request(path, method = method)
+            }
+        }
         settings.confirmCollectionCredentials(credentials)
         if (paused != settings.remotePaused) {
             settings.remotePaused = paused

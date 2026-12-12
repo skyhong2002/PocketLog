@@ -27,7 +27,7 @@
       range.value = String(start); range.dispatchEvent(new Event('input'));
       await until(() => host.querySelector('.replay-stage img:not([hidden])')?.src.includes('/v1/replay/'));
       await host.querySelector('.replay-stage img').decode();
-      assert(range.getAttribute('aria-valuetext').startsWith(replayClock(start)), 'Replay label mismatch');
+      assert(range.getAttribute('aria-valuetext').startsWith(replaySpoken(start)), 'Replay label mismatch');
     }
     range.value = String(starts[6]); range.dispatchEvent(new Event('input')); await host.querySelector('.replay-stage img').decode();
     evidence.replay = { decoded: 12, selected: 7, label: range.getAttribute('aria-valuetext'), before: originalY };

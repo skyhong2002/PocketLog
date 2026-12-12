@@ -16,16 +16,23 @@ import android.widget.ImageView
  */
 internal class ScreenshotCanvas(
     context: Context, private val onTap: () -> Unit, private val tapLabel: () -> String = { "播放或暫停" },
+    private val onScrub: (Float?) -> Unit,
     private val onZoom: (Boolean) -> Unit,
 ) : ImageView(context) {
     private var zoom = 1f
     private var left = 0f
     private var top = 0f
     val enlarged get() = zoom > 1f
+    private var scrubbing = false
+    private var multiple = false
     private val pinch = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(detector: ScaleGestureDetector): Boolean {
             magnify(zoom * detector.scaleFactor, detector.focusX, detector.focusY)
             return true
+        }
+        override fun onScaleEnd(detector: ScaleGestureDetector) {
+            // A few pixels of residual zoom would steal the next horizontal scrub as a pan.
+            if (zoom in 1f..1.06f) magnify(1f, detector.focusX, detector.focusY)
         }
     })
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
@@ -38,6 +45,10 @@ internal class ScreenshotCanvas(
             if (zoom > 1 && !pinch.isInProgress) {
                 left -= dx; top -= dy; position()
                 parent?.requestDisallowInterceptTouchEvent(true)
+            } else if (!multiple && a != null && width > 0 && (scrubbing || kotlin.math.abs(dx) > kotlin.math.abs(dy))) {
+                scrubbing = true
+                parent?.requestDisallowInterceptTouchEvent(true)
+                onScrub((b.x - a.x) / width)
             }
             return true
         }
@@ -51,9 +62,17 @@ internal class ScreenshotCanvas(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.pointerCount > 1) parent?.requestDisallowInterceptTouchEvent(true)
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) multiple = false
+        if (event.pointerCount > 1) {
+            multiple = true
+            parent?.requestDisallowInterceptTouchEvent(true)
+        }
         pinch.onTouchEvent(event)
         gestures.onTouchEvent(event)
+        if (scrubbing && (multiple || event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL)) {
+            scrubbing = false
+            onScrub(null)
+        }
         return true
     }
 
@@ -63,10 +82,27 @@ internal class ScreenshotCanvas(
         super.onInitializeAccessibilityNodeInfo(info)
         info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, tapLabel()))
         if (drawable != null) info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.replay_zoom, if (enlarged) "縮回全圖" else "放大畫面"))
+        if (enlarged) {
+            if (left < 0) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT)
+            if (top < 0) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP)
+            if (left + scaledWidth > width) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT)
+            if (top + scaledHeight > height) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN)
+        }
     }
 
     override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
         if (action == R.id.replay_zoom) { toggleZoom(); return true }
+        if (enlarged) {
+            when (action) {
+                android.R.id.accessibilityActionScrollLeft -> left += width / 2f
+                android.R.id.accessibilityActionScrollRight -> left -= width / 2f
+                android.R.id.accessibilityActionScrollUp -> top += height / 2f
+                android.R.id.accessibilityActionScrollDown -> top -= height / 2f
+                else -> return super.performAccessibilityAction(action, arguments)
+            }
+            position()
+            return true
+        }
         return super.performAccessibilityAction(action, arguments)
     }
 
@@ -99,12 +135,18 @@ internal class ScreenshotCanvas(
         position()
     }
 
+    private var scaledWidth = 0f
+    private var scaledHeight = 0f
+
     private fun position() {
         val image = drawable ?: return
         if (width <= 0 || height <= 0) return
         val scale = minOf(width.toFloat() / image.intrinsicWidth, height.toFloat() / image.intrinsicHeight) * zoom
         val w = image.intrinsicWidth * scale
         val h = image.intrinsicHeight * scale
+        scaledWidth = w
+        scaledHeight = h
+        stateDescription = if (enlarged) "放大至 ${(zoom * 100).toInt()}%" else null
         left = if (w <= width) (width - w) / 2 else left.coerceIn(width - w, 0f)
         top = if (h <= height) (height - h) / 2 else top.coerceIn(height - h, 0f)
         imageMatrix = Matrix().apply { setScale(scale, scale); postTranslate(left, top) }
