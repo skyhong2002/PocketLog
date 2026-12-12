@@ -80,7 +80,8 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
             if ("yes".equals(args.getString("denseReplay"))) {
                 result.putString("stream", new GalleryInteractionCheck(this).denseReplay(
                     "yes".equals(args.getString("legacy")), "yes".equals(args.getString("progressiveFirst")),
-                    "yes".equals(args.getString("sparse")), "yes".equals(args.getString("tail"))) + "\n");
+                    "yes".equals(args.getString("sparse")), "yes".equals(args.getString("tail")),
+                    "yes".equals(args.getString("middle"))) + "\n");
                 finish(Activity.RESULT_OK, result); return;
             }
             if ("yes".equals(args.getString("periodFixture"))) {

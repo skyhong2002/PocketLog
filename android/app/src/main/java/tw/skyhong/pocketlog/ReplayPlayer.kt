@@ -55,7 +55,7 @@ internal class ReplayFrame @JvmOverloads constructor(
     val remoteFallback: ((Int) -> Bitmap?)? = null,
     val read: (Int) -> Bitmap?,
 ) {
-    // Resolve the matching visit only if an accessibility service or keyboard user asks.
+    // Resolve the matching visit only when the viewer requests picture information.
     val activityDescription by lazy(activityDescription)
 }
 
@@ -94,6 +94,7 @@ internal class ReplayPlayer(
     private val readers: Int = 1,
     private val onRemoved: () -> Unit = {},
     private val afterUpload: ((ReplayFrame, ReplayUpload) -> ReplayFrame?)? = null,
+    private val verifiedUploads: (() -> List<ReplayFrame>)? = null,
     private val cache: ReplayCache = ReplayCache(),
     /** Set when this dialog is the full-screen view of an in-card player: position, playing, speed, removed keys and viewport. */
     private val onExitFullscreen: ((Long, Boolean, ReplaySpeed, Set<String>, ScreenshotCanvas.Viewport?) -> Unit)? = null,
@@ -183,10 +184,19 @@ internal class ReplayPlayer(
     private lateinit var scrubTime: TextView
     private lateinit var fade: ImageView
     private lateinit var info: LinearLayout
+    private lateinit var details: android.widget.Button
+    private var pictureInfo: AlertDialog? = null
     private lateinit var zoom: android.widget.Button
     private lateinit var bar: LinearLayout
     private var chromeHidden = false
     private var shownBitmap: Bitmap? = null
+        set(value) {
+            field = value
+            if (value == null) {
+                pictureInfo?.dismiss()
+                if (::details.isInitialized) details.isEnabled = false
+            }
+        }
     private var backgrounded = false
     private var tapUndo: Pair<Long, Long>? = null // tap time, position before it
     // Rechecked when it fires: TalkBack or keyboard focus may have arrived during the delay.
@@ -410,18 +420,29 @@ internal class ReplayPlayer(
         root.addView(stage, if (dark) ui.lp(height = 0, weight = 1f) else ui.lp(height = stageHeight(), top = ui.dp(2)))
         // Captions and actions get their own space, leaving every corner readable.
         info = ui.horizontal(root, 6).apply { setPadding(ui.dp(8), 0, ui.dp(4), 0) }
-        stamp = ui.text(info, "", 13f, muted).apply {
+        val labels = ui.horizontal(info, 4).apply { layoutParams = ui.lp(0, weight = 1f) }
+        stamp = ui.text(labels, "", 13f, muted).apply {
             layoutParams = ui.lp(0, weight = 1f)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        pending = ui.text(info, "", 12f, muted).apply {
+        pending = ui.text(labels, "", 12f, muted).apply {
             layoutParams = ui.lp(-2)
             maxWidth = ui.dp(112)
             visibility = View.GONE
         }
-        zoom = ui.button(info, "放大", Ui.Tone.TEXT) {
+        val actions = ui.horizontal(info, 0).apply {
+            layoutParams = ui.lp(-2)
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        }
+        details = ui.button(actions, "資訊", Ui.Tone.TEXT) { showPictureInfo() }.apply {
+            layoutParams = ui.lp(-2)
+            contentDescription = "查看畫面資訊"
+            setTextColor(ink)
+            setPadding(ui.dp(6), 0, ui.dp(6), 0)
+        }
+        zoom = ui.button(actions, "放大", Ui.Tone.TEXT) {
             tapUndo = null
             canvas.toggleZoom()
         }.apply {
@@ -429,6 +450,16 @@ internal class ReplayPlayer(
             contentDescription = "放大畫面"
             setTextColor(ink)
             setPadding(ui.dp(6), 0, ui.dp(6), 0)
+        }
+        info.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+            val needed = ui.dp(12 + 6 + 4) + maxOf(ui.dp(48).toFloat(), details.paint.measureText("資訊") + ui.dp(12).toFloat()) * 2 +
+                stamp.paint.measureText("00:00 內容") + minOf(ui.dp(112).toFloat(), pending.paint.measureText("99 個尚未上傳"))
+            val stacked = right - left < needed
+            if (stacked != (info.orientation == LinearLayout.VERTICAL)) {
+                info.orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+                labels.layoutParams = if (stacked) ui.lp() else ui.lp(0, weight = 1f)
+                actions.layoutParams = ui.lp(if (stacked) -1 else -2)
+            }
         }
         // 3. Continuous progress with elapsed and total time under its ends.
         seek = SeekBar(activity).apply {
@@ -593,10 +624,69 @@ internal class ReplayPlayer(
     // response. Only keep receipts until that in-flight load has delivered its last list.
     private val receipts = mutableMapOf<String, ReplayUpload>()
     private var loading = false
+    // Only keep identifiers for consented uploads while this player is open.
+    // One scoped index read covers the whole batch, including full screen.
+    private data class Upload(val id: String, val at: Long, val app: String)
+    private val validating = mutableSetOf<Upload>()
+    private var checking = false
+    private var attempt = 0
+    private val verify = Runnable { checkUploads() }
+
+    private fun scheduleVerification() {
+        if (verifiedUploads == null || onExitFullscreen != null || loading || checking || backgrounded ||
+            validating.isEmpty() || main.hasCallbacks(verify)) return
+        val delay = when (attempt) { 0 -> 750L; 1 -> 2_250L; 2 -> 6_000L; else -> return }
+        main.postDelayed(verify, delay)
+    }
+
+    private fun checkUploads() {
+        val lookup = verifiedUploads ?: return
+        if (!usable() || backgrounded || loading || checking) return
+        val now = System.currentTimeMillis()
+        validating.removeAll { it.at + RecordingRules.RAW_TTL <= now }
+        if (validating.isEmpty()) return
+        checking = true
+        attempt++
+        indexWorker.execute {
+            val result = runCatching(lookup)
+            main.post {
+                checking = false
+                if (!usable() || backgrounded || loading) return@post
+                // Stop on transport, credential or index errors. Back off
+                // only when a successful lookup still lacks some uploads.
+                val listed = result.getOrNull() ?: return@post
+                val matches = takeVerifiedUploads(listed)
+                if (matches.isNotEmpty()) {
+                    val current = deferredIndex?.frames ?: frames
+                    val merged = (current + matches).distinctBy { it.key }.sortedBy { it.at }
+                    if (validating.isEmpty()) offerRetry(null)
+                    extend(merged)
+                }
+                scheduleVerification()
+            }
+        }
+    }
+
+    private fun takeVerifiedUploads(list: List<ReplayFrame>) = list.filter { item ->
+        val moment = item.moment ?: return@filter false
+        val id = moment.serverId ?: return@filter false
+        item.expiresAt > System.currentTimeMillis() && validating.remove(Upload(id, moment.at, moment.app))
+    }
+
     private fun reconciled(frame: ReplayFrame): ReplayFrame? {
         if (receipts.isEmpty() || frame.moment?.local?.archive != false) return frame
         val receipt = receipts[frame.key.substringAfter('_')] ?: return frame
-        return afterUpload?.invoke(frame, receipt)
+        val replacement = afterUpload?.invoke(frame, receipt)
+        if (replacement == null && receipt.replayRequested && verifiedUploads != null &&
+            frame.at + RecordingRules.RAW_TTL > System.currentTimeMillis()) {
+            frame.moment.captureId?.let { id ->
+                if (validating.add(Upload(id, frame.at, frame.moment.app))) {
+                    attempt = 0
+                    scheduleVerification()
+                }
+            }
+        }
+        return replacement
     }
     private val uploadListener: (ReplayUpload) -> Unit = { receipt ->
         main.post {
@@ -624,7 +714,10 @@ internal class ReplayPlayer(
                     setRange()
                     if (index == wanted && index != shown) want(index)
                     updateControls()
-                    if (!playing && index == shown) canvas.contentDescription = spoken(updated)
+                    if (!playing && index == shown) {
+                        canvas.contentDescription = spoken(updated)
+                        pictureInfo?.setMessage(pictureText(updated))
+                    }
                 }
             }
             if (!loading) receipts.clear()
@@ -633,6 +726,7 @@ internal class ReplayPlayer(
 
     private fun start() {
         if (afterUpload != null) ReplayUpload.observe(uploadListener)
+        main.removeCallbacks(verify)
         loading = true
         if (frames.isEmpty()) {
             offerRetry(null)
@@ -665,8 +759,14 @@ internal class ReplayPlayer(
                 loading = false
                 result.onSuccess { input ->
                     val list = input.mapNotNull(::reconciled)
-                    if (indexed && frames.isNotEmpty()) extend(list) else loaded(list.filterNot { it.key in removedKeys })
+                    if (validating.isNotEmpty()) takeVerifiedUploads(list)
+                    if (indexed && (frames.isNotEmpty() || pendingBookmark != null)) extend(list)
+                    else loaded(list.filterNot { it.key in removedKeys })
                     applyDeferredIndex()
+                    if (validating.isNotEmpty()) {
+                        offerRetry { offerRetry(null); restoreStage(); start() }
+                        scheduleVerification()
+                    }
                 }.onFailure {
                     if (indexed && frames.isNotEmpty()) {
                         finishLocalPlayback()
@@ -726,6 +826,10 @@ internal class ReplayPlayer(
         val now = System.currentTimeMillis()
         val next = list.filter { it.key !in removedKeys && it.expiresAt > now }
         if (next.isEmpty()) {
+            if (frames.isEmpty() && validating.isNotEmpty()) {
+                status("畫面已上傳，尚未確認可回放。")
+                return
+            }
             pause(announce = false)
             dropFrames(frames.mapTo(mutableSetOf()) { it.key })
             return
@@ -744,7 +848,7 @@ internal class ReplayPlayer(
         // A later local capture is only a provisional start. If the full index
         // also lacks the actual bookmark, keep the current capture and its hold.
         val restored = bookmark?.exact(next)?.takeIf { it >= 0 }
-        if (restored != null || !partial) pendingBookmark = null
+        if (restored != null || (!partial && validating.none { it.at == bookmark?.time })) pendingBookmark = null
         position = when {
             restored != null -> updated.startOf(restored)
             anchor == null -> 0
@@ -828,9 +932,13 @@ internal class ReplayPlayer(
         fade.animate().cancel()
         fade.setImageDrawable(null)
         fade.visibility = View.GONE
+        if (pendingValidation && anchor != null && anchor.key == removed && (!playing || remaining.isEmpty())) {
+            pendingBookmark = Bookmark(anchor.at, anchor.moment?.bookmarkDigest())
+            remember()
+        }
         if (remaining.isEmpty()) {
-            memoryKey?.let(positions::remove)
-            pause(announce = false)
+            if (!pendingValidation) memoryKey?.let(positions::remove)
+            pause(announce = false, keepBookmark = pendingValidation)
             dropFrames(expired)
             if (pendingValidation) {
                 // A verified index already in flight can still name this same capture.
@@ -1047,6 +1155,7 @@ internal class ReplayPlayer(
             }.start()
         }
         if (index != shown) {
+            pictureInfo?.dismiss()
             val gap = frames.getOrNull(index - 1)?.let { frames[index].at - it.at } ?: 0L
             if (gap >= 60_000 && index == shown + 1 && playing) {
                 showGap("跳過 ${TimelineMath.duration(gap)}")
@@ -1322,9 +1431,23 @@ internal class ReplayPlayer(
     }
 
     // Report what is actually visible, even when the next picture is still buffering.
+    private fun pictureText(frame: ReplayFrame) = listOfNotNull(spoken(frame), frame.activityDescription).joinToString("。")
+
+    private fun showPictureInfo() {
+        pause()
+        val frame = frames.getOrNull(shown) ?: return
+        if (frame.expiresAt <= System.currentTimeMillis()) return checkExpiry()
+        pictureInfo = AlertDialog.Builder(activity).setTitle("畫面資訊").setMessage(pictureText(frame))
+            .setPositiveButton("關閉", null).create().also { dialog ->
+                if (RecordingSettings(activity).protectAppScreen) dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                dialog.setOnDismissListener { if (pictureInfo === dialog) pictureInfo = null }
+                dialog.show()
+            }
+    }
+
     private fun describePicture(): Boolean {
         val frame = frames.getOrNull(shown) ?: return false
-        announce(listOfNotNull(spoken(frame), frame.activityDescription).joinToString("。"))
+        announce(pictureText(frame))
         return true
     }
 
@@ -1335,7 +1458,10 @@ internal class ReplayPlayer(
         seek.stateDescription = "${ReplayTimeline.spoken(position)}，$length ${ReplayTimeline.spoken(timeline.duration)}，${frame.time}，${frame.app}"
     }
 
-    private fun toggle() = if (playing || resumeAfterIndex) pause() else resume()
+    private fun toggle() {
+        pendingBookmark = null
+        if (playing || resumeAfterIndex) pause() else resume()
+    }
 
     private fun resume() {
         if (frames.isEmpty() || !indexed || closed) return
@@ -1470,6 +1596,7 @@ internal class ReplayPlayer(
         }
         seek.visibility = show; times.visibility = show; controls.visibility = show
         info.visibility = show
+        details.isEnabled = ready && shownBitmap != null && shown in frames.indices
         zoom.isEnabled = ready && shown >= 0 && shown == wanted
         seek.isEnabled = ready
         for (button in listOfNotNull(rewind, play, forward, speedButton, fullButton)) {
@@ -1626,6 +1753,8 @@ internal class ReplayPlayer(
             main.removeCallbacks(clearGap)
             main.removeCallbacks(expiry)
             main.removeCallbacks(stopWaiting)
+            main.removeCallbacks(verify)
+            validating.clear()
             remember()
             ReplayUpload.forget(uploadListener)
             closed = true; confirmation?.dismiss(); fullscreen?.dismiss()

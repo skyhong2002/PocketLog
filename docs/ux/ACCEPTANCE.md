@@ -3254,3 +3254,59 @@ online event retries a disconnected picture and keeps playback paused.
   All 20 Chromium continuation cases passed, including the player-scoped
   axe checks at 320, 390, 960 and 1280 px. Mobile Safari and real speech
   quality remain unverified.
+
+### Sparse middle, automatic return after validation and Android picture information
+
+- The day reader uses local observations for the same app to prioritize
+  candidate times with files. It checks the edges and then bisects the
+  unindexed range. The observations and filenames only influence read
+  order. A conflicting app in the encrypted envelope still fails the check.
+  With one matching picture at offset 60 of 121, the day test needed at
+  most six envelope reads to offer playback. With an earlier text-only
+  observation and a matching observation at offset 17, 77 or 103, it
+  needed at most two. A false hint yielded no playback action.
+- Pixel 7 sandbox, same warm setup as the preceding tail test, using
+  `-e synthetic yes -e denseReplay yes -e legacy yes -e sparse yes -e middle yes`.
+  Only records 61 and 62 matched. Times below are cumulative milliseconds
+  from the local day read through automatic player mounting and drawing.
+  B and C set `-e progressiveFirst yes`. C followed the additional
+  filtering of text-only observation times. This fixture had no observation
+  hints, so all three pairs exercise the search without those hints.
+
+| Middle two of 121 eligible | Mount | Seek enabled | First draw | Second draw | Player index complete |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A1, full scans | 12,224 | 22,582 | 16,818 | 23,603 | 22,570 |
+| A2, progressive | 764 | 902 | 1,012 | 1,992 | 8,857 |
+| B1, progressive | 759 | 1,017 | 1,127 | 2,141 | 9,903 |
+| B2, full scans | 12,346 | 23,635 | 17,864 | 24,659 | 23,625 |
+| C1, progressive | 620 | 848 | 958 | 1,937 | 9,209 |
+| C2, full scans | 12,221 | 23,590 | 17,538 | 24,624 | 23,581 |
+
+- The comparison waits for the complete day before mounting and the
+  complete player index before enabling controls. Its poster can appear
+  before controls. The same 249,633-byte JPEG was repeated in encrypted
+  envelopes. These observations exclude cold launch, usage collection,
+  actual list layout, human interaction and display presentation. Pixel 7
+  TalkBack stayed off. An arbitrary isolated match with no sidecar or hint
+  may still require a full scan. Seeking covers the verified range so far.
+- When a consented upload leaves no retained or validated copy, Android
+  removes the pixels immediately and keeps the paused target. The open
+  player checks the scoped index after 750 ms and, if needed, after another
+  2.25 s and 6 s. One lookup serves the batch. A new receipt can start a
+  new retry budget. Errors stop automatic retries. Manual refresh remains
+  available for slower validation. The emulator's first successful lookup
+  listed a different ID at the same time and app. No image read followed.
+  The second listed the correct ID, which restored the picture once while
+  paused. Backgrounding before the first lookup produced zero requests
+  over one second. The test also covered manual refresh and an already
+  verified replacement. These controlled callbacks do not measure worker
+  lag, mobile connectivity or a real server transfer.
+- The Android samples now show 資訊 beside 放大. The emulator opened and
+  closed the protected app's picture information dialog and checked the
+  visible capture's app and matching activity title and summary. Opening
+  pauses playback. The original accessibility action still works during
+  playback. At 260 dp and 200% font scale the five transport controls
+  and both picture actions were at least 48 dp wide within the panel.
+  The dialog uses the app's screen protection setting. The description
+  comes from the journal activity, without OCR. Human speech quality
+  and mobile Safari with VoiceOver remain unverified.

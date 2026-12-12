@@ -113,22 +113,45 @@ internal class LocalTimeline(private val files: JournalFiles) {
                 }
                 return checked[ref.name]
             }
-            // Start with the small indexes and the edges of older data. Never
-            // offer playback on a filename alone. Reuse verified metadata when
-            // resolving exact ranges.
+            // Local observations can identify a promising instant anywhere in
+            // an unindexed queue. They only affect read order. Every candidate
+            // still needs an authenticated envelope and the usual card checks.
             if (onPlayable != null) {
                 val (indexed, legacy) = refs.partition(store::hasIndex)
-                var limit = 1
-                while (limit < legacy.size) {
-                    // Check in chronological order so the first match can stop
-                    // the probe. Include a pair at the end for short clips.
-                    val tail = legacy.drop(maxOf(limit, legacy.size - maxOf(2, limit)))
-                    checkCards(cards, indexed + legacy.take(limit) + tail, ::moment, ranges = false)
+                val timesWithFiles = legacy.mapTo(hashSetOf()) { it.at }
+                val observations = capturesByApp.mapValues { (_, rows) ->
+                    rows.map { it.getLong("start_ms") }.filter { it in timesWithFiles }
+                }
+                val suggested = hashSetOf<Long>()
+                for (card in cards) {
+                    val times = observations[card.optString("app")] ?: continue
+                    val start = card.getLong("start_ms")
+                    val end = card.getLong("end_ms")
+                    val first = times.binarySearch(start).let { if (it < 0) it.inv() else it }
+                    times.getOrNull(first)?.takeIf { it < end }?.let(suggested::add)
+                }
+                val probes = indexed.toMutableSet()
+                legacy.filterTo(probes) { it.at in suggested }
+                // Visit both edges, then bisect the remaining intervals in
+                // breadth-first order. Cache verified results for the full scan.
+                var divisions = 1
+                while (divisions < legacy.size) {
+                    if (divisions == 1) {
+                        probes.add(legacy.first())
+                        probes.addAll(legacy.takeLast(2))
+                    } else {
+                        if (divisions == 2) probes.addAll(legacy.take(3))
+                        for (i in 1 until divisions step 2) {
+                            val start = (legacy.lastIndex.toLong() * i / divisions).toInt()
+                            probes.addAll(legacy.subList(start, minOf(start + 2, legacy.size)))
+                        }
+                    }
+                    checkCards(cards, probes.toList(), ::moment, ranges = false)
                     if (cards.any { it.optBoolean("phone_replay") }) {
                         onPlayable(JSONObject(result.toString()))
                         break
                     }
-                    limit *= 4
+                    divisions *= 2
                 }
             }
             checkCards(cards, refs, ::moment, ranges = true)

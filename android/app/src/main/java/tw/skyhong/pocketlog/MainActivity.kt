@@ -2505,13 +2505,16 @@ class MainActivity : Activity() {
      * merged onto one clock, so there is a single replay whatever is reachable. The server list is
      * read in parallel and given a few seconds; without it the phone's moments play alone.
      */
+    private fun replayScope(from: Long, to: Long, card: JSONObject?) =
+        card ?: JSONObject().put("start_ms", from).put("end_ms", to).put("screen_derived", true)
+            .put("capture_gaps", org.json.JSONArray())
+
     private fun replayMoments(from: Long, to: Long, card: JSONObject?, store: LocalReplay, connection: Credentials?,
                               previewAt: Long?, progressive: Boolean = false, localReady: (List<ReplayMoment>) -> Unit = {},
                               preview: ((ReplayMoment) -> Unit)? = null): List<ReplayMoment> {
         val target = connection?.let(JournalQueue::destination)
         val now = System.currentTimeMillis()
-        val scope = card ?: JSONObject().put("start_ms", from).put("end_ms", to).put("screen_derived", true)
-            .put("capture_gaps", org.json.JSONArray())
+        val scope = replayScope(from, to, card)
         val window = if (connection != null) ReplayFrames.window(scope, now) else null
         val pool = if (window != null && !networkDown()) Executors.newSingleThreadExecutor() else null
         try {
@@ -2590,6 +2593,17 @@ class MainActivity : Activity() {
                 else localPicture(moment, from, to, card, store, edge, connection)
             }
         }
+        fun verifiedUploads(target: Credentials): List<ReplayFrame> {
+            if (target != credentials || networkDown()) throw ReplayOffline()
+            val scope = replayScope(from, to, card)
+            val window = ReplayFrames.window(scope, System.currentTimeMillis()) ?: throw ReplayOffline()
+            val listed = ReplayFrames.matching(PocketLogApi(target).request(window), scope)
+            val deleted = store.deleted(JournalQueue.destination(target), System.currentTimeMillis())
+            return listed.mapNotNull { item ->
+                val moment = ReplayMoment(item.getLong("at_ms"), item.getString("app"), null, item.getString("id"))
+                if (deleted.any { it.matches(moment) }) null else frame(moment)
+            }
+        }
         val key = replayKey(from, to, card)
         val origin = card?.optLong("replay_part_origin", from) ?: from
         // A retry must re-read availability after uploads, expiry or validation.
@@ -2607,6 +2621,9 @@ class MainActivity : Activity() {
             afterUpload = { old, receipt ->
                 old.moment?.acknowledged(receipt)?.let { frame(it, old.key) }
             },
+            // After upload only recheck the scoped server index. No full
+            // phone rescan, and no pixel request based on a receipt alone.
+            verifiedUploads = connection?.let { { verifiedUploads(it) } },
             // Deleting a moment removes every copy of it.
             remove = { frame ->
                 val moment = frame.moment

@@ -110,7 +110,8 @@ class RecordingTest {
     @Test fun sparseLegacyDayAndControlsDoNotWaitForUnrelatedEnvelopes() {
         val now = System.currentTimeMillis()
         val from = now - 1_200_000
-        for ((skip, matches) in (0..4).map { 0 to it } + listOf(2 to 2, 119 to 2, 120 to 1)) {
+        for ((skip, matches) in (0..4).map { 0 to it } + listOf(2 to 2, 60 to 1, 60 to 2, 119 to 2, 120 to 1,
+                17 to 1, 77 to 2, 103 to 1)) {
             val files = MemoryFiles()
             for (i in 0..120) {
                 val at = from + i * 10_000L
@@ -128,8 +129,22 @@ class RecordingTest {
             }
             val card = JSONObject().put("id", "visit").put("app", "notes").put("start_ms", from).put("end_ms", now + 1)
             var early: JSONObject? = null
-            LocalTimeline(counted).render(from, now + 1, JSONObject().put("cards", JSONArray().put(card))) { snapshot ->
-                assertTrue(reads <= if (skip >= 119) 3 else 5)
+            val day = LocalTimeline(counted)
+            val suggested = skip in listOf(17, 77, 103)
+            if (suggested || matches == 0) {
+                // A text-only observation comes first. Even a timestamp that
+                // matches a filename must not bypass the app check.
+                day.recordObservation(JSONObject().put("id", "text").put("app", "notes").put("at_ms", from + 1))
+                day.recordObservation(JSONObject().put("id", "hint").put("app", "notes")
+                    .put("at_ms", from + (if (matches == 0) 17 else skip) * 10_000L))
+            }
+            day.render(from, now + 1, JSONObject().put("cards", JSONArray().put(card))) { snapshot ->
+                assertTrue("skip=$skip reads=$reads", reads <= when {
+                    skip >= 119 -> 3
+                    suggested -> 2
+                    skip == 60 -> 6
+                    else -> 5
+                })
                 val preview = snapshot.getJSONArray("cards").getJSONObject(0)
                 assertTrue(preview.getBoolean("phone_replay"))
                 assertEquals(from + skip * 10_000L, preview.getLong("phone_probe_ms"))

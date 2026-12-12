@@ -212,6 +212,18 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             test.waitForIdleSync()
             main {
                 check(picture.isAttachedToWindow)
+                check(views(card).single { it.contentDescription == "查看畫面資訊" }.performClick())
+            }
+            test.waitForIdleSync()
+            main {
+                val dialog = android.view.inspector.WindowInspector.getGlobalWindowViews().single { view ->
+                    views(view).filterIsInstance<TextView>().any { it.text == "畫面資訊" }
+                }
+                check(views(dialog).filterIsInstance<TextView>().any { it.text.startsWith("回放畫面，") && it.text.endsWith("Notes。活動說明，整理花園筆記，安排週末的播種工作") })
+                check(views(dialog).filterIsInstance<TextView>().single { it.text == "關閉" }.performClick())
+            }
+            test.waitForIdleSync()
+            main {
                 val zoom = views(card).single { it.contentDescription == "放大畫面" }
                 check(zoom.performClick() && picture.enlarged && zoom.contentDescription == "縮回全圖")
                 check(zoom.performClick() && !picture.enlarged)

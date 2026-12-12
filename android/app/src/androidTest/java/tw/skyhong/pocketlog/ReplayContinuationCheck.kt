@@ -59,6 +59,8 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkScopedReplacement()
             checkValidationHandoff(verified = false)
             checkValidationHandoff(verified = true)
+            checkValidationHandoff(verified = false, automatic = true)
+            checkValidationHandoff(verified = false, automatic = true, background = true)
             checkOfflineTail()
             checkStalledConnection(false)
             checkStalledConnection(true)
@@ -401,7 +403,9 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
-    private fun checkValidationHandoff(verified: Boolean) {
+    private fun checkValidationHandoff(verified: Boolean, automatic: Boolean = false, background: Boolean = false) {
+        val key = RecordingRules.digest("validation-$verified-$automatic-$background")
+        val lookups = java.util.concurrent.atomic.AtomicInteger()
         val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
@@ -426,7 +430,13 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         val player = main {
             ReplayPlayer(activity, "合成資料", { true }, { _, _ ->
                 listOf(frame(if (initial) queued else remote)).also { initial = false }
-            }, "無回放", afterUpload = { old, receipt ->
+            }, "無回放", memoryKey = key, verifiedUploads = if (!automatic) null else {
+                {
+                    // Same time and app with a different ID cannot replace this capture.
+                    if (lookups.incrementAndGet() == 1) listOf(frame(ReplayMoment(at, "Synthetic", null, "other")))
+                    else listOf(frame(remote))
+                }
+            }, afterUpload = { old, receipt ->
                 old.moment?.acknowledged(receipt)?.let { replacement ->
                     ReplayFrame(old.key, at, "09:00", "Synthetic", moment = replacement) {
                         reads.incrementAndGet()
@@ -445,15 +455,31 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                     check(views(host).filterIsInstance<android.widget.TextView>().any {
                         it.isShown && it.text.contains("尚未確認可回放")
                     })
-                    check(views(host).single { it.isShown && it.contentDescription == "部分時段尚未載入，重試" }.performClick())
+                    check(ReplayPlayer.rememberedAt(key) == at)
+                    val retry = views(host).single { it.isShown && it.contentDescription == "部分時段尚未載入，重試" }
+                    if (!automatic) check(retry.performClick())
+                    if (background) player.background()
                 }
             }
             release.countDown()
+            if (background) {
+                SystemClock.sleep(1000)
+                check(lookups.get() == 0 && reads.get() == 0)
+                return
+            }
+            if (automatic) {
+                waitFor("No scoped lookup") { lookups.get() == 1 }
+                check(reads.get() == 0)
+            }
             waitFor("Verified replacement missing") {
                 val canvas = views(host).filterIsInstance<ScreenshotCanvas>().single()
                 (canvas.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap === bitmap && player.currentAt() == at
             }
-            check(reads.get() == 1)
+            check(reads.get() == 1 && lookups.get() == if (automatic) 2 else 0)
+            if (automatic) main {
+                check(!player.isPlaying())
+                check(views(host).none { it.isShown && it.contentDescription == "部分時段尚未載入，重試" })
+            }
         } finally {
             release.countDown()
             main { player.dismiss(); (host.parent as ViewGroup).removeView(host) }
@@ -676,7 +702,9 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 val controls = views(host).single { it.tag == ReplayPlayer.CONTROLS_TAG }
                 val buttons = views(controls).filter { it.isClickable }.toList()
                 check(buttons.size == 5)
-                for (button in buttons) {
+                val pictureActions = views(host).filter { it.contentDescription in listOf("查看畫面資訊", "放大畫面") }.toList()
+                check(pictureActions.size == 2)
+                for (button in buttons + pictureActions) {
                     val bounds = android.graphics.Rect()
                     button.getDrawingRect(bounds)
                     host.offsetDescendantRectToMyCoords(button, bounds)

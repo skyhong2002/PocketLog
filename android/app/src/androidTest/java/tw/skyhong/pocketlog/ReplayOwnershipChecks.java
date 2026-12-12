@@ -95,7 +95,7 @@ final class ReplayOwnershipChecks {
             ReplayFrame frame = new ReplayFrame("fixture", base + 240_000, "09:45", "Synthetic notes", edge -> bitmap);
             ReplayPlayer player = new ReplayPlayer(activity, "合成資料", () -> true,
                     (poster, partial) -> List.of(oldest, missing, frame), "無回放", null, null, false, ReplaySpeed.NORMAL, false,
-                    ignored -> Unit.INSTANCE, null, 0L, null, 1, () -> Unit.INSTANCE, null, new ReplayCache(), null);
+                    ignored -> Unit.INSTANCE, null, 0L, null, 1, () -> Unit.INSTANCE, null, null, new ReplayCache(), null);
             try { method.invoke(activity, player); } catch (Exception e) { throw new RuntimeException(e); }
         });
     }
