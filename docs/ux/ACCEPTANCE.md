@@ -2391,9 +2391,10 @@ screenshots. Android and the web now use one player for both sources:
 There is one replay per range, not a phone one and a server one. Android merges the
 phone's saved or pending captures with the server's copies by capture time (a moment
 held by both appears once and plays from the phone copy), reads the server list in
-parallel with a 650 ms wait after local indexing (four seconds without local moments), and plays the phone's moments alone when the
-server cannot be reached. No screen names a source; the only note is 「尚未上傳」 on
-moments that have not reached the server, and 「N 個尚未上傳」 on the entry. Deleting
+parallel and starts playback as soon as the phone index is ready. Late arrivals
+extend the playing index at its current capture and offset. A failed request leaves
+local playback available with a retry action. The entry and the stage show a quiet
+「N 個尚未上傳」 when uploads are pending, including during playback. Deleting
 a moment removes every copy of it. The phone setting that keeps copies for offline
 use is called 「離線回放」.
 
@@ -2460,6 +2461,41 @@ recreation and bitmap disposal) passed on the new player.
 Real data exposed one problem that synthetic fixtures had not: a play mark over
 the picture coincided with a captured app’s own play button inside captured frames, so
 the overlay was removed; the play control and a tap on the picture remain.
+
+### Period playback and delayed delivery, 0.4.51
+
+The Android and web lists and schedules group visits across apps into the same
+balanced 15–30 minute periods. Long gaps, manual edits and long visits retain
+their boundaries. Opening a period preserves access to individual visits. Both
+players now use up to 57% of the viewport for the inline stage, label the time
+scale 「縮時」 and briefly mark jumps across gaps of a minute or more.
+
+- Pixel 7, Android 16 sandbox with the private sample above, loopback replay
+  index deliberately delayed four seconds. With `galleryPinch`, `dayReplay`
+  and `delayedReplay` set to `yes`, first pixels appeared 1.370 s after activity
+  startup, while five uploads were marked pending during playback. The test
+  paused the player. The delayed index extended 23.810 s to 25.435 s with the
+  same bitmap still on screen and playback still paused. Playback, two-contact
+  zoom, fit and scrubbing then passed. With the server stopped entirely the
+  first picture appeared at 1.198 s and playback lasted 23.810 s.
+- Online and stopped-server period checks exercised the larger stage, verified
+  visible play and full-screen controls, performed accessibility zoom and fit
+  actions, checked the seek node's spoken elapsed/total text, then tested the
+  physical display with two injected touch contacts, drag and full-screen handoff.
+  TalkBack remained off. These are action and node checks. The earlier 0.4.48
+  speech results concern the old gallery only.
+- Headless Chromium with the private dev API at 320, 390 and 1280 CSS pixels
+  showed the same four periods. An 18-moment period decoded, played, paused,
+  zoomed to 3.4× and back with two touch contacts, sought by keyboard, entered
+  and exited full screen, restored focus after closing and resumed on reopening.
+  At 320 px reduced motion suppressed autoplay. No horizontal overflow occurred.
+  After moving the time caption outside the interactive surface, axe reported
+  zero WCAG 2.0 A/AA and 2.1 A/AA violations in the open inline panel at all
+  three widths. This scan covers the panel only.
+- Android 16 emulator replay ownership checks passed with a missing middle
+  picture, secure confirmation, recreation and cancellation. The Web grouping
+  regression uses 88 one-minute visits split 29/29/30 and checks overlaps,
+  retained internal and trailing gaps, edit boundaries and input immutability.
 
 ## Screenshot storage efficiency
 

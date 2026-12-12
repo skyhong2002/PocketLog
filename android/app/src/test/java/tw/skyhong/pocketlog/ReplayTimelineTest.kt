@@ -28,6 +28,13 @@ class ReplayTimelineTest {
         assertEquals(1_000, ReplayTimeline(listOf(5L)).duration)
     }
 
+    @Test fun mergedIndexKeepsTheSameMomentIncludingPartialHoldAndEnd() {
+        val local = ReplayTimeline(listOf(10_000L, 20_000L, 40_000L))
+        val merged = ReplayTimeline(List(5) { it * 10_000L })
+        assertEquals(1250, local.transfer(1500, merged, 2))
+        assertEquals(merged.duration, local.transfer(local.duration, merged, 4))
+    }
+
     @Test fun clockAndSpokenFormats() {
         assertEquals("0:00", ReplayTimeline.clock(0))
         assertEquals("0:31", ReplayTimeline.clock(31_400))

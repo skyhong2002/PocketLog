@@ -69,7 +69,7 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
         Bundle result = new Bundle();
         try {
             if (args != null && ("yes".equals(args.getString("galleryPinch")) || "yes".equals(args.getString("galleryTalkBack")))) {
-                result.putString("stream", new GalleryInteractionCheck(this).run("yes".equals(args.getString("galleryTalkBack")), "yes".equals(args.getString("dayReplay"))) + "\n");
+                result.putString("stream", new GalleryInteractionCheck(this).run("yes".equals(args.getString("galleryTalkBack")), "yes".equals(args.getString("dayReplay")), "yes".equals(args.getString("delayedReplay"))) + "\n");
                 finish(Activity.RESULT_OK, result); return;
             }
             if (args != null && "yes".equals(args.getString("replaySeed"))) {

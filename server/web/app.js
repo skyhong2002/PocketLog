@@ -1439,9 +1439,14 @@ function clearActivityHeader(card) {
   if (overlap > 0) window.scrollBy(0, -Math.ceil(overlap));
 }
 
+function focusTarget(key) {
+  const direct = root.querySelector(`[data-key="${CSS.escape(key)}"]`);
+  if (direct || !key.startsWith("card-")) return direct;
+  return [...root.querySelectorAll('[data-key^="period-"]')].find(node => node.visitKeys?.includes(key));
+}
 function restoreFocus(key, complete = false) {
   if (!key) return;
-  let n = root.querySelector(`[data-key="${CSS.escape(key)}"]`);
+  let n = focusTarget(key);
   // The next/previous/today control can become disabled at the date boundary.
   if ((!n || n.disabled) && key.startsWith("day-"))
     n = root.querySelector('[data-key="day-date"]');
@@ -1748,7 +1753,7 @@ async function shell() {
     if (key === "search-results") root.querySelector('[data-key="search-results"]')?.scrollIntoView({ block: "center" });
     if (reveal && key) {
       // An opened search result is shown where it is, not at an old reading position.
-      const n = root.querySelector(`[data-key="${CSS.escape(key)}"]`);
+      const n = focusTarget(key);
       if (n) {
         n.scrollIntoView({ block: "center" });
         if (n.matches(".activity")) clearActivityHeader(n);
@@ -1964,6 +1969,7 @@ async function timelinePage(parent, seq) {
   add(grid, left, aside);
   add(parent, grid);
   const shown = cards.filter((c) => !filter || c.category === filter);
+  const periods = replayPeriods(shown);
   if (!cards.length) {
     add(left, day === journalDate() ? todayOnboarding(status) : emptyDay(nearest));
   } else if (!shown.length) {
@@ -1986,17 +1992,17 @@ async function timelinePage(parent, seq) {
   } else if (currentView() === "list") {
     // Separate cards, not rows inside one panel.
     left.classList.add("list-mode");
-    activityList(left, collapseAppOnly(shown));
+    activityList(left, periods);
   } else {
     // The schedule grows with the page; the page scrolls, never a nested box.
     // Unrecorded hours are already collapsed, so the first card sits near the top.
     const viewport = el("div", null, "timeline-window");
     viewport.setAttribute("role", "group");
     viewport.setAttribute("aria-label", `${dayTitle(day)}的時間表`);
-    add(viewport, track(days[0]));
+    add(viewport, track(days[0], periods));
     add(left, viewport);
   }
-  installTimelineInspector(aside, left, collapseAppOnly(cards.filter((c) => !filter || c.category === filter)));
+  installTimelineInspector(aside, left, periods);
 }
 /* Today with nothing yet keeps the start-recording onboarding card. */
 function todayOnboarding(status) {
@@ -2105,8 +2111,64 @@ function collapseAppOnly(cards, gapMs = 300000) {
   }
   return out;
 }
+// Same balanced 15–30 minute runs as Android TimelineMath.displayGroups. Details retain
+// each original visit and editing stays on the individual cards for mixed periods.
+function replayPeriods(cards) {
+  const minimum = 15 * 60000, maximum = 2 * minimum;
+  const ordered = [...cards].sort((a, b) => a.start_ms - b.start_ms);
+  const eligible = c => c.source !== "user" && !c.pending_edit && c.end_ms - c.start_ms <= maximum &&
+    !(c.capture_gaps || []).some(g => g.end_ms - g.start_ms >= minimum);
+  const periods = [];
+  let head = 0;
+  while (head < ordered.length) {
+    let stop = head + 1, end = ordered[head].end_ms;
+    while (eligible(ordered[head]) && stop < ordered.length && eligible(ordered[stop]) && ordered[stop].start_ms - end < minimum) {
+      end = Math.max(end, ordered[stop++].end_ms);
+    }
+    while (head < stop) {
+      const first = ordered[head], span = end - first.start_ms;
+      const parts = Math.max(1, Math.ceil(span / maximum)), target = Math.floor(span / parts);
+      let tail = head + 1, until = first.end_ms;
+      while (tail < stop) {
+        const next = ordered[tail], combined = Math.max(until, next.end_ms) - first.start_ms;
+        const length = until - first.start_ms;
+        if (combined > maximum || (parts > 1 && length >= minimum && end - next.start_ms >= minimum &&
+          Math.abs(length - target) <= Math.abs(combined - target))) break;
+        until = Math.max(until, next.end_ms);
+        tail++;
+      }
+      periods.push(tail === head + 1 ? first : replayPeriod(ordered.slice(head, tail)));
+      head = tail;
+    }
+  }
+  return periods;
+}
+function replayPeriod(members) {
+  const first = members[0];
+  const ranges = members.flatMap(c => capturedIntervals(c)).sort((a, b) => a.start_ms - b.start_ms);
+  const gaps = [];
+  let end = first.start_ms;
+  for (const range of ranges) {
+    if (end < range.start_ms) gaps.push({ start_ms: end, end_ms: range.start_ms });
+    end = Math.max(end, range.end_ms);
+  }
+  const until = Math.max(...members.map(m => m.end_ms));
+  if (end < until) gaps.push({ start_ms: end, end_ms: until });
+  const apps = [...new Set(members.map(m => m.app))];
+  const titles = [...new Set(members.map(cardTitle))];
+  const names = apps.slice(0, 2).map(appName).join("、");
+  const sameAppVisits = collapseAppOnly(members).length === 1;
+  return {
+    id: first.id, start_ms: first.start_ms, end_ms: until, members,
+    title: titles.length === 1 ? titles[0] : apps.length > 2 ? `${names}等 ${apps.length} 個 App` : names,
+    app: apps.length === 1 ? first.app : "", summary: titles.length > 1 ? titles.slice(0, 3).join(" · ") : "",
+    category: members.every(m => m.category === first.category) ? first.category : null,
+    screen_derived: true, capture_gaps: gaps, sameAppVisits,
+    pending_context: members.some(m => m.pending_context), protected_screen: members.some(m => m.protected_screen),
+  };
+}
 function cardKey(c) {
-  return `card-${c.id}-${c.start_ms}`;
+  return c.members ? `period-${c.id}-${c.start_ms}-${c.end_ms}` : `card-${c.id}-${c.start_ms}`;
 }
 function openCard(c) {
   if (page === "timeline" && inspectorMedia.matches && timelineInspector) {
@@ -2232,7 +2294,7 @@ function cardSummary(c) {
 function eventLabel(c, nameFor = (id) => styleFor(id).name) {
   const app = c.app && appName(c.app) !== cardTitle(c) ? appName(c.app) : null;
   const summary = cardSummary(c);
-  return [cardTitle(c), cardTimes(c), cardLength(c), app, c.pending_context === true ? null : nameFor(c.category), ...cardBadges(c),
+  return [cardTitle(c), cardTimes(c), cardLength(c), app, c.pending_context === true || c.category === null ? null : nameFor(c.category), ...cardBadges(c),
     summary ? clipText(summary) : null].filter(Boolean).join("，");
 }
 /* Card line 2: 08:00–08:12 · 12 分, the category chip and exception badges. */
@@ -2240,17 +2302,16 @@ function cardMeta(c, category = styleFor(c.category)) {
   return add(
     el("span", null, "activity-head"),
     el("span", `${cardRange(c)} · ${cardLength(c)}`, "activity-time"),
-    c.pending_context === true ? null : catChip(category),
+    c.pending_context === true || c.category === null ? null : catChip(category),
     cardContinued(c) ? el("span", "接續前一天", "badge continued") : null,
     ...cardBadges(c).map((x) => el("span", x, badgeClass(x))),
   );
 }
-function track(data) {
+function track(data, visible) {
   const lane = el("div", null, "timeline");
   const [start, end] = fullDayBounds(data.date);
   const ticks = timelineTicks(data.date);
   const today = data.date === journalDate();
-  const visible = collapseAppOnly(data.cards.filter((c) => !filter || c.category === filter));
   const midnight = new Date(data.date + "T12:00:00");
   midnight.setDate(midnight.getDate() + 1);
   midnight.setHours(0, 0, 0, 0);
@@ -2327,6 +2388,7 @@ function track(data) {
     }
     for (const { card: c, lane: index, lanes, top, bottom } of group.placed) {
       const b = keyed(btn("", () => openCard(c), "event"), cardKey(c));
+      if (c.members) b.visitKeys = c.members.map(cardKey);
       const height = bottom - top;
       const category = styleFor(c.category);
       b.style.setProperty("--top", `${top}px`);
@@ -2567,6 +2629,7 @@ function activityList(parent, cards) {
     }
     const category = styleFor(c.category);
     const b = keyed(btn("", () => openCard(c), "activity"), cardKey(c));
+    if (c.members) b.visitKeys = c.members.map(cardKey);
     b.style.setProperty("--cat", category.color);
     b.setAttribute("aria-label", eventLabel(c));
     cardFace(b, c, category);
@@ -2687,7 +2750,7 @@ const DISCLAIMER = "AI 整理，可能有誤，請核對。";
 function cardDetail(box, c, { current, saved, openVisit }) {
   // The date is already in the page header, so the meta line keeps time and length together.
   const meta = el("p", null, "detail-meta");
-  add(meta, document.createTextNode(`${appName(c.app)} · `), el("span", `${cardTimes(c)} · ${cardLength(c)}`, "nowrap"));
+  add(meta, c.app && document.createTextNode(`${appName(c.app)} · `), el("span", `${cardTimes(c)} · ${cardLength(c)}`, "nowrap"));
   // Polite save confirmation near the top, where it is seen without moving focus.
   const saveStatus = el("p", "", "save-status");
   saveStatus.setAttribute("role", "status");
@@ -2703,15 +2766,17 @@ function cardDetail(box, c, { current, saved, openVisit }) {
   const badges = cardBadges(c, false);
   if (badges.length) add(box, add(el("div", null, "badges"), ...badges.map((x) => el("span", x, badgeClass(x)))));
   if (c.members) {
+    add(box, cardReplay(c, current));
     // A collapsed group lists every visit; each opens its own detail.
     const visits = el("ol", null, "visit-list");
     visits.setAttribute("aria-label", "每一次使用");
     c.members.forEach((m) => {
       const key = `visit-${m.id}`;
-      const v = keyed(btn(`${cardTimes(m)} · ${cardLength(m)}`, () => openVisit(m, key), "visit"), key);
+      const v = keyed(btn(`${cardTimes(m)} · ${cardTitle(m)} · ${cardLength(m)}`, () => openVisit(m, key), "visit"), key);
       add(visits, add(el("li"), v));
     });
     add(box, visits);
+    if (!c.sameAppVisits) return;
   }
   add(box, el("p", cardSummary(c) || "這張卡片還沒有摘要。", c.summary ? "detail-summary" : "detail-summary muted"));
   if (c.source === "ai") add(box, el("p", DISCLAIMER, "hint"));
@@ -2780,6 +2845,7 @@ const REPLAY_JUMP_MS = 5000;
 const REPLAY_SPEEDS = [1, 2, 4, 0.5];
 function cardReplay(c, current, inlineHeading = null) {
   const holder = el("details", null, "card-replay");
+  const memoryKey = `${cardKey(c)}-${c.end_ms}-${c.members?.map(m => m.id).join(",") || ""}`;
   const poster = el("span", null, "replay-poster");
   poster.setAttribute("aria-hidden", "true");
   add(poster, icon("play"));
@@ -2795,7 +2861,7 @@ function cardReplay(c, current, inlineHeading = null) {
   retry.onclick = () => load();
   retry.hidden = true;
   add(holder, summary, status, error, retry, results);
-  let reading = false, stop = () => {}, index = null, expires = 0;
+  let reading = false, stop = () => {}, index = null, expires = 0, coverRevision = 0;
   holder.stop = () => { stop(); results.replaceChildren(); };
   async function listImages() {
     const now = Date.now();
@@ -2809,16 +2875,16 @@ function cardReplay(c, current, inlineHeading = null) {
       .sort((a, b) => a.at_ms - b.at_ms);
   }
   function cover(images) {
+    const revision = ++coverRevision;
     poster.querySelector("img")?.remove();
     if (!images.length) { length.textContent = "這段時間沒有可回放的畫面"; return; }
     const timeline = replayTimeline(images.map(item => item.at_ms));
-    const start = Math.max(0, images.findIndex(item => item.at_ms >= replayMemory.get(c.id)));
+    const start = Math.max(0, images.findIndex(item => item.at_ms >= replayMemory.get(memoryKey)));
     const resume = timeline.startOf(start);
     length.textContent = replayClock(timeline.duration) + (resume >= 1000 ? ` · 從 ${replayClock(resume)} 繼續` : "");
     const img = new Image();
     img.alt = "";
-    img.onload = () => { if (current() && !holder.open && images[start]?.id === img.dataset.id) poster.prepend(img); };
-    img.dataset.id = images[start].id;
+    img.onload = () => { if (revision === coverRevision && current() && !holder.open) poster.prepend(img); };
     img.src = `/v1/replay/${encodeURIComponent(images[start].id)}/image`;
   }
   // Only the selected activity detail reads a poster. The timeline list stays lazy.
@@ -2833,6 +2899,7 @@ function cardReplay(c, current, inlineHeading = null) {
   async function load() {
     if (reading || !current()) return;
     reading = true;
+    coverRevision++;
     holder.stop();
     retry.setAttribute("aria-disabled", "true");
     if (inlineHeading) holder.before(inlineHeading);
@@ -2868,10 +2935,10 @@ function cardReplay(c, current, inlineHeading = null) {
               stop = () => {};
               if (!inlineHeading && current()) cover(images);
             };
-          }, autoplay: true, memoryKey: c.id ?? null, heading: cardTitle(c),
+          }, autoplay: true, memoryKey, heading: cardTitle(c),
           onDelete: (item) => api(`/v1/replay/${encodeURIComponent(item.id)}`, null, "DELETE", current),
           onEmpty: () => {
-            results.replaceChildren();
+            holder.stop();
             status.hidden = false;
             status.textContent = "這段時間沒有可回放的畫面。";
             status.tabIndex = -1;
@@ -2904,7 +2971,7 @@ function cardReplay(c, current, inlineHeading = null) {
 }
 
 /* The video player itself. Returns its nodes: the stage, progress, controls and footer. */
-const replayMemory = new Map(); // card id -> capture time on screen, so reopening resumes there
+const replayMemory = new Map(); // replay range -> capture time on screen, so reopening resumes there
 function replayPlayer(images, { current, startId, onSelect, onReady, setStop, autoplay = false, memoryKey = null, onDelete = null, onEmpty = null, heading = "" }) {
   let timeline = replayTimeline(images.map(i => i.at_ms));
   const attempts = new Map(); // id -> retry count, so a retry only changes that picture's address
@@ -2928,6 +2995,7 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
   // Enter or Space on the picture plays and pauses, like a tap.
   stage.setAttribute("role", "button");
   stage.setAttribute("aria-roledescription", "回放畫面");
+  stage.setAttribute("aria-label", "正在載入回放");
   stage.tabIndex = 0;
   const stamp = el("span", "", "replay-stamp");
   stamp.setAttribute("aria-hidden", "true");
@@ -2945,9 +3013,12 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
   // show their own play button).
   const flash = el("span", null, "replay-flash");
   flash.setAttribute("aria-hidden", "true");
-  add(stage, stamp, spinner, flash);
+  add(stage, spinner, flash);
   // The error and its 重試 sit beside the picture control, not inside its role=button.
-  const stageWrap = add(el("div", null, "replay-stage-wrap"), stage, frameError);
+  const gapHint = el("span", "", "replay-stamp replay-gap");
+  gapHint.hidden = true;
+  const stageWrap = add(el("div", null, "replay-stage-wrap"), stage, stamp, gapHint, frameError);
+  let gapTimer;
   const announcer = el("p", "", "sr-only");
   announcer.setAttribute("role", "status");
   // 2. Continuous progress with elapsed and total time under its ends.
@@ -2958,12 +3029,12 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
   progress.replayStarts = images.map((_, i) => timeline.startOf(i));
   const elapsed = el("span", "0:00"), total = el("span", replayClock(timeline.duration));
   elapsed.setAttribute("aria-hidden", "true"); total.setAttribute("aria-hidden", "true");
-  const slider = add(el("div", null, "replay-progress"), progress, add(el("div", null, "replay-ends"), elapsed, total));
+  const slider = add(el("div", null, "replay-progress"), progress, add(el("div", null, "replay-ends"), elapsed, el("span", "縮時"), total));
   // 3. −5 s · play/pause · +5 s · speed · full screen.
-  const back = iconBtn("rewind", "倒退 5 秒", () => jump(-REPLAY_JUMP_MS), "replay-step");
+  const back = iconBtn("rewind", "回放倒退 5 秒", () => jump(-REPLAY_JUMP_MS), "replay-step");
   const play = el("button", null, "replay-play");
   play.type = "button";
-  const ahead = iconBtn("forward", "快轉 5 秒", () => jump(REPLAY_JUMP_MS), "replay-step");
+  const ahead = iconBtn("forward", "回放快轉 5 秒", () => jump(REPLAY_JUMP_MS), "replay-step");
   const speedBtn = el("button", "1×", "replay-speed");
   speedBtn.type = "button";
   speedBtn.setAttribute("aria-label", "播放速度 1×");
@@ -3029,11 +3100,11 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
     const old = onStage;
     onStage = node;
     node.classList.remove("is-leaving");
-    stage.insertBefore(node, stamp);
+    stage.insertBefore(node, spinner);
     if (!old) return;
     if (playing && !reduceMotion) {
       // The outgoing picture fades over the incoming one, so playback reads as motion, not slides.
-      stage.insertBefore(old, stamp);
+      stage.insertBefore(old, spinner);
       old.classList.add("is-leaving");
       setTimeout(() => { if (old !== onStage) old.remove(); old.classList.remove("is-leaving"); }, 100 / REPLAY_SPEEDS[speed]);
     } else old.remove();
@@ -3046,6 +3117,7 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
       shown = -1;
       onStage?.remove(); onStage = null; stamp.hidden = true;
       frameMessage.textContent = "這段畫面暫時無法載入";
+      stage.setAttribute("aria-label", frameMessage.textContent);
       remove.disabled = true;
       frameError.hidden = false; spinner.hidden = true;
       if (!readyOnce) { readyOnce = true; onReady?.(); }
@@ -3053,6 +3125,15 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
       return;
     }
     if (state !== "ok") return;
+    const gap = item.at_ms - images[i - 1]?.at_ms;
+    if (i !== shown) {
+      if (gap >= 60000 && i === shown + 1 && playing) {
+        gapHint.textContent = `跳過 ${duration(gap)}`;
+        gapHint.hidden = false;
+        clearTimeout(gapTimer);
+        gapTimer = setTimeout(() => { gapHint.hidden = true; }, 1100);
+      } else if (!playing || i !== shown + 1) gapHint.hidden = true;
+    }
     shown = i;
     onSelect?.(item.id);
     place(pictures.get(item.id));
@@ -3070,13 +3151,19 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
   };
   const describe = () => {
     const item = images[timeline.frameAt(position)];
+    if (!item) return;
     progress.setAttribute("aria-valuetext", `${replaySpoken(position)}，共 ${replaySpoken(timeline.duration)}，${sourceTime(item.at_ms)}`);
   };
   const sync = () => {
     if (!images.length) return;
     if (memoryKey !== null) {
-      if (position < timeline.duration - 500) replayMemory.set(memoryKey, images[timeline.frameAt(position)].at_ms);
-      else replayMemory.delete(memoryKey);
+      const at = images[timeline.frameAt(position)].at_ms;
+      if (position >= timeline.duration - 500) replayMemory.delete(memoryKey);
+      else if (replayMemory.get(memoryKey) !== at) {
+        replayMemory.delete(memoryKey);
+        replayMemory.set(memoryKey, at);
+        if (replayMemory.size > 32) replayMemory.delete(replayMemory.keys().next().value);
+      }
     }
     if (!dragging) progress.value = String(Math.round(position));
     const clock = replayClock(position);
@@ -3084,6 +3171,7 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
     const state = playing ? "pause" : position >= timeline.duration ? "restart" : "play";
     if (play.dataset.state !== state) {
       play.dataset.state = state;
+      if (playing) stage.setAttribute("aria-label", "播放中，按下暫停");
       const label = { pause: "暫停", restart: "重新播放", play: "播放" }[state];
       play.replaceChildren(icon(state));
       play.setAttribute("aria-label", label);
@@ -3145,7 +3233,17 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
     showFull(false);
   };
   const listeners = new AbortController();
-  setStop(() => { pause(false); exitFilling(); listeners.abort(); clearTimeout(idle); });
+  const detach = new MutationObserver(() => { if (!player.isConnected) dispose(); });
+  const dispose = () => {
+    detach.disconnect();
+    pause(false);
+    exitFilling();
+    listeners.abort();
+    clearTimeout(idle);
+    clearTimeout(gapTimer);
+  };
+  detach.observe(document.body, { childList: true, subtree: true });
+  setStop(dispose);
   const toggle = () => playing ? pause() : resume();
   const seek = (to, announce) => {
     position = Math.max(0, Math.min(timeline.duration, to));
@@ -3155,8 +3253,11 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
   };
   const jump = (delta) => { seek(position + delta, !playing); last = 0; };
   // Double-click zooms into the clicked point, like the Android pinch/double-tap.
-  const setZoom = (on, x = 50, y = 50) => {
-    stage.classList.toggle("is-zoomed", on);
+  let scale = 1;
+  const setZoom = (on, x = 50, y = 50, amount = 2.5) => {
+    scale = on ? Math.max(1, Math.min(5, amount)) : 1;
+    stage.classList.toggle("is-zoomed", scale > 1);
+    stage.style.setProperty("--zoom-scale", scale);
     stage.style.setProperty("--zoom-x", `${x}%`);
     stage.style.setProperty("--zoom-y", `${y}%`);
   };
@@ -3170,16 +3271,37 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
     setZoom(on, ((event.clientX - box.left) / box.width) * 100, ((event.clientY - box.top) / box.height) * 100);
   });
   // A horizontal drag scrubs the clip. When enlarged, it pans the picture instead.
-  let pan = null;
+  let pan = null, pinch = null;
+  const contacts = new Map();
+  const distance = ([a, b]) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
   stage.addEventListener("pointerdown", (event) => {
-    if (!event.isPrimary || event.button !== 0) return;
+    if (event.button !== 0 || contacts.size >= 2) return;
     stage.setPointerCapture(event.pointerId);
+    contacts.set(event.pointerId, event);
     const box = stage.getBoundingClientRect();
+    if (contacts.size === 2) {
+      const points = [...contacts.values()];
+      const [a, b] = points;
+      pinch = { scale, span: Math.max(1, distance(points)),
+        x: ((a.clientX + b.clientX) / 2 - box.left) * 100 / box.width,
+        y: ((a.clientY + b.clientY) / 2 - box.top) * 100 / box.height };
+      pan = null;
+      tapUndo = null;
+      pause(false);
+      stage.classList.add("is-pinching");
+      return;
+    }
     pan = { x: event.clientX, y: event.clientY, w: box.width, h: box.height, moved: false,
       zoomed: stage.classList.contains("is-zoomed"), origin: position, pointer: event.pointerId,
-      zx: parseFloat(stage.style.getPropertyValue("--zoom-x")) || 50, zy: parseFloat(stage.style.getPropertyValue("--zoom-y")) || 50 };
+      zx: parseFloat(stage.style.getPropertyValue("--zoom-x") || "50"), zy: parseFloat(stage.style.getPropertyValue("--zoom-y") || "50") };
   });
   stage.addEventListener("pointermove", (event) => {
+    if (!contacts.has(event.pointerId)) return;
+    contacts.set(event.pointerId, event);
+    if (pinch && contacts.size === 2) {
+      setZoom(true, pinch.x, pinch.y, pinch.scale * distance([...contacts.values()]) / pinch.span);
+      return;
+    }
     if (!pan || event.pointerId !== pan.pointer || !(event.buttons & 1)) return;
     const dx = event.clientX - pan.x, dy = event.clientY - pan.y;
     if (!pan.zoomed) {
@@ -3194,11 +3316,21 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
     }
     if (Math.abs(dx) + Math.abs(dy) > 4) pan.moved = true;
     const clamp = (v) => Math.max(0, Math.min(100, v));
-    // The picture is 2.5× its frame: moving the origin by d/(1.5·size) follows the finger.
-    stage.style.setProperty("--zoom-x", `${clamp(pan.zx - (dx / (1.5 * pan.w)) * 100)}%`);
-    stage.style.setProperty("--zoom-y", `${clamp(pan.zy - (dy / (1.5 * pan.h)) * 100)}%`);
+    // Compensate for the extra scaled width/height so the image follows the finger.
+    stage.style.setProperty("--zoom-x", `${clamp(pan.zx - (dx / ((scale - 1) * pan.w)) * 100)}%`);
+    stage.style.setProperty("--zoom-y", `${clamp(pan.zy - (dy / ((scale - 1) * pan.h)) * 100)}%`);
   });
   const endPan = (event) => {
+    contacts.delete(event.pointerId);
+    if (pinch) {
+      stage.classList.remove("is-pinching");
+      if (scale < 1.06) setZoom(false);
+      if (!contacts.size) {
+        pinch = null;
+        say(scale === 1 ? "符合畫面" : `放大 ${Math.round(scale * 100)}%`);
+      }
+      return;
+    }
     if (pan?.pointer !== event.pointerId) return;
     const ending = pan;
     if (ending.resume && position < timeline.duration && event.type === "pointerup") resume();
@@ -3259,6 +3391,7 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
     full.title = on ? "結束全螢幕" : "全螢幕";
   };
   const toggleFullscreen = () => {
+    if (player.classList.contains("is-filling")) return exitFilling();
     if (fullscreenSupported) {
       if (document.fullscreenElement === player) document.exitFullscreen?.();
       else player.requestFullscreen().catch(() => { if (current() && player.isConnected) fillWindow(); });
@@ -3279,7 +3412,7 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
   }, { signal: listeners.signal });
   play.onclick = toggle;
   stage.addEventListener("click", (event) => {
-    if (event.detail >= 2 || frameError.contains(event.target)) return;
+    if (event.detail >= 2 || pinch || (event.isPrimary === false && event.pointerType === "touch")) return;
     // While enlarged a click does nothing, so a double-click reliably returns to the whole picture.
     if (stage.classList.contains("is-zoomed") || pan?.moved) return;
     // Hidden full-screen controls come back first, like a video player.
@@ -5330,7 +5463,7 @@ if (typeof module !== "undefined")
     searchActivities, timelineGroups, metrics, layoutLanes, duration, shift, dateKey, fullDayBounds,
     timelineTicks, deviceConnectionState, loadDays, classificationRecovery, exportSnapshot,
     captureStatus, providerSettings, presetFor, aiLabel, appName, cardTitle, AI_PROVIDERS,
-    timeAxis, isPrivateHost, originHints, proxyBase, collapseAppOnly, aiSummary, providerName, recordState, deviceStatus, storageLine, weekAverage, askDisclosure, badgeClass, modelsRequest, parseModels, topicsVisible,
+    timeAxis, isPrivateHost, originHints, proxyBase, collapseAppOnly, replayPeriods, aiSummary, providerName, recordState, deviceStatus, storageLine, weekAverage, askDisclosure, badgeClass, modelsRequest, parseModels, topicsVisible,
     askExamples, weekHours, weekActivityRows, gib, cardSummary,
     shortDate, weekRange, cardLength, cardTimes, cardBadges,
     weekRowStatus, weekTopText, searchOrder, replayAvailable, pastDayReplayNote, replayScroll, bannerState, nearestRecordedDay, timelineDayOf, searchGroups, replayTimeline, replayClock, replaySpoken, cardRange, cardContinued, eventLabel,

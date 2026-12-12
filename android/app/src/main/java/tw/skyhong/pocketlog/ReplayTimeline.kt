@@ -24,6 +24,15 @@ internal class ReplayTimeline(ats: List<Long>) {
 
     fun startOf(index: Int): Long = starts[index.coerceIn(0, size - 1)]
 
+    /** Transfer a position between indexes without resetting the clock within the same moment. */
+    fun transfer(position: Long, updated: ReplayTimeline, target: Int): Long {
+        val index = frameAt(position)
+        val offset = (position - starts[index]).coerceIn(0, holdAt(index))
+        return updated.startOf(target) + offset * updated.holdAt(target) / holdAt(index)
+    }
+
+    private fun holdAt(index: Int) = (starts.getOrNull(index + 1) ?: duration) - starts[index]
+
     /** The frame on screen at playback position [position]; clamps to the first and last frame. */
     fun frameAt(position: Long): Int {
         if (size == 0) return -1

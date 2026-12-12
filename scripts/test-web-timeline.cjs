@@ -756,3 +756,27 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
   assert.equal(m.dateTokens('11:25:00 · 第 8 / 12 張').map(p => p.text).join(''), '11:25:00 · 第 8 / 12 張');
   console.log('Round 7 review: tie wording, newest-first search, past-day replay note, replay scroll, position tokens');
 }
+
+// Android TimelineMath.displayGroups and the Web list/grid share the same boundaries.
+{
+  const { replayPeriods } = require('../server/web/app.js');
+  const minute = 60_000;
+  const visit = (start, end, extra = {}) => ({
+    id: `visit-${start}`, start_ms: start * minute, end_ms: end * minute,
+    source: 'app_only', app: start % 2 ? 'test.notes' : 'test.mail', ...extra,
+  });
+  const records = Array.from({length: 88}, (_, i) => visit(i, i + 1)).reverse();
+  const before = JSON.stringify(records);
+  const periods = replayPeriods(records);
+  assert.deepEqual(periods.map(c => c.members.length), [29, 29, 30]);
+  assert.ok(periods.every(c => c.screen_derived && !c.sameAppVisits && c.capture_gaps.length === 0));
+  assert.deepEqual(periods.flatMap(c => c.members), [...records].reverse());
+  assert.equal(JSON.stringify(records), before);
+  const gap = (start, end) => ({start_ms: start * minute, end_ms: end * minute});
+  const [joined] = replayPeriods([visit(0, 6, {capture_gaps: [gap(2, 5)]}), visit(4, 7), visit(9, 13, {capture_gaps: [gap(12, 13)]})]);
+  assert.deepEqual(joined.capture_gaps, [gap(2, 4), gap(7, 9), gap(12, 13)]);
+  const apart = [visit(0, 2), visit(17, 18), visit(19, 20, {source: 'user'}), visit(21, 22),
+    visit(22, 23, {pending_edit: true}), visit(23, 54), visit(54, 72, {capture_gaps: [gap(55, 70)]})];
+  assert.deepEqual(replayPeriods(apart), apart);
+  console.log('Cross-app playback periods, preserved visits, edits and gaps passed');
+}

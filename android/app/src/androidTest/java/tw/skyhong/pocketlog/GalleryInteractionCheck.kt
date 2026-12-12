@@ -87,7 +87,7 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         return waitFor { views().filterIsInstance<ScreenshotCanvas>().firstOrNull { it.drawable != null && it.width > 0 } }
     }
 
-    fun run(talkBack: Boolean, day: Boolean): String {
+    fun run(talkBack: Boolean, day: Boolean, delayed: Boolean): String {
         val ctx = test.targetContext
         check(ctx.packageName.endsWith(".sandbox.gallery") || ctx.packageName == "tw.skyhong.pocketlog.sandbox")
         val origin = android.net.Uri.parse(requireNotNull(CredentialStore(ctx).load()).endpoint)
@@ -104,12 +104,39 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             if (talkBack) return verifyTalkBack(view)
             // Playback advances the picture continuously, then pauses on tap like a video.
             val seek = waitFor { views().filterIsInstance<SeekBar>().firstOrNull { it.contentDescription == "回放進度" && it.isEnabled } }
+            if (delayed) {
+                val duration = onMain { seek.max }
+                val count = onMain { views().filterIsInstance<TextView>().single { it.text.endsWith("個尚未上傳") }.text }
+                check(onMain { views().any { it is ImageButton && it.contentDescription == "暫停" } })
+                onMain { view.performClick() }
+                val bitmap = waitFor { (view.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap }
+                waitFor { (seek.max > duration).takeIf { it } }
+                check(onMain { (view.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap === bitmap })
+                check(onMain { views().any { it is ImageButton && it.contentDescription == "播放" } })
+                test.sendStatus(1, Bundle().apply {
+                    putString("stream", "First frame ${ready}ms. $count. Index grew from $duration to ${seek.max}ms with pause and pixels preserved.\n")
+                })
+            }
             val firstFrame = onMain { (view.drawable as android.graphics.drawable.BitmapDrawable).bitmap }
             val paused = onMain { views().any { it.contentDescription == "播放" && it is ImageButton } }
             if (paused) button("播放").let { play -> onMain { play.performClick() } }
             waitFor { (seek.progress >= 1_000 && (view.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap !== firstFrame).takeIf { it } }
             onMain { view.performClick() }
             button("播放")
+            onMain {
+                val node = view.createAccessibilityNodeInfo()
+                check(node.actionList.any { it.id == R.id.replay_zoom })
+                check(view.performAccessibilityAction(R.id.replay_zoom, null) && view.enlarged)
+                check(view.performAccessibilityAction(R.id.replay_zoom, null) && !view.enlarged)
+                check(seek.createAccessibilityNodeInfo().stateDescription?.contains("共") == true)
+                val controls = views().filterIsInstance<ImageButton>().filter { it.contentDescription == "全螢幕" || it.contentDescription == "播放" }
+                controls.forEach { button ->
+                    val visible = android.graphics.Rect()
+                    check(button.getGlobalVisibleRect(visible) && visible.width() == button.width && visible.height() == button.height) {
+                        "Playback control is clipped"
+                    }
+                }
+            }
             val initial = onMain { matrix(view) }
             val frame = onMain { (view.drawable as android.graphics.drawable.BitmapDrawable).bitmap }
             val center = onMain {

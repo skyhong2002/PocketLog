@@ -63,7 +63,7 @@ import javax.net.ssl.SSLException
  * Pages are built from platform Views via [Ui]; no WebView, no new dependencies.
  */
 /** How long a replay waits for the server's list before playing the phone's moments alone. */
-private const val SERVER_INDEX_WAIT_MS = 4_000L
+private const val SERVER_INDEX_WAIT_MS = 20_000L
 
 class MainActivity : Activity() {
     private enum class Tab(val label: String, val icon: Int) {
@@ -2405,6 +2405,7 @@ class MainActivity : Activity() {
      * read in parallel and given a few seconds; without it the phone's moments play alone.
      */
     private fun replayMoments(from: Long, to: Long, card: JSONObject?, store: LocalReplay, connection: Credentials?,
+                              localReady: (List<ReplayMoment>) -> Unit = {},
                               preview: ((ReplayMoment) -> Unit)? = null): List<ReplayMoment> {
         val target = connection?.let(JournalQueue::destination)
         val now = System.currentTimeMillis()
@@ -2427,13 +2428,18 @@ class MainActivity : Activity() {
                         previewed = true
                     }
             }
-            // With phone moments to show, a slow server is given less time before they play alone.
-            val wait = if (local.isEmpty()) SERVER_INDEX_WAIT_MS else 650L
-            val listed = runCatching { remote?.get(wait, java.util.concurrent.TimeUnit.MILLISECONDS) }
-            // When nothing else can be shown, a failed server read is an error the player offers to retry.
-            if (local.isEmpty() && listed.isFailure) throw java.io.IOException("replay index unavailable")
+            // Play immediately. Keep the in-flight request alive for the API's connect + read budget.
+            val published = local.isNotEmpty() && remote?.isDone == false
+            if (published) localReady(local.sortedBy { it.at })
+            val listed = try {
+                remote?.get(SERVER_INDEX_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+            } catch (failure: Exception) {
+                // A partial index remains playable but must never be handed off as a complete one.
+                if (!published && local.isNotEmpty() && !Thread.currentThread().isInterrupted) localReady(local.sortedBy { it.at })
+                throw failure
+            }
             // Reconciliation runs on the normal sync cadence, never in the playback path.
-            val server = listed.getOrNull().orEmpty().mapNotNull { item ->
+            val server = listed.orEmpty().mapNotNull { item ->
                 val moment = ReplayMoment(item.getLong("at_ms"), item.getString("app"), null, item.getString("id"))
                 moment.takeUnless { deleted.any { mark -> mark.matches(moment) } }
             }
@@ -2457,7 +2463,8 @@ class MainActivity : Activity() {
             }.getOrNull()
         }
         if (local != null) return local
-        val id = moment.serverId ?: return null
+        // Sync may have removed the queue file between indexing and decoding.
+        val id = moment.serverId ?: moment.captureId?.takeIf { moment.unsynced && !networkDown() } ?: return null
         return ContextImage.decodeReplay(PocketLogApi(connection ?: return null).request("/v1/replay/$id"), edge)
     }
 
@@ -2466,19 +2473,20 @@ class MainActivity : Activity() {
         val connection = credentials
         val store = LocalReplay(PrivateFiles(this))
         val moments = java.util.concurrent.ConcurrentHashMap<String, ReplayMoment>()
+        fun frame(moment: ReplayMoment): ReplayFrame {
+            val key = moment.local?.name ?: "s:${moment.serverId}"
+            moments[key] = moment
+            return ReplayFrame(key, moment.at, sourceClock(moment.at), appNames.name(moment.app),
+                moment.removable, connection != null && moment.unsynced) { edge ->
+                replayPicture(moment, from, to, card, store, edge, connection)
+            }
+        }
         return ReplayPlayer(this, card?.let(::cardTitle) ?: dateTitle(day),
             allowed = { !isFinishing && credentials == connection },
-            load = {
-                // Without a server to upload to there is nothing to mark as 「尚未上傳」.
-                val marked = connection != null
-                val index = prepared ?: replayMoments(from, to, card, store, connection)
-                index.map { moment ->
-                    val key = moment.local?.name ?: "s:${moment.serverId}"
-                    moments[key] = moment
-                    ReplayFrame(key, moment.at, sourceClock(moment.at), appNames.name(moment.app), moment.removable, marked && moment.unsynced) { edge ->
-                        replayPicture(moment, from, to, card, store, edge, connection)
-                    }
-                }.iterator()
+            load = { poster, partial ->
+                val index = prepared ?: replayMoments(from, to, card, store, connection,
+                    localReady = { partial(it.map(::frame)) }, preview = { poster(frame(it)) })
+                index.map(::frame)
             }, emptyHint = emptyReplayHint(card), autoplay = true, readers = 2, memoryKey = replayKey(from, to, card),
             // Deleting a moment removes every copy of it.
             remove = { frame ->
@@ -2532,8 +2540,14 @@ class MainActivity : Activity() {
             localMediaExecutor.execute {
                 fun cover(moment: ReplayMoment) = runCatching { replayPicture(moment, from, to, card, store, 160, connection) }.getOrNull()
                 var first: ReplayMoment? = null
+                var hasLocal = false
                 val result = runCatching {
-                    replayMoments(from, to, card, store, connection) { moment ->
+                    replayMoments(from, to, card, store, connection, localReady = { local ->
+                        hasLocal = true
+                        runOnUiThread {
+                            if (current()) entry.summaryWithResume(key, local.map { it.at }, local.count { it.unsynced })
+                        }
+                    }) { moment ->
                         cover(moment)?.let { image ->
                             first = moment
                             runOnUiThread { if (current()) entry.poster(image) }
@@ -2554,7 +2568,7 @@ class MainActivity : Activity() {
                             val image = cover(start) ?: return@execute
                             runOnUiThread { if (current()) entry.poster(image) }
                         }
-                    }.onFailure { entry.unavailable("暫時無法讀取，點開重試") }
+                    }.onFailure { if (!hasLocal) entry.unavailable("暫時無法讀取，點開重試") }
                 }
             }
         }
