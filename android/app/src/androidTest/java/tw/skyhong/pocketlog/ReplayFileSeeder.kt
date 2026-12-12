@@ -8,7 +8,7 @@ import org.json.JSONObject
  * `base64`) into the encrypted on-device replay archive, then deletes the plain files. Lets the
  * phone copy and a disposable loopback dev server replay the same moments.
  */
-internal class ReplayFileSeeder(private val test: Instrumentation) {
+internal class ReplayFileSeeder(private val test: Instrumentation, private val pending: Boolean = false) {
     fun run(): String {
         val context = test.targetContext
         check(context.packageName == "tw.skyhong.pocketlog.sandbox") { "Sandbox installation only" }
@@ -27,7 +27,11 @@ internal class ReplayFileSeeder(private val test: Instrumentation) {
                 val at = frame.getLong("at_ms")
                 val body = JSONObject().put("at_ms", at).put("app", frame.getString("app")).put("image_consent", true)
                     .put("screenshot", JSONObject().put("format", frame.getString("format")).put("base64", frame.getString("base64")))
-                replay.save("q_${at}_seed${saved}_${at}_ctx", JSONObject().put("destination", destination).put("body", body))
+                if (pending) {
+                    // A capture still waiting to upload: a full observation in the upload queue.
+                    body.put("id", "seed-pending-$at").put("text", "").put("analysis_consent", true)
+                    JournalQueue(context).enqueue(credentials, "/v1/observations", body, at, false)
+                } else replay.save("q_${at}_seed${saved}_${at}_ctx", JSONObject().put("destination", destination).put("body", body))
                 saved++
             }
         } finally {

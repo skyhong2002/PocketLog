@@ -4003,7 +4003,8 @@ html.replay-filling { overflow: hidden; }
 .replay-top .replay-delete[hidden] { display: none; }
 /* Full screen: after three seconds of playback the controls fade until the next touch or key. */
 .replay-player .replay-progress, .replay-player .replay-actions { transition: opacity 0.25s ease; }
-.replay-player.is-idle :is(.replay-top, .replay-progress, .replay-actions, .replay-stamp) { opacity: 0; visibility: hidden; transition: opacity 0.25s ease, visibility 0s 0.25s; }
+/* Faded, not removed: screen readers still reach them (focus brings them back); touches cannot hit them. */
+.replay-player.is-idle :is(.replay-top, .replay-progress, .replay-actions, .replay-stamp) { opacity: 0; pointer-events: none; transition: opacity 0.25s ease; }
 .replay-player.is-idle { cursor: none; }
 .replay-top .replay-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; }
 .replay-top .replay-confirm[hidden] { display: none; }

@@ -2401,7 +2401,12 @@ On a Pixel 7 with 107 real captures split three ways (40 only on the phone, 60 o
 both, 7 only on the server), the day entry read 「播放回放 · 1:36」; playback started
 on a phone-only moment and scrubbing to the end showed the last server-only moment.
 With the server unreachable the same entry read 1:30 (the phone's 100 moments)
-within 0.6 s, without an error.
+within 0.6 s, without an error. Captures still waiting to upload are always part
+of the replay, whether or not 離線回放 keeps saved copies; with five such captures
+queued, the entry read 「播放回放 · 1:41 · 5 個畫面尚未上傳」, their caption read
+a time and app followed by 「尚未上傳」 and 刪除 stayed in place but disabled for them. A moment
+deleted while the server cannot be reached is remembered and its server copy is
+deleted (and hidden) once the server answers again.
 
 Captures map onto one playback clock: the usual 10-second interval plays as one
 second, longer gaps shrink to one second and close captures stay at least 0.2 s.
@@ -2441,7 +2446,7 @@ ownership check (secure dialog, a missing middle frame while dragging, delete,
 recreation and bitmap disposal) passed on the new player.
 
 Real data exposed one problem that synthetic fixtures had not: a play mark over
-the picture coincided with YouTube's own play button inside captured frames, so
+the picture coincided with a captured app’s own play button inside captured frames, so
 the overlay was removed; the play control and a tap on the picture remain.
 
 ## Screenshot storage efficiency

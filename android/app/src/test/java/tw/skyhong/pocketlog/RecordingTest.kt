@@ -105,6 +105,13 @@ class RecordingTest {
         assertEquals(512, files.data.size)
         assertFalse(files.data.containsKey("preview_${now}_sample_${now}_ctx"))
         assertFalse(files.data.containsKey("preview_${now}_sample_${now}_ctxmeta"))
+        // A moment deleted while the server was unreachable is remembered until it is reconciled.
+        replay.markDeleted(now + 5, "reader")
+        assertEquals(listOf(now + 5 to "reader"), replay.deleted(now).map { it.first to it.second })
+        assertTrue(replay.deleted(now + RecordingRules.RAW_TTL + 6).isEmpty())
+        replay.markDeleted(now + 5, "reader")
+        replay.forget(replay.deleted(now).single().third)
+        assertTrue(replay.deleted(now).isEmpty())
         replay.clear()
         assertTrue(files.data.isEmpty())
     }

@@ -1,7 +1,5 @@
 package tw.skyhong.pocketlog
 
-import kotlin.math.abs
-
 /**
  * One moment of a replay. The phone may hold it (saved copy or a capture still waiting to upload),
  * the server may hold it, or both: the replay is one timeline either way.
@@ -15,14 +13,12 @@ internal class ReplayMoment(val at: Long, val app: String, val local: LocalRepla
 }
 
 internal object ReplayMoments {
-    /** Phone and server copies of one capture share its capture time and app. */
-    private const val SAME_MOMENT_MS = 1_000L
-
     /** Merges both copies into one time-ordered list; a moment held by both appears once. */
     fun merge(local: List<ReplayMoment>, server: List<ReplayMoment>): List<ReplayMoment> {
         val remaining = server.sortedBy { it.at }.toMutableList()
         val merged = local.sortedBy { it.at }.map { phone ->
-            val match = remaining.firstOrNull { abs(it.at - phone.at) < SAME_MOMENT_MS && it.app == phone.app }
+            // Both copies carry the capture's own time and app, so they match exactly.
+            val match = remaining.firstOrNull { it.at == phone.at && it.app == phone.app }
             if (match == null) phone else {
                 remaining.remove(match)
                 ReplayMoment(phone.at, phone.app, phone.local, match.serverId)

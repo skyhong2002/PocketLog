@@ -2000,7 +2000,6 @@ class MainActivity : Activity() {
     }
 
     private fun bindPeriodReplay(card: LinearLayout, row: LinearLayout, scope: JSONObject) {
-        val settings = RecordingSettings(this)
         val start = scope.getLong("start_ms")
         val end = scope.getLong("end_ms")
         val host = ui.column(card)
@@ -2026,7 +2025,7 @@ class MainActivity : Activity() {
             button.text = "收合"
             button.contentDescription = "收合時段回放"
             button.visibility = View.GONE
-            browser.showIn(host, "") {
+            browser.showIn(host) {
                 if (replayDialog === browser) replayDialog = null
                 if (inlineReplay === browser) { inlineReplay = null; updateBackHandler() }
                 active = null
@@ -2044,7 +2043,7 @@ class MainActivity : Activity() {
                 }
             }
             // The 回放 button is hidden while open: move keyboard/TalkBack focus into the
-            // panel (its first control, 收合) instead of letting it fall back to the top bar.
+            // panel (its first control) instead of letting it fall back to the top bar.
             if (keyboardFocus || returnAccessibilityFocus) host.post {
                 if (token == generation && active === browser && host.requestFocus(View.FOCUS_DOWN) && returnAccessibilityFocus)
                     host.findFocus()?.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
@@ -2121,9 +2120,6 @@ class MainActivity : Activity() {
             val current = active
             when {
                 current != null -> current.dismiss()
-                // Without a reachable server only the phone holds moments: offer phone replay first.
-                !settings.localReplay && (credentials == null || networkDown()) ->
-                    toggleLocalReplay(settings, cancel = {}) { open() }
                 else -> open()
             }
         }.apply {
@@ -2412,7 +2408,6 @@ class MainActivity : Activity() {
      * read in parallel and given a few seconds; without it the phone's moments play alone.
      */
     private fun replayMoments(from: Long, to: Long, card: JSONObject?, store: LocalReplay): List<ReplayMoment> {
-        val settings = RecordingSettings(this)
         val connection = credentials
         val target = connection?.let(JournalQueue::destination)
         val now = System.currentTimeMillis()
@@ -2422,24 +2417,53 @@ class MainActivity : Activity() {
         val pool = if (connection != null && window != null) Executors.newSingleThreadExecutor() else null
         try {
             val remote = pool?.submit<List<JSONObject>> { ReplayFrames.matching(PocketLogApi(connection!!).request(window!!), scope) }
-            val local = if (!settings.localReplay) emptyList() else store.candidates(from, to, now).mapNotNull { ref ->
+            // Captures waiting to upload are always part of the replay (they are on the phone anyway);
+            // 離線回放 only decides whether saved copies are also kept after upload.
+            val local = store.candidates(from, to, now).mapNotNull { ref ->
                 if (Thread.currentThread().isInterrupted) throw InterruptedException()
                 runCatching { store.moment(ref, target, from, to, card, now) }.getOrNull()
                     ?.let { (at, app) -> ReplayMoment(at, app, ref, null) }
             }
-            val server = runCatching { remote?.get(SERVER_INDEX_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS) }
-                .getOrNull().orEmpty().map { ReplayMoment(it.getLong("at_ms"), it.getString("app"), null, it.getString("id")) }
+            // With phone moments to show, a slow server is given less time before they play alone.
+            val wait = if (local.isEmpty()) SERVER_INDEX_WAIT_MS else SERVER_INDEX_WAIT_MS * 5 / 8
+            val listed = runCatching { remote?.get(wait, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            // When nothing else can be shown, a failed server read is an error the player offers to retry.
+            if (local.isEmpty() && listed.isFailure) throw java.io.IOException("replay index unavailable")
+            // Moments deleted while the server was unreachable: delete their server copies now, never show them.
+            val deleted = store.deleted(now)
+            val server = listed.getOrNull().orEmpty().mapNotNull { item ->
+                val at = item.getLong("at_ms")
+                val app = item.getString("app")
+                val mark = deleted.firstOrNull { it.first == at && it.second == app }
+                if (mark != null) {
+                    runCatching { PocketLogApi(connection!!).request("/v1/replay/${item.getString("id")}", method = "DELETE") }
+                        .onSuccess { store.forget(mark.third) }
+                    null
+                } else ReplayMoment(at, app, null, item.getString("id"))
+            }
             return ReplayMoments.merge(local, server)
+                .also { recentMoments["$from:$to"] = android.os.SystemClock.elapsedRealtime() to it }
         } finally { pool?.shutdownNow() }
     }
+
+    /** The index an entry just built, reused when its player opens so the server is not waited for twice. */
+    private val recentMoments = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<ReplayMoment>>>()
+
+    private fun cachedMoments(from: Long, to: Long, card: JSONObject?, store: LocalReplay): List<ReplayMoment> =
+        recentMoments["$from:$to"]?.takeIf { android.os.SystemClock.elapsedRealtime() - it.first < 30_000 }?.second
+            ?: replayMoments(from, to, card, store)
 
     /** Reads one moment's picture: the phone copy first (fast, offline), else the server copy. */
     private fun replayPicture(moment: ReplayMoment, from: Long, to: Long, card: JSONObject?, store: LocalReplay, edge: Int): Bitmap? {
         val connection = credentials
-        val local = moment.local?.takeIf { RecordingSettings(this).localReplay }?.let { ref ->
-            store.read(ref, connection?.let(JournalQueue::destination), from, to, card, System.currentTimeMillis())
+        val local = moment.local?.let { ref ->
+            // An unreadable phone copy falls back to the server copy below.
+            runCatching {
+                store.read(ref, connection?.let(JournalQueue::destination), from, to, card, System.currentTimeMillis())
+                    ?.let { ContextImage.decodeReplay(it.body, edge) }
+            }.getOrNull()
         }
-        if (local != null) return ContextImage.decodeReplay(local.body, edge)
+        if (local != null) return local
         val id = moment.serverId ?: return null
         return ContextImage.decodeReplay(PocketLogApi(connection ?: return null).request("/v1/replay/$id"), edge)
     }
@@ -2452,10 +2476,12 @@ class MainActivity : Activity() {
         return ReplayPlayer(this, card?.let(::cardTitle) ?: dateTitle(day),
             allowed = { !isFinishing && credentials == connection },
             load = {
-                replayMoments(from, to, card, store).map { moment ->
+                // Without a server to upload to there is nothing to mark as 「尚未上傳」.
+                val marked = connection != null
+                cachedMoments(from, to, card, store).also { recentMoments.remove("$from:$to") }.map { moment ->
                     val key = moment.local?.name ?: "s:${moment.serverId}"
                     moments[key] = moment
-                    ReplayFrame(key, moment.at, sourceClock(moment.at), appNames.name(moment.app), moment.removable, moment.unsynced) { edge ->
+                    ReplayFrame(key, moment.at, sourceClock(moment.at), appNames.name(moment.app), moment.removable, marked && moment.unsynced) { edge ->
                         replayPicture(moment, from, to, card, store, edge)
                     }
                 }.iterator()
@@ -2463,33 +2489,29 @@ class MainActivity : Activity() {
             // Deleting a moment removes every copy of it.
             remove = { frame ->
                 val moment = moments[frame.key]
-                moment?.serverId?.let { id -> connection?.let { PocketLogApi(it).request("/v1/replay/$id", method = "DELETE") } }
-                moment?.local?.let { ref -> synchronized(SyncEngine.lock) { store.delete(ref) } }
+                if (moment != null) {
+                    val id = moment.serverId
+                    val told = id != null && connection != null &&
+                        runCatching { PocketLogApi(connection).request("/v1/replay/$id", method = "DELETE") }.isSuccess
+                    // A server copy this replay could not reach (offline, or not listed yet) is deleted
+                    // later: the mark hides it and removes it once the server answers again.
+                    if (!told && connection != null) store.markDeleted(moment.at, moment.app)
+                    moment.local?.let { ref -> synchronized(SyncEngine.lock) { store.delete(ref) } }
+                }
             }, onRemoved = onRemoved)
     }
 
     private fun emptyReplayHint(card: JSONObject?) = when {
         card?.optBoolean("protected_screen") == true -> "這段沒有可回放的畫面，部分畫面可能受保護。"
-        card?.optBoolean("pending_context") == true -> "目前沒有可回放的畫面。剛保存的畫面需要等伺服器處理。"
+        card?.optBoolean("pending_context") == true -> "目前沒有可回放的畫面。剛記錄的畫面可能仍在處理。"
         else -> TimelineReading.NO_REPLAY_HERE
     }
 
     /**
      * The one replay entry for a range: poster, 「播放回放」, its length, where it was left and how many
-     * moments are still waiting to upload. Without a server to reach and with phone replay off, it
-     * offers to turn phone replay on instead.
+     * moments are still waiting to upload. The same entry online and offline.
      */
     private fun replayEntry(parent: LinearLayout, from: Long, to: Long, card: JSONObject?) {
-        val settings = RecordingSettings(this)
-        if (!settings.localReplay && (credentials == null || networkDown())) {
-            ui.button(parent, "開啟離線回放", Tone.OUTLINE) { button ->
-                toggleLocalReplay(settings, cancel = {}) {
-                    parent.removeView(button)
-                    replayEntry(parent, from, to, card)
-                }
-            }
-            return
-        }
         val store = LocalReplay(PrivateFiles(this))
         lateinit var load: () -> Unit
         val entry = ReplayEntryView(this, ui) { openReplay(replayPlayer(from, to, card) { load() }) }
@@ -2500,7 +2522,7 @@ class MainActivity : Activity() {
                 val result = runCatching {
                     val moments = replayMoments(from, to, card, store)
                     val poster = moments.firstOrNull()?.let { runCatching { replayPicture(it, from, to, card, store, 160) }.getOrNull() }
-                    Triple(moments.map { it.at }, moments.count { it.unsynced }, poster)
+                    Triple(moments.map { it.at }, if (credentials == null) 0 else moments.count { it.unsynced }, poster)
                 }
                 runOnUiThread {
                     if (!entry.isAttachedToWindow || isFinishing) return@runOnUiThread

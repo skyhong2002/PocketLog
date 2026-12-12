@@ -213,7 +213,7 @@ class TimelineReadingTest {
 
     @Test fun oneReplayNeverNamesASource() {
         assertEquals("0:31", TimelineReading.plain(TimelineReading.replayEntryCaption(31_000)))
-        assertEquals("2:06 · 從 0:05 繼續 · 3 個尚未上傳",
+        assertEquals("2:06 · 3 個尚未上傳 · 從 0:05 繼續",
             TimelineReading.plain(TimelineReading.replayEntryCaption(126_000, unsynced = 3, resumeMs = 5_000)))
         assertEquals("準備中…", TimelineReading.replayEntryCaption(null))
         assertEquals("播放回放，長度 1 分 5 秒", TimelineReading.replayEntryDescription(65_000))

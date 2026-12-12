@@ -2606,7 +2606,7 @@ function activityList(parent, cards) {
           }
         };
         closeReplay = collapse;
-        // Header row: the source on the left, 收合 on the right (DESIGN §5.1).
+        // Header row: 收合 on the right (DESIGN §5.1); the replay names no source.
         const close = keyed(btn("收合", () => collapse(true), "replay-collapse"), `collapse-${cardKey(c)}`);
         close.id = `replay-collapse-${c.id}`;
         close.setAttribute("aria-label", "收合時段回放");
@@ -2771,8 +2771,8 @@ function cardDetail(box, c, { current, saved, openVisit }) {
   // A collapsed group has no single text to edit; each visit opens its own detail.
   if (!c.members) add(box, toggle, editor);
 }
-/* Replay images exist only when the phone separately kept them (24 hours). They play as one
-   continuous video, the same as the Android player for either source: the stage, a continuous
+/* Replay images are the server's 24-hour copies. They play as one continuous video, the same
+   player as Android: the stage, a continuous
    progress bar with elapsed / total time, −5 s · play · +5 s · speed · full screen.
    Pictures load a few ahead of the playhead; the last one stays until the next is decoded and
    then cross-fades in, so playback never flashes. */
@@ -3225,7 +3225,7 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
     if (!item || !onDelete) return;
     pause();
     asked = item;
-    askText.textContent = `從伺服器刪除 ${sourceTime(item.at_ms)} 的回放畫面，無法復原？`;
+    askText.textContent = `刪除 ${sourceTime(item.at_ms)} 的回放畫面，無法復原？`;
     remove.hidden = true; ask.hidden = false;
     cancelDelete.focus();
   };

@@ -73,7 +73,7 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
                 finish(Activity.RESULT_OK, result); return;
             }
             if (args != null && "yes".equals(args.getString("replaySeed"))) {
-                result.putString("stream", new ReplayFileSeeder(this).run() + "\n");
+                result.putString("stream", new ReplayFileSeeder(this, "yes".equals(args.getString("pending"))).run() + "\n");
                 finish(Activity.RESULT_OK, result); return;
             }
             if (args == null || !"yes".equals(args.getString("synthetic"))) throw new IllegalStateException("Explicit synthetic=yes required");

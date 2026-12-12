@@ -125,7 +125,7 @@ object TimelineReading {
     const val WORD_JOINER = '⁠'
 
     /**
-     * Keeps one short token (「24 小時」, 「0:31 · 手機」, 「11:25:00」, 「12月10日（週四）」) on one line:
+     * Keeps one short token (「24 小時」, 「0:31 · 從 0:05 繼續」, 「11:25:00」, 「12月10日（週四）」) on one line:
      * spaces become NO-BREAK SPACE (itself unbreakable on both sides) and a WORD JOINER goes between
      * any other adjacent characters unless both are ASCII letters or digits, which never break apart.
      * Use for visible text only; keep contentDescription plain.
@@ -262,13 +262,14 @@ object TimelineReading {
     /** The only note about where a moment lives: it is not on the server yet. */
     const val UNSYNCED = "尚未上傳"
 
-    /** 「2:06」, 「2:06 · 從 0:05 繼續」, 「2:06 · 3 個尚未上傳」; 「準備中…」 while counting. */
+    /** 「2:06」, 「2:06 · 3 個尚未上傳 · 從 0:05 繼續」; 「準備中…」 while counting. */
     fun replayEntryCaption(durationMs: Long?, unsynced: Int = 0, resumeMs: Long? = null): String {
         if (durationMs == null) return "準備中…"
         val parts = listOfNotNull(
             ReplayTimeline.clock(durationMs),
-            resumeMs?.takeIf { it > 0 }?.let { "從 ${ReplayTimeline.clock(it)} 繼續" },
+            // The note comes before the resume hint so a narrow line never cuts it off.
             unsynced.takeIf { it > 0 }?.let { "$it 個$UNSYNCED" },
+            resumeMs?.takeIf { it > 0 }?.let { "從 ${ReplayTimeline.clock(it)} 繼續" },
         )
         return keepTokens(*parts.toTypedArray())
     }

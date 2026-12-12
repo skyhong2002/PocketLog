@@ -40,7 +40,31 @@ internal class LocalReplay(private val files: JournalFiles) {
 
     private fun remove(name: String) { files.remove(name); files.remove(name + META) }
 
-    fun clear() = files.names(PREFIX).forEach(files::remove)
+    fun clear() {
+        files.names(PREFIX).forEach(files::remove)
+        files.names(DELETED).forEach(files::remove)
+    }
+
+    /**
+     * Remembers that the owner deleted the moment at [at] in [app] while the server could not be told,
+     * so its server copy is deleted (and never shown) once the server is reachable again.
+     */
+    fun markDeleted(at: Long, app: String) {
+        val bytes = JSONObject().put("at_ms", at).put("app", app).toString().toByteArray()
+        try { files.write("$DELETED${at}_${app.hashCode().toUInt()}", bytes) } finally { bytes.fill(0) }
+    }
+
+    /** Deletion marks still within the replay window, as (capture time, app) with their file names. */
+    fun deleted(now: Long): List<Triple<Long, String, String>> = files.names(DELETED).mapNotNull { name ->
+        val bytes = files.read(name) ?: return@mapNotNull null
+        try {
+            val mark = JSONObject(String(bytes, Charsets.UTF_8))
+            val at = mark.getLong("at_ms")
+            if (at <= now - RecordingRules.RAW_TTL) { files.remove(name); null } else Triple(at, mark.getString("app"), name)
+        } catch (_: Exception) { files.remove(name); null } finally { bytes.fill(0) }
+    }
+
+    fun forget(mark: String) { if (mark.startsWith(DELETED)) files.remove(mark) }
 
     /** Deletes one saved copy (never a capture still waiting to upload). */
     fun delete(ref: Ref) { if (ref.archive && !ref.pending && ref.name.startsWith(PREFIX)) remove(ref.name) }
@@ -106,6 +130,7 @@ internal class LocalReplay(private val files: JournalFiles) {
     companion object {
         private const val PREFIX = "preview_"
         private const val META = "meta"
+        private const val DELETED = "replaydeleted_"
         private fun timestamp(name: String) = name.substringAfter('_').substringBefore('_').toLongOrNull() ?: 0L
         fun hasImage(body: JSONObject) = body.optBoolean("image_consent") && !body.optBoolean("protected_screen") &&
             (body.optJSONObject("screenshot") != null || body.optString("jpeg_base64").isNotEmpty())
