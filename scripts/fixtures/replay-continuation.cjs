@@ -36,6 +36,7 @@ async function check(browser, action) {
       requests.push([from, to, url.searchParams.get("card_id")]);
       return route.fulfill({ json: { images: [
         { id: "demo-part", at_ms: from, app: "org.example.notes" },
+        { id: "demo-mid", at_ms: Date.UTC(2026, 0, 1, 9, 30), app: "org.example.notes" },
         { id: "demo-end", at_ms: to - 1, app: "org.example.notes" },
       ] } });
     }
@@ -74,8 +75,9 @@ async function check(browser, action) {
     const from = Date.UTC(2026, 0, 1, 9);
     await page.evaluate(from => {
       prefs = { categories: [{ id: "learning", name: "學習", color: "#425545" }] };
-      activityList(document.body, [{ id: "long", start_ms: from, end_ms: from + 2700000, category: "learning",
+      window.longVisit = length => activityList(document.body, [{ id: "long", start_ms: from, end_ms: from + length, category: "learning",
         app: "org.example.notes", title: "合成資料", source: "user", replay_linked: true, has_replay: true, replay_parts: [0, 1] }]);
+      window.longVisit(2700000);
     }, from);
     const parts = page.locator(".activity-replay-parts button");
     assert.equal(await parts.count(), 2);
@@ -85,8 +87,17 @@ async function check(browser, action) {
     assert.deepEqual(requests[0], [from + 1350000, from + 2700000, "long"]);
     assert.equal(await parts.nth(1).getAttribute("aria-expanded"), "true");
     assert(await parts.nth(1).evaluate(node => node.offsetHeight >= 44 && document.documentElement.scrollWidth <= innerWidth));
+    const progress = page.locator(".replay-slider-input");
+    await progress.evaluate(input => { input.value = 1000; input.dispatchEvent(new Event("input")); });
+    await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
     await page.locator(".replay-collapse").click();
     assert(await parts.nth(1).evaluate(node => node === document.activeElement));
+    await page.evaluate(() => { document.body.replaceChildren(); window.longVisit(2760000); });
+    await parts.nth(1).click();
+    await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
+    assert.equal(await progress.inputValue(), "1000");
+    assert.match(await progress.getAttribute("aria-valuetext"), /09:30:00/);
+    await page.locator(".replay-collapse").click();
     assert.deepEqual(errors, []);
     await page.close();
     console.log("Passed", action);
@@ -134,7 +145,10 @@ async function check(browser, action) {
     await speed.selectOption("2×");
     await page.locator(".replay-zoom").click();
     await play.click();
-    await page.locator('.replay-stage canvas[data-position="2"]').waitFor();
+    // At 2× each picture lasts only 125 ms. Check actual canvas advancement
+    // on animation frames so a polling interval cannot miss that one picture.
+    await page.waitForFunction(() => [...document.querySelectorAll(".replay-stage canvas")]
+      .some(canvas => Number(canvas.dataset.position) >= 2 && canvas.getBoundingClientRect().width > 0));
     await play.click();
     assert(await page.locator(".replay-stage.is-zoomed").isVisible());
     await track.evaluate(input => { input.value = 5700; input.dispatchEvent(new Event("input")); });

@@ -85,6 +85,7 @@ internal class ReplayPlayer(
     /** Where this replay was last left, so leaving the app and coming back resumes there. */
     private val memoryKey: String? = null,
     private val rangeStart: Long = 0L,
+    private val bookmarkWindow: LongRange? = null,
     /** Pictures read at once: 2 for the server (network), 1 for the phone (local decrypt). */
     private val readers: Int = 1,
     private val onRemoved: () -> Unit = {},
@@ -140,8 +141,10 @@ internal class ReplayPlayer(
     private var shown = -1
     private var wanted = -1
     private var lastTick = 0L
+    private var localDelay = 0L
     private var bufferingSince = 0L
     private var openingKey: String? = null
+    private var retryingTail: String? = null
     private var openingDeadline = 0L
     private var confirmation: AlertDialog? = null
     private var fullscreen: ReplayPlayer? = null
@@ -184,6 +187,7 @@ internal class ReplayPlayer(
     private lateinit var refresh: ImageButton
     private var retryIndex: (() -> Unit)? = null
     private var retryAction: (() -> Unit)? = null
+    private lateinit var buffered: android.widget.Button
 
     private val tick = object : Runnable {
         override fun run() {
@@ -191,7 +195,7 @@ internal class ReplayPlayer(
             val now = SystemClock.uptimeMillis()
             advance((now - lastTick).coerceAtMost(250))
             lastTick = now
-            if (playing) main.postDelayed(this, FRAME_MS)
+            if (playing) main.postDelayed(this, if (speed == ReplaySpeed.QUADRUPLE) 16L else FRAME_MS)
         }
     }
 
@@ -242,6 +246,9 @@ internal class ReplayPlayer(
         if (top != null) top.background() else if (playing) pause(announce = false, keepBookmark = true)
         remember()
     }
+
+    private fun bookmark() = memoryKey?.let { rememberedAt(it, rangeStart) }
+        ?.takeIf { bookmarkWindow == null || it in bookmarkWindow }
 
     private fun remember() {
         val source = fullscreen?.takeIf { it.indexed } ?: this
@@ -363,6 +370,8 @@ internal class ReplayPlayer(
         retry = ui.button(overlay, "重試", Ui.Tone.OUTLINE) { retryAction?.invoke() }.apply {
             layoutParams = LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = ui.dp(4) }
         }
+
+        buffered = ui.button(overlay, "", Ui.Tone.OUTLINE) {}.apply { visibility = View.GONE }
 
         stage.addView(overlay, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { setMargins(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12)) })
         root.addView(stage, if (dark) ui.lp(height = 0, weight = 1f) else ui.lp(height = stageHeight(), top = ui.dp(2)))
@@ -588,7 +597,7 @@ internal class ReplayPlayer(
             updateControls()
         }
         indexWorker.execute {
-            val target = memoryKey?.let { rememberedAt(it, rangeStart) } ?: Long.MIN_VALUE
+            val target = bookmark() ?: Long.MIN_VALUE
             val result = runCatching {
                 load({ frame ->
                     if (frame.at >= target) main.post { if (usable() && !indexed) reconciled(frame)?.let(::poster) }
@@ -815,7 +824,7 @@ internal class ReplayPlayer(
         position = when {
             initialPosition != null -> initialPosition.coerceIn(0, timeline.duration)
             initialKey != null -> list.indexOfFirst { it.key == initialKey }.takeIf { it >= 0 }?.let(timeline::startOf) ?: 0L
-            else -> memoryKey?.let { rememberedAt(it, rangeStart) }
+            else -> bookmark()
                 ?.let { at ->
                     val index = list.indexOfFirst { it.at >= at }
                     if (index < 0 && awaitingIndex) pendingBookmark = at
@@ -827,7 +836,7 @@ internal class ReplayPlayer(
         // A warm detail index can start on a server-only picture just as connectivity fails.
         // Race a local preview without changing the chosen start on a healthy connection.
         val first = list[timeline.frameAt(position)]
-        if (initialPosition == null && initialKey == null && !local(first) && list.any(::local)) {
+        if (initialPosition == null && initialKey == null && list.size > 1 && list.any(::local)) {
             openingKey = first.key
             openingDeadline = SystemClock.uptimeMillis() + LOCAL_FALLBACK_MS
             main.postDelayed({ if (usable() && openingKey == first.key) pump() }, LOCAL_FALLBACK_MS)
@@ -941,7 +950,10 @@ internal class ReplayPlayer(
 
     private fun display(index: Int, bitmap: Bitmap) {
         // ImageView reuses its BitmapDrawable, so keep the outgoing Bitmap itself for the fade.
-        if (index == wanted) openingKey = null
+        if (index == wanted) {
+            openingKey = null
+            retryingTail = null
+        }
         val previous = shownBitmap
         if (playing && previous != null && previous !== bitmap && shown >= 0 && shown != index && !canvas.enlarged &&
             android.animation.ValueAnimator.areAnimatorsEnabled()) {
@@ -978,14 +990,37 @@ internal class ReplayPlayer(
         updateControls()
     }
 
-    private fun unavailable(index: Int) {
+    private fun unavailable(index: Int, keepLast: Boolean = false) {
         val frame = frames[index]
-        shown = -1
-        shownBitmap = null
-        canvas.show(null); stamp.visibility = View.GONE
-        canvas.contentDescription = "回放畫面，${frame.time}，無法顯示"
-        status(if (failed[frame.key] == true) "這段畫面暫時無法載入" else "這段畫面已到期或移除",
-            retry = { failed.remove(frame.key); missingLocal.remove(frame.key); status("正在載入…", loading = true); want(index) })
+        // An explicit seek must never present another capture as its result.
+        val visible = frames.getOrNull(shown)?.takeIf { keepLast && shown != index && shownBitmap != null }
+        if (visible == null) {
+            shown = -1
+            shownBitmap = null
+            canvas.show(null); stamp.visibility = View.GONE
+            canvas.contentDescription = "回放畫面，${frame.time}，無法顯示"
+        } else {
+            canvas.contentDescription = spoken(visible)
+        }
+        val reason = if (failed[frame.key] == true) "暫時無法載入" else "已到期或移除"
+        status("${frame.time} $reason", retry = {
+            retryingTail = frame.key.takeIf { visible != null }
+            failed.remove(frame.key)
+            missingLocal.remove(frame.key)
+            status("正在載入…", loading = true)
+            want(wanted)
+        })
+        val cached = visible ?: frames.take(index).lastOrNull { cache.get(it.key) != null }
+            ?: frames.drop(index + 1).firstOrNull { cache.get(it.key) != null }
+        if (cached != null) {
+            buffered.text = "查看已載入的 ${cached.time}"
+            buffered.visibility = View.VISIBLE
+            buffered.setOnClickListener {
+                val target = frames.indexOfFirst { it.key == cached.key }
+                if (target >= 0) seekTo(timeline.startOf(target), announce = true)
+                checkExpiry()
+            }
+        }
         updateControls()
     }
 
@@ -993,6 +1028,8 @@ internal class ReplayPlayer(
     private fun openingPreview() {
         val key = openingKey ?: return
         if (frames[wanted].key != key) return
+        // A local first read can turn into a slow network fallback after an upload.
+        if (local(frames[wanted]) && key !in failed) return
         val index = (wanted + 1..frames.lastIndex).firstOrNull { local(frames[it]) && frames[it].key !in failed }
             ?: (wanted - 1 downTo 0).firstOrNull { local(frames[it]) && frames[it].key !in failed }
         if (index == null) {
@@ -1071,7 +1108,8 @@ internal class ReplayPlayer(
                 }
                 if (bitmap == null) failed[frame.key] = result.isFailure else cache.put(frame.key, bitmap)
                 if (index == wanted) {
-                    if (bitmap != null) display(index, bitmap) else if (!playing && openingKey == null) unavailable(index)
+                    if (bitmap != null) display(index, bitmap)
+                    else if (!playing && openingKey == null) unavailable(index, keepLast = retryingTail == frame.key)
                 }
                 pump()
             }
@@ -1082,12 +1120,27 @@ internal class ReplayPlayer(
 
     private fun advance(dt: Long) {
         if (frames.isEmpty() || !indexed) return
-        var next = (position + (dt * speed.rate).toLong()).coerceAtMost(timeline.duration)
+        // Keep fractional ticks at slow speed. At high speed a decrypt finishing just
+        // after a tick should not permanently push every subsequent picture back.
+        val elapsed = if (speed == ReplaySpeed.HALF) {
+            (lastTick + dt) / 2 - lastTick / 2
+        } else (dt * speed.rate).toLong()
+        val recover = if (wanted == shown) localDelay else 0L
+        var next = (position + elapsed + recover).coerceAtMost(timeline.duration)
+        localDelay -= recover
         val requested = timeline.frameAt(next)
         var target = requested
         // Skip pictures that cannot be read while playing, like dropped video frames.
         while (target < frames.lastIndex && frames[target].key in failed && target != shown) target++
         if (target != requested) next = maxOf(next, timeline.startOf(target))
+        // Stop at an unavailable tail without treating it as a completed replay.
+        if (target == frames.lastIndex && target != shown && frames[target].key in failed) {
+            position = timeline.startOf(target)
+            wanted = target
+            pause()
+            renderClock()
+            return
+        }
         if (target != shown && !ready(target) && !local(frames[target]) && bufferingSince != 0L &&
             SystemClock.uptimeMillis() - bufferingSince >= LOCAL_FALLBACK_MS) {
             // If a connection stalls mid-clip, continue on the first reachable picture.
@@ -1106,7 +1159,12 @@ internal class ReplayPlayer(
         }
         if (target != shown && !ready(target)) {
             // Buffering: hold at the start of the picture we are waiting for.
-            next = minOf(next, timeline.startOf(target)).coerceAtLeast(position)
+            val held = minOf(next, timeline.startOf(target)).coerceAtLeast(position)
+            // Recover at most one tick, only on phone reads. Never catch up a long stall.
+            localDelay = if (local(frames[target])) {
+                minOf(localDelay + next - held, (16 * speed.rate).toLong())
+            } else 0L
+            next = held
             if (bufferingSince == 0L) bufferingSince = SystemClock.uptimeMillis()
             else if (SystemClock.uptimeMillis() - bufferingSince > BUFFER_HINT_MS && overlay.visibility != View.VISIBLE) status("", loading = true)
         }
@@ -1131,6 +1189,8 @@ internal class ReplayPlayer(
 
     private fun seekTo(to: Long, announce: Boolean) {
         openingKey = null
+        retryingTail = null
+        localDelay = 0L
         pendingBookmark = null
         resumeAfterIndex = false
         position = to.coerceIn(0, timeline.duration)
@@ -1200,6 +1260,7 @@ internal class ReplayPlayer(
         resumeAfterIndex = false
         val was = playing
         playing = false
+        localDelay = 0L
         fade.animate().cancel()
         fade.setImageDrawable(null)
         fade.visibility = View.GONE
@@ -1208,7 +1269,7 @@ internal class ReplayPlayer(
         bufferingSince = 0L
         main.removeCallbacks(tick)
         if (overlay.visibility == View.VISIBLE && retryAction == null && message.text.isEmpty()) status()
-        if (was && frames.getOrNull(wanted)?.key in failed) unavailable(wanted)
+        if (was && frames.getOrNull(wanted)?.key in failed) unavailable(wanted, keepLast = wanted == frames.lastIndex && !dragging)
         // Paused, the caption shows the real capture time of the picture on screen.
         frames.getOrNull(shown)?.let {
             canvas.contentDescription = spoken(it)
@@ -1270,6 +1331,7 @@ internal class ReplayPlayer(
         if (choice == speed) return
         val switchClock = speed == ReplaySpeed.READING || choice == ReplaySpeed.READING
         speed = choice
+        localDelay = 0L
         speedButton.text = speed.label
         speedButton.contentDescription = "播放速度 ${speed.description}"
         if (switchClock && frames.isNotEmpty()) {
@@ -1327,6 +1389,8 @@ internal class ReplayPlayer(
 
     private fun status(text: String = "", retry: (() -> Unit)? = null, loading: Boolean = false) {
         if (!::overlay.isInitialized) return
+        buffered.visibility = View.GONE
+        buffered.setOnClickListener(null)
         retryAction = retry
         message.accessibilityLiveRegion = if (retry != null || (text.isNotEmpty() && !loading)) View.ACCESSIBILITY_LIVE_REGION_POLITE else View.ACCESSIBILITY_LIVE_REGION_NONE
         message.text = text
@@ -1345,12 +1409,16 @@ internal class ReplayPlayer(
         val bookmark = pendingBookmark
         val continueAtEnd = resumeAfterIndex
         val resumeThere = playing
+        // Entering full screen from the opening preview selects the visible phone picture.
+        // An explicit seek has already cancelled the preview and keeps its own target.
+        val visiblePreview = if (openingKey != null && shown >= 0 && local(frames[shown]) && shown != wanted)
+            timeline.startOf(shown) else position
         val restoreAccessibility = fullButton?.isAccessibilityFocused == true
         val restoreKeyboard = fullButton?.isFocused == true
         pause(announce = false)
         val snapshot = frames.toList()
         val view = ReplayPlayer(activity, heading, allowed, { _, _ -> snapshot }, emptyHint,
-            initialPosition = position, startPlaying = resumeThere, initialSpeed = speed,
+            initialPosition = visiblePreview, startPlaying = resumeThere, initialSpeed = speed,
             remove = remove, onRemoved = onRemoved, cache = cache, readers = readers, afterUpload = afterUpload,
             onExitFullscreen = { at, wasPlaying, chosenSpeed, removed, viewport ->
                 val unplayed = fullscreen?.pendingBookmark

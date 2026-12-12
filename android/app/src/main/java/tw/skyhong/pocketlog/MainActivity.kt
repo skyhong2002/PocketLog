@@ -2197,7 +2197,7 @@ class MainActivity : Activity() {
                 val label = "${clock(part.start)}–${clock(part.end)}"
                 ui.button(row, label, Tone.CHIP) { trigger ->
                     val range = JSONObject(scope.toString()).put("start_ms", part.start).put("end_ms", part.end)
-                        .put("replay_part", true)
+                        .put("replay_part_index", i).put("replay_part_origin", scope.getLong("start_ms"))
                     open(range, trigger)
                 }.apply {
                     tag = "${card.tag}:part:$i"
@@ -2540,10 +2540,10 @@ class MainActivity : Activity() {
     private fun replayKey(from: Long, to: Long, card: JSONObject?) = RecordingRules.digest(listOf(
         // Extending the same activity must not change its position. Unidentified ranges
         // still need both bounds, and today's bookmark belongs to the whole journal day.
-        credentials?.let(JournalQueue::destination), from,
+        credentials?.let(JournalQueue::destination), card?.optLong("replay_part_origin", from) ?: from,
         when {
             card?.has("replay_day_end_ms") == true -> card.getLong("replay_day_end_ms")
-            card?.optBoolean("replay_part") == true -> "part-$to"
+            card?.has("replay_part_index") == true -> "part-${card.getInt("replay_part_index")}"
             !card?.optString("id").isNullOrBlank() -> "card"
             card?.has("replay_members") == true -> card.getJSONArray("replay_members")
             else -> to
@@ -2587,7 +2587,9 @@ class MainActivity : Activity() {
                 val index = prepared ?: replayMoments(from, to, card, store, connection,
                     localReady = { partial(it.map(::frame)) }, preview = { poster(frame(it)) })
                 index.map(::frame)
-            }, emptyHint = emptyReplayHint(card), autoplay = true, readers = 2, memoryKey = replayKey(from, to, card), rangeStart = from,
+            }, emptyHint = emptyReplayHint(card), autoplay = true, readers = 2, memoryKey = replayKey(from, to, card),
+            rangeStart = card?.optLong("replay_part_origin", from) ?: from,
+            bookmarkWindow = from until to,
             afterUpload = { old, receipt ->
                 old.moment?.acknowledged(receipt)?.let { frame(it, old.key) }
             },
@@ -2645,16 +2647,47 @@ class MainActivity : Activity() {
             val receipt = uploads[ref.name.substringAfter('_')] ?: return moment
             return moment.acknowledged(receipt)
         }
-        fun summarize(list: List<ReplayMoment>) {
-            displayed = list
-            checkAgain = list.isEmpty()
-            if (checkAgain) entry.unavailable(emptyReplayHint(card))
-            else entry.summaryWithResume(key, list.map { it.at }, if (connection == null) 0 else list.count { it.unsynced })
-        }
         fun showPoster(moment: ReplayMoment, image: Bitmap) {
-            posterMoment = reconcile(moment)
-            val current = posterMoment ?: return
+            val current = reconcile(moment)?.takeIf { it.expiresAt > System.currentTimeMillis() } ?: return
+            posterMoment = current
             entry.poster(image, current.expiresAt)
+        }
+        var replacement: java.util.concurrent.Future<*>? = null
+        fun summarize(list: List<ReplayMoment>) {
+            val now = System.currentTimeMillis()
+            displayed = list.filter { it.expiresAt > now }
+            checkAgain = displayed.isEmpty()
+            prepared = null
+            replacement?.cancel(true)
+            if ((posterMoment?.expiresAt ?: 0L) <= now) {
+                posterMoment = null
+                entry.poster(null)
+            }
+            if (checkAgain) {
+                entry.unavailable(emptyReplayHint(card))
+                return
+            }
+            entry.summaryWithResume(key, displayed.map { it.at }, if (connection == null) 0 else displayed.count { it.unsynced })
+            entry.expireSummaryAt(displayed.minOf { it.expiresAt }) {
+                if (entry.isAttachedToWindow && !isFinishing && credentials == connection) summarize(displayed)
+            }
+            // An upload or expiry can remove the cover while other phone pictures remain.
+            // Never start another network request or interrupt the in-flight index to replace it.
+            if (posterMoment != null) return
+            val snapshot = displayed
+            val request = revision
+            replacement = timelinePreviewExecutor.submit {
+                for (candidate in snapshot) {
+                    if (Thread.currentThread().isInterrupted) break
+                    if (candidate.local == null) continue
+                    val image = runCatching { localPicture(candidate, from, to, card, store, 160, connection) }.getOrNull() ?: continue
+                    runOnUiThread {
+                        if (request == revision && entry.isAttachedToWindow && credentials == connection &&
+                            !isFinishing && displayed === snapshot && posterMoment == null) showPoster(candidate, image)
+                    }
+                    break
+                }
+            }
         }
         val upload: (ReplayUpload) -> Unit = { receipt ->
             handler.post {
@@ -2666,7 +2699,6 @@ class MainActivity : Activity() {
                         if (posterMoment !== previous) entry.limitPoster(posterMoment?.expiresAt ?: 0L)
                     }
                     if (displayed.any { it.local?.name?.substringAfter('_') == receipt.suffix }) {
-                        prepared = null
                         summarize(displayed.mapNotNull { it.acknowledged(receipt) })
                     }
                 }
@@ -2678,6 +2710,7 @@ class MainActivity : Activity() {
                 revision++
                 ReplayUpload.forget(upload)
                 pendingCover?.cancel(true)
+                replacement?.cancel(true)
                 prepared = null
             }
         })
@@ -2694,6 +2727,7 @@ class MainActivity : Activity() {
             entry.summary(null)
             fun current() = request == revision && entry.isAttachedToWindow && !isFinishing && credentials == connection
             pendingCover?.cancel(true)
+            replacement?.cancel(true)
             pendingCover = localMediaExecutor.submit {
                 fun cover(moment: ReplayMoment) = runCatching { localPicture(moment, from, to, card, store, 160, connection) }.getOrNull()
                 var first: ReplayMoment? = null
@@ -2715,15 +2749,15 @@ class MainActivity : Activity() {
                     if (!current()) return@runOnUiThread
                     indexing = false
                     result.onSuccess { index ->
-                        val moments = index.mapNotNull(::reconcile).filter { it.expiresAt > System.currentTimeMillis() }
-                        summarize(moments)
+                        summarize(index.mapNotNull(::reconcile))
+                        val moments = displayed
                         if (moments.isEmpty()) return@onSuccess
                         prepared = moments
                         expires = android.os.SystemClock.elapsedRealtime() + 5_000
                         entry.postDelayed({ if (request == revision) prepared = null }, 5_000)
                         val at = ReplayPlayer.rememberedAt(key, from) ?: Long.MIN_VALUE
                         val start = moments.firstOrNull { it.at >= at } ?: moments.last()
-                        if (first?.local != start.local || first == null) pendingCover = remotePosterExecutor.submit poster@{
+                        if (start.local == null || first != null && first.local != start.local) pendingCover = remotePosterExecutor.submit poster@{
                             val image = cover(start) ?: runCatching { remotePicture(start, 160, connection) }.getOrNull() ?: return@poster
                             runOnUiThread { if (current() && start in displayed) showPoster(start, image) }
                         }

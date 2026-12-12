@@ -2936,3 +2936,43 @@ online event retries a disconnected picture and keeps playback paused.
   7,632 ms in 2,003 ms with 14 changes. Both were below 4×. These are
   individual 75 ms readiness polls and two short playback samples. TalkBack
   stayed off. Scoped Chromium axe checks passed at the same four widths.
+
+### Recovering a phone picture and measuring dense playback
+
+- Android's synthetic period fixture opened a detail with a queued first
+  picture and a saved second one. Acknowledging the first without retaining
+  a copy replaced the cover bitmap and removed the pending label. The
+  replacement uses the existing local index and does not issue a request.
+  The detail now recalculates its duration at the earliest remaining
+  deadline. A separate emulator check exercised the expiry callback,
+  thumbnail removal and retry label.
+- The Android emulator also held the first remote read open after a phone
+  file went missing. The second phone picture appeared while paused. In a
+  separate run, entering full screen during the opening preview selected
+  that visible picture and kept it on return. At a disconnected final
+  picture, playback stopped with the previous picture still visible. A
+  failed retry kept it visible, then 查看已載入的 returned to its position.
+  An early version incorrectly kept stale pixels during a manual drag to
+  a missing capture. The original ownership test caught that regression.
+  It now passes alongside the new automatic playback checks.
+- A part bookmark uses the original start and part number, with the capture
+  offset relative to the original activity on Android. It is used only
+  inside the current part. Android checked the same key for the second
+  part of a 45-minute activity extended to 46 minutes. Chromium reopened
+  that part on the 09:30 picture even though its start moved from 09:22:30
+  to 09:23. The full recording keeps an independent bookmark. All 16
+  Chromium cases passed. The 2× zoomed playback check now observes canvas
+  advancement on animation frames after a polling timeout on a 125 ms
+  picture. Web bookmarks still end with the page.
+- On the Pixel 7 sandbox, with TalkBack off, the instrumentation option
+  `-e synthetic yes -e denseReplay yes` ran 256 distinct frame keys at
+  ten-second capture intervals. Each read decrypted the same 249,633-byte
+  synthetic 1080 × 2424 JPEG from app-private storage and decoded it again.
+  A 64-second replay at 4× took 17.213 seconds in the first run. The player
+  now ticks every 16 ms at 4× and recovers at most 16 ms of wall time after
+  a brief local wait. It discards the rest of a stall. Two repeats took
+  16.068 and 16.433 seconds. All three runs observed 255 bitmap changes at
+  draw time. The longest observed gaps were 111, 82 and 89 ms respectively.
+  Time to completion was polled every 20 ms. These are individual runs
+  with one reusable input file, excluding indexing, network and real
+  screenshot diversity. They do not measure display presentation or battery.

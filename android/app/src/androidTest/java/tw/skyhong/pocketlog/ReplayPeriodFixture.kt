@@ -128,6 +128,11 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 scope.put("id", "growing")
                 val bookmark = key(end)
                 check(bookmark == key(end + 120_000))
+                scope.put("replay_part_origin", start).put("replay_part_index", 1)
+                fun second(length: Long) = replayKey.invoke(activity, start + length / 2, start + length, scope)
+                check(second(2_700_000) == second(2_760_000))
+                scope.remove("replay_part_origin")
+                scope.remove("replay_part_index")
                 scope.put("id", "different")
                 check(bookmark != key(end + 120_000))
                 val method = MainActivity::class.java.getDeclaredMethod("timelineBlock", List::class.java).apply { isAccessible = true }
@@ -323,7 +328,27 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(views(card).any { it.contentDescription == "刪除這張回放畫面" && it.isEnabled })
                 check(views(card).filterIsInstance<SeekBar>().single().progress == 23_700)
             }
+            // Restrict the detail to the last two pictures. The first will be removed on ACK.
+            val detail = main {
+                val method = MainActivity::class.java.getDeclaredMethod("replayEntry", LinearLayout::class.java,
+                    java.lang.Long.TYPE, java.lang.Long.TYPE, JSONObject::class.java).apply { isAccessible = true }
+                val page = card.parent as LinearLayout
+                method.invoke(activity, page, start + 22 * 50_000, end, null)
+                views(page).filterIsInstance<ReplayEntryView>().single()
+            }
+            fun cover() = (views(detail).filterIsInstance<android.widget.ImageView>().first().drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+            val coverDeadline = SystemClock.uptimeMillis() + 6000
+            while (!main { cover() != null && detail.contentDescription.contains("尚未上傳") }) {
+                check(SystemClock.uptimeMillis() < coverDeadline) { "Pending cover missing" }
+                SystemClock.sleep(50)
+            }
+            val before = main { cover() }
             queue.acknowledge(pending().single())
+            while (!main { cover() != null && cover() !== before && !detail.contentDescription.contains("尚未上傳") }) {
+                check(SystemClock.uptimeMillis() < coverDeadline) { "Saved picture did not replace the removed cover" }
+                SystemClock.sleep(50)
+            }
+            main { (detail.parent as ViewGroup).removeView(detail) }
             test.waitForIdleSync()
             main {
                 check(views(card).filterIsInstance<TextView>().none { it.isShown && it.text.contains("尚未上傳") })

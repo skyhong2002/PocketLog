@@ -245,6 +245,81 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         }
     }
 
+    /** A full 256-capture run. Only the synthetic JPEG is read, decrypted and decoded afresh each time. */
+    fun denseReplay(): String {
+        val context = test.targetContext
+        check(context.packageName == "tw.skyhong.pocketlog.sandbox")
+        val connection = CredentialStore(context).load()
+        check(connection == null || android.net.Uri.parse(connection.endpoint).host == "127.0.0.1") { "Sandbox must use loopback" }
+        val files = PrivateFiles(context)
+        val name = "synthetic_" + java.util.UUID.randomUUID()
+        val source = android.graphics.Bitmap.createBitmap(1080, 2424, android.graphics.Bitmap.Config.ARGB_8888)
+        val bytes = try {
+            val canvas = android.graphics.Canvas(source)
+            canvas.drawColor(0xfffaf8f2.toInt())
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xff243c32.toInt()
+                textSize = 34f
+            }
+            repeat(30) { canvas.drawText("Synthetic replay  $it    0123456789", 48f, 52f + it * 78f, paint) }
+            java.io.ByteArrayOutputStream().also {
+                check(source.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, it))
+            }.toByteArray()
+        } finally { source.recycle() }
+        check(bytes.size <= RecordingRules.MAX_IMAGE_BYTES) { "Synthetic JPEG too large: ${bytes.size}" }
+        val activity = test.startActivitySync(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        var dialog: ReplayPlayer? = null
+        try {
+            files.write(name, bytes)
+            val frames = List(256) { i ->
+                ReplayFrame("dense-$i", i * 10_000L, "09:00:00", "Synthetic", onPhone = true) { edge ->
+                    val data = checkNotNull(files.read(name))
+                    try { ContextImage.decodeReplay(data, 0, "jpeg", edge) } finally { data.fill(0) }
+                }
+            }
+            onMain {
+                dialog = ReplayPlayer(activity, "合成資料", { true }, { _, _ -> frames }, "無回放",
+                    initialSpeed = ReplaySpeed.QUADRUPLE).also { it.show() }
+            }
+            val view = waitFor { views().filterIsInstance<ScreenshotCanvas>().firstOrNull { it.drawable != null && it.width > 0 } }
+            val seek = waitFor { views().filterIsInstance<SeekBar>().firstOrNull { it.isEnabled && it.max == 64000 } }
+            val play = button("播放")
+            var previous: android.graphics.Bitmap? = null
+            var changes = 0
+            var longest = 0L
+            var last = 0L
+            val draw = android.view.ViewTreeObserver.OnDrawListener {
+                val bitmap = (view.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                if (bitmap != null && bitmap !== previous) {
+                    previous = bitmap
+                    changes++
+                    val now = SystemClock.uptimeMillis()
+                    longest = maxOf(longest, now - last)
+                    last = now
+                }
+            }
+            val start = onMain {
+                previous = (view.drawable as android.graphics.drawable.BitmapDrawable).bitmap
+                view.viewTreeObserver.addOnDrawListener(draw)
+                last = SystemClock.uptimeMillis()
+                check(play.performClick())
+                last
+            }
+            while (onMain { seek.progress < seek.max }) {
+                check(SystemClock.uptimeMillis() - start < 60_000)
+                SystemClock.sleep(20)
+            }
+            return onMain {
+                view.viewTreeObserver.removeOnDrawListener(draw)
+                check(changes > 0 && play.contentDescription == "重新播放")
+                "Synthetic 4x: ${bytes.size} bytes, 64000ms in ${SystemClock.uptimeMillis() - start}ms, $changes changes, longest draw gap ${longest}ms"
+            }
+        } finally {
+            onMain { dialog?.dismiss(); activity.finish() }
+            files.remove(name)
+        }
+    }
+
     /** Count actual changes at draw time without reading pixels or recording individual times. */
     private fun checkFastPlayback(view: ScreenshotCanvas, seek: SeekBar) {
         selectSpeed("4×")

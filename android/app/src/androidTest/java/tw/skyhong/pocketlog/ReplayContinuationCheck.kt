@@ -49,6 +49,9 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkExpiryAndRetry()
             checkMixedStart(quick = false)
             checkMixedStart(quick = true)
+            checkMixedStart(quick = false, lostLocal = true)
+            checkMixedStart(quick = false, full = true)
+            checkOfflineTail()
             checkStalledConnection(false)
             checkStalledConnection(true)
             main { resources.updateConfiguration(Configuration(original).apply { fontScale = 2f }, null) }
@@ -71,7 +74,10 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         val entry = main {
             ReplayEntryView(activity, Ui(activity), 0L) {}.also {
                 host.addView(it)
-                it.poster(Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888), System.currentTimeMillis() + 600)
+                val until = System.currentTimeMillis() + 600
+                it.poster(Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888), until)
+                it.summary(1000)
+                it.expireSummaryAt(until) { it.unavailable("預覽畫面已到期") }
                 check(views(it).filterIsInstance<android.widget.ImageView>().first().drawable != null)
             }
         }
@@ -88,7 +94,10 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             waitFor("Chapter menu missing") { views(host).any { it.isShown && it.contentDescription == "跳至時段" } }
             GalleryInteractionCheck(test).selectMenu("跳至時段", "09:22:30–09:45:00")
             waitFor("Wrong capture after chapter jump") { !player.isPlaying() && player.currentAt() == 1_350_000L }
-            waitFor("Expired poster still visible") { views(entry).filterIsInstance<android.widget.ImageView>().first().drawable == null }
+            waitFor("Expired poster still visible") {
+                views(entry).filterIsInstance<android.widget.ImageView>().first().drawable == null &&
+                    entry.contentDescription.contains("重新檢查回放")
+            }
         } finally {
             main {
                 player.dismiss()
@@ -194,24 +203,71 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
-    private fun checkMixedStart(quick: Boolean) {
+    private fun checkOfflineTail() {
+        val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
+        val phone = Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
+        val player = main {
+            ReplayPlayer(activity, "合成資料", { true }, { _, _ ->
+                listOf(ReplayFrame("phone", 1000L, "09:00:00", "Synthetic", onPhone = true) { phone },
+                    ReplayFrame("remote", 11000L, "09:00:10", "Synthetic") { throw ReplayOffline() })
+            }, "無回放", startPlaying = true).also { it.showIn(host) {} }
+        }
+        try {
+            fun picture() = (views(host).filterIsInstance<ScreenshotCanvas>().single().drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+            fun back() = views(host).filterIsInstance<android.widget.Button>().firstOrNull { it.isShown && it.text == "查看已載入的 09:00:00" }
+            waitFor("Missing return to last picture") { back() != null && !player.isPlaying() }
+            main {
+                check(player.currentAt() == 11000L && picture() === phone)
+                check(views(host).filterIsInstance<android.widget.Button>().single { it.isShown && it.text == "重試" }.performClick())
+            }
+            waitFor("Retry lost buffered action") { back() != null }
+            main {
+                check(picture() === phone)
+                check(back()!!.performClick())
+                check(player.currentAt() == 1000L && picture() === phone && back() == null)
+            }
+        } finally {
+            main {
+                player.dismiss()
+                (host.parent as ViewGroup).removeView(host)
+            }
+        }
+    }
+
+    private fun checkMixedStart(quick: Boolean, lostLocal: Boolean = false, full: Boolean = false) {
         val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
         val gate = CountDownLatch(1)
         val phone = Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
         val server = Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
         val player = main {
             ReplayPlayer(activity, "合成資料", { true }, { _, _ ->
-                listOf(ReplayFrame("remote", 1000L, "09:00:00", "Synthetic") {
+                fun remote(): Bitmap {
                     check(gate.await(5, TimeUnit.SECONDS))
-                    server
-                }, ReplayFrame("phone", 11000L, "09:00:10", "Synthetic", onPhone = true) { phone })
+                    return server
+                }
+                listOf(ReplayFrame("remote", 1000L, "09:00:00", "Synthetic", onPhone = lostLocal,
+                    remoteFallback = if (lostLocal) { _ -> remote() } else null) { if (lostLocal) null else remote() },
+                    ReplayFrame("phone", 11000L, "09:00:10", "Synthetic", onPhone = true) { phone })
             }, "無回放").also { it.showIn(host) {} }
         }
         try {
             fun picture() = (views(host).filterIsInstance<ScreenshotCanvas>().single().drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
             waitFor("Local preview missing while paused") { picture() === phone }
             check(main { player.currentAt() == 1000L && !player.isPlaying() }) { "Preview moved the initial target" }
-            if (quick) {
+            if (full) {
+                val inline = main {
+                    check(views(host).single { it.contentDescription == "全螢幕" }.performClick())
+                    views(host).filterIsInstance<ScreenshotCanvas>().single()
+                }
+                fun windows() = android.view.inspector.WindowInspector.getGlobalWindowViews().asSequence().flatMap(::views)
+                waitFor("Full screen lost local preview") {
+                    windows().filterIsInstance<ScreenshotCanvas>().any {
+                        it !== inline && (it.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap === phone
+                    }
+                }
+                main { check(windows().single { it.contentDescription == "結束全螢幕" }.performClick()) }
+                waitFor("Full screen lost local position") { picture() === phone && player.currentAt() == 11000L }
+            } else if (quick) {
                 gate.countDown()
                 waitFor("Responsive server did not restore the intended start") { picture() === server && player.currentAt() == 1000L }
             } else {

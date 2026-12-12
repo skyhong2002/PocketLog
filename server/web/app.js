@@ -2647,7 +2647,7 @@ function replayParts(c, now = Date.now()) {
   if (count <= 1 || count > 50 || !Array.isArray(c.replay_parts)) return [];
   const edge = n => c.start_ms + Math.floor(length * n / count);
   return c.replay_parts.filter(n => Number.isInteger(n) && n >= 0 && n < count)
-    .map(n => ({ ...c, start_ms: edge(n), end_ms: edge(n + 1), replay_part: true }))
+    .map(n => ({ ...c, start_ms: edge(n), end_ms: edge(n + 1), replay_part: true, replay_part_index: n, replay_part_origin: c.start_ms }))
     .filter(part => replayAvailable(part, now));
 }
 function activityList(parent, cards) {
@@ -2915,12 +2915,16 @@ const REPLAY_SPEEDS = ["慢讀", "0.5×", "1×", "2×", "4×"];
 // Keep the bookmark as the same visit grows. A different source, member list or
 // capture scope must still get its own position even when it starts at the same time.
 function replayBookmarkKey(c) {
-  return JSON.stringify([c.id, c.start_ms, c.id && !c.replay_part ? null : c.end_ms, c.app, !!c.screen_derived,
+  const origin = c.replay_part ? c.replay_part_origin : c.start_ms;
+  const range = c.replay_part ? `part-${c.replay_part_index}` : (c.id ? null : c.end_ms);
+  return JSON.stringify([c.id, origin, range, c.app, !!c.screen_derived,
     !!c.replay_linked, c.members?.map(m => m.id), c.capture_gaps || []]);
 }
 function cardReplay(c, current, inlineHeading = null) {
   const holder = el("details", null, "card-replay");
   const memoryKey = replayBookmarkKey(c);
+  const previous = replayMemory.get(memoryKey);
+  if (c.replay_part && (previous < c.start_ms || previous >= c.end_ms)) replayMemory.delete(memoryKey);
   const poster = el("span", null, "replay-poster");
   poster.setAttribute("aria-hidden", "true");
   add(poster, icon("play"));

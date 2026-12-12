@@ -76,12 +76,35 @@ internal open class ReplayEntryView(context: Context, protected val ui: Ui, priv
         if (remaining <= 0) poster(null) else postDelayed(expiry, remaining)
     }
 
+    private var summaryUntil = Long.MAX_VALUE
+    private var onExpiry: (() -> Unit)? = null
+    private val checkSummary = Runnable {
+        val remaining = summaryUntil - System.currentTimeMillis()
+        if (remaining <= 0) onExpiry?.invoke() else scheduleSummaryCheck()
+    }
+
+    fun expireSummaryAt(until: Long, update: () -> Unit) {
+        summaryUntil = until
+        onExpiry = update
+        scheduleSummaryCheck()
+    }
+
+    private fun scheduleSummaryCheck() {
+        removeCallbacks(checkSummary)
+        if (onExpiry != null) postDelayed(checkSummary, (summaryUntil - System.currentTimeMillis()).coerceAtLeast(1L))
+    }
+
+    private fun clearSummaryCheck() {
+        onExpiry = null
+        removeCallbacks(checkSummary)
+    }
+
     /** TalkBack announces the entry as a button. */
     override fun getAccessibilityClassName(): CharSequence = android.widget.Button::class.java.name
 
     /** [durationMs] null while still counting. */
     fun summary(durationMs: Long?, unsynced: Int = 0, resumeMs: Long? = null) {
-        if (durationMs == null) resume = null
+        if (durationMs == null) { resume = null; clearSummaryCheck() }
         title.text = TimelineReading.PLAY_REPLAY
         caption.text = TimelineReading.replayEntryCaption(durationMs, unsynced, resumeMs)
         contentDescription = TimelineReading.replayEntryDescription(durationMs, unsynced, resumeMs)
@@ -104,11 +127,15 @@ internal open class ReplayEntryView(context: Context, protected val ui: Ui, priv
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        if (hasWindowFocus) checkPoster()
+        if (hasWindowFocus) {
+            checkPoster()
+            if (onExpiry != null) checkSummary.run()
+        }
         if (hasWindowFocus) resume?.let { (key, times, unsynced) -> summaryWithResume(key, times, unsynced) }
     }
 
     fun unavailable(text: String) {
+        clearSummaryCheck()
         resume = null
         poster(null)
         title.text = "重新檢查回放"
@@ -117,6 +144,7 @@ internal open class ReplayEntryView(context: Context, protected val ui: Ui, priv
     }
 
     override fun onDetachedFromWindow() {
+        clearSummaryCheck()
         poster(null)
         super.onDetachedFromWindow()
     }

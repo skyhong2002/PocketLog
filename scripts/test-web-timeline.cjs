@@ -632,6 +632,10 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
   assert.ok(parts.every(c => c.replay_linked && c.id === recording.id));
   assert.equal(m.replayParts({ ...recording, replay_parts: [1] }, 2700001).length, 1);
   assert.notEqual(m.replayBookmarkKey(recording), m.replayBookmarkKey(parts[0]));
+  const longer = m.replayParts({ ...recording, end_ms: 2760000 }, 2760001);
+  assert.equal(longer[1].start_ms, 1380000);
+  assert.equal(m.replayBookmarkKey(parts[1]), m.replayBookmarkKey(longer[1]));
+  assert.notEqual(m.replayBookmarkKey(parts[0]), m.replayBookmarkKey(longer[1]));
   assert.equal(recording.end_ms, 2700000);
   const growing = { id: "same", start_ms: 0, end_ms: 1200000, app: "notes" };
   const extended = { ...growing, end_ms: 1320000 };
