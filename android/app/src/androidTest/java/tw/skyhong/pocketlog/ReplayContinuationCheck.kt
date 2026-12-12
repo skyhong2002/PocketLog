@@ -46,12 +46,13 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkIndex(append = true, paused = true)
             checkIndex(append = true, paused = false, cancelWait = true)
             checkIndex(append = true, paused = false, bookmark = true)
+            checkIndex(append = true, paused = false, bookmark = true, failOnce = true)
         } finally {
             main { resources.updateConfiguration(original, null) }
         }
     }
 
-    private fun checkIndex(append: Boolean, paused: Boolean, cancelWait: Boolean = false, bookmark: Boolean = false) {
+    private fun checkIndex(append: Boolean, paused: Boolean, cancelWait: Boolean = false, bookmark: Boolean = false, failOnce: Boolean = false) {
         val gate = CountDownLatch(1)
         fun frame(at: Long) = ReplayFrame(at.toString(), at, "09:41", "Synthetic") {
             Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
@@ -73,10 +74,15 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             main { seed.dismiss(); host.removeAllViews() }
             check(ReplayPlayer.rememberedAt(key) == 40_000L)
         }
+        var failed = false
         val player = main {
             ReplayPlayer(activity, "合成資料", { true }, { _, partial ->
                 partial(listOf(local))
                 check(gate.await(8, TimeUnit.SECONDS))
+                if (failOnce && !failed) {
+                    failed = true
+                    throw ReplayOffline()
+                }
                 when {
                     bookmark -> listOf(local, frame(30_000), frame(40_000))
                     append -> listOf(local, frame(30_000))
@@ -109,11 +115,21 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 seek.progress
             }
             gate.countDown()
+            if (failOnce) {
+                waitFor("Missing retry action") {
+                    views(host).single { it.contentDescription == "部分時段尚未載入，重試" }.isShown
+                }
+                main { views(host).single { it.contentDescription == "部分時段尚未載入，重試" }.performClick() }
+            }
             waitFor("Index extension missing") { seek.max == if (bookmark) 3000 else 2000 }
             main {
                 when {
+                    failOnce -> check(!player.isPlaying() && player.currentAt() == 40_000L)
                     bookmark -> check(player.isPlaying() && player.currentAt() == 40_000L)
-                    paused || cancelWait -> check(!player.isPlaying() && seek.progress == position)
+                    paused || cancelWait -> {
+                        check(!player.isPlaying() && player.currentAt() == local.at)
+                        check(kotlin.math.abs(seek.progress - position) <= 1)
+                    }
                     append -> check(player.isPlaying() && seek.progress >= 1000)
                     else -> check(!player.isPlaying() && seek.progress == 2000)
                 }

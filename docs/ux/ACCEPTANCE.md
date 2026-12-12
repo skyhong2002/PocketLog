@@ -2634,3 +2634,28 @@ Both clocks preserve capture identity when switching.
   cycle, with sustained production throughput still unmeasured.
 
 ![Web reading speed at the midpoint of the synthetic garden period](screenshots/web-reading-051.png)
+
+### Scrubbing, short clips and unavailable previews
+
+Both players show the target capture time to the second while dragging, even
+if the decoder is still loading the picture. A detail entry reserves space for
+a thumbnail only after a successful read. An empty result offers a fresh check.
+
+- On Pixel 7 the sandbox checked the time cue during a horizontal drag and its
+  dismissal on release. Both the period and day player passed online and with
+  the development service stopped and port forwarding removed. Day readiness
+  was 1.309 s and 1.150 s respectively on the final build. The same private
+  sample and the same four periods were used. Pixel 7 TalkBack stayed off.
+- The Android emulator verified that cancelling a wait at the end kept the
+  same capture after new footage arrived. A failed request followed by a
+  retry restored the bookmarked capture without starting playback.
+- Run `node scripts/fixtures/replay-continuation.cjs` with Playwright Core
+  and Chromium (optional PLAYWRIGHT_MODULE and CHROMIUM_EXECUTABLE paths).
+  The synthetic Chromium fixture verified automatic continuation, cancelling
+  at the end, and an index arriving while the pointer held the slider.
+  Web checks once per opening and waits up to four seconds at a natural end.
+  Later responses may extend the timeline but cannot restart a paused clip.
+- The four-width Chromium private sample regression passed again, including
+  inline and full-screen confirmation, scoped accessibility checks, zoom,
+  slow reading, resume, keyboard controls and details. Only synthetic data
+  is used in the reproducible fixture.

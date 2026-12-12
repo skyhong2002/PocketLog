@@ -1026,6 +1026,7 @@ function resetPrivateState() {
   savedInDialog = false;
   search = null;
   readingPositions.clear(); displayedReadingKey = null;
+  replayMemory.clear();
   clearInterval(timelineWatch);
 }
 function gate() {
@@ -2871,7 +2872,8 @@ function cardReplay(c, current, inlineHeading = null) {
   poster.setAttribute("aria-hidden", "true");
   add(poster, icon("play"));
   const length = el("small", "準備中…");
-  const summary = add(el("summary"), poster, add(el("span"), el("span", "播放回放"), length));
+  const action = el("span", "播放回放");
+  const summary = add(el("summary"), poster, add(el("span"), action, length));
   const status = el("p", "", "hint replay-status");
   status.setAttribute("role", "status");
   const error = el("p", "", "replay-error");
@@ -2898,9 +2900,17 @@ function cardReplay(c, current, inlineHeading = null) {
   function cover(images) {
     const revision = ++coverRevision;
     poster.querySelector("img")?.remove();
-    if (!images.length) { length.textContent = "這段時間沒有可回放的畫面"; return; }
+    if (!images.length) {
+      index = null;
+      action.textContent = "重新檢查回放";
+      length.textContent = "這段時間沒有可回放的畫面";
+      return;
+    }
+    action.textContent = "播放回放";
     const timeline = replayTimeline(images.map(item => item.at_ms));
-    const start = Math.max(0, images.findIndex(item => item.at_ms >= replayMemory.get(memoryKey)));
+    const at = replayMemory.get(memoryKey) ?? -Infinity;
+    const found = images.findIndex(item => item.at_ms >= at);
+    const start = found < 0 ? images.length - 1 : found;
     const resume = timeline.startOf(start);
     length.textContent = replayClock(timeline.duration) + (resume >= 1000 ? ` · 從 ${replayClock(resume)} 繼續` : "");
     const img = new Image();
@@ -2915,7 +2925,7 @@ function cardReplay(c, current, inlineHeading = null) {
     expires = Date.now() + 5000;
     index.then(images => {
       if (current() && !holder.open) cover(images);
-    }, () => { index = null; length.textContent = "點開重試"; });
+    }, () => { index = null; action.textContent = "重新檢查回放"; length.textContent = "暫時無法讀取回放"; });
   });
   async function load() {
     if (reading || !current()) return;
@@ -2943,6 +2953,7 @@ function cardReplay(c, current, inlineHeading = null) {
       if (!current() || !holder.open) return;
       results.replaceChildren();
       if (!images.length) {
+        if (!inlineHeading) cover(images);
         status.textContent = c.pending_context ? "目前沒有可回放的畫面。剛保存的畫面可能仍在處理。" : "這段時間沒有可回放的畫面。";
         retry.hidden = false;
       } else {
@@ -3038,7 +3049,10 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   // The error and its 重試 sit beside the picture control, not inside its role=button.
   const gapHint = el("span", "", "replay-stamp replay-gap");
   gapHint.hidden = true;
-  const stageWrap = add(el("div", null, "replay-stage-wrap"), stage, stamp, gapHint, frameError);
+  const scrubTime = el("span", "", "replay-scrub-time");
+  scrubTime.setAttribute("aria-hidden", "true");
+  scrubTime.hidden = true;
+  const stageWrap = add(el("div", null, "replay-stage-wrap"), stage, stamp, gapHint, scrubTime, frameError);
   let gapTimer;
   const announcer = el("p", "", "sr-only");
   announcer.setAttribute("role", "status");
@@ -3188,9 +3202,17 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (!item) return;
     progress.setAttribute("aria-valuetext", `${replaySpoken(position)}，共 ${replaySpoken(timeline.duration)}，${sourceTime(item.at_ms)}`);
   };
+  let waiting = false, waitTimer;
   const sync = () => {
     if (!images.length) return;
-    if (memoryKey !== null) {
+    const seeking = dragging || (pan?.moved && !pan.zoomed);
+    scrubTime.hidden = !seeking;
+    stamp.hidden = seeking || shown < 0;
+    if (seeking) {
+      const time = sourceTime(images[timeline.frameAt(position)].at_ms);
+      if (scrubTime.textContent !== time) scrubTime.textContent = time;
+    }
+    if (memoryKey !== null && current()) {
       const at = images[timeline.frameAt(position)].at_ms;
       if (position >= timeline.duration - 500) replayMemory.delete(memoryKey);
       else if (replayMemory.get(memoryKey) !== at) {
@@ -3202,7 +3224,9 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (!dragging) progress.value = String(Math.round(position));
     const clock = replayClock(position);
     if (elapsed.textContent !== clock) elapsed.textContent = clock;
-    const state = playing ? "pause" : position >= timeline.duration ? "restart" : "play";
+    const length = waiting ? "載入中…" : replayClock(timeline.duration);
+    if (total.textContent !== length) total.textContent = length;
+    const state = playing || waiting ? "pause" : position >= timeline.duration ? "restart" : "play";
     if (play.dataset.state !== state) {
       play.dataset.state = state;
       if (playing) stage.setAttribute("aria-label", "播放中，按下暫停");
@@ -3228,7 +3252,20 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     }
     position = next;
     if (target !== wanted || (target !== shown && ready(target))) want(target);
-    if (position >= timeline.duration) { position = timeline.duration; pause(); say("播放結束"); return; }
+    if (position >= timeline.duration) {
+      position = timeline.duration;
+      pause();
+      if (refreshPending && !deleted) {
+        waiting = true;
+        stage.setAttribute("aria-label", "正在載入後續片段，按下暫停");
+        sync();
+        say("正在載入後續片段");
+        // A very short or accelerated clip can reach the end before the scheduled check.
+        if (refreshTimer != null) { clearTimeout(refreshTimer); refresh(); }
+        waitTimer = setTimeout(stopWaiting, 4000);
+      } else say("播放結束");
+      return;
+    }
     sync();
     frameId = requestAnimationFrame(tick);
   };
@@ -3246,7 +3283,9 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     sync();
   };
   const pause = (announce = true) => {
-    const was = playing;
+    const was = playing || waiting;
+    waiting = false;
+    clearTimeout(waitTimer);
     playing = false; bufferingSince = 0; spinner.hidden = true;
     stage.querySelectorAll(".is-leaving").forEach(node => node.remove());
     wake();
@@ -3281,8 +3320,9 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   };
   detach.observe(document.body, { childList: true, subtree: true });
   setStop(dispose);
-  const toggle = () => playing ? pause() : resume();
+  const toggle = () => playing || waiting ? pause() : resume();
   const seek = (to, announce) => {
+    if (waiting) pause(false);
     position = Math.max(0, Math.min(timeline.duration, to));
     want(timeline.frameAt(position));
     sync();
@@ -3364,6 +3404,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       if (scale < 1.06) setZoom(false);
       if (!contacts.size) {
         pinch = null;
+        applyRefresh();
         say(scale === 1 ? "符合畫面" : `放大 ${Math.round(scale * 100)}%`);
       }
       return;
@@ -3372,7 +3413,11 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     const ending = pan;
     if (ending.resume && position < timeline.duration && event.type === "pointerup") resume();
     else if (ending.moved) describe();
-    setTimeout(() => { if (pan === ending) pan = null; }, 0);
+    // Keep the click guard until the synthetic click following pointerup has fired.
+    setTimeout(() => {
+      if (pan === ending) pan = null;
+      if (current() && player.isConnected) { sync(); applyRefresh(); }
+    }, 0);
   };
   stage.addEventListener("pointerup", endPan);
   stage.addEventListener("pointercancel", endPan);
@@ -3419,7 +3464,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (!player.isConnected) { document.removeEventListener("visibilitychange", onVisible); return; }
     last = 0;
     // Like Android leaving the app: another tab pauses the replay.
-    if (document.hidden) { resumeAfterDrag = false; if (playing) pause(false); }
+    if (document.hidden) { resumeAfterDrag = false; if (playing || waiting) pause(false); }
+    else applyRefresh();
   }, { signal: listeners.signal });
   const fullscreenSupported = document.fullscreenEnabled && player.requestFullscreen;
   const showFull = (on) => {
@@ -3479,26 +3525,45 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   // One bounded recheck per opening catches uploads that completed during startup.
   // Keep the picture, fractional hold, zoom and pause state. A deletion invalidates
   // the response even when it completes before the older HTTP request.
-  let deleted = false;
-  async function refresh() {
-    if (!current() || !player.isConnected || deleted || document.hidden) return;
-    let next;
-    try { next = await refreshIndex(); } catch { return; }
-    if (!current() || !player.isConnected || deleted || asked || dragging || contacts.size) return;
-    if (next.length <= images.length || !images.length) return;
+  let deleted = false, refreshPending = !!refreshIndex, deferredImages = null;
+  function stopWaiting() {
+    if (!waiting) return;
+    pause();
+    say("播放結束");
+  }
+  function applyRefresh() {
+    if (!deferredImages || deleted || !current() || !player.isConnected || document.hidden ||
+        asked || dragging || contacts.size || pan?.moved) return;
+    const next = deferredImages;
+    deferredImages = null;
+    if (next.length <= images.length || !images.length) return stopWaiting();
     const oldIndex = timeline.frameAt(position);
     const target = next.findIndex(item => item.id === images[oldIndex].id);
-    if (target < 0) return;
+    if (target < 0) return stopWaiting();
     const shownId = images[shown]?.id;
     const fraction = (position - timeline.startOf(oldIndex)) / timeline.holdAt(oldIndex);
+    const continuing = waiting && target < next.length - 1;
     images.splice(0, images.length, ...next);
     resetRange();
     shown = images.findIndex(item => item.id === shownId);
-    seek(timeline.startOf(target) + fraction * timeline.holdAt(target), !playing);
+    // Dragging to the old end or cancelling the wait must preserve that picture.
+    const offset = fraction >= 1 && target < next.length - 1 && !continuing
+      ? timeline.holdAt(target) - 1 : Math.floor(fraction * timeline.holdAt(target));
+    seek(timeline.startOf(target) + offset, !playing);
+    if (continuing) resume();
+    else if (fraction >= 1 && target === next.length - 1) say("播放結束");
   }
-  const refreshTimer = refreshIndex ? setTimeout(refresh, Math.min(4000, timeline.duration * 0.65)) : null;
+  async function refresh() {
+    refreshTimer = null;
+    if (!current() || !player.isConnected || deleted || document.hidden) { refreshPending = false; return; }
+    try { deferredImages = await refreshIndex(); }
+    catch { if (current() && player.isConnected) stopWaiting(); }
+    finally { refreshPending = false; }
+    applyRefresh();
+  }
+  let refreshTimer = refreshIndex ? setTimeout(refresh, Math.min(4000, timeline.duration * 0.65)) : null;
   const closeAsk = () => { ask.hidden = true; remove.hidden = !onDelete; asked = null; };
-  cancelDelete.onclick = () => { closeAsk(); remove.focus(); };
+  cancelDelete.onclick = () => { closeAsk(); remove.focus(); applyRefresh(); };
   confirmDelete.onclick = async () => {
     // Deletes the moment the question named, even if the slider moved meanwhile.
     const item = asked;
@@ -3508,6 +3573,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     catch { confirmDelete.disabled = false; say("刪除未完成，請稍後再試。"); return; }
     confirmDelete.disabled = false;
     deleted = true;
+    deferredImages = null;
     closeAsk();
     const index = images.findIndex((i) => i.id === item.id);
     if (index < 0) return;
@@ -3554,7 +3620,14 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   // While playing the spoken position is not refreshed every frame; refresh it when focus arrives.
   progress.addEventListener("focus", describe);
   progress.addEventListener("input", () => seek(Number(progress.value), !dragging));
-  const release = () => { if (!dragging) return; dragging = false; if (resumeAfterDrag && position < timeline.duration) resume(); else describe(); };
+  const release = () => {
+    if (!dragging) return;
+    dragging = false;
+    const restart = resumeAfterDrag && position < timeline.duration;
+    applyRefresh();
+    sync();
+    if (restart) resume(); else describe();
+  };
   progress.addEventListener("pointerup", release);
   progress.addEventListener("pointercancel", release);
   progress.addEventListener("change", release);

@@ -2564,8 +2564,10 @@ class MainActivity : Activity() {
         var prepared: List<ReplayMoment>? = null
         var expires = 0L
         var revision = 0
+        var checkAgain = false
         val entry = ReplayEntryView(this, ui) {
-            if (credentials == connection) {
+            if (credentials == connection && checkAgain) load()
+            else if (credentials == connection) {
                 val ready = prepared?.takeIf { android.os.SystemClock.elapsedRealtime() < expires &&
                     (!networkDown() || it.all { moment -> moment.local != null }) }
                 prepared = null
@@ -2575,6 +2577,7 @@ class MainActivity : Activity() {
         parent.addView(entry, ui.lp(bottom = 4))
         load = {
             val request = ++revision
+            checkAgain = false
             prepared = null
             entry.poster(null)
             entry.summary(null)
@@ -2599,7 +2602,11 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if (!current()) return@runOnUiThread
                     result.onSuccess { moments ->
-                        if (moments.isEmpty()) { entry.unavailable(emptyReplayHint(card)); return@onSuccess }
+                        if (moments.isEmpty()) {
+                            checkAgain = true
+                            entry.unavailable(emptyReplayHint(card))
+                            return@onSuccess
+                        }
                         prepared = moments
                         expires = android.os.SystemClock.elapsedRealtime() + 5_000
                         entry.postDelayed({ if (request == revision) prepared = null }, 5_000)
@@ -2611,7 +2618,10 @@ class MainActivity : Activity() {
                             runOnUiThread { if (current()) entry.poster(image) }
                         }
                     }.onFailure {
-                        if (!hasLocal) entry.unavailable(if (it is ReplayOffline) ReplayOffline.HINT else "暫時無法讀取，點開重試")
+                        if (!hasLocal) {
+                            checkAgain = true
+                            entry.unavailable(if (it is ReplayOffline) ReplayOffline.HINT else "暫時無法讀取回放")
+                        }
                     }
                 }
             }

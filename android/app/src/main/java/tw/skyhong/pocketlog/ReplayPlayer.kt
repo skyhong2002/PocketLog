@@ -132,6 +132,7 @@ internal class ReplayPlayer(
     private lateinit var stage: FrameLayout
     private lateinit var canvas: ScreenshotCanvas
     private lateinit var stamp: TextView
+    private lateinit var scrubTime: TextView
     private lateinit var fade: ImageView
     private lateinit var flash: ImageView
     private lateinit var bar: LinearLayout
@@ -318,6 +319,18 @@ internal class ReplayPlayer(
         stage.addView(stamp, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply {
             setMargins(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8))
         })
+        // Show the requested capture time even when decoding trails the user's finger.
+        scrubTime = TextView(activity).apply {
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            background = ui.shape(0xDF101710.toInt(), 12f)
+            setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            visibility = View.GONE
+        }
+        stage.addView(scrubTime, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            bottomMargin = ui.dp(8)
+        })
         val hints = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         stage.addView(hints, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
             setMargins(ui.dp(8), ui.dp(8), ui.dp(60), ui.dp(8))
@@ -457,6 +470,8 @@ internal class ReplayPlayer(
 
     private fun endDrag() {
         dragging = false
+        scrubTime.visibility = View.GONE
+        if (shown >= 0 && !chromeHidden) stamp.visibility = View.VISIBLE
         applyDeferredIndex()
         if (resumeAfterDrag && position < timeline.duration) resume() else describe()
     }
@@ -548,9 +563,10 @@ internal class ReplayPlayer(
             offerRetry(null)
             start()
         }
+        // A failed fetch says nothing about a server-only bookmark. Retry or reopen
+        // can still resolve it unless the user explicitly changes position.
         awaitingIndex = false
-        pendingBookmark = null
-        if (resumeAfterIndex) announce("播放結束")
+        if (resumeAfterIndex) announce("後續片段尚未載入，可重試")
         resumeAfterIndex = false
     }
 
@@ -592,7 +608,9 @@ internal class ReplayPlayer(
         position = when {
             restored != null -> updated.startOf(restored)
             anchor == null -> 0
-            else -> timeline.transfer(position, updated, destination)
+            // Only a natural end crosses into newly appended footage. Cancelling the
+            // wait or dragging to the end keeps the last picture visible.
+            else -> timeline.transfer(position, updated, destination, advanceAtEnd = resumeAfterIndex)
         }
         frames = next
         timeline = updated
@@ -777,7 +795,7 @@ internal class ReplayPlayer(
         if (previous !== bitmap) canvas.show(bitmap)
         val frame = frames[index]
         stamp.text = caption(frame)
-        stamp.visibility = if (chromeHidden) View.INVISIBLE else View.VISIBLE
+        stamp.visibility = if (chromeHidden || dragging) View.INVISIBLE else View.VISIBLE
         // Not refreshed every second while playing, so TalkBack does not keep re-reading the picture.
         canvas.contentDescription = if (playing) "回放畫面，播放中" else spoken(frame)
         if (retryAction != null || overlay.visibility == View.VISIBLE) status()
@@ -852,7 +870,7 @@ internal class ReplayPlayer(
                 pause(announce = false, keepBookmark = true)
                 resumeAfterIndex = true
             } else {
-                pause()
+                pause(keepBookmark = retryIndex != null)
                 announce("播放結束")
             }
         }
@@ -881,7 +899,13 @@ internal class ReplayPlayer(
     }
 
     private fun renderClock() {
-        if (!dragging) seek.progress = position.toInt()
+        if (dragging) {
+            frames.getOrNull(timeline.frameAt(position))?.let { frame ->
+                if (scrubTime.text != frame.time) scrubTime.text = frame.time
+                scrubTime.visibility = View.VISIBLE
+                if (stamp.visibility == View.VISIBLE) stamp.visibility = View.INVISIBLE
+            }
+        } else seek.progress = position.toInt()
         val clock = ReplayTimeline.clock(position)
         if (elapsed.text != clock) elapsed.text = clock
         val length = if (resumeAfterIndex) "載入中…" else ReplayTimeline.clock(timeline.duration)

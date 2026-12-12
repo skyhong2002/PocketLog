@@ -206,7 +206,11 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             send(MotionEvent.ACTION_DOWN, center[0])
             send(MotionEvent.ACTION_MOVE, center[0] + .25f * center[2])
             waitFor { (seek.progress > before + seek.max / 6).takeIf { it } }
+            val targetTime = waitFor {
+                views().filterIsInstance<TextView>().firstOrNull { it.text.matches(Regex("[0-9]{2}:[0-9]{2}:[0-9]{2}")) }
+            }
             send(MotionEvent.ACTION_UP, center[0] + .25f * center[2])
+            waitFor { (!targetTime.isShown).takeIf { it } }
             val at = onMain { seek.progress }
             if (day) return "Day playback, pause, pinch to %.2fx, fit and horizontal scrubbing passed.".format(java.util.Locale.ROOT, ratio)
             button("全螢幕").let { full -> onMain { full.performClick() } }

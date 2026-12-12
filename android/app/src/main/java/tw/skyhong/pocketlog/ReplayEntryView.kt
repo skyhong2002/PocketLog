@@ -19,6 +19,7 @@ internal open class ReplayEntryView(context: Context, protected val ui: Ui, onOp
         scaleType = ImageView.ScaleType.CENTER_CROP
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
+    private val thumb: FrameLayout
     private val title: TextView
     private val caption: TextView
 
@@ -28,7 +29,11 @@ internal open class ReplayEntryView(context: Context, protected val ui: Ui, onOp
         clipToOutline = true; isFocusable = true
         minimumHeight = ui.dp(56)
         setPadding(ui.dp(6), ui.dp(6), ui.dp(10), ui.dp(6))
-        val thumb = FrameLayout(context).apply { background = ui.shape(0xFF1B201C.toInt(), 8f); clipToOutline = true }
+        thumb = FrameLayout(context).apply {
+            background = ui.shape(0xFF1B201C.toInt(), 8f)
+            clipToOutline = true
+            visibility = GONE
+        }
         thumb.addView(poster, FrameLayout.LayoutParams(-1, -1))
         // A dark disc keeps the play mark visible on bright screens.
         thumb.addView(ImageView(context).apply {
@@ -48,7 +53,10 @@ internal open class ReplayEntryView(context: Context, protected val ui: Ui, onOp
         setOnClickListener { onOpen() }
     }
 
-    fun poster(bitmap: Bitmap?) { poster.setImageBitmap(bitmap) }
+    fun poster(bitmap: Bitmap?) {
+        poster.setImageBitmap(bitmap)
+        thumb.visibility = if (bitmap == null) GONE else VISIBLE
+    }
 
     /** TalkBack announces the entry as a button. */
     override fun getAccessibilityClassName(): CharSequence = android.widget.Button::class.java.name
@@ -84,12 +92,13 @@ internal open class ReplayEntryView(context: Context, protected val ui: Ui, onOp
     fun unavailable(text: String) {
         resume = null
         poster(null)
+        title.text = "重新檢查回放"
         caption.text = text
-        contentDescription = "${TimelineReading.PLAY_REPLAY}，$text"
+        contentDescription = "重新檢查回放，$text"
     }
 
     override fun onDetachedFromWindow() {
-        poster.setImageDrawable(null)
+        poster(null)
         super.onDetachedFromWindow()
     }
 }

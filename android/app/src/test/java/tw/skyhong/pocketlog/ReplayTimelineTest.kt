@@ -37,6 +37,13 @@ class ReplayTimelineTest {
         assertEquals(merged.duration, local.transfer(local.duration, merged, 4))
     }
 
+    @Test fun cancellingTheWaitKeepsTheLastPictureAfterAnAppend() {
+        val before = ReplayTimeline(listOf(1L))
+        val after = ReplayTimeline(listOf(1L, 10_001L))
+        assertEquals(0, after.frameAt(before.transfer(before.duration, after, 0, advanceAtEnd = false)))
+        assertEquals(1, after.frameAt(before.transfer(before.duration, after, 0)))
+    }
+
     @Test fun readingModeHoldsEachMomentForTwoSecondsAndKeepsThePlayhead() {
         val times = List(24) { it * 50_000L }
         val normal = ReplayTimeline(times)

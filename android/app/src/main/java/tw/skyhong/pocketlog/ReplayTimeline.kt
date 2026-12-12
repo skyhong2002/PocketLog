@@ -26,8 +26,11 @@ internal class ReplayTimeline(ats: List<Long>, reading: Boolean = false) {
     fun startOf(index: Int): Long = starts[index.coerceIn(0, size - 1)]
 
     /** Transfer a position between indexes without resetting the clock within the same moment. */
-    fun transfer(position: Long, updated: ReplayTimeline, target: Int): Long {
+    fun transfer(position: Long, updated: ReplayTimeline, target: Int, advanceAtEnd: Boolean = true): Long {
         val index = frameAt(position)
+        if (!advanceAtEnd && position >= duration && target < updated.size - 1) {
+            return updated.startOf(target + 1) - 1
+        }
         val offset = (position - starts[index]).coerceIn(0, holdAt(index))
         return updated.startOf(target) + offset * updated.holdAt(target) / holdAt(index)
     }
