@@ -1827,7 +1827,7 @@ class MainActivity : Activity() {
             ui.meta(this, "一天從 04:00 開始 · 空白時段是未記錄，不代表沒有活動", top = 8)
             // Past days beyond the 24 h screenshot window: say why no card has 回放.
             val now = System.currentTimeMillis()
-            TimelineReading.noReplayNote(list.size, list.count { ReplayFrames.window(it, now) != null })?.let { ui.meta(this, it, top = 2) }
+            TimelineReading.noReplayNote(list.size, list.count { it.optBoolean("phone_replay") || ReplayFrames.window(it, now) != null })?.let { ui.meta(this, it, top = 2) }
             attachCaptureStatus(this)
         }
 
@@ -2008,7 +2008,9 @@ class MainActivity : Activity() {
                 if (busy) return
                 if (single) cardDetail(first) else hourDetails("${clock(start)}–${clock(end)}", cards)
             }
-            if (scope != null && ReplayFrames.window(scope, System.currentTimeMillis()) != null) {
+            val phoneReplay = cards.any { it.optBoolean("phone_replay") }
+            val remoteReplay = loaded?.optBoolean("offline") != true && cards.any { it.optBoolean("has_replay", true) }
+            if (scope != null && (phoneReplay || (remoteReplay && ReplayFrames.window(scope, System.currentTimeMillis()) != null))) {
                 contentDescription = TimelineReading.cardDescription(title, appName, meta, summary, listOf("播放時段回放"))
                 row.addView(ImageView(this@MainActivity).apply {
                     setImageDrawable(scaled(R.drawable.ic_play, 18, Palette.ACCENT_DARK))
@@ -2040,7 +2042,8 @@ class MainActivity : Activity() {
             val returnY = if (active != null && originY >= 0) originY else scroll.scrollY
             originY = returnY
             val token = generation
-            val returnAccessibilityFocus = card.isAccessibilityFocused
+            val returnAccessibilityFocus = card.isAccessibilityFocused ||
+                getSystemService(android.view.accessibility.AccessibilityManager::class.java).isTouchExplorationEnabled
             val keyboardFocus = card.isFocused
             // One replay for the period: the phone's and the server's moments on one timeline.
             val browser = replayPlayer(start, end, scope)
@@ -2059,13 +2062,20 @@ class MainActivity : Activity() {
                 scroll.post {
                     if (token == generation && host.isAttachedToWindow && active == null) {
                         originY = -1
-                        card.requestFocusFromTouch()
-                        if (returnAccessibilityFocus) card.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
                         scroll.scrollTo(0, returnY)
+                        card.requestFocusFromTouch()
                         if (inlineReplay == null) {
                             val refresh = afterReplay
                             afterReplay = null
                             refresh?.invoke()
+                        }
+                        // The collapse and any deferred timeline refresh both change the view tree.
+                        // Restore accessibility focus on the laid-out card, including its replacement.
+                        if (returnAccessibilityFocus) scroll.postOnAnimation {
+                            if (token == generation && inlineReplay == null) {
+                                val target = if (card.isAttachedToWindow) card else scroll.findViewWithTag<View>(card.tag)
+                                target?.let(::announceHeading)
+                            }
                         }
                     }
                 }
@@ -2105,7 +2115,7 @@ class MainActivity : Activity() {
                     lateinit var guard: (Int?) -> Unit
                     val listener = object : View.OnLayoutChangeListener {
                         override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
-                            if (stopped || token != generation || active !== browser || android.os.SystemClock.uptimeMillis() > until) {
+                            if (stopped || returnAccessibilityFocus || token != generation || active !== browser || android.os.SystemClock.uptimeMillis() > until) {
                                 stopped = true
                                 host.removeOnLayoutChangeListener(this)
                                 if (replayScrollGuard === guard) replayScrollGuard = null
@@ -2452,7 +2462,7 @@ class MainActivity : Activity() {
             // Play immediately. Keep the in-flight request alive for the API's connect + read budget.
             if (window != null && remote == null) {
                 if (local.isNotEmpty()) localReady(local.sortedBy { it.at })
-                throw java.io.IOException("Offline")
+                throw ReplayOffline()
             }
             val published = local.isNotEmpty() && remote?.isDone == false
             if (published) localReady(local.sortedBy { it.at })
@@ -2483,8 +2493,7 @@ class MainActivity : Activity() {
         val local = moment.local?.let { ref ->
             // An unreadable phone copy falls back to the server copy below.
             runCatching {
-                store.read(ref, connection?.let(JournalQueue::destination), from, to, card, System.currentTimeMillis())
-                    ?.let { ContextImage.decodeReplay(it.body, edge) }
+                store.picture(ref, connection?.let(JournalQueue::destination), from, to, card, System.currentTimeMillis(), edge)
             }.getOrNull()
         }
         if (local != null) return local
@@ -2588,12 +2597,14 @@ class MainActivity : Activity() {
                         entry.postDelayed({ if (request == revision) prepared = null }, 5_000)
                         entry.summaryWithResume(key, moments.map { it.at }, if (connection == null) 0 else moments.count { it.unsynced })
                         val at = ReplayPlayer.rememberedAt(key) ?: Long.MIN_VALUE
-                        val start = moments.firstOrNull { it.at >= at } ?: moments.first()
+                        val start = moments.firstOrNull { it.at >= at } ?: moments.last()
                         if (first?.local != start.local || first == null) localMediaExecutor.execute {
                             val image = cover(start) ?: return@execute
                             runOnUiThread { if (current()) entry.poster(image) }
                         }
-                    }.onFailure { if (!hasLocal) entry.unavailable("暫時無法讀取，點開重試") }
+                    }.onFailure {
+                        if (!hasLocal) entry.unavailable(if (it is ReplayOffline) ReplayOffline.HINT else "暫時無法讀取，點開重試")
+                    }
                 }
             }
         }

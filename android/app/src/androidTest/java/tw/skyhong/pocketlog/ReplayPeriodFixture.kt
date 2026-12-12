@@ -1,0 +1,144 @@
+package tw.skyhong.pocketlog
+
+import android.app.Instrumentation
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
+import org.json.JSONObject
+import java.io.File
+import java.time.ZonedDateTime
+import java.util.concurrent.FutureTask
+
+/** Disposable emulator only. Render a real period card and open encrypted synthetic captures. */
+internal class ReplayPeriodFixture(private val test: Instrumentation) {
+    private fun <T> main(block: () -> T): T {
+        val task = FutureTask(block)
+        test.runOnMainSync(task)
+        return task.get()
+    }
+
+    private fun views(view: View): Sequence<View> = sequence {
+        yield(view)
+        if (view is ViewGroup) for (i in 0 until view.childCount) yieldAll(views(view.getChildAt(i)))
+    }
+
+    private fun note(step: Int): JSONObject {
+        val image = Bitmap.createBitmap(400, 760, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(image)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        canvas.drawColor(0xfffaf8f2.toInt())
+        paint.color = 0xff265845.toInt()
+        canvas.drawRect(0f, 0f, 400f, 166f, paint)
+        paint.color = 0xffffffff.toInt()
+        paint.textSize = 19f
+        canvas.drawText("週末計畫   /   花園筆記", 28f, 59f, paint)
+        paint.textSize = 34f
+        canvas.drawText("春季播種清單", 28f, 123f, paint)
+        listOf("鬆土和施肥", "準備育苗盤", "浸泡種子", "播種與覆土", "澆水", "記錄發芽日期").forEachIndexed { i, text ->
+            val y = 226f + i * 74f
+            paint.color = if (i < step) 0xff447e56.toInt() else 0xffdddcd3.toInt()
+            canvas.drawCircle(43f, y - 8, 14f, paint)
+            paint.color = 0xff243c32.toInt()
+            paint.textSize = 23f
+            canvas.drawText(text, 78f, y, paint)
+            paint.color = 0xffdeded8.toInt()
+            canvas.drawRect(28f, y + 27, 372f, y + 28, paint)
+        }
+        return try { checkNotNull(ContextImage.encode(image)) } finally { image.recycle() }
+    }
+
+    fun run(talkBack: Boolean): String {
+        val ctx = test.targetContext
+        check(android.os.Build.HARDWARE in setOf("ranchu", "goldfish") && ctx.packageName == "tw.skyhong.pocketlog.sandbox")
+        check(CredentialStore(ctx).load() == null)
+        val files = PrivateFiles(ctx)
+        val now = ZonedDateTime.now()
+        val latest = now.minusMinutes(30)
+        val start = latest.withMinute(if (latest.minute < 30) 0 else 30).withSecond(0).withNano(0).toInstant().toEpochMilli()
+        val end = start + 20 * 60_000
+        val replay = LocalReplay(files)
+        check(replay.candidates(start, end, System.currentTimeMillis()).isEmpty())
+        val connection = Credentials("https://127.0.0.1:1", java.util.UUID.randomUUID().toString())
+        val app = "org.example.notes"
+        val queue = JournalQueue(files) { error("Fixture dropped") }
+        val saved = mutableListOf<String>()
+        val destination = JournalQueue.destination(connection)
+        fun pending() = queue.entries(connection).filter {
+            it.data.optString("destination") == destination &&
+                it.data.optJSONObject("body")?.optString("id") in setOf("demo-22", "demo-23")
+        }
+        val notes = List(7, ::note)
+        val activity = test.startActivitySync(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            for (i in 0 until 24) {
+                val at = start + i * 50_000L
+                val body = JSONObject().put("id", "demo-$i").put("app", app).put("at_ms", at)
+                    .put("image_consent", true).put("screenshot", notes[i / 4])
+                if (i < 22) {
+                    val name = "q_${at}_demo_${at}_ctx"
+                    saved.add(name.replaceFirst("q_", "preview_"))
+                    replay.save(name, JSONObject().put("destination", JournalQueue.destination(connection)).put("body", body))
+                } else queue.enqueue(connection, "/v1/observations", body, at)
+            }
+            check(pending().size == 2)
+            val period = JSONObject().put("id", "garden").put("app", app).put("start_ms", start).put("end_ms", end)
+                .put("category", "learning").put("source", "user").put("title", "整理花園筆記").put("summary", "安排週末的播種工作")
+            val snapshot = JSONObject().put("cards", org.json.JSONArray().put(period))
+            LocalTimeline(files).render(start, end, snapshot)
+            check(period.getBoolean("phone_replay")) { "Offline period has no replay hint" }
+            val card = main {
+                fun field(name: String) = MainActivity::class.java.getDeclaredField(name).apply { isAccessible = true }
+                val page = field("page").get(activity) as LinearLayout
+                page.removeAllViews()
+                field("credentials").set(activity, connection)
+                val method = MainActivity::class.java.getDeclaredMethod("timelineBlock", List::class.java).apply { isAccessible = true }
+                val card = method.invoke(activity, listOf(period)) as View
+                page.addView(card, Ui(activity).lp())
+                card
+            }
+            test.waitForIdleSync()
+            main {
+                if (talkBack && !card.isAccessibilityFocused) check(card.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null))
+                check(card.performClick())
+            }
+            val deadline = SystemClock.uptimeMillis() + 10_000
+            while (SystemClock.uptimeMillis() < deadline) {
+                val ready = main {
+                    val seek = views(card).filterIsInstance<SeekBar>().firstOrNull()
+                    seek?.max == 6000 && (talkBack || seek.progress >= 3000) &&
+                        views(card).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null }
+                }
+                if (ready) break
+                SystemClock.sleep(50)
+            }
+            val picture = main {
+                check(views(card).filterIsInstance<TextView>().any { it.isShown && it.text == "2 個尚未上傳" })
+                views(card).filterIsInstance<ScreenshotCanvas>().single { it.drawable != null }
+            }
+            if (talkBack) return GalleryInteractionCheck(test).verifyTalkBack(picture)
+            main {
+                picture.performClick()
+                val seek = views(card).filterIsInstance<SeekBar>().single()
+                check(seek.progress in 3000..4500)
+                val output = Bitmap.createBitmap(card.width, card.height, Bitmap.Config.ARGB_8888)
+                card.draw(Canvas(output))
+                val file = File(ctx.getExternalFilesDir(null), "synthetic-period.png")
+                file.outputStream().use { check(output.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                output.recycle()
+            }
+            return "20-minute card opened, 22 saved + 2 queued, paused midway through 6 seconds."
+        } finally {
+            main { activity.finish() }
+            pending().forEach(queue::acknowledge)
+            saved.forEach { files.remove(it); files.remove(it + "meta") }
+        }
+    }
+}

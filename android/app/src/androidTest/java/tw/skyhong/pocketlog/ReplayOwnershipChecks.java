@@ -115,10 +115,17 @@ final class ReplayOwnershipChecks {
         });
         long start = SystemClock.uptimeMillis();
         touch(start, MotionEvent.ACTION_DOWN, track[0], track[2]);
-        touch(start, MotionEvent.ACTION_MOVE, (track[0] + track[1]) / 2, track[2]);
+        // Move across several display frames, as a finger does. A single synchronous move
+        // can be coalesced with the down event before the seek bar starts tracking.
+        for (int step = 1; step <= 6; step++) {
+            SystemClock.sleep(20);
+            touch(start, MotionEvent.ACTION_MOVE, track[0] + step * (track[1] - track[0]) / 12, track[2]);
+        }
         settle();
         test.runOnMainSync(() -> {
-            if (bar.getProgress() < 1000 || bar.getProgress() >= 2000 || canvas.getDrawable() != null)
+            if (bar.getProgress() < 1000 || bar.getProgress() >= 2000)
+                throw new IllegalStateException("Drag missed the middle of the seek bar: " + bar.getProgress());
+            if (canvas.getDrawable() != null)
                 throw new IllegalStateException("Missing moment kept stale pixels");
         });
         touch(start, MotionEvent.ACTION_MOVE, track[1], track[2]);
@@ -138,6 +145,7 @@ final class ReplayOwnershipChecks {
     }
     private void touch(long down, int action, float x, float y) {
         MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0);
+        event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
         try { test.sendPointerSync(event); } finally { event.recycle(); }
     }
     private static <T extends View> T find(View root, Class<T> type, String label) {

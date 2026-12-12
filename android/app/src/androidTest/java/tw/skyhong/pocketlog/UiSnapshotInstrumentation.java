@@ -69,7 +69,7 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
         Bundle result = new Bundle();
         try {
             if (args != null && ("yes".equals(args.getString("galleryPinch")) || "yes".equals(args.getString("galleryTalkBack")))) {
-                result.putString("stream", new GalleryInteractionCheck(this).run("yes".equals(args.getString("galleryTalkBack")), "yes".equals(args.getString("dayReplay")), "yes".equals(args.getString("delayedReplay"))) + "\n");
+                result.putString("stream", new GalleryInteractionCheck(this).run("yes".equals(args.getString("galleryTalkBack")), "yes".equals(args.getString("dayReplay")), "yes".equals(args.getString("delayedReplay")), args.getString("replayDate")) + "\n");
                 finish(Activity.RESULT_OK, result); return;
             }
             if (args != null && "yes".equals(args.getString("replaySeed"))) {
@@ -77,6 +77,10 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
                 finish(Activity.RESULT_OK, result); return;
             }
             if (args == null || !"yes".equals(args.getString("synthetic"))) throw new IllegalStateException("Explicit synthetic=yes required");
+            if ("yes".equals(args.getString("periodFixture"))) {
+                result.putString("stream", new ReplayPeriodFixture(this).run("yes".equals(args.getString("spoken"))) + "\n");
+                finish(Activity.RESULT_OK, result); return;
+            }
             if ("yes".equals(args.getString("keyboardTraversal"))) {
                 result.putString("stream", new KeyboardTraversalCheck(this, args.getString("replayLabel", "播放 11:24 至 11:36 的回放")).run() + "\n");
                 finish(Activity.RESULT_OK, result); return;
@@ -161,7 +165,7 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
             result.putString("stream", "Synthetic emulator view snapshots of the three tabs saved.\n");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable error) {
-            result.putString("stream", "Snapshot failure: " + error.getClass().getSimpleName() + (("yes".equals(args.getString("galleryPinch")) || "yes".equals(args.getString("galleryTalkBack")) || "yes".equals(args.getString("rejectedConnection")) || "yes".equals(args.getString("ruleAppPicker")) || "yes".equals(args.getString("classificationFocus")) || "yes".equals(args.getString("capture")) || "yes".equals(args.getString("appPicker")) || "yes".equals(args.getString("replayOwnership")) || "yes".equals(args.getString("exportLifecycle")) || "yes".equals(args.getString("keyboardTraversal")) || "yes".equals(args.getString("replaySeed"))) ? " " + error.getMessage() + (error.getCause() != null ? " cause: " + error.getCause() : "") : "") + "\n");
+            result.putString("stream", "Snapshot failure: " + error.getClass().getSimpleName() + (("yes".equals(args.getString("periodFixture")) || "yes".equals(args.getString("galleryPinch")) || "yes".equals(args.getString("galleryTalkBack")) || "yes".equals(args.getString("rejectedConnection")) || "yes".equals(args.getString("ruleAppPicker")) || "yes".equals(args.getString("classificationFocus")) || "yes".equals(args.getString("capture")) || "yes".equals(args.getString("appPicker")) || "yes".equals(args.getString("replayOwnership")) || "yes".equals(args.getString("exportLifecycle")) || "yes".equals(args.getString("keyboardTraversal")) || "yes".equals(args.getString("replaySeed"))) ? " " + error.getMessage() + (error.getCause() != null ? " cause: " + error.getCause() : "") : "") + "\n");
             finish(Activity.RESULT_CANCELED, result);
         } finally { if (activity != null) runOnMainSync(() -> activity.finish()); }
     }

@@ -87,7 +87,7 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         return waitFor { views().filterIsInstance<ScreenshotCanvas>().firstOrNull { it.drawable != null && it.width > 0 } }
     }
 
-    fun run(talkBack: Boolean, day: Boolean, delayed: Boolean): String {
+    fun run(talkBack: Boolean, day: Boolean, delayed: Boolean, date: String?): String {
         val ctx = test.targetContext
         check(ctx.packageName.endsWith(".sandbox.gallery") || ctx.packageName == "tw.skyhong.pocketlog.sandbox")
         val origin = android.net.Uri.parse(requireNotNull(CredentialStore(ctx).load()).endpoint)
@@ -98,6 +98,11 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         var activity: Activity? = null
         try {
             activity = test.startActivitySync(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            if (date != null) onMain {
+                MainActivity::class.java.getDeclaredField("day").apply { isAccessible = true }
+                    .set(activity, java.time.LocalDate.parse(date))
+                MainActivity::class.java.getDeclaredMethod("home").apply { isAccessible = true }.invoke(activity)
+            }
             val started = SystemClock.uptimeMillis()
             val view = openReplay(day)
             val ready = SystemClock.uptimeMillis() - started
@@ -185,7 +190,7 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         }
     }
 
-    private fun verifyTalkBack(canvas: ScreenshotCanvas): String {
+    fun verifyTalkBack(canvas: ScreenshotCanvas): String {
         val service = test.targetContext.getSystemService(AccessibilityManager::class.java)
         fun bound() = service.isTouchExplorationEnabled && service
             .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_SPOKEN)
@@ -206,25 +211,28 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         until("picture focus") { focused()?.contentDescription?.startsWith("回放畫面，") == true }
         // Standard injected taps skip Android’s touch-exploration filter. This CTS test API feeds TalkBack itself.
         val inject = UiAutomation::class.java.getMethod("injectInputEventToInputFilter", InputEvent::class.java)
-        val center = onMain {
-            val pos = IntArray(2).also(canvas::getLocationOnScreen)
-            floatArrayOf(pos[0] + canvas.width / 2f, pos[1] + canvas.height / 2f, canvas.width.toFloat())
-        }
-        fun stroke(duration: Int) {
+        fun stroke(x: Float, y: Float) {
             val start = SystemClock.uptimeMillis()
             fun send(action: Int) {
-                val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, center[0], center[1], 0)
+                val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, y, 0)
                 event.source = InputDevice.SOURCE_TOUCHSCREEN
                 try { inject.invoke(automation, event) } finally { event.recycle() }
             }
-            send(MotionEvent.ACTION_DOWN); SystemClock.sleep(duration.toLong()); send(MotionEvent.ACTION_UP)
+            send(MotionEvent.ACTION_DOWN); SystemClock.sleep(45); send(MotionEvent.ACTION_UP)
         }
-        fun activate() { stroke(45); SystemClock.sleep(72); stroke(45) }
         fun activateControl(label: String) {
             val target = button(label)
+            onMain { target.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id, null) }
+            until("Off-screen control: $label") { onMain { target.getGlobalVisibleRect(android.graphics.Rect()) } }
             focus(target)
             until("control not focused: $label") { focused()?.contentDescription == label || focused()?.text == label }
-            activate()
+            // Let TalkBack process the focus event before sending a new gesture. Android's
+            // accessibility tree can report focus before the service has received the event.
+            SystemClock.sleep(android.view.ViewConfiguration.getDoubleTapTimeout().toLong() + 100)
+            val bounds = onMain { android.graphics.Rect().also { check(target.getGlobalVisibleRect(it)) } }
+            stroke(bounds.exactCenterX(), bounds.exactCenterY())
+            SystemClock.sleep(72)
+            stroke(bounds.exactCenterX(), bounds.exactCenterY())
         }
         activateControl("播放")
         button("暫停")
@@ -242,8 +250,13 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         onMain { canvas.performAccessibilityAction(R.id.replay_zoom, null) }
         until("fit action") { onMain { !canvas.enlarged } }
         mark("TalkBack custom action zoomed in and back to fit")
+        val opener = onMain {
+            views().single { it.tag?.toString()?.startsWith("card:") == true && it.contentDescription?.startsWith("收合時段回放") == true }
+        }
         activateControl("收合時段回放")
-        until("collapse did not return focus to the period replay button") {
+        until("TalkBack did not collapse the player") { onMain { !canvas.isAttachedToWindow } }
+        until("Original period card did not regain accessibility focus") { onMain { opener.isAccessibilityFocused } }
+        until("Accessibility service did not receive the restored card label") {
             focused()?.contentDescription?.toString()?.let { it.contains("播放時段回放") } == true
         }
         check(bound())

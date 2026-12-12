@@ -71,7 +71,8 @@ internal open class ReplayEntryView(context: Context, protected val ui: Ui, onOp
 
     private fun resumeFor(key: String, times: List<Long>): Long? {
         val at = ReplayPlayer.rememberedAt(key) ?: return null
-        val index = times.indexOfFirst { it >= at }.takeIf { it >= 0 } ?: return null
+        val index = times.indexOfFirst { it >= at }.takeIf { it >= 0 } ?: times.lastIndex
+        if (index < 0) return null
         return ReplayTimeline(times).startOf(index)
     }
 

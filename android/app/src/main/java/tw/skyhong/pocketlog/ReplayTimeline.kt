@@ -9,6 +9,7 @@ internal class ReplayTimeline(ats: List<Long>) {
     private val starts: LongArray
     val duration: Long
     val size = ats.size
+    val jumpMs get() = if (duration < 15_000L) 1_000L else 5_000L
 
     init {
         starts = LongArray(ats.size)

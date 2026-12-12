@@ -44,12 +44,14 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkIndex(append = true, paused = false)
             checkIndex(append = false, paused = false)
             checkIndex(append = true, paused = true)
+            checkIndex(append = true, paused = false, cancelWait = true)
+            checkIndex(append = true, paused = false, bookmark = true)
         } finally {
             main { resources.updateConfiguration(original, null) }
         }
     }
 
-    private fun checkIndex(append: Boolean, paused: Boolean) {
+    private fun checkIndex(append: Boolean, paused: Boolean, cancelWait: Boolean = false, bookmark: Boolean = false) {
         val gate = CountDownLatch(1)
         fun frame(at: Long) = ReplayFrame(at.toString(), at, "09:41", "Synthetic") {
             Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
@@ -61,12 +63,26 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 activity.addContentView(it, ViewGroup.LayoutParams(Ui(activity).dp(260), -2))
             }
         }
+        val key = if (bookmark) "test-delayed-bookmark" else null
+        if (key != null) {
+            val seed = main {
+                ReplayPlayer(activity, "合成資料", { true }, { _, _ -> listOf(local, frame(40_000)) },
+                    "無回放", initialKey = "40000", memoryKey = key).also { it.showIn(host) {} }
+            }
+            waitFor("Bookmark not ready") { seed.currentAt() == 40_000L }
+            main { seed.dismiss(); host.removeAllViews() }
+            check(ReplayPlayer.rememberedAt(key) == 40_000L)
+        }
         val player = main {
             ReplayPlayer(activity, "合成資料", { true }, { _, partial ->
                 partial(listOf(local))
                 check(gate.await(8, TimeUnit.SECONDS))
-                if (append) listOf(local, frame(30_000)) else listOf(frame(10_000), local)
-            }, "無回放", startPlaying = true, remove = {}).also { it.showIn(host) {} }
+                when {
+                    bookmark -> listOf(local, frame(30_000), frame(40_000))
+                    append -> listOf(local, frame(30_000))
+                    else -> listOf(frame(10_000), local)
+                }
+            }, "無回放", startPlaying = true, remove = {}, memoryKey = key).also { it.showIn(host) {} }
         }
         try {
             val seek = main { views(host).filterIsInstance<SeekBar>().single() }
@@ -74,6 +90,11 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             if (paused) main { views(host).single { it.contentDescription == "暫停" }.performClick() }
             else waitFor("Local end was not reached") { !player.isPlaying() && seek.progress == 1000 }
             val position = main {
+                if (!paused) {
+                    check(views(host).filterIsInstance<android.widget.TextView>().any { it.text == "載入中…" })
+                    val pause = views(host).filterIsInstance<android.widget.ImageButton>().single { it.contentDescription == "暫停" }
+                    if (cancelWait) check(pause.performClick())
+                }
                 val controls = views(host).single { it.tag == ReplayPlayer.CONTROLS_TAG }
                 val buttons = views(controls).filter { it.isClickable }.toList()
                 check(buttons.size == 5)
@@ -88,10 +109,11 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 seek.progress
             }
             gate.countDown()
-            waitFor("Index extension missing") { seek.max == 2000 }
+            waitFor("Index extension missing") { seek.max == if (bookmark) 3000 else 2000 }
             main {
                 when {
-                    paused -> check(!player.isPlaying() && seek.progress == position)
+                    bookmark -> check(player.isPlaying() && player.currentAt() == 40_000L)
+                    paused || cancelWait -> check(!player.isPlaying() && seek.progress == position)
                     append -> check(player.isPlaying() && seek.progress >= 1000)
                     else -> check(!player.isPlaying() && seek.progress == 2000)
                 }

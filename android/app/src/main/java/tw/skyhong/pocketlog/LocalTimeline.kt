@@ -97,8 +97,22 @@ internal class LocalTimeline(private val files: JournalFiles) {
                     .put("id", card.getString("id") + "-" + left)
             }
         }
+        val cards = (server + unmatched).sortedBy { it.getLong("start_ms") }
+        // Only a presence hint, computed once off the UI thread. Never put local image
+        // data into a timeline card. Older queue names lack an exact capture time.
+        if (cards.isNotEmpty()) {
+            val candidates = LocalReplay(files).candidates(from, to, System.currentTimeMillis())
+            val legacy = candidates.any { it.name.removeSuffix("_ctx").substringAfterLast('_').toLongOrNull() == null }
+            for (card in cards) {
+                val available = legacy || CardCapture.intervals(card).any { span ->
+                    val found = candidates.binarySearchBy(span.start) { it.at }
+                    found >= 0 || candidates.getOrNull(-found - 1)?.at?.let { it < span.end } == true
+                }
+                card.put("phone_replay", available)
+            }
+        }
         return (cached ?: JSONObject()).put("offline", offline)
-            .put("cards", JSONArray((server + unmatched).sortedBy { it.getLong("start_ms") }))
+            .put("cards", JSONArray(cards))
     }
 
     fun prune(now: Long = System.currentTimeMillis()) {

@@ -544,6 +544,7 @@ async fn timeline(
         cards.sort_by(|a, b| (a.start_ms, &a.id).cmp(&(b.start_ms, &b.id)));
         truncated |= cards.len() > 1000 || screen.len() > 1000;
         cards.truncate(1000);
+        journal::replay_availability(db, &mut cards)?;
         let reflections = journal::reflections(db, w.from_ms, w.to_ms)?;
         let context_pending = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM observations WHERE processed=0 AND at_ms>=?1 AND at_ms<?2)",

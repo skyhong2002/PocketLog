@@ -1,6 +1,7 @@
 package tw.skyhong.pocketlog
 
 import org.json.JSONObject
+import java.util.Base64
 
 /**
  * Reads one encrypted frame at a time. The filename index contains no app names or screen content.
@@ -8,28 +9,42 @@ import org.json.JSONObject
  * indexed without decrypting every picture.
  */
 internal class LocalReplay(private val files: JournalFiles) {
-    data class Frame(val app: String, val at: Long, val body: JSONObject)
     /** [pending]: the same capture still waits to upload, so its saved copy is not deletable on its own. */
     data class Ref(val name: String, val at: Long, val archive: Boolean, val pending: Boolean = false)
 
     fun save(queueName: String, entry: JSONObject) {
         val body = entry.getJSONObject("body")
         if (!hasImage(body)) return
-        val media = JSONObject().put("at_ms", body.getLong("at_ms")).put("app", body.getString("app"))
-            .put("screenshot", body.optJSONObject("screenshot")).put("jpeg_base64", body.opt("jpeg_base64"))
-            .put("image_consent", true)
         val name = queueName.replaceFirst("q_", PREFIX)
-        val bytes = JSONObject().put("destination", entry.getString("destination")).put("body", media).toString().toByteArray()
+        val header = metadata(entry)
+        // Keep the original compressed pixels. Base64 is needed on the wire only. A self-contained
+        // record still works if a crash leaves the optional, separately encrypted index missing.
+        val screenshot = body.optJSONObject("screenshot")
+        val format = screenshot?.getString("format") ?: "legacy"
+        val encoded = screenshot?.getString("base64") ?: body.getString("jpeg_base64")
+        val pixels = Base64.getDecoder().decode(encoded)
+        val prefix = (header.put("format", format).toString() + "\n").toByteArray()
+        val bytes = prefix + pixels
+        pixels.fill(0)
         try { files.write(name, bytes) } finally { bytes.fill(0) }
-        val meta = JSONObject().put("destination", entry.getString("destination")).put("at_ms", body.getLong("at_ms"))
-            .put("id", body.optString("id"))
-            .put("app", body.getString("app")).toString().toByteArray()
-        try { files.write(name + META, meta) } finally { meta.fill(0) }
+        try { files.write(name + META, prefix) } finally { prefix.fill(0) }
+    }
+
+    private fun metadata(entry: JSONObject): JSONObject {
+        val body = entry.getJSONObject("body")
+        return JSONObject().put("destination", entry.getString("destination"))
+            .put("at_ms", body.getLong("at_ms")).put("id", body.optString("id")).put("app", body.getString("app"))
+    }
+
+    fun indexQueued(name: String, entry: JSONObject) {
+        if (!hasImage(entry.getJSONObject("body"))) return
+        val bytes = metadata(entry).toString().toByteArray()
+        try { files.write(queueIndex(name), bytes) } finally { bytes.fill(0) }
     }
 
     fun prune(now: Long) {
         files.names(DELETED).filter { timestamp(it) <= now - RecordingRules.RAW_TTL }.forEach(files::remove)
-        val names = files.names(PREFIX)
+        val names = files.names(PREFIX).toSet()
         names.filter { it.endsWith(META) && it.removeSuffix(META) !in names }.forEach(files::remove)
         names.filterNot { it.endsWith(META) }.sortedDescending().filter { name ->
             val at = timestamp(name)
@@ -104,8 +119,9 @@ internal class LocalReplay(private val files: JournalFiles) {
 
     fun candidates(from: Long, to: Long, now: Long): List<Ref> {
         val seen = mutableSetOf<String>()
-        val queued = (files.names("q_") + files.names("r_")).mapTo(HashSet()) { it.substringAfter('_') }
-        return (files.names(PREFIX) + files.names("q_") + files.names("r_")).mapNotNull { name ->
+        val pending = files.names("q_") + files.names("r_")
+        val queued = pending.mapTo(HashSet()) { it.substringAfter('_') }
+        return (files.names(PREFIX) + pending).mapNotNull { name ->
             if (!name.endsWith("_ctx") || name.endsWith("_text_ctx")) return@mapNotNull null
             val archive = name.startsWith(PREFIX)
             val created = timestamp(name)
@@ -122,39 +138,53 @@ internal class LocalReplay(private val files: JournalFiles) {
 
     /**
      * Time and app of a frame for the replay index, from the small sidecar when there is one; the same
-     * checks as [read], without decrypting the picture. Falls back to [read] for older copies.
+     * checks as [picture], without decrypting the picture. Older copies use their full envelope.
      */
     fun moment(ref: Ref, destination: String?, from: Long, to: Long, card: JSONObject?, now: Long): ReplayMoment? {
         fun index(at: Long, app: String, data: JSONObject) = ReplayMoment(at, app, ref, null,
             data.optString("id").takeIf(ReplayFrames.validId::matches))
-        val bytes = (if (ref.archive) files.read(ref.name + META) else null)
-            ?: return read(ref, destination, from, to, card, now)?.let { index(it.at, it.app, it.body) }
+        val indexName = if (ref.archive) ref.name + META else queueIndex(ref.name)
+        val bytes = runCatching { files.read(indexName) }.getOrNull()
+            ?: return withFrame(ref, destination, from, to, card, now) { body, _, _ ->
+                index(body.getLong("at_ms"), body.getString("app"), body)
+            }
         return try {
-            if (timestamp(ref.name) <= now - RecordingRules.RAW_TTL) return null
+            val ttl = if (ref.archive) RecordingRules.RAW_TTL else RecordingRules.CONTEXT_TTL
+            if (timestamp(ref.name) <= now - ttl) return null
             val meta = JSONObject(String(bytes, Charsets.UTF_8))
             val target = meta.getString("destination")
             if (target != "local" && target != destination) return null
             val at = meta.getLong("at_ms")
             val app = meta.getString("app")
-            if (at !in from until to || at <= now - RecordingRules.RAW_TTL || !allowed(card, app, at)) null else index(at, app, meta)
+            if (at !in from until to || at <= now - ttl || !allowed(card, app, at)) null else index(at, app, meta)
         } finally { bytes.fill(0) }
     }
 
-    fun read(ref: Ref, destination: String?, from: Long, to: Long, card: JSONObject?, now: Long): Frame? {
+    fun picture(ref: Ref, destination: String?, from: Long, to: Long, card: JSONObject?, now: Long, edge: Int) =
+        withFrame(ref, destination, from, to, card, now) { body, bytes, offset ->
+            if (offset == 0) ContextImage.decodeReplay(body, edge)
+            else ContextImage.decodeReplay(bytes, offset, body.getString("format").takeUnless { it == "legacy" }, edge)
+        }
+
+    // The compressed bytes stay in the decrypted buffer only for the duration of this call.
+    // Old archives and pending uploads use the original JSON envelope (offset zero).
+    internal fun <T> withFrame(ref: Ref, destination: String?, from: Long, to: Long, card: JSONObject?, now: Long,
+                              consume: (JSONObject, ByteArray, Int) -> T): T? {
         val ttl = if (ref.archive) RecordingRules.RAW_TTL else RecordingRules.CONTEXT_TTL
         if (timestamp(ref.name) <= now - ttl) return null
         val bytes = files.read(ref.name) ?: return null
         return try {
-            val entry = JSONObject(String(bytes, Charsets.UTF_8))
+            val offset = if (ref.archive) bytes.indexOf(10) + 1 else 0
+            val entry = JSONObject(String(bytes, 0, if (offset > 0) offset - 1 else bytes.size, Charsets.UTF_8))
             val target = entry.getString("destination")
             if (target != "local" && target != destination) return null
             if (!ref.archive && entry.optString("path") != "/v1/observations") return null
-            val body = entry.getJSONObject("body")
+            val body = if (offset > 0) entry else entry.getJSONObject("body")
             val at = body.getLong("at_ms")
             val app = body.getString("app")
-            if (at !in from until to || at <= now - ttl || !hasImage(body)) return null
-            if (!allowed(card, app, at)) return null
-            Frame(app, at, body)
+            if (at !in from until to || at <= now - ttl || !allowed(card, app, at)) return null
+            if (offset == 0 && !hasImage(body)) return null
+            consume(body, bytes, offset)
         } finally { bytes.fill(0) }
     }
 
@@ -163,6 +193,8 @@ internal class LocalReplay(private val files: JournalFiles) {
             CardCapture.intervals(card).any { at in it.start until it.end })
 
     companion object {
+        const val QUEUE_META = "queuedmeta_"
+        fun queueIndex(name: String) = QUEUE_META + name.substringAfter('_')
         private const val PREFIX = "preview_"
         private const val META = "meta"
         private const val DELETED = "replaydeleted_"

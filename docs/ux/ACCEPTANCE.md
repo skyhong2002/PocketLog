@@ -2547,3 +2547,55 @@ previous size, and the model path read an AVIF back as a 720 px JPEG. Freed
 SQLite pages are reused by later captures; the database file does not shrink
 without a separate `VACUUM`. Uploaded WebP replay images now keep their image
 data (only metadata chunks are dropped) instead of being re-encoded to JPEG.
+
+## 0.4.51 period player validation, Android 16 and Chromium
+
+The same 20-minute garden note appears below in the two players. Both examples
+are synthetic. The phone clip combines 22 saved and two queued moments. The web
+fixture starts with 20 and receives four more while paused at three seconds.
+
+| Android inline | Web inline at 390 CSS px |
+| --- | --- |
+| ![Android synthetic period with pending count](screenshots/android-period-player-051.png) | ![Web synthetic period after the index update](screenshots/web-period-player-051.png) |
+
+- Pixel 7 sandbox, time-shifted private sample, previous journal day. With the
+  loopback development service available, the day player showed its first
+  picture in 1.275 s and ran for 25.435 s of playback time. With the service
+  stopped and forwarding removed, the corresponding figures were 1.139 s and
+  23.810 s. Timing starts after Activity launch and day selection. Each run
+  passed play, pause, two-contact zoom (1.91×), fit and horizontal scrub.
+  Both period runs passed direct entry, zoom (1.62×) and full-screen position.
+  TalkBack remained off on the phone.
+- The Android 16 emulator ran with audio output disabled. In the sandbox,
+  `-e synthetic yes -e periodFixture yes -e spoken yes` checked TalkBack
+  binding and touch exploration before and after the interaction. The runner
+  focused controls, requested visibility and sent double taps through Android's
+  touch exploration filter for play, pause and collapse. It checked accessibility
+  focus on the original card and its restored label. Scroll and custom zoom
+  actions changed the progress, spoken position, zoom and fit. Google TTS
+  recorded successful output for the TalkBack process during testing. No human
+  listened to or rated the speech. TalkBack was turned off after the runs.
+- The gated emulator suite checked natural continuation, earlier-only insertion,
+  manual pause, cancelling the wait at the local end, and reopening at a
+  bookmark beyond the initial local index. The waiting player shows 載入中…
+  and accepts pause. The missing-picture test uses a multi-move drag after an
+  intermittent failure with a single synthetic move. Three consecutive runs
+  and a final run with availability hints passed.
+- Both platforms jump one playback second for clips shorter than 15 s and five
+  otherwise. Chromium verified a single index refresh from 5 to 6 seconds,
+  preserving the selected picture and paused 3-second position. The private
+  sample initially opened two empty periods before the first playable one.
+  With availability hints the first play affordance opened an 18-moment period
+  at all four widths (320, 390, 960, 1280). Both inline and full-screen
+  confirmation panels passed the scoped axe scans again.
+- Availability uses retained time ranges, excluding gaps. A candidate may still
+  fail validation, expire, be deleted or fail an app or card-specific check.
+  Offline replay can include queued captures up to 72 hours old. Saved copies
+  remain bounded to 256 and 24 hours. A continuous ten-second cadence fills
+  256 slots in about 43 minutes. The web player requires the server.
+- A 200,000-byte synthetic image used less than 201,000 bytes for the phone
+  archive and index before encryption, compared with 266,668 Base64 characters
+  alone. The test checked byte identity, missing-index fallback, legacy JSON,
+  destination isolation and retry through quarantine. New records decode from
+  the authenticated buffer directly. Existing copies remain readable until
+  expiry. The phone capture encoder and sampling cadence are unchanged.

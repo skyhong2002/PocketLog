@@ -311,6 +311,8 @@ pub(super) struct Card {
     screen_derived: bool,
     #[serde(skip_serializing_if = "is_false")]
     replay_linked: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    has_replay: Option<bool>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     capture_gaps: Vec<CaptureGap>,
 }
@@ -327,6 +329,34 @@ impl Card {
                 .iter()
                 .any(|gap| gap.start_ms < other.end_ms && gap.end_ms > other.start_ms)
     }
+}
+
+/// Timeline-only hint for opening a period. Include in-flight validation so that
+/// a newly received capture remains reachable. Replay reads still check consent,
+/// validation, card scope and expiry independently.
+pub(super) fn replay_availability(db: &Connection, cards: &mut [Card]) -> Result<()> {
+    let times = db
+        .prepare("SELECT at_ms FROM image_replay ORDER BY at_ms DESC LIMIT 256")
+        .map_err(storage_error)?
+        .query_map([], |row| row.get::<_, i64>(0))
+        .map_err(storage_error)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(storage_error)?;
+    for card in cards {
+        let first = times.partition_point(|&at| at >= card.end_ms);
+        card.has_replay = Some(
+            times[first..]
+                .iter()
+                .take_while(|&&at| at >= card.start_ms)
+                .any(|&at| {
+                    !card
+                        .capture_gaps
+                        .iter()
+                        .any(|gap| gap.start_ms <= at && at < gap.end_ms)
+                }),
+        );
+    }
+    Ok(())
 }
 
 pub(super) fn cards(db: &Connection, activities: &[Activity]) -> Result<Vec<Card>> {
@@ -403,6 +433,7 @@ pub(super) fn cards(db: &Connection, activities: &[Activity]) -> Result<Vec<Card
                 protected_screen,
                 screen_derived,
                 replay_linked,
+                has_replay: None,
                 capture_gaps,
             })
         })

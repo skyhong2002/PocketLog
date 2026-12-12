@@ -67,8 +67,8 @@ class RecordingTest {
         assertEquals(2, refs.size)
         val card = JSONObject().put("app", "reader").put("start_ms", now - 21).put("end_ms", now)
             .put("capture_gaps", JSONArray().put(JSONObject().put("start_ms", now - 20).put("end_ms", now - 10)))
-        assertEquals(listOf(now - 10), refs.mapNotNull { replay.read(it, target, now - 20, now, card, now)?.at })
-        assertTrue(refs.all { replay.read(it, "other", now - 20, now, null, now) == null })
+        assertEquals(listOf(now - 10), refs.mapNotNull { replay.withFrame(it, target, now - 20, now, card, now) { body, _, _ -> body.getLong("at_ms") } })
+        assertTrue(refs.all { replay.withFrame(it, "other", now - 20, now, null, now) { _, _, _ -> true } == null })
         // While the capture still waits to upload, its saved copy is marked pending and is not deletable.
         val waiting = replay.candidates(now - 20, now, now).single { it.archive }
         assertTrue(waiting.pending)
@@ -77,15 +77,50 @@ class RecordingTest {
         queue.entries(owner).forEach(queue::acknowledge)
         val saved = replay.candidates(now - 20, now, now).single()
         assertFalse(saved.pending)
-        assertEquals(now - 10, replay.read(saved, target, now - 20, now, null, now)?.at)
+        assertEquals(now - 10, replay.withFrame(saved, target, now - 20, now, null, now) { body, _, _ -> body.getLong("at_ms") })
         // The index reads the small sidecar and applies the same destination, range and card checks.
         assertEquals(now - 10 to "reader", replay.moment(saved, target, now - 20, now, card, now)?.let { it.at to it.app })
         assertNull(replay.moment(saved, "other", now - 20, now, null, now))
         assertNull(replay.moment(saved, target, now - 20, now, JSONObject(card.toString()).put("app", "other"), now))
         assertNull(replay.moment(saved, target, now - 20, now, null, now + RecordingRules.RAW_TTL))
-        assertNull(replay.read(saved, target, now - 20, now, null, now + RecordingRules.RAW_TTL))
+        assertNull(replay.withFrame(saved, target, now - 20, now, null, now + RecordingRules.RAW_TTL) { _, _, _ -> true })
         replay.prune(now + RecordingRules.RAW_TTL)
         assertTrue(files.names("preview_").isEmpty())
+    }
+
+    @Test fun compactReplayKeepsExactImageAndQueuedIndexFollowsRetries() {
+        val files = MemoryFiles()
+        val owner = Credentials("https://example.com", "a".repeat(64))
+        val target = JournalQueue.destination(owner)
+        val queue = JournalQueue(files) { error("Unexpected drop") }
+        val replay = LocalReplay(files)
+        val now = System.currentTimeMillis()
+        val encoded = java.util.Base64.getEncoder().encodeToString(ByteArray(200_000) { it.toByte() })
+        val body = JSONObject().put("id", "observation").put("app", "reader").put("at_ms", now)
+            .put("image_consent", true).put("screenshot", JSONObject().put("format", "jpeg").put("base64", encoded))
+        queue.enqueue(owner, "/v1/observations", body, now)
+        val entry = queue.entries(owner).single()
+        val index = LocalReplay.queueIndex(entry.name)
+        assertTrue(files.size(index) in 1..512)
+        queue.reject(entry)
+        val rejected = replay.candidates(now, now + 1, now).single()
+        assertEquals("observation", replay.moment(rejected, target, now, now + 1, null, now)?.captureId)
+        assertNull(replay.moment(rejected, "different", now, now + 1, null, now))
+        queue.retryRejected(owner)
+        queue.acknowledge(queue.entries(owner).single())
+        assertTrue(files.data.isEmpty())
+        replay.save(entry.name, entry.data)
+        val saved = replay.candidates(now, now + 1, now).single()
+        assertTrue(files.data.values.sumOf { it.size } < 201_000)
+        files.remove(saved.name + "meta")
+        assertEquals("observation", replay.moment(saved, target, now, now + 1, null, now)?.captureId)
+        fun readImage() = replay.withFrame(saved, target, now, now + 1, null, now) { header, bytes, offset ->
+            if (offset == 0) header.getJSONObject("screenshot").getString("base64")
+            else java.util.Base64.getEncoder().encodeToString(bytes.copyOfRange(offset, bytes.size))
+        }
+        assertEquals(encoded, readImage())
+        files.write(saved.name, entry.data.toString().toByteArray())
+        assertEquals(encoded, readImage())
     }
 
     @Test fun localPreviewNeverIncludesProtectedOrTextOnlyFramesAndCapsSavedCopies() {
@@ -121,6 +156,29 @@ class RecordingTest {
         assertTrue(replay.deleted("owner", now).isEmpty())
         replay.clear()
         assertTrue(files.data.isEmpty())
+    }
+
+    @Test fun offlineReplayPresenceFollowsQueueAndSkipsGaps() {
+        val files = MemoryFiles()
+        val local = LocalTimeline(files)
+        val queue = JournalQueue(files) { error("Unexpected drop") }
+        val now = System.currentTimeMillis()
+        val card = JSONObject().put("id", "synthetic").put("app", "notes")
+            .put("start_ms", now - 100).put("end_ms", now)
+        val snapshot = JSONObject().put("cards", JSONArray().put(card))
+        fun playable() = local.render(now - 100, now, snapshot).getJSONArray("cards")
+            .getJSONObject(0).getBoolean("phone_replay")
+        assertFalse(playable())
+        val body = JSONObject().put("app", "notes").put("at_ms", now - 30)
+            .put("image_consent", true).put("jpeg_base64", "test")
+        queue.enqueue(null, "/v1/observations", body, now)
+        assertTrue(playable())
+        card.put("capture_gaps", JSONArray().put(JSONObject().put("start_ms", now - 30).put("end_ms", now)))
+        assertFalse(playable())
+        card.remove("capture_gaps")
+        queue.clearContexts()
+        assertFalse(playable())
+        assertTrue(files.names(LocalReplay.QUEUE_META).isEmpty())
     }
 
     @Test fun offlineTimelineRetainsTextAfterTheFirstServerAcknowledgesTheScreenshot() {

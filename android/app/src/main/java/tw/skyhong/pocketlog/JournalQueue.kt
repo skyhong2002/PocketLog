@@ -26,8 +26,14 @@ class JournalQueue internal constructor(private val files: JournalFiles, private
         val name = "q_${now}_${UUID.randomUUID()}$suffix"
         val clear = entry.toString().toByteArray()
         try { files.write(name, clear) } finally { clear.fill(0) }
-        if (saveLocalReplay && path == CONTEXT_PATH) {
-            try { LocalReplay(files).save(name, entry) } catch (_: Exception) { dropped() }
+        if (path == CONTEXT_PATH && LocalReplay.hasImage(body)) {
+            val replay = LocalReplay(files)
+            if (saveLocalReplay) {
+                try { replay.save(name, entry) } catch (_: Exception) { dropped() }
+            } else {
+                // A missing index only makes lookup slower. The upload is already durable.
+                runCatching { replay.indexQueued(name, entry) }
+            }
         }
         prune(now)
     }
@@ -61,11 +67,11 @@ class JournalQueue internal constructor(private val files: JournalFiles, private
         // Decrypt lazily and stop at the limit: a day of thumbnails can be hundreds of megabytes.
         return files.names("q_").asSequence().filter { names == null || it in names }.filterNot { skipContext && it.endsWith(CONTEXT_SUFFIX) }.mapNotNull { name ->
             val bytes = runCatching { files.read(name) }.getOrNull()
-            if (bytes == null) { files.remove(name); dropped(); return@mapNotNull null }
+            if (bytes == null) { discard(name); dropped(); return@mapNotNull null }
             try {
                 val data = JSONObject(String(bytes, Charsets.UTF_8))
                 if (matchesDestination(data, target) && (paths == null || data.optString("path") in paths)) Entry(name, data) else null
-            } catch (_: Exception) { files.remove(name); dropped(); null } finally { bytes.fill(0) }
+            } catch (_: Exception) { discard(name); dropped(); null } finally { bytes.fill(0) }
         }.take(limit).toList()
     }
     // Local captures can only exist before the first connection. Replacing a connection clears the queue.
@@ -74,7 +80,11 @@ class JournalQueue internal constructor(private val files: JournalFiles, private
 
     fun pendingNames(): List<String> = files.names("q_")
 
-    fun acknowledge(entry: Entry) = files.remove(entry.name)
+    private fun discard(name: String) {
+        files.remove(name)
+        if (name.endsWith(CONTEXT_SUFFIX)) files.remove(LocalReplay.queueIndex(name))
+    }
+    fun acknowledge(entry: Entry) = discard(entry.name)
     fun reject(entry: Entry) {
         val bytes = entry.data.toString().toByteArray()
         try { files.write(entry.name.replaceFirst("q_", "r_"), bytes) } finally { bytes.fill(0) }
@@ -88,29 +98,29 @@ class JournalQueue internal constructor(private val files: JournalFiles, private
     }
     /** Pending uploads, optionally without the screen captures that are waiting for a charger. */
     fun pending(includeObservations: Boolean): Int { prune(); return files.names("q_").count { includeObservations || !it.endsWith(CONTEXT_SUFFIX) } }
-    fun clearRejected() { files.names("r_").forEach(files::remove) }
+    fun clearRejected() { files.names("r_").forEach(::discard) }
     fun retryRejected(c: Credentials) {
         prune()
         files.names("r_").forEach { name ->
             val bytes = runCatching { files.read(name) }.getOrNull()
-            if (bytes == null) { files.remove(name); dropped(); return@forEach }
+            if (bytes == null) { discard(name); dropped(); return@forEach }
             try {
                 val data = JSONObject(String(bytes, Charsets.UTF_8))
                 if (matchesDestination(data, destination(c))) {
                     files.write(name.replaceFirst("r_", "q_"), bytes); files.remove(name)
                 }
-            } catch (_: Exception) { files.remove(name); dropped() } finally { bytes.fill(0) }
+            } catch (_: Exception) { discard(name); dropped() } finally { bytes.fill(0) }
         }
     }
     fun clearContexts() = clearPaths(setOf(CONTEXT_PATH))
     fun clearCollected() = clearPaths(setOf(CONTEXT_PATH, "/v1/activities"))
     private fun clearPaths(paths: Set<String>) {
         (files.names("q_") + files.names("r_")).forEach { name ->
-            if (CONTEXT_PATH in paths && name.endsWith(CONTEXT_SUFFIX)) { files.remove(name); return@forEach }
+            if (CONTEXT_PATH in paths && name.endsWith(CONTEXT_SUFFIX)) { discard(name); return@forEach }
             val bytes = runCatching { files.read(name) }.getOrNull()
-            if (bytes == null) { files.remove(name); dropped(); return@forEach }
-            try { if (JSONObject(String(bytes)).getString("path") in paths) files.remove(name) }
-            catch (_: Exception) { files.remove(name); dropped() }
+            if (bytes == null) { discard(name); dropped(); return@forEach }
+            try { if (JSONObject(String(bytes)).getString("path") in paths) discard(name) }
+            catch (_: Exception) { discard(name); dropped() }
             finally { bytes.fill(0) }
         }
     }
@@ -121,15 +131,26 @@ class JournalQueue internal constructor(private val files: JournalFiles, private
         val kept = all.filterTo(mutableListOf()) { name ->
             val ttl = if (name.endsWith(CONTEXT_SUFFIX)) RecordingRules.CONTEXT_TTL else RecordingRules.RAW_TTL
             val expired = now - at(name) >= ttl || at(name) > now + 60_000
-            if (expired) { files.remove(name); dropped() }
+            if (expired) { discard(name); dropped() }
             !expired
         }
-        var total = kept.sumOf { files.size(it) }
+        // Queue and quarantine share an index across moves. A crash can leave an orphan.
+        val indexes = files.names(LocalReplay.QUEUE_META).toSet()
+        val orphans = indexes.toMutableSet()
+        fun size(name: String): Long {
+            val bytes = files.size(name)
+            if (indexes.isEmpty() || !name.endsWith(CONTEXT_SUFFIX)) return bytes
+            val index = LocalReplay.queueIndex(name)
+            orphans.remove(index)
+            return bytes + if (index in indexes) files.size(index) else 0L
+        }
+        var total = kept.sumOf(::size)
+        orphans.forEach(files::remove)
         var count = kept.size
         // Over the byte or record cap, drop the oldest screen captures before any app session or edit.
         for (name in kept.filter { it.endsWith(CONTEXT_SUFFIX) } + kept.filterNot { it.endsWith(CONTEXT_SUFFIX) }) {
             if (total <= RecordingRules.MAX_QUEUE_BYTES && count <= RecordingRules.MAX_QUEUE_RECORDS) break
-            total -= files.size(name); count--; files.remove(name); dropped()
+            total -= size(name); count--; discard(name); dropped()
         }
     }
 }

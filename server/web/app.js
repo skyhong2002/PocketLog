@@ -845,7 +845,7 @@ function searchOrder(cards) {
 /* Server screenshots are kept 24 hours: a card can replay while part of it is inside that window. */
 const REPLAY_WINDOW_MS = 24 * 3600000;
 function replayAvailable(c, now = Date.now()) {
-  return Math.min(c.end_ms, now) > Math.max(c.start_ms, now - REPLAY_WINDOW_MS);
+  return c.has_replay !== false && Math.min(c.end_ms, now) > Math.max(c.start_ms, now - REPLAY_WINDOW_MS);
 }
 /* How far to scroll after a replay panel opens (positive = down), from viewport boxes.
    The whole card when it fits between the bars; else the whole panel; else at least
@@ -859,7 +859,7 @@ function replayScroll({ card, panel, controls }, safeTop, limit) {
 }
 /* The day summary explains a missing 回放 only when the day has cards and none can replay. */
 function pastDayReplayNote(cards, now = Date.now()) {
-  return cards.length > 0 && !cards.some((c) => replayAvailable(c, now));
+  return cards.length > 0 && cards.every(c => c.end_ms <= now - REPLAY_WINDOW_MS);
 }
 /* Search results grouped by actual calendar date, in result order. */
 function searchGroups(cards) {
@@ -2164,6 +2164,7 @@ function replayPeriod(members) {
     app: apps.length === 1 ? first.app : "", summary: titles.length > 1 ? titles.slice(0, 3).join(" · ") : "",
     category: members.every(m => m.category === first.category) ? first.category : null,
     screen_derived: true, capture_gaps: gaps, sameAppVisits,
+    has_replay: members.some(m => m.has_replay !== false),
     pending_context: members.some(m => m.pending_context), protected_screen: members.some(m => m.protected_screen),
   };
 }
@@ -2859,10 +2860,9 @@ function cardDetail(box, c, { current, saved, openVisit }) {
 }
 /* Replay images are the server's 24-hour copies. They play as one continuous video, the same
    player as Android: the stage, a continuous
-   progress bar with elapsed / total time, −5 s · play · +5 s · speed · full screen.
+   progress bar with elapsed / total time, rewind · play · forward · speed · full screen.
    Pictures load a few ahead of the playhead; the last one stays until the next is decoded and
    then cross-fades in, so playback never flashes. */
-const REPLAY_JUMP_MS = 5000;
 const REPLAY_SPEEDS = [1, 2, 4, 0.5];
 function cardReplay(c, current, inlineHeading = null) {
   const holder = el("details", null, "card-replay");
@@ -2949,7 +2949,7 @@ function cardReplay(c, current, inlineHeading = null) {
         status.textContent = "";
         status.hidden = true;
         add(results, ...replayPlayer(images, {
-          current: () => current() && holder.open, inlineHeading,
+          current: () => current() && holder.open, inlineHeading, refreshIndex: listImages,
           onReady: () => holder.onready?.(), setStop: (fn) => {
             stop = () => {
               fn();
@@ -2993,7 +2993,7 @@ function cardReplay(c, current, inlineHeading = null) {
 
 /* The video player itself. Returns its nodes: the stage, progress, controls and footer. */
 const replayMemory = new Map(); // replay range -> capture time on screen, so reopening resumes there
-function replayPlayer(images, { current, inlineHeading = null, startId, onSelect, onReady, setStop, autoplay = false, memoryKey = null, onDelete = null, onEmpty = null, heading = "" }) {
+function replayPlayer(images, { current, refreshIndex = null, inlineHeading = null, startId, onSelect, onReady, setStop, autoplay = false, memoryKey = null, onDelete = null, onEmpty = null, heading = "" }) {
   let timeline = replayTimeline(images.map(i => i.at_ms));
   const attempts = new Map(); // id -> retry count, so a retry only changes that picture's address
   const urlOf = (item) => `/v1/replay/${encodeURIComponent(item.id)}/image${attempts.get(item.id) ? `?retry=${attempts.get(item.id)}` : ""}`;
@@ -3051,11 +3051,18 @@ function replayPlayer(images, { current, inlineHeading = null, startId, onSelect
   const elapsed = el("span", "0:00"), total = el("span", replayClock(timeline.duration));
   elapsed.setAttribute("aria-hidden", "true"); total.setAttribute("aria-hidden", "true");
   const slider = add(el("div", null, "replay-progress"), progress, add(el("div", null, "replay-ends"), elapsed, el("span", "縮時"), total));
-  // 3. −5 s · play/pause · +5 s · speed · full screen.
-  const back = iconBtn("rewind", "回放倒退 5 秒", () => jump(-REPLAY_JUMP_MS), "replay-step");
+  // Short clips use one-second jumps so the controls don't skip the whole movie.
+  const back = iconBtn("rewind", "回放倒退 5 秒", () => jump(-timeline.jumpMs), "replay-step");
   const play = el("button", null, "replay-play");
   play.type = "button";
-  const ahead = iconBtn("forward", "回放快轉 5 秒", () => jump(REPLAY_JUMP_MS), "replay-step");
+  const ahead = iconBtn("forward", "回放快轉 5 秒", () => jump(timeline.jumpMs), "replay-step");
+  function labelSteps() {
+    for (const [button, action] of [[back, "倒退"], [ahead, "快轉"]]) {
+      button.title = `回放${action} ${timeline.jumpMs / 1000} 秒`;
+      button.setAttribute("aria-label", button.title);
+    }
+  }
+  labelSteps();
   const speedBtn = el("button", "1×", "replay-speed");
   speedBtn.type = "button";
   speedBtn.setAttribute("aria-label", "播放速度 1×");
@@ -3269,6 +3276,7 @@ function replayPlayer(images, { current, inlineHeading = null, startId, onSelect
     listeners.abort();
     clearTimeout(idle);
     clearTimeout(gapTimer);
+    clearTimeout(refreshTimer);
   };
   detach.observe(document.body, { childList: true, subtree: true });
   setStop(dispose);
@@ -3460,6 +3468,34 @@ function replayPlayer(images, { current, inlineHeading = null, startId, onSelect
     remove.hidden = true; ask.hidden = false;
     cancelDelete.focus();
   };
+  function resetRange() {
+    timeline = replayTimeline(images.map(i => i.at_ms));
+    labelSteps();
+    progress.max = String(timeline.duration);
+    progress.replayStarts = images.map((_, i) => timeline.startOf(i));
+    total.textContent = replayClock(timeline.duration);
+  }
+  // One bounded recheck per opening catches uploads that completed during startup.
+  // Keep the picture, fractional hold, zoom and pause state. A deletion invalidates
+  // the response even when it completes before the older HTTP request.
+  let deleted = false;
+  async function refresh() {
+    if (!current() || !player.isConnected || deleted || document.hidden) return;
+    let next;
+    try { next = await refreshIndex(); } catch { return; }
+    if (!current() || !player.isConnected || deleted || asked || dragging || contacts.size) return;
+    if (next.length <= images.length || !images.length) return;
+    const oldIndex = timeline.frameAt(position);
+    const target = next.findIndex(item => item.id === images[oldIndex].id);
+    if (target < 0) return;
+    const shownId = images[shown]?.id;
+    const fraction = (position - timeline.startOf(oldIndex)) / timeline.holdAt(oldIndex);
+    images.splice(0, images.length, ...next);
+    resetRange();
+    shown = images.findIndex(item => item.id === shownId);
+    seek(timeline.startOf(target) + fraction * timeline.holdAt(target), !playing);
+  }
+  const refreshTimer = refreshIndex ? setTimeout(refresh, Math.min(4000, timeline.duration * 0.65)) : null;
   const closeAsk = () => { ask.hidden = true; remove.hidden = !onDelete; asked = null; };
   cancelDelete.onclick = () => { closeAsk(); remove.focus(); };
   confirmDelete.onclick = async () => {
@@ -3470,6 +3506,7 @@ function replayPlayer(images, { current, inlineHeading = null, startId, onSelect
     try { await onDelete(item); }
     catch { confirmDelete.disabled = false; say("刪除未完成，請稍後再試。"); return; }
     confirmDelete.disabled = false;
+    deleted = true;
     closeAsk();
     const index = images.findIndex((i) => i.id === item.id);
     if (index < 0) return;
@@ -3486,10 +3523,7 @@ function replayPlayer(images, { current, inlineHeading = null, startId, onSelect
       onEmpty?.();
       return;
     }
-    timeline = replayTimeline(images.map(i => i.at_ms));
-    progress.max = String(timeline.duration);
-    progress.replayStarts = images.map((_, i) => timeline.startOf(i));
-    total.textContent = replayClock(timeline.duration);
+    resetRange();
     shown = -1;
     seek(timeline.startOf(Math.min(index, images.length - 1)), true);
     progress.focus({ preventScroll: true });
@@ -3528,8 +3562,8 @@ function replayPlayer(images, { current, inlineHeading = null, startId, onSelect
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const onControl = event.target instanceof HTMLButtonElement || event.target instanceof HTMLAnchorElement;
     if ((event.key === " " && !onControl) || event.key === "k" || (event.key === "Enter" && event.target === stage)) { event.preventDefault(); toggle(); flashMark(); }
-    else if (event.key === "j") { event.preventDefault(); jump(-REPLAY_JUMP_MS); }
-    else if (event.key === "l") { event.preventDefault(); jump(REPLAY_JUMP_MS); }
+    else if (event.key === "j") { event.preventDefault(); jump(-timeline.jumpMs); }
+    else if (event.key === "l") { event.preventDefault(); jump(timeline.jumpMs); }
     else if (event.key === "z") { event.preventDefault(); const on = !stage.classList.contains("is-zoomed"); if (on) pause(); setZoom(on); }
     else if (event.key === "Escape" && player.classList.contains("is-filling")) { event.preventDefault(); event.stopPropagation(); toggleFullscreen(); }
     else if (event.key === "Tab" && player.classList.contains("is-filling")) {
@@ -3562,6 +3596,8 @@ function replayTimeline(ats) {
   });
   return {
     duration: clock,
+    jumpMs: clock < 15000 ? 1000 : 5000,
+    holdAt: (i) => (starts[i + 1] ?? clock) - starts[i],
     startOf: (i) => starts[Math.max(0, Math.min(starts.length - 1, i))] ?? 0,
     frameAt(position) {
       if (!starts.length) return -1;

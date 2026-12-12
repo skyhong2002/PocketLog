@@ -7,6 +7,8 @@ class ReplayTimelineTest {
     @Test fun tenSecondCapturesPlayAsATimeLapse() {
         val timeline = ReplayTimeline((0 until 31).map { 1_000_000L + it * 10_000L })
         assertEquals(7_750, timeline.duration)
+        assertEquals(1000, timeline.jumpMs)
+        assertEquals(5000, ReplayTimeline(List(60) { it * 10_000L }).jumpMs)
         assertEquals(0, timeline.frameAt(0))
         assertEquals(0, timeline.frameAt(249))
         assertEquals(1, timeline.frameAt(250))
