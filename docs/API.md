@@ -333,8 +333,8 @@ management, which requires owner token/browser session. Body limit remains 64 Ki
   Phones apply on existing sync cadence; offline stop is not immediate.
 - Observation optional `replay_consent:true` additionally requires image consent
   and an image. Independent archive, max 256 / 24 h. Pending images are unreadable.
-  The worker re-encodes to strip metadata, preserving resolution when the output fits
-  within 300,000 bytes. Legacy uploads still produce 480 px / 24 KiB JPEGs.
+  The worker strips metadata (WebP keeps only its image chunk; JPEG is re-encoded),
+  preserving resolution when the output fits within 300,000 bytes. Legacy uploads still produce 480 px / 24 KiB JPEGs.
   `GET /v1/replay?from_ms=…&to_ms=…` lists validated metadata. GET
   `/v1/replay/{id}` returns `{screenshot: {format, base64}}` for new captures or
   `{jpeg_base64}` for legacy captures. GET `/v1/replay/{id}/image` serves the

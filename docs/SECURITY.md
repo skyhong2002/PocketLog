@@ -122,7 +122,7 @@ report suspected vulnerabilities privately through the repository owner.
   Independent per-image `replay_consent` can additionally create a separate private
   archive (the newest 256 images from the last 24 hours). An archive at capacity
   discards its oldest copy and does not reject the analysis upload. Only
-  worker-decoded and re-encoded images
+  worker-decoded and re-encoded (or, for WebP, chunk-stripped) images
   become readable, with metadata stripped and a 300,000-byte image cap. Legacy
   uploads still produce 480 px / 24 KiB JPEGs. No implicit archive of old
   images. Replay requires owner/journal-device authentication, remains no-store,
@@ -135,6 +135,17 @@ report suspected vulnerabilities privately through the repository owner.
   worker delays screenshot eviction, and freed SQLite pages are reused rather than
   returned to the filesystem. The API never decodes
   images. Worker decoding bounds dimensions, pixel count, encoded bytes and allocation.
+- Long-term compaction: each worker pass converts up to four analyzed screenshots
+  older than a day to AVIF (libaom, 4:4:4, crf 26; about 41 % of the size at SSIM
+  0.984 on real captures). The image is first bounds-checked like any upload, then a
+  fixed FFmpeg command without a shell reads and writes two `0600` scratch files in the
+  container's temp directory (its AVIF muxer cannot write to a pipe); both are deleted
+  as soon as the call returns. A row is replaced only when the result is valid and at
+  least 10 % smaller; failures are recorded and not retried. Model requests read an
+  AVIF back through FFmpeg into a bounded 720 px JPEG that is validated before use.
+- Uploaded lossless/lossy WebP replay images keep their image data: only the single
+  `VP8 `/`VP8L` chunk is kept and every other chunk (EXIF, XMP, ICC, animation) is
+  dropped, instead of re-encoding to a larger JPEG.
 - Optional model requests require server configuration and the owner's
   provider-bound automatic switch (legacy per-observation consent bound to the
   current provider is still honored). Cleaned card titles are also sent for topic

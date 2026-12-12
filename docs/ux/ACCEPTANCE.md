@@ -2427,3 +2427,27 @@ recreation and bitmap disposal) passed on the new player.
 Real data exposed one problem that synthetic fixtures had not: a play mark over
 the picture coincided with YouTube's own play button inside captured frames, so
 the overlay was removed; the play control and a tap on the picture remain.
+
+## Screenshot storage efficiency
+
+Measured on the same 140 real captures (mostly 1080×2424; SSIM against the stored
+image):
+
+| Format | 140 captures | Per capture | SSIM |
+|---|---|---|---|
+| Stored today (96 % JPEG q88) | 29.7 MB | 207 KB | reference |
+| WebP lossy q80 | 15.0 MB | 105 KB | 0.985 |
+| AVIF (avifenc q60) | 12.4 MB | 86 KB | 0.984 |
+| AVIF, production FFmpeg 5.1 libaom 4:4:4 crf 26 (20-capture sample) | 41 % of stored | — | 0.984 |
+| AV1 video of the sequence | 5.9 MB | 41 KB | ~0.99 |
+
+On a Pixel 7, lossy WebP halved each capture (204 → 101 KB) but took 229 ms
+instead of 162 ms to encode. The owner chose to keep the faster phone encoder
+and let the server do the compression: the worker converts analyzed screenshots
+older than a day to AVIF, four per pass (about one core-second each), replacing
+a row only when the result is at least 10 % smaller. Run inside the production
+image against real captures, the first pass stored four of them in 22 % of their
+previous size, and the model path read an AVIF back as a 720 px JPEG. Freed
+SQLite pages are reused by later captures; the database file does not shrink
+without a separate `VACUUM`. Uploaded WebP replay images now keep their image
+data (only metadata chunks are dropped) instead of being re-encoded to JPEG.

@@ -9,6 +9,10 @@ fn main() -> Result<(), &'static str> {
         .map_err(|_| "cannot configure journal")?;
     let config_directory = std::env::var("POCKETLOG_AI_CONFIG_DIR").ok();
     loop {
+        // Needs no AI provider: shrinks already-analyzed screenshots a few at a time.
+        if pocketlog_server::compact_images(&mut db).is_err() {
+            eprintln!("image compaction failed");
+        }
         let provider = match &config_directory {
             Some(directory) => {
                 pocketlog_server::Provider::from_config_directory(std::path::Path::new(directory))

@@ -585,6 +585,11 @@ pub fn process_pending(db: &mut Connection) -> std::result::Result<usize, &'stat
 
 pub use analysis::{Provider, process_with_provider};
 
+/// Converts a few analyzed screenshots to AVIF for long-term storage (see `storage::compact`).
+pub fn compact_images(db: &mut Connection) -> std::result::Result<usize, &'static str> {
+    storage::compact(db).map_err(|_| "image compaction failed")
+}
+
 /// Labels card-title keyword topics while the owner's automatic switch is on.
 pub fn process_topics(
     db: &mut Connection,
