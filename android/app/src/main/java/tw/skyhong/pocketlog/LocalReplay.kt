@@ -153,6 +153,27 @@ internal class LocalReplay(private val files: JournalFiles) {
         }.sortedBy { it.at }
     }
 
+    /** Start the preview at the bookmark, then fill in the earlier part of the timeline.
+     * A filename is only a scheduling hint. Every candidate still passes the usual checks. */
+    fun index(from: Long, to: Long, now: Long, target: String?, card: JSONObject?, deleted: List<Deletion>,
+              previewAt: Long, preview: ((ReplayMoment) -> Unit)?): List<ReplayMoment> {
+        val refs = candidates(from, to, now)
+        val start = refs.indexOfFirst { it.at >= previewAt }.coerceAtLeast(0)
+        var poster = preview
+        return refs.indices.mapNotNull { i ->
+            if (Thread.currentThread().isInterrupted) throw InterruptedException()
+            val ref = refs[(start + i) % refs.size]
+            val item = runCatching { moment(ref, target, from, to, card, now) }.getOrNull()
+                ?: return@mapNotNull null
+            if (deleted.any { it.matches(item) }) return@mapNotNull null
+            if (item.at >= previewAt) {
+                poster?.invoke(item)
+                poster = null
+            }
+            item
+        }.sortedBy { it.at }
+    }
+
     /**
      * Time and app of a frame for the replay index, from the small sidecar when there is one; the same
      * checks as [picture], without decrypting the picture. Older copies use their full envelope.

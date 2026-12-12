@@ -3033,3 +3033,29 @@ online event retries a disconnected picture and keeps playback paused.
   lock. Scoped axe checks of the fallback player reported no violations at
   320, 390, 960 and 1280 CSS pixels. These checks do not cover Safari,
   VoiceOver or human speech evaluation.
+
+### Preview order on resume and validated availability
+
+- A local Android unit test queued 121 synthetic observations ten seconds
+  apart. Only the bookmark at 19:40 in the 20-minute period retained its
+  small index record. After listing filenames, the first record read was
+  that index. The preview callback ran before any older envelope was read.
+  The completed list was chronological. Marking the bookmark deleted skipped
+  both that picture and the following capture for a different destination.
+  The preview then selected the final eligible picture. Older filenames
+  without capture times can still require scanning. This test measures read
+  order, without timing Android storage or display.
+- The Android emulator repeated the 20-minute period, long-visit shortcut,
+  upload handoff, reading speed, zoomed playback and full-screen checks.
+- Rust tests covered a 45-minute activity with a picture in each part.
+  While the second picture awaited validation, only the first part was
+  advertised. A card linked solely to the pending picture had no play hint.
+  Validation restored the second part on the next timeline query. Android
+  still checks for matching phone captures independently. A picture can
+  expire or be removed between loading a card and opening its replay.
+- The resumed-tail emulator check once failed on ACTION_SET_PROGRESS
+  because the paused player's index was ready while its first picture
+  was still decoding. The player now enables seeking when the index arrives.
+  With the first read deliberately blocked, the accessibility action reached
+  23.7 seconds in a 24-second clip. Restoring the task state selected the
+  last capture, and playing to the natural end cleared the bookmark.

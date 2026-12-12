@@ -2491,7 +2491,7 @@ class MainActivity : Activity() {
      * read in parallel and given a few seconds; without it the phone's moments play alone.
      */
     private fun replayMoments(from: Long, to: Long, card: JSONObject?, store: LocalReplay, connection: Credentials?,
-                              localReady: (List<ReplayMoment>) -> Unit = {},
+                              previewAt: Long, localReady: (List<ReplayMoment>) -> Unit = {},
                               preview: ((ReplayMoment) -> Unit)? = null): List<ReplayMoment> {
         val target = connection?.let(JournalQueue::destination)
         val now = System.currentTimeMillis()
@@ -2504,28 +2504,19 @@ class MainActivity : Activity() {
             // Captures waiting to upload are always part of the replay (they are on the phone anyway);
             // 離線回放 only decides whether saved copies are also kept after upload.
             val deleted = target?.let { store.deleted(it, now) }.orEmpty()
-            var previewed = false
-            val local = store.candidates(from, to, now).mapNotNull { ref ->
-                if (Thread.currentThread().isInterrupted) throw InterruptedException()
-                runCatching { store.moment(ref, target, from, to, card, now) }.getOrNull()
-                    ?.takeUnless { moment -> deleted.any { it.matches(moment) } }
-                    ?.also { moment ->
-                        if (!previewed) preview?.invoke(moment)
-                        previewed = true
-                    }
-            }
+            val local = store.index(from, to, now, target, card, deleted, previewAt, preview)
             // Play immediately. Keep the in-flight request alive for the API's connect + read budget.
             if (window != null && remote == null) {
-                if (local.isNotEmpty()) localReady(local.sortedBy { it.at })
+                if (local.isNotEmpty()) localReady(local)
                 throw ReplayOffline()
             }
             val published = local.isNotEmpty() && remote?.isDone == false
-            if (published) localReady(local.sortedBy { it.at })
+            if (published) localReady(local)
             val listed = try {
                 remote?.get(SERVER_INDEX_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
             } catch (failure: Exception) {
                 // A partial index remains playable but must never be handed off as a complete one.
-                if (!published && local.isNotEmpty() && !Thread.currentThread().isInterrupted) localReady(local.sortedBy { it.at })
+                if (!published && local.isNotEmpty() && !Thread.currentThread().isInterrupted) localReady(local)
                 throw failure
             }
             // Reconciliation runs on the normal sync cadence, never in the playback path.
@@ -2583,14 +2574,17 @@ class MainActivity : Activity() {
                 else localPicture(moment, from, to, card, store, edge, connection)
             }
         }
+        val key = replayKey(from, to, card)
+        val origin = card?.optLong("replay_part_origin", from) ?: from
         return ReplayPlayer(this, card?.let(::cardTitle) ?: dateTitle(day),
             allowed = { !isFinishing && credentials == connection },
             load = { poster, partial ->
                 val index = prepared ?: replayMoments(from, to, card, store, connection,
+                    previewAt = ReplayPlayer.rememberedAt(key, origin)?.takeIf { it in from until to } ?: from,
                     localReady = { partial(it.map(::frame)) }, preview = { poster(frame(it)) })
                 index.map(::frame)
-            }, emptyHint = emptyReplayHint(card), autoplay = true, readers = 2, memoryKey = replayKey(from, to, card),
-            rangeStart = card?.optLong("replay_part_origin", from) ?: from,
+            }, emptyHint = emptyReplayHint(card), autoplay = true, readers = 2, memoryKey = key,
+            rangeStart = origin,
             bookmarkWindow = from until to,
             afterUpload = { old, receipt ->
                 old.moment?.acknowledged(receipt)?.let { frame(it, old.key) }
@@ -2735,7 +2729,8 @@ class MainActivity : Activity() {
                 var first: ReplayMoment? = null
                 var hasLocal = false
                 val result = runCatching {
-                    replayMoments(from, to, card, store, connection, localReady = { local ->
+                    val previewAt = ReplayPlayer.rememberedAt(key, from)?.takeIf { it in from until to } ?: from
+                    replayMoments(from, to, card, store, connection, previewAt, localReady = { local ->
                         hasLocal = true
                         runOnUiThread {
                             if (current()) summarize(local.mapNotNull(::reconcile))

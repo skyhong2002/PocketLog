@@ -50,6 +50,42 @@ class RecordingTest {
         override fun read(name: String) = data[name]?.copyOf()
         override fun remove(name: String) { data.remove(name) }
     }
+    @Test fun replayPreviewsTheBookmarkBeforeReadingEarlierEnvelopes() {
+        val files = MemoryFiles()
+        val queue = JournalQueue(files) {}
+        val now = System.currentTimeMillis()
+        val from = now - 1_200_000
+        val bookmark = now - 20_000
+        val other = Credentials("https://example.com", "b".repeat(64))
+        for (i in 0..120) {
+            val at = from + i * 10_000
+            val body = JSONObject().put("app", "notes").put("at_ms", at)
+                .put("image_consent", true).put("jpeg_base64", "test")
+            queue.enqueue(if (i == 119) other else null, "/v1/observations", body, at)
+        }
+        // Missing sidecars require full record reads for the earlier pictures.
+        files.names("q_").filter { !it.endsWith("_${bookmark}_ctx") }.forEach { files.remove(LocalReplay.queueIndex(it)) }
+        val reads = mutableListOf<String>()
+        val replay = LocalReplay(object : JournalFiles by files {
+            override fun read(name: String): ByteArray? {
+                reads.add(name)
+                return files.read(name)
+            }
+        })
+        val previews = mutableListOf<Long>()
+        val moments = replay.index(from, now + 1, now, null, null, emptyList(), bookmark) {
+            previews.add(it.at)
+            assertEquals(1, reads.size)
+            assertTrue(reads.single().endsWith("_${bookmark}_ctx"))
+        }
+        assertEquals(listOf(bookmark), previews)
+        assertEquals((0..120).filter { it != 119 }.map { from + it * 10_000 }, moments.map { it.at })
+        val deleted = LocalReplay.Deletion(bookmark, "notes", null, "deleted")
+        previews.clear()
+        replay.index(from, now + 1, now, null, null, listOf(deleted), bookmark) { previews.add(it.at) }
+        assertEquals(listOf(now), previews)
+    }
+
     @Test fun localPreviewRetainsOnlyApprovedCopiesAndReadsLegacyPendingFramesInScope() {
         val files = MemoryFiles()
         val queue = JournalQueue(files) {}

@@ -150,10 +150,12 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
 
     private fun checkTailResume() {
         val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
+        val firstRead = CountDownLatch(1)
         val key = RecordingRules.digest("synthetic-tail")
         val from = 1_800_000_000_000L
         val frames = List(24) { i ->
             ReplayFrame("tail-$i", from + i * 50_000, "09:00", "Synthetic") {
+                if (i == 0) check(firstRead.await(8, TimeUnit.SECONDS))
                 Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
             }
         }
@@ -171,6 +173,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                         putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 23_700f)
                     }))
                 check(player.currentAt() == frames.last().at)
+                firstRead.countDown()
                 player.dismiss()
                 val state = android.os.Bundle()
                 ReplayPlayer.saveNavigation(state)
@@ -186,6 +189,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             main { player.dismiss() }
             check(ReplayPlayer.rememberedAt(key, from) == null)
         } finally {
+            firstRead.countDown()
             main {
                 player.dismiss()
                 (host.parent as ViewGroup).removeView(host)

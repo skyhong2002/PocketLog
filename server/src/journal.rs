@@ -334,12 +334,13 @@ impl Card {
     }
 }
 
-/// Timeline-only hint for opening a period. Include in-flight validation so that
-/// a newly received capture remains reachable. Replay reads still check consent,
-/// validation, card scope and expiry independently.
+/// Advertise only pictures that can appear in the replay index. Replay reads
+/// still check consent, validation, card scope and expiry independently.
 pub(super) fn replay_availability(db: &Connection, cards: &mut [Card]) -> Result<()> {
     let images = db
-        .prepare("SELECT at_ms,app FROM image_replay ORDER BY at_ms DESC LIMIT 256")
+        .prepare(
+            "SELECT at_ms,app FROM image_replay WHERE validated=1 ORDER BY at_ms DESC LIMIT 256",
+        )
         .map_err(storage_error)?
         .query_map([], |row| {
             Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
@@ -351,7 +352,7 @@ pub(super) fn replay_availability(db: &Connection, cards: &mut [Card]) -> Result
         .prepare(
             "SELECT EXISTS(SELECT 1 FROM screen_card_replay r
              JOIN image_replay i ON i.id=r.image_id
-             WHERE r.card_id=?1 AND i.at_ms>=?2 AND i.at_ms<?3)",
+             WHERE r.card_id=?1 AND i.validated=1 AND i.at_ms>=?2 AND i.at_ms<?3)",
         )
         .map_err(storage_error)?;
     for card in cards {
@@ -739,6 +740,17 @@ mod pending_context_tests {
         items[0].replay_linked = false;
         assert!(available(&mut items));
         assert_eq!(items[0].replay_parts, [0, 1]);
+        db.execute("UPDATE image_replay SET validated=0 WHERE id='other'", [])
+            .unwrap();
+        assert!(available(&mut items));
+        assert_eq!(items[0].replay_parts, [0]);
+        items[0].replay_linked = true;
+        assert!(!available(&mut items));
+        assert!(items[0].replay_parts.is_empty());
+        db.execute("UPDATE image_replay SET validated=1 WHERE id='other'", [])
+            .unwrap();
+        assert!(available(&mut items));
+        assert_eq!(items[0].replay_parts, [1]);
     }
 
     #[test]

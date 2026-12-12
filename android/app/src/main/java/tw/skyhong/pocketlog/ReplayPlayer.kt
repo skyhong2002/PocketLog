@@ -856,7 +856,11 @@ internal class ReplayPlayer(
         render()
         val exploring = activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
         val calm = !android.animation.ValueAnimator.areAnimatorsEnabled()
-        if (!backgrounded && (startPlaying || (autoplay && !exploring && !calm))) resume() else describe()
+        if (!backgrounded && (startPlaying || (autoplay && !exploring && !calm))) resume() else {
+            // The index is enough to seek, even if the first decode is still blocked.
+            updateControls()
+            describe()
+        }
         // The full-screen view continues the same replay; it does not announce it again.
         if (onExitFullscreen == null) announce("回放已就緒，長度 ${ReplayTimeline.spoken(timeline.duration)}")
     }
