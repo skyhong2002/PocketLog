@@ -77,6 +77,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 it.data.optJSONObject("body")?.optString("id") in setOf("demo-22", "demo-23")
         }
         val notes = List(7, ::note)
+        var replacement: android.app.Activity? = null
         val activity = test.startActivitySync(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         try {
             for (i in 0 until 24) {
@@ -170,7 +171,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val info = picture.createAccessibilityNodeInfo()
                 check(info.actionList.any { it.id == R.id.replay_describe && it.label == "朗讀擷取時間、App 與活動說明" })
                 check(picture.performAccessibilityAction(R.id.replay_describe, null))
-                val delete = views(card).filterIsInstance<android.widget.Button>().single { it.text == "刪除這張" }
+                val delete = views(card).filterIsInstance<android.widget.ImageButton>().single { it.contentDescription == "刪除這張回放畫面" }
                 check(delete.createAccessibilityNodeInfo().contentDescription == "刪除這張回放畫面")
             }
             test.waitForIdleSync()
@@ -234,11 +235,13 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             controls.selectSpeed("慢讀 · 每個畫面 2 秒")
             main {
                 val seek = views(card).filterIsInstance<SeekBar>().single()
+                check(views(card).filterIsInstance<TextView>().any { it.isShown && it.text == "每張 2 秒" })
                 check(seek.max == 48000 && seek.progress == position * 2 && (picture.drawable as android.graphics.drawable.BitmapDrawable).bitmap === original)
             }
             controls.selectSpeed("1×")
             main {
                 val seek = views(card).filterIsInstance<SeekBar>().single()
+                check(views(card).filterIsInstance<TextView>().any { it.isShown && it.text == "縮時" })
                 check(seek.max == 24000 && seek.progress == position && (picture.drawable as android.graphics.drawable.BitmapDrawable).bitmap === original)
             }
             // Preserve the actual part of the image being read across both changes of window.
@@ -392,9 +395,74 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 SystemClock.sleep(50)
             }
             check(long.getLong("start_ms") == end - 2_700_000L)
-            return "Long card direct jump, cached preview and two live upload handoffs passed. Zoomed playback and speed on reopen passed. Full-screen zoom and pan round trip passed. 20-minute card opened, 22 saved + 2 queued. Reading mode 24s to 48s and back preserved the paused picture and playhead."
+            main {
+                views(longCard).firstOrNull { it.contentDescription == "暫停" }?.performClick()
+                val seek = views(longCard).filterIsInstance<SeekBar>().single()
+                check(seek.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id,
+                    android.os.Bundle().apply { putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 2_350f) }))
+            }
+            val preparedBy = SystemClock.uptimeMillis() + 5000
+            while (!main { views(longCard).any { it.contentDescription == "放大畫面" && it.isEnabled } }) {
+                check(SystemClock.uptimeMillis() < preparedBy)
+                SystemClock.sleep(40)
+            }
+            main {
+                check(views(longCard).single { it.contentDescription == "放大畫面" }.performClick())
+                check(views(longCard).single { it.contentDescription == "全螢幕" }.performClick())
+            }
+            fun restoredFull() = windows().firstOrNull { it.contentDescription == "結束全螢幕" }?.rootView?.let { window ->
+                views(window).filterIsInstance<SeekBar>().single().progress == 2350 &&
+                    views(window).filterIsInstance<ScreenshotCanvas>().single().enlarged &&
+                    views(window).any { it.contentDescription == "播放" }
+            } == true
+            while (!main { restoredFull() }) {
+                check(SystemClock.uptimeMillis() < preparedBy) { "Full-screen state not ready" }
+                SystemClock.sleep(40)
+            }
+            val monitor = test.addMonitor(MainActivity::class.java.name, null, false)
+            main { activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            val next = try { checkNotNull(test.waitForMonitorWithTimeout(monitor, 10_000)) }
+                finally { test.removeMonitor(monitor) }
+            replacement = next
+            val restoredBy = SystemClock.uptimeMillis() + 8000
+            fun field(name: String) = MainActivity::class.java.getDeclaredField(name).apply { isAccessible = true }
+            while (!main { field("generation").getInt(next) >= 2 }) {
+                check(SystemClock.uptimeMillis() < restoredBy)
+                SystemClock.sleep(40)
+            }
+            // Rebind the same synthetic activity without persisting test credentials.
+            main {
+                check(next.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+                check(!longCard.isAttachedToWindow)
+                check(field("reopenPeriod").get(next) != null) { "Lost active period" }
+                field("credentials").set(next, connection)
+                val page = field("page").get(next) as LinearLayout
+                val method = MainActivity::class.java.getDeclaredMethod("timelineBlock", List::class.java).apply { isAccessible = true }
+                page.addView(method.invoke(next, listOf(long)) as View, Ui(next).lp())
+            }
+            while (!main { restoredFull() }) {
+                check(SystemClock.uptimeMillis() < restoredBy) { "Recreated period lost full screen, zoom or position" }
+                SystemClock.sleep(40)
+            }
+            main {
+                val window = windows().single { it.contentDescription == "結束全螢幕" }.rootView
+                val stage = views(window).filterIsInstance<ScreenshotCanvas>().single()
+                check(window.width > window.height && stage.height >= window.height * .8f)
+                val transport = views(window).single { it.tag == ReplayPlayer.CONTROLS_TAG }
+                val panel = android.graphics.Rect()
+                val pictureBounds = android.graphics.Rect()
+                check(transport.getGlobalVisibleRect(panel) && stage.getGlobalVisibleRect(pictureBounds))
+                check(pictureBounds.right <= panel.left)
+                val output = Bitmap.createBitmap(window.width, window.height, Bitmap.Config.ARGB_8888)
+                window.draw(Canvas(output))
+                File(ctx.getExternalFilesDir(null), "synthetic-landscape.png").outputStream().use {
+                    check(output.compress(Bitmap.CompressFormat.PNG, 100, it))
+                }
+                output.recycle()
+            }
+            return "Rotated paused part to landscape at 2350 ms in zoomed full screen. Long card direct jump, cached preview and two live upload handoffs passed. Zoomed playback and speed on reopen passed. Full-screen zoom and pan round trip passed. 20-minute card opened, 22 saved + 2 queued. Reading mode 24s to 48s and back preserved the paused picture and playhead."
         } finally {
-            main { activity.finish() }
+            main { (replacement ?: activity).finish() }
             pending().forEach(queue::acknowledge)
             saved.forEach { files.remove(it); files.remove(it + "meta") }
         }

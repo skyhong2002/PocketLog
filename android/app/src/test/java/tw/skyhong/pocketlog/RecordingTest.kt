@@ -107,6 +107,39 @@ class RecordingTest {
         assertEquals(listOf(bookmark), previews)
     }
 
+    @Test fun groupedReplayStartsAtVerifiedMemberAcrossUnrelatedLegacyFiles() {
+        val now = System.currentTimeMillis()
+        val from = now - 1_200_000
+        val files = MemoryFiles()
+        for (i in 60..119) {
+            val at = from + i * 10_000L
+            val body = JSONObject().put("app", "notes").put("at_ms", at)
+                .put("image_consent", true).put("jpeg_base64", "test")
+            val entry = JSONObject().put("destination", "local").put("path", "/v1/observations").put("body", body)
+            files.write("q_${at}_sample_${at}_ctx", entry.toString().toByteArray())
+        }
+        val first = JSONObject().put("app", "other").put("start_ms", from).put("end_ms", from + 600_000)
+        val second = JSONObject().put("app", "notes").put("start_ms", now - 10_000).put("end_ms", now)
+        val cards = listOf(first, second)
+        var preview: JSONObject? = null
+        LocalTimeline(files).render(from, now, JSONObject().put("cards", JSONArray(cards))) { snapshot ->
+            preview = CardCapture.periodScope(List(2) { snapshot.getJSONArray("cards").getJSONObject(it) }, "test")
+        }
+        for (scope in listOf(checkNotNull(preview), checkNotNull(CardCapture.periodScope(cards, "test")))) {
+            assertEquals(now - 10_000, scope.getLong("phone_probe_ms"))
+            var reads = 0
+            val store = LocalReplay(object : JournalFiles by files {
+                override fun read(name: String): ByteArray? {
+                    if (name.startsWith("q_")) reads++
+                    return files.read(name)
+                }
+            })
+            var firstRead = 0
+            store.index(from, now, now, null, scope, emptyList(), null) { firstRead = reads }
+            assertEquals(1, firstRead)
+        }
+    }
+
     @Test fun sparseLegacyDayAndControlsDoNotWaitForUnrelatedEnvelopes() {
         val now = System.currentTimeMillis()
         val from = now - 1_200_000

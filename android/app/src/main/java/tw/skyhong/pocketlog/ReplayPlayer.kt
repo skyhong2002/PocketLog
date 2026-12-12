@@ -123,13 +123,14 @@ internal class ReplayPlayer(
         gapHint.text = when {
             resumeAfterIndex -> "確認後續"
             awaitingIndex -> "目前可播"
+            speed == ReplaySpeed.READING -> "每張 2 秒"
             else -> "縮時"
         }
         chapters.text = if (resumeAfterIndex) "確認後續" else "跳至時段 ▾"
     }
     private lateinit var pending: TextView
     private var awaitingIndex = false
-    private data class Bookmark(val time: Long, val digest: String? = null) {
+    private data class Bookmark(val time: Long, val digest: String? = null, val fraction: Double = 0.0) {
         fun exact(frames: List<ReplayFrame>) = frames.indexOfFirst {
             it.at == time && (digest == null || it.moment?.bookmarkDigest() == digest)
         }
@@ -188,6 +189,7 @@ internal class ReplayPlayer(
     private var pictureInfo: AlertDialog? = null
     private lateinit var zoom: android.widget.Button
     private lateinit var bar: LinearLayout
+    private var sidePanel: android.widget.ScrollView? = null
     private var chromeHidden = false
     private var shownBitmap: Bitmap? = null
         set(value) {
@@ -198,6 +200,7 @@ internal class ReplayPlayer(
             }
         }
     private var backgrounded = false
+    private var suppressAutoplay = false
     private var tapUndo: Pair<Long, Long>? = null // tap time, position before it
     // Rechecked when it fires: TalkBack or keyboard focus may have arrived during the delay.
     private val hideChrome = Runnable { if (playing && !canvas.enlarged && !assisted()) setChrome(false) }
@@ -217,7 +220,7 @@ internal class ReplayPlayer(
     private lateinit var forward: ImageButton
     private lateinit var speedButton: android.widget.Button
     private var fullButton: ImageButton? = null
-    private var deleteButton: android.widget.Button? = null
+    private var deleteButton: ImageButton? = null
     private lateinit var refresh: ImageButton
     private var retryIndex: (() -> Unit)? = null
     private var retryAction: (() -> Unit)? = null
@@ -245,6 +248,7 @@ internal class ReplayPlayer(
             }
         }
         setOnShowListener {
+            if (closed) return@setOnShowListener
             build(dark = true)
             setContentView(root)
             // Full screen hides the system bars like a video player; a swipe brings them back briefly.
@@ -271,14 +275,48 @@ internal class ReplayPlayer(
     private fun clockFor(list: List<ReplayFrame>) =
         ReplayTimeline(list.map { it.at }, reading = speed == ReplaySpeed.READING)
 
-    /** The app went to the background: pause like a video and keep the panel, position and picture. */
-    fun background() {
+    // Activity recreation keeps only navigation data. Images, views and
+    // readers always belong to the old Activity and are released on destroy.
+    data class Reopen(val key: String, val full: Boolean, val viewport: ScreenshotCanvas.Viewport?, val playing: Boolean)
+    private var reopening: Reopen? = null
+    private var continueAfterRotation = false
+
+    fun recreationState(): Reopen? {
+        val key = memoryKey ?: return null
+        val top = fullscreen ?: this
+        if (closed || !top.indexed || top.frames.isEmpty() || top.confirmation?.isShowing == true) return null
+        return Reopen(key, top !== this, top.canvas.viewport(), continueAfterRotation)
+    }
+
+    fun reopen(state: Reopen) {
+        check(state.key == memoryKey)
+        reopening = state
+        suppressAutoplay = true
+    }
+
+    fun background(rotating: Boolean = false) {
+        continueAfterRotation = rotating && (fullscreen ?: this).playing
+        backgrounded = true
+        main.removeCallbacks(verify)
+        fullscreen?.background()
+        pauseForDetails()
+    }
+
+    fun pauseForDetails() {
         resumeAfterDrag = false
         waitUntil = 0L
-        backgrounded = true // a replay still loading must not start playing behind the user's back
-        val top = fullscreen
-        if (top != null) top.background() else if (playing) pause(announce = false, keepBookmark = true)
+        suppressAutoplay = true
+        if (playing) pause(announce = false, keepBookmark = true)
         remember()
+    }
+
+    fun foreground() {
+        if (closed) return
+        backgrounded = false
+        fullscreen?.foreground()
+        expireFrames()
+        // A normal foreground return can restart validation without autoplay.
+        scheduleVerification()
     }
 
     private fun bookmark() = memoryKey?.let { positions.get(it) }
@@ -296,7 +334,7 @@ internal class ReplayPlayer(
             val index = source.timeline.frameAt(source.position)
             val frame = source.frames[index]
             val tied = source.frames.getOrNull(index - 1)?.at == frame.at || source.frames.getOrNull(index + 1)?.at == frame.at
-            Bookmark(frame.at, if (tied) frame.moment?.bookmarkDigest() else null)
+            Bookmark(frame.at, if (tied) frame.moment?.bookmarkDigest() else null, source.timeline.fractionAt(source.position))
         }
         positions.put(memoryKey, point.copy(time = point.time - rangeStart))
     }
@@ -341,7 +379,7 @@ internal class ReplayPlayer(
             if (dark) setPadding(ui.dp(8), 0, ui.dp(8), 0)
         }
         if (dark) icon(bar, R.drawable.ic_close, "關閉回放", ink) { dismiss() }
-        ui.text(bar, if (dark) heading else "縮時回放", 15f, ink, bold = true).apply {
+        ui.text(bar, if (dark) heading else "時段回放", 15f, ink, bold = true).apply {
             layoutParams = ui.lp(0, weight = 1f)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -351,12 +389,7 @@ internal class ReplayPlayer(
             tooltipText = contentDescription
             visibility = if (retryIndex != null) View.VISIBLE else View.GONE
         }
-        if (remove != null) deleteButton = ui.button(bar, "刪除這張", Ui.Tone.TEXT) { confirmRemoval() }.apply {
-            layoutParams = ui.lp(-2)
-            setPadding(ui.dp(8), 0, ui.dp(8), 0)
-            setTextColor(ink)
-            contentDescription = "刪除這張回放畫面"
-        }
+        if (remove != null) deleteButton = icon(bar, R.drawable.ic_delete_frame, "刪除這張回放畫面", muted) { confirmRemoval() }
         if (!dark) icon(bar, R.drawable.ic_close, "收合時段回放", ink) { dismiss() }
         // 2. The picture: a dark video stage, with the capture moment as a quiet caption.
         stage = FrameLayout(activity).apply {
@@ -537,6 +570,25 @@ internal class ReplayPlayer(
             controls.gravity = Gravity.CENTER
             options.gravity = if (narrow) Gravity.CENTER else Gravity.END or Gravity.CENTER_VERTICAL
         }
+        // On short landscape screens, a vertical stack leaves very little
+        // room for the picture. Keep the controls beside it and scroll them
+        // independently if large text needs more than the available height.
+        val config = activity.resources.configuration
+        if (dark && config.screenWidthDp >= 560 && config.screenHeightDp <= 500 && config.screenWidthDp > config.screenHeightDp) {
+            root.orientation = LinearLayout.HORIZONTAL
+            stage.layoutParams = ui.lp(0, height = -1, weight = 1f)
+            val panel = ui.column().apply { gravity = Gravity.CENTER_VERTICAL }
+            for (view in listOf(bar, info, seek, times, controls)) {
+                root.removeView(view)
+                panel.addView(view)
+            }
+            sidePanel = android.widget.ScrollView(activity).apply {
+                isFillViewport = true
+                addView(panel)
+                val width = (config.screenWidthDp * 2 / 5).coerceIn(280, 368)
+                root.addView(this, ui.lp(ui.dp(width), height = -1))
+            }
+        }
         announcer = TextView(activity).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             setTextColor(Color.TRANSPARENT); textSize = 1f
@@ -635,7 +687,7 @@ internal class ReplayPlayer(
     private fun scheduleVerification() {
         if (verifiedUploads == null || onExitFullscreen != null || loading || checking || backgrounded ||
             validating.isEmpty() || main.hasCallbacks(verify)) return
-        val delay = when (attempt) { 0 -> 750L; 1 -> 2_250L; 2 -> 6_000L; else -> return }
+        val delay = ReplayUpload.verificationDelay(attempt) ?: return
         main.postDelayed(verify, delay)
     }
 
@@ -800,6 +852,9 @@ internal class ReplayPlayer(
         awaitingIndex = false
         if (resumeAfterIndex) announce("後續片段尚未載入，可重試")
         waitUntil = 0L
+        // A full-screen dialog can receive the parent's index failure
+        // before its posted show listener builds and labels the controls.
+        if (!::gapHint.isInitialized) return
         clearGap.run()
         if (!playing) describe()
     }
@@ -850,7 +905,7 @@ internal class ReplayPlayer(
         val restored = bookmark?.exact(next)?.takeIf { it >= 0 }
         if (restored != null || (!partial && validating.none { it.at == bookmark?.time })) pendingBookmark = null
         position = when {
-            restored != null -> updated.startOf(restored)
+            restored != null -> updated.resumeAt(restored, bookmark.fraction)
             anchor == null -> 0
             // Only a natural end crosses into newly appended footage. Cancelling the
             // wait or dragging to the end keeps the last picture visible.
@@ -933,7 +988,7 @@ internal class ReplayPlayer(
         fade.setImageDrawable(null)
         fade.visibility = View.GONE
         if (pendingValidation && anchor != null && anchor.key == removed && (!playing || remaining.isEmpty())) {
-            pendingBookmark = Bookmark(anchor.at, anchor.moment?.bookmarkDigest())
+            pendingBookmark = Bookmark(anchor.at, anchor.moment?.bookmarkDigest(), timeline.fractionAt(position))
             remember()
         }
         if (remaining.isEmpty()) {
@@ -1016,8 +1071,8 @@ internal class ReplayPlayer(
                 ?.let { point ->
                     val match = point.exact(list)
                     if (awaitingIndex && match < 0) pendingBookmark = point
-                    val index = if (match >= 0) match else list.indexOfFirst { it.at >= point.time }
-                    timeline.startOf(if (index < 0) list.lastIndex else index)
+                    if (match >= 0) timeline.resumeAt(match, point.fraction)
+                    else timeline.startOf(list.indexOfFirst { it.at >= point.time }.takeIf { it >= 0 } ?: list.lastIndex)
                 } ?: 0L
         }
         setRange()
@@ -1029,7 +1084,7 @@ internal class ReplayPlayer(
         render()
         val exploring = activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
         val calm = !android.animation.ValueAnimator.areAnimatorsEnabled()
-        if (!backgrounded && (startPlaying || (autoplay && !exploring && !calm))) resume() else {
+        if (!suppressAutoplay && (startPlaying || (autoplay && !exploring && !calm))) resume() else {
             // The index is enough to seek, even if the first decode is still blocked.
             updateControls()
             describe()
@@ -1115,7 +1170,8 @@ internal class ReplayPlayer(
         main.removeCallbacks(hideChrome)
         if (inline || !::bar.isInitialized) return
         chromeHidden = !visible
-        for (view in listOf(bar, seek, times, controls, info)) {
+        val chrome = sidePanel?.let { listOf<View>(it) } ?: listOf(bar, seek, times, controls, info)
+        for (view in chrome) {
             view.animate().cancel()
             if (visible) { view.visibility = View.VISIBLE; view.animate().alpha(1f).setDuration(150).start() }
             else view.animate().alpha(0f).setDuration(250).withEndAction { if (chromeHidden) view.visibility = View.GONE }.start()
@@ -1171,6 +1227,19 @@ internal class ReplayPlayer(
                 tapUndo = null
                 canvas.restore(view)
                 labelZoom(canvas.enlarged)
+            }
+        }
+        reopening?.let { state ->
+            if (indexed && index == wanted && !backgrounded && pendingBookmark == null) {
+                reopening = null
+                canvas.restore(state.viewport)
+                labelZoom(canvas.enlarged)
+                main.post {
+                    if (usable() && !backgrounded && !dragging && fullscreen == null && frames.getOrNull(shown)?.key == frame.key) {
+                        if (state.playing && !assisted() && android.animation.ValueAnimator.areAnimatorsEnabled()) resume()
+                        if (state.full) openFullscreen()
+                    }
+                }
             }
         }
         stamp.text = caption(frame)
@@ -1393,6 +1462,7 @@ internal class ReplayPlayer(
     }
 
     private fun seekTo(to: Long, announce: Boolean) {
+        reopening = null
         openingKey = null
         retryingTail = null
         localDelay = 0L
@@ -1459,6 +1529,7 @@ internal class ReplayPlayer(
     }
 
     private fun toggle() {
+        reopening = null
         pendingBookmark = null
         if (playing || resumeAfterIndex) pause() else resume()
     }
@@ -1466,7 +1537,7 @@ internal class ReplayPlayer(
     private fun resume() {
         if (frames.isEmpty() || !indexed || closed) return
         waitUntil = 0L
-        backgrounded = false
+        suppressAutoplay = false
         if (position >= timeline.duration) seekTo(0, announce = false)
         playing = true
         frames.getOrNull(shown)?.let { stamp.text = caption(it) }
@@ -1554,6 +1625,7 @@ internal class ReplayPlayer(
         if (choice == speed) return
         val switchClock = speed == ReplaySpeed.READING || choice == ReplaySpeed.READING
         speed = choice
+        clearGap.run()
         localDelay = 0L
         speedButton.text = speed.label
         speedButton.contentDescription = "播放速度 ${speed.description}"
@@ -1591,7 +1663,7 @@ internal class ReplayPlayer(
         canvas.importantForAccessibility = if (ready) View.IMPORTANT_FOR_ACCESSIBILITY_YES else View.IMPORTANT_FOR_ACCESSIBILITY_NO
         val show = when {
             indexed && !ready -> View.GONE
-            chromeHidden -> View.GONE
+            chromeHidden && sidePanel == null -> View.GONE
             else -> View.VISIBLE
         }
         seek.visibility = show; times.visibility = show; controls.visibility = show
@@ -1792,6 +1864,14 @@ internal class ReplayPlayer(
             }
             return moments.indexOfFirst { it.at >= at }.takeIf { it >= 0 } ?: moments.lastIndex
         }
+        fun rememberedPosition(key: String, from: Long, moments: List<ReplayMoment>, timeline: ReplayTimeline): Long? {
+            val index = rememberedIndex(key, from, moments)?.takeIf { it >= 0 } ?: return null
+            val point = positions.get(key) ?: return null
+            val item = moments[index]
+            val exact = item.at == point.time + from && (point.digest == null || point.digest == item.bookmarkDigest())
+            return if (exact) timeline.resumeAt(index, point.fraction) else timeline.startOf(index)
+        }
+
         @Volatile var sessionSpeed = ReplaySpeed.NORMAL
             private set
 
@@ -1806,13 +1886,16 @@ internal class ReplayPlayer(
         fun saveNavigation(out: android.os.Bundle) {
             val offsets = android.os.Bundle()
             val ties = android.os.Bundle()
+            val fractions = android.os.Bundle()
             positions.snapshot().forEach { (key, point) ->
                 if (key.length == 64 && point.time in 0..RecordingRules.CONTEXT_TTL) {
                     offsets.putLong(key, point.time)
+                    if (point.fraction > 0.0) fractions.putDouble(key, point.fraction)
                     point.digest?.let { ties.putString(key, it) }
                 }
             }
             out.putBundle("replay_offsets", offsets)
+            if (!fractions.isEmpty) out.putBundle("replay_fractions", fractions)
             if (!ties.isEmpty) out.putBundle("replay_ties", ties)
             out.putString("replay_speed", sessionSpeed.name)
         }
@@ -1824,7 +1907,8 @@ internal class ReplayPlayer(
                 val offset = offsets.getLong(key, -1L)
                 if (key.length == 64 && offset in 0..RecordingRules.CONTEXT_TTL && positions.get(key) == null) {
                     val tie = state.getBundle("replay_ties")?.getString(key)?.takeIf { it.length == 64 }
-                    positions.put(key, Bookmark(offset, tie))
+                    val fraction = state.getBundle("replay_fractions")?.getDouble(key)?.takeIf { it >= 0 && it < 1 } ?: 0.0
+                    positions.put(key, Bookmark(offset, tie, fraction))
                 }
             }
         }

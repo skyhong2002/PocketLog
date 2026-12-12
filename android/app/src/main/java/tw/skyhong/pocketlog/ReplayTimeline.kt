@@ -29,6 +29,16 @@ internal class ReplayTimeline(ats: List<Long>, reading: Boolean = false) {
 
     fun startOf(index: Int): Long = starts[index.coerceIn(0, size - 1)]
 
+    fun fractionAt(position: Long): Double {
+        val index = frameAt(position)
+        return (position - starts[index]).toDouble() / holdAt(index)
+    }
+
+    fun resumeAt(index: Int, fraction: Double): Long {
+        val hold = holdAt(index)
+        return startOf(index) + Math.round(fraction * hold).coerceIn(0, hold - 1)
+    }
+
     /** Transfer a position between indexes without resetting the clock within the same moment. */
     fun transfer(position: Long, updated: ReplayTimeline, target: Int, advanceAtEnd: Boolean = true): Long {
         val index = frameAt(position)

@@ -3310,3 +3310,72 @@ online event retries a disconnected picture and keeps playback paused.
   The dialog uses the app's screen protection setting. The description
   comes from the journal activity, without OCR. Human speech quality
   and mobile Safari with VoiceOver remain unverified.
+
+### Grouped cards, reading speed and returning to the player
+
+- A grouped period now passes the earliest verified member time to the
+  phone reader. In the Android unit test, a 20-minute period had two
+  activities with 59 unrelated legacy queue files in the gap and one
+  eligible capture in the second activity. Both the preliminary day and
+  the completed day located the poster on the first envelope read after
+  opening the group. This counts reads in memory. The Pixel 7 timings in
+  the preceding section measured a single activity.
+- The Android emulator restored 23,700 ms of a 24,000 ms replay from
+  saved task state. Another test paused 700 ms into the second of two
+  simultaneous captures in reading mode, saved and restored task state,
+  then opened at normal speed. The first picture arrived alone. The
+  completed index moved to the second picture at 850 ms, preserving 35%
+  of its hold. Chromium reopened a 5,700 ms position at 45,600 ms in
+  reading mode, then returned to 5,700 ms at 1×. Fractions apply only
+  to matching captures. No additional browser storage or phone database
+  is used. A page reload or new Android task can still lose the position.
+- Both clients show 每張 2 秒 in reading mode, with priority given to
+  status feedback and chapter selection. The updated synthetic samples
+  show the quieter delete and collapse controls. At 320 CSS pixels the
+  Chromium test activated the named delete icon by touch, cancelled
+  and verified focus return. All 20 Chromium cases passed, including the
+  player-scoped axe checks. Android retained the confirmation dialog and
+  the accessible name for a single picture. The period test checked
+  both speed labels without changing the paused picture.
+- The emulator backgrounded the player before the first scheduled
+  validation. After one second with zero lookups, returning to the
+  foreground restarted the check. The first result contained a different
+  ID and triggered no pixel read. The second restored the verified picture
+  once and kept the player paused. This exercises the player callbacks
+  with a controlled index, without a live worker or process termination.
+- The worker has a one-minute maintenance interval and validates up to six
+  pending images per pass. For an open foreground replay, two additional
+  checks after 20 and 36 seconds extend the original three checks to
+  65 seconds of total scheduled delay per batch. The unit test checks
+  the initial delay, total budget and five-attempt cap. Request time and
+  background time can extend elapsed time. Backlogs, errors or slower
+  worker runs can still require manual retry. Credentials, card membership,
+  expiry and consent remain mandatory.
+- The Android emulator opened the second part of a synthetic 45-minute
+  activity, paused at 2,350 ms, zoomed in and opened full screen. A
+  requested landscape rotation recreated the Activity. The test rebound
+  the same synthetic card and loopback credentials in memory. The player
+  reopened full screen, enlarged and paused at 2,350 ms. The picture
+  occupied at least 80% of the window height with transport controls to
+  its right. This run also exercised an index failure during dialog
+  setup. The player now defers control updates until those views exist.
+  Reopening requires a matching playable period or part on the returning
+  timeline within 30 seconds. It does not cover standalone detail or
+  day players. The test did not rotate a playing video, kill the process,
+  contact a live service or use a physical phone.
+- In Chromium at 844 × 390 CSS pixels, the fallback full-screen player
+  kept the picture at least 312 pixels high, with the transport row inside
+  the viewport on its right. Both landscape samples use synthetic data.
+  The web sample uses a simulated index and the CSS full-screen fallback.
+  One Chromium suite run timed out waiting for the visible picture's
+  description during a simulated stall. The full rerun and three further
+  isolated runs of that case passed with unchanged timeouts.
+- On the muted emulator, TalkBack exercised play and pause, elapsed-time
+  updates, zoom, the single-picture delete control's focus and focus
+  return. Accessibility settings were restored afterward. This checked
+  actions and focus, without a listening assessment. Pixel 7 TalkBack
+  remained off.
+
+![Android landscape after restoring a zoomed period](screenshots/android-landscape-051.png)
+
+![Web landscape playback with side controls](screenshots/web-landscape-051.png)

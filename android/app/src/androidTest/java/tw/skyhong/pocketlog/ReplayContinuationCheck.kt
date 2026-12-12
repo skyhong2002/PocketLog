@@ -169,9 +169,9 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         val gate = CountDownLatch(1)
         val seed = main {
             ReplayPlayer(activity, "合成資料", { true }, { _, _ -> frames }, "無回放",
-                initialKey = "s:two", memoryKey = key, rangeStart = at).also { it.showIn(host) {} }
+                initialPosition = 2700L, initialSpeed = ReplaySpeed.READING, memoryKey = key, rangeStart = at).also { it.showIn(host) {} }
         }
-        waitFor("Second tied picture not selected") { views(host).filterIsInstance<SeekBar>().single().progress == 500 }
+        waitFor("Second tied picture not selected") { views(host).filterIsInstance<SeekBar>().single().progress == 2700 }
         val player = main {
             seed.dismiss()
             val state = android.os.Bundle()
@@ -193,7 +193,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             gate.countDown()
             waitFor("Tied bookmark lost on late index") {
                 val seek = views(host).filterIsInstance<SeekBar>().single()
-                seek.max == 1500 && seek.progress == 500
+                seek.max == 1500 && seek.progress == 850
             }
         } finally {
             gate.countDown()
@@ -236,7 +236,9 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 ReplayPlayer.restoreNavigation(state)
             }
             player = open()
-            waitFor("Last picture not restored") { player.currentAt() == frames.last().at }
+            waitFor("Last picture fraction not restored") {
+                player.currentAt() == frames.last().at && views(host).filterIsInstance<SeekBar>().single().progress == 23_700
+            }
             main { views(host).single { it.contentDescription == "播放" }.performClick() }
             waitFor("Natural end missing") { views(host).any { it.contentDescription == "重新播放" } }
             main { player.dismiss() }
@@ -465,7 +467,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             if (background) {
                 SystemClock.sleep(1000)
                 check(lookups.get() == 0 && reads.get() == 0)
-                return
+                main { player.foreground() }
             }
             if (automatic) {
                 waitFor("No scoped lookup") { lookups.get() == 1 }

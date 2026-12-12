@@ -21,7 +21,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import android.view.ViewGroup;
-import android.widget.Button;
+import android.widget.ImageButton;
 import android.widget.SeekBar;
 import java.util.List;
 import kotlin.Unit;
@@ -54,7 +54,7 @@ final class ReplayOwnershipChecks {
             if(imageAttached(preview) || preview()!=null) throw new IllegalStateException("Dismiss did not release bitmap/dialog");
             Bitmap second=syntheticBitmap(); show(second); settle();
             ReplayPlayer oldDialog=preview();
-            test.runOnMainSync(()->find(oldDialog.getWindow().getDecorView(), Button.class, "刪除這張").performClick());settle();
+            test.runOnMainSync(()->find(oldDialog.getWindow().getDecorView(), ImageButton.class, "刪除這張回放畫面").performClick());settle();
             final View[] confirm={null};test.runOnMainSync(()->{
                 for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews())if(root!=activity.getWindow().getDecorView()&&root!=oldDialog.getWindow().getDecorView()&&root.isShown())confirm[0]=root;
                 if(confirm[0]==null||!(confirm[0].getLayoutParams() instanceof WindowManager.LayoutParams p)||(p.flags&WindowManager.LayoutParams.FLAG_SECURE)==0)throw new IllegalStateException("Secure confirmation absent");
@@ -149,7 +149,7 @@ final class ReplayOwnershipChecks {
         try { test.sendPointerSync(event); } finally { event.recycle(); }
     }
     private static <T extends View> T find(View root, Class<T> type, String label) {
-        if (type.isInstance(root) && (label == null || (root instanceof Button b && label.contentEquals(b.getText())))) return type.cast(root);
+        if (type.isInstance(root) && (label == null || label.equals(root.getContentDescription()))) return type.cast(root);
         if (root instanceof ViewGroup group) for (int i = 0; i < group.getChildCount(); i++) {
             T match = find(group.getChildAt(i), type, label);
             if (match != null) return match;

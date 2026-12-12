@@ -531,7 +531,9 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         until("Zoom button did not magnify") { onMain { canvas.enlarged } }
         activateControl("縮回")
         until("Fit button did not reset zoom") { onMain { !canvas.enlarged } }
-        val remove = button("刪除這張")
+        val remove = waitFor { views().filterIsInstance<ImageButton>().firstOrNull {
+            it.contentDescription?.endsWith("刪除這張回放畫面") == true
+        } }
         focus(remove)
         val expectedLabel = if (onMain { remove.isEnabled }) "刪除這張回放畫面" else "上傳完成後才能刪除這張回放畫面"
         until("Delete label not available to service") { focused()?.contentDescription == expectedLabel }

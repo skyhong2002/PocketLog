@@ -45,6 +45,13 @@ class ReplayMomentsTest {
         assertEquals(phone.size + 1, ReplayMoments.merge(phone, listOf(server(20, "other")), linked = true).size)
     }
 
+    @Test fun verificationHasAFastStartAndSpansOneMaintenanceInterval() {
+        val delays = (0..4).map { checkNotNull(ReplayUpload.verificationDelay(it)) }
+        assertTrue(delays.first() in 1..1000L)
+        assertTrue(delays.sum() in 60_000L..70_000L)
+        assertEquals(null, ReplayUpload.verificationDelay(5))
+    }
+
     @Test fun uploadConsentCannotStandInForTheVerifiedServerIndex() {
         val item = ReplayMoment(20, "chat", LocalReplay.Ref("q_20", 20, false), null, "id20")
         val receipt = ReplayUpload("20", saved = false, replayRequested = true)

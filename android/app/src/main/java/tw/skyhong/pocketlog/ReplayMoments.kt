@@ -53,6 +53,11 @@ internal object ReplayMoments {
 /** Only active views listen. No image, text, credential or persistent upload history. */
 internal data class ReplayUpload(val suffix: String, val saved: Boolean, val replayRequested: Boolean) {
     companion object {
+        // Rapid checks for an upload that just missed a validation pass,
+        // then cover the worker's one-minute maintenance interval.
+        private val delays = longArrayOf(750, 2_250, 6_000, 20_000, 36_000)
+        fun verificationDelay(attempt: Int) = delays.getOrNull(attempt)
+
         private val listeners = java.util.concurrent.CopyOnWriteArraySet<(ReplayUpload) -> Unit>()
         fun observe(callback: (ReplayUpload) -> Unit) { listeners.add(callback) }
         fun forget(callback: (ReplayUpload) -> Unit) { listeners.remove(callback) }

@@ -87,6 +87,12 @@ internal object CardCapture {
         return JSONObject().put("start_ms", first.start).put("end_ms", end).put("capture_gaps", gaps)
             .put("screen_derived", true).put("title", title)
             .put("replay_activities", org.json.JSONArray(cards)).apply {
+                // Keep the earliest verified member's read-order hint across
+                // grouping. The player rechecks every file against this scope.
+                cards.mapNotNull { member ->
+                    val at = member.optLong("phone_probe_ms", member.optLong("phone_first_ms", Long.MIN_VALUE))
+                    at.takeIf { intervals(member).any { span -> at in span.start until span.end } }
+                }.minOrNull()?.let { put("phone_probe_ms", it) }
                 val ids = cards.map { it.optString("id") }
                 if (ids.all { it.isNotBlank() }) put("replay_members", org.json.JSONArray(ids))
             }

@@ -116,8 +116,7 @@ internal open class ReplayEntryView(context: Context, protected val ui: Ui, priv
     fun summaryWithResume(key: String, moments: List<ReplayMoment>, unsynced: Int) {
         resume = Triple(key, moments, unsynced)
         val clock = ReplayTimeline(moments.map { it.at }, ReplayPlayer.sessionSpeed == ReplaySpeed.READING)
-        val index = ReplayPlayer.rememberedIndex(key, rangeStart, moments)?.takeIf { it >= 0 }
-        summary(clock.duration, unsynced, index?.let(clock::startOf))
+        summary(clock.duration, unsynced, ReplayPlayer.rememberedPosition(key, rangeStart, moments, clock))
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {

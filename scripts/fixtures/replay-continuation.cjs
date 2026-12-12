@@ -100,6 +100,10 @@ async function check(browser, action) {
     await page.locator(".replay-stage canvas").waitFor();
     assert.deepEqual(requests[0], [from + 1350000, from + 2700000, "long"]);
     assert.equal(await parts.nth(1).getAttribute("aria-expanded"), "true");
+    const remove = page.getByRole("button", { name: "刪除這張回放畫面" });
+    await remove.tap();
+    await page.locator(".replay-confirm").getByRole("button", { name: "取消" }).click();
+    assert(await remove.evaluate(node => node === document.activeElement && node.offsetWidth >= 44));
     const read = page.getByRole("button", { name: "朗讀畫面資訊" });
     assert(await read.evaluate(node => {
       const box = node.getBoundingClientRect();
@@ -244,9 +248,15 @@ async function check(browser, action) {
     await page.evaluate(() => { window.stopPlayer(); window.openClip("second"); });
     assert.equal(await speed.inputValue(), "2×");
     await speed.selectOption("慢讀");
+    assert.equal(await page.locator(".replay-gap").textContent(), "每張 2 秒");
     await page.evaluate(() => { window.stopPlayer(); window.openClip("first"); });
     assert.equal(await speed.inputValue(), "慢讀");
-    assert.equal(await track.inputValue(), "44000");
+    assert.equal(await page.locator(".replay-gap").textContent(), "每張 2 秒");
+    assert.equal(await track.inputValue(), "45600");
+    await speed.selectOption("1×");
+    assert.equal(await page.locator(".replay-gap").textContent(), "縮時");
+    assert.equal(await track.inputValue(), "5700");
+    await speed.selectOption("慢讀");
     await play.click();
     await page.locator('.replay-play[data-state="restart"]').waitFor();
     await page.evaluate(() => { window.stopPlayer(); window.openClip("first"); });
@@ -359,6 +369,12 @@ async function check(browser, action) {
     assert(await close.evaluate(node => node === document.activeElement));
     await auditPlayer();
     assert((await page.locator(".replay-stage").boundingBox()).height > 400);
+    await page.setViewportSize({ width: 844, height: 390 });
+    const landscape = await page.locator(".replay-stage").boundingBox();
+    const transport = await page.locator(".replay-actions").boundingBox();
+    assert(landscape.height >= 312 && landscape.x + landscape.width <= transport.x);
+    assert(transport.y + transport.height <= 390 && transport.x + transport.width <= 844);
+    await page.setViewportSize({ width: 320, height: 740 });
     await page.keyboard.press("Escape");
     assert(await full.evaluate(node => node === document.activeElement));
     const restored = await exposed();

@@ -128,6 +128,7 @@ class MainActivity : Activity() {
     private var loaded: JSONObject? = null
     private var replayDialog: ReplayPlayer? = null
     private var inlineReplay: ReplayPlayer? = null
+    private var reopenPeriod: ReplayPlayer.Reopen? = null
     private var afterReplay: (() -> Unit)? = null
     private var albumDialog: AlertDialog? = null
     private var activityDetail: android.app.Dialog? = null
@@ -138,7 +139,7 @@ class MainActivity : Activity() {
     private var pendingAsk: JSONObject? = null
     private var pendingBrief: JSONObject? = null
     private var exportBytes: ByteArray? = null
-    private data class RetainedEditors(val questions: EditorDrafts, val conversations: LinkedHashMap<String, String>, val weekly: Boolean, val ask: JSONObject?, val brief: JSONObject?, val export: ByteArray?, val positions: Map<String, Int>)
+    private data class RetainedEditors(val questions: EditorDrafts, val conversations: LinkedHashMap<String, String>, val weekly: Boolean, val ask: JSONObject?, val brief: JSONObject?, val export: ByteArray?, val positions: Map<String, Int>, val replay: ReplayPlayer.Reopen?)
     private fun clearDrafts() { lastSearch = null; timelineBack = null; pendingCardFocus = null; questionDrafts.clear(); conversations.clear(); categoryFilter = null; readingPositions.clear(); readingAnchors.clear(); readingKey = null; readingReady = false; exportBytes?.fill(0); exportBytes = null }
     private val baseCategories = listOf("unsorted", "work", "learning", "communication", "social_media", "entertainment", "news_reading", "life_admin", "rest", "idle", "distraction")
     private val categoryLabels = listOf("未分類", "工作", "學習", "溝通", "社群", "娛樂", "新聞／閱讀", "生活事務", "休息", "閒置", "分心")
@@ -157,6 +158,8 @@ class MainActivity : Activity() {
             questionDrafts = it.questions; conversations = it.conversations; reviewWeekly = it.weekly
             pendingAsk = it.ask; pendingBrief = it.brief; exportBytes = it.export
             readingPositions.putAll(it.positions)
+            reopenPeriod = it.replay
+            if (reopenPeriod != null) handler.postDelayed({ reopenPeriod = null }, 30_000)
         }
         applyScreenProtection()
         window.setDecorFitsSystemWindows(false)
@@ -174,7 +177,8 @@ class MainActivity : Activity() {
         // Transfer the confirmed snapshot in memory only; the old Activity must not wipe it.
         val pendingExport = exportBytes; exportBytes = null
         rememberReadingPosition()
-        return RetainedEditors(questionDrafts, conversations, reviewWeekly, pendingAsk, pendingBrief, pendingExport, readingPositions.toMap())
+        return RetainedEditors(questionDrafts, conversations, reviewWeekly, pendingAsk, pendingBrief, pendingExport, readingPositions.toMap(),
+            inlineReplay?.recreationState())
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -197,14 +201,14 @@ class MainActivity : Activity() {
         visible = false
         albumDialog?.dismiss()
         // Every replay pauses and stays, like a video app, whether in a card or in its own window.
-        replayDialog?.background()
+        replayDialog?.background(rotating = isChangingConfigurations)
         timelineWatch?.pause()
         super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
-        replayDialog?.checkExpiry()
+        replayDialog?.foreground()
         // Observe permission restoration before the next normal scan; never query old events here.
         statusExecutor.execute {
             runCatching { synchronized(SyncEngine.lock) {
@@ -421,6 +425,8 @@ class MainActivity : Activity() {
         rememberReadingPosition()
         readingKey = positionKey
         readingReady = false
+        // A restored period can only belong to the first timeline after boot.
+        if (restoreTab != Tab.TIMELINE) reopenPeriod = null
         generation++
         afterReplay = null
         timelineBanner = null; captureStatus = null
@@ -2060,7 +2066,7 @@ class MainActivity : Activity() {
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, 0, LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)))
                 ui.button(row, "詳情", Tone.TEXT) {
-                    inlineReplay?.background()
+                    inlineReplay?.pauseForDetails()
                     details()
                 }.apply {
                     layoutParams = wrap()
@@ -2078,7 +2084,7 @@ class MainActivity : Activity() {
         var active: ReplayPlayer? = null
         // Reading position before the first open, so collapsing returns to where the reader started.
         var originY = -1
-        fun open(range: JSONObject, trigger: View) {
+        fun open(range: JSONObject, trigger: View, restored: ReplayPlayer.Reopen? = null) {
             if (!host.isAttachedToWindow || busy) return
             val start = range.getLong("start_ms")
             val end = range.getLong("end_ms")
@@ -2089,7 +2095,9 @@ class MainActivity : Activity() {
                 getSystemService(android.view.accessibility.AccessibilityManager::class.java).isTouchExplorationEnabled
             val keyboardFocus = trigger.isFocused
             // One replay for the period: the phone's and the server's moments on one timeline.
+            reopenPeriod = null
             val browser = replayPlayer(start, end, range)
+            if (restored != null) browser.reopen(restored)
             replayDialog?.dismiss()
             active = browser
             replayDialog = browser
@@ -2196,6 +2204,14 @@ class MainActivity : Activity() {
                 }
             }
         }
+        fun restoreIfMatching(range: JSONObject, trigger: View) {
+            val state = reopenPeriod ?: return
+            if (state.key != replayKey(range.getLong("start_ms"), range.getLong("end_ms"), range)) return
+            card.post {
+                if (reopenPeriod === state && visible && !isDestroyed && replayDialog == null && card.isAttachedToWindow)
+                    open(range, trigger, state)
+            }
+        }
         fun indices(name: String): Set<Int> = scope.optJSONArray(name)?.let { list ->
             (0 until list.length()).map { list.optInt(it, -1) }.toSet()
         }.orEmpty()
@@ -2210,11 +2226,10 @@ class MainActivity : Activity() {
             for (i in available) {
                 val part = parts[i]
                 val label = "${clock(part.start)}–${clock(part.end)}"
-                ui.button(row, label, Tone.CHIP) { trigger ->
-                    val range = JSONObject(scope.toString()).put("start_ms", part.start).put("end_ms", part.end)
-                        .put("replay_part_index", i).put("replay_part_origin", scope.getLong("start_ms"))
-                    open(range, trigger)
-                }.apply {
+                fun partRange() = JSONObject(scope.toString()).put("start_ms", part.start).put("end_ms", part.end)
+                    .put("replay_part_index", i).put("replay_part_origin", scope.getLong("start_ms"))
+                ui.button(row, label, Tone.CHIP) { trigger -> open(partRange(), trigger) }.apply {
+                    if (reopenPeriod != null) restoreIfMatching(partRange(), this)
                     tag = "${card.tag}:part:$i"
                     contentDescription = "播放 $label 時段回放"
                     setCompoundDrawablesRelative(scaled(R.drawable.ic_play, 14, Palette.ACCENT_DARK), null, null, null)
@@ -2223,6 +2238,7 @@ class MainActivity : Activity() {
             }
         }
         card.addView(host, ui.lp())
+        restoreIfMatching(scope, card)
         card.setOnClickListener {
             val player = active
             if (player == null) open(scope, card) else player.dismiss()

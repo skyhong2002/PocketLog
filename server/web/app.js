@@ -147,6 +147,7 @@ const icons = {
   next: "M9.5 5.5L16 12l-6.5 6.5",
   done: "M5 12.5l4.5 4.5L19 7.5",
   close: "M6.5 6.5l11 11M17.5 6.5l-11 11",
+  deleteFrame: "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7",
   edit: "M4.5 19.5l1-4 10-10 3 3-10 10zM14 7l3 3",
   clock: "M12 4.5a7.5 7.5 0 1 0 0 15a7.5 7.5 0 1 0 0-15zM12 8v4.5l3 2",
   shield: "M12 3.5l7 2.8v5.2c0 4.3-3 7.4-7 9-4-1.6-7-4.7-7-9V6.3z",
@@ -2721,10 +2722,9 @@ function activityList(parent, cards) {
         };
         closeReplay = collapse;
         // Keep the header actions away from the seek track.
-        const close = keyed(btn("收合", () => collapse(true), "replay-collapse"), `collapse-${cardKey(c)}`);
+        const close = keyed(iconBtn("close", "收合時段回放", () => collapse(true), "quiet-icon replay-collapse"), `collapse-${cardKey(c)}`);
         close.id = `replay-collapse-${c.id}`;
-        close.setAttribute("aria-label", "收合時段回放");
-        const source = el("span", clip.replay_part ? cardTimes(clip) : "縮時回放", "replay-source");
+        const source = el("span", clip.replay_part ? cardTimes(clip) : "時段回放", "replay-source");
         const heading = add(el("div", null, "replay-heading"), source, close);
         replay = cardReplay(clip, () => seq === renderSeq && !host.hidden && host.isConnected && host.contains(replay), heading);
         host.hidden = false;
@@ -2989,8 +2989,7 @@ function cardReplay(c, current, inlineHeading = null) {
     if (holder.open) return;
     action.textContent = "播放回放";
     const timeline = replayTimeline(images.map(item => item.at_ms), replaySpeed === "慢讀");
-    const start = replayResumeIndex(images, replayMemory.get(memoryKey));
-    const resume = timeline.startOf(start);
+    const { index: start, position: resume } = replayResume(images, timeline, replayMemory.get(memoryKey));
     length.textContent = replayClock(timeline.duration) + (resume >= 1000 ? ` · 從 ${replayClock(resume)} 繼續` : "");
     const img = new Image();
     img.alt = "";
@@ -3096,12 +3095,17 @@ function cardReplay(c, current, inlineHeading = null) {
 
 /* The video player itself. Returns its nodes: the stage, progress, controls and footer. */
 const replayMemory = new Map(); // Page lifetime only. An ID distinguishes simultaneous captures.
-function replayResumeIndex(images, bookmark) {
-  if (!bookmark) return 0;
+function replayResume(images, timeline, bookmark) {
+  if (!bookmark) return { index: 0, position: 0 };
   const exact = images.findIndex(item => item.at_ms === bookmark.at && item.id === bookmark.id);
-  if (exact >= 0) return exact;
+  if (exact >= 0) {
+    const hold = timeline.holdAt(exact);
+    const offset = Math.min(hold - 1, Math.round(bookmark.fraction * hold));
+    return { index: exact, position: timeline.startOf(exact) + offset };
+  }
   const next = images.findIndex(item => item.at_ms >= bookmark.at);
-  return next < 0 ? images.length - 1 : next;
+  const index = next < 0 ? images.length - 1 : next;
+  return { index, position: timeline.startOf(index) };
 }
 function replayPlayer(images, { current, refreshIndex = null, inlineHeading = null, startId, onSelect, onReady, setStop, autoplay = false, memoryKey = null, onDelete = null, onEmpty = null, heading = "", activityDescription = () => "" }) {
   let timeline = replayTimeline(images.map(i => i.at_ms), replaySpeed === "慢讀");
@@ -3121,9 +3125,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const decoded = new Map(); // id -> ok, failed or disconnected
   const loading = new Map(); // id -> abort controller
   const reduceMotion = matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-  const startIndex = startId ? Math.max(0, images.findIndex(item => item.id === startId))
-    : replayResumeIndex(images, replayMemory.get(memoryKey));
-  let position = timeline.startOf(startIndex);
+  let position = startId ? timeline.startOf(Math.max(0, images.findIndex(item => item.id === startId)))
+    : replayResume(images, timeline, replayMemory.get(memoryKey)).position;
   let playing = false, speed = replaySpeed === "慢讀" ? 1 : parseFloat(replaySpeed), shown = -1, wanted = -1, onStage = null;
   let last = 0, frameId = 0, bufferingSince = 0, readyOnce = false, resumeAfterDrag = false, dragging = false, screenLock = null;
   // 1. Stage: the picture and the capture moment as a quiet caption. No play mark over the
@@ -3148,7 +3151,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const spinner = el("span", null, "replay-spinner");
   spinner.setAttribute("aria-hidden", "true");
   add(stage, spinner);
-  const gapHint = el("span", "縮時", "replay-gap");
+  const gapHint = el("span", "", "replay-gap");
   const zoom = el("button", "放大", "replay-zoom");
   zoom.type = "button";
   zoom.setAttribute("aria-label", "放大畫面");
@@ -3222,7 +3225,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     gapTimer = setTimeout(clearGap, 1100);
   };
   const clearGap = () => {
-    gapHint.textContent = waiting ? "確認後續" : "縮時";
+    gapHint.textContent = waiting ? "確認後續" : speedBtn.value === "慢讀" ? "每張 2 秒" : "縮時";
     chapters.options[0].text = waiting ? "確認後續" : "跳至時段";
   };
   const announcer = el("p", "", "sr-only");
@@ -3255,9 +3258,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   stage.style.setProperty("--replay-fade", `${Math.round(90 / speed)}ms`);
   const full = iconBtn("fullscreen", "全螢幕", () => toggleFullscreen(), "replay-full");
   // Reuse the same deletion and confirmation controls in both layouts.
-  const remove = el("button", "刪除這張", "replay-delete");
-  remove.type = "button";
-  remove.setAttribute("aria-label", "刪除這張回放畫面");
+  const remove = iconBtn("deleteFrame", "刪除這張回放畫面", askRemoval, "quiet-icon replay-delete");
   remove.hidden = !onDelete;
   // Full screen gets the same top bar as Android: close, the title, then 刪除.
   const closeFull = iconBtn("close", "結束全螢幕", () => toggleFullscreen(), "replay-close");
@@ -3464,6 +3465,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     progress.setAttribute("aria-valuetext", `${replaySpoken(position)}，共 ${replaySpoken(timeline.duration)}，${sourceTime(item.at_ms)}，${appName(item.app)}`);
   };
   let waiting = false, waitTimer;
+  clearGap();
   const sync = () => {
     if (!images.length) return;
     const seeking = dragging || (pan?.moved && !pan.zoomed);
@@ -3482,12 +3484,18 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       if (scrubTime.textContent !== time) scrubTime.textContent = time;
     }
     if (memoryKey !== null && current()) {
-      const { id, at_ms: at } = images[timeline.frameAt(position)];
+      const index = timeline.frameAt(position);
+      const { id, at_ms: at } = images[index];
       if (position >= timeline.duration) replayMemory.delete(memoryKey);
-      else if (replayMemory.get(memoryKey)?.id !== id || replayMemory.get(memoryKey)?.at !== at) {
-        replayMemory.delete(memoryKey);
-        replayMemory.set(memoryKey, { id, at });
-        if (replayMemory.size > 32) replayMemory.delete(replayMemory.keys().next().value);
+      else {
+        const existing = replayMemory.get(memoryKey);
+        const fraction = (position - timeline.startOf(index)) / timeline.holdAt(index);
+        if (existing?.id === id && existing.at === at) existing.fraction = fraction;
+        else {
+          replayMemory.delete(memoryKey);
+          replayMemory.set(memoryKey, { id, at, fraction });
+          if (replayMemory.size > 32) replayMemory.delete(replayMemory.keys().next().value);
+        }
       }
     }
     if (!dragging) progress.value = String(Math.round(position));
@@ -3855,7 +3863,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     toggle();
   });
   let asked = null; // the moment the open confirmation names, fixed when it opens
-  remove.onclick = () => {
+  function askRemoval() {
     const item = images[shown];
     if (!item || !onDelete) return;
     pause();
@@ -3863,7 +3871,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     askText.textContent = `刪除 ${sourceTime(item.at_ms)} 的回放畫面，無法復原？`;
     remove.hidden = true; ask.hidden = false;
     cancelDelete.focus();
-  };
+  }
   let expiryTimer;
   function scheduleExpiry() {
     clearTimeout(expiryTimer);
@@ -3999,6 +4007,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     const reading = speedBtn.value === "慢讀";
     speed = reading ? 1 : parseFloat(speedBtn.value);
     resetRange();
+    clearGap();
     position = timeline.startOf(index) + fraction * timeline.holdAt(index);
     last = 0;
     sync();

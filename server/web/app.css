@@ -4025,7 +4025,8 @@ html.replay-filling { overflow: hidden; }
 .replay-player:is(:fullscreen, .is-filling) .replay-top { display: flex; align-items: center; gap: 8px; color: #fff; transition: opacity 0.25s ease; }
 .replay-top .replay-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
 .replay-top button { min-width: 44px; min-height: 44px; color: #fff; background: transparent; border-color: transparent; }
-.replay-top .replay-delete[hidden] { display: none; }
+:is(.replay-heading, .replay-top) .replay-delete[hidden] { display: none; }
+.replay-heading .replay-delete { color: var(--muted); }
 /* Full screen: after three seconds of playback the controls fade until the next touch or key. */
 .replay-player .replay-progress, .replay-player .replay-actions { transition: opacity 0.25s ease; }
 /* Faded, not removed: screen readers still reach them (focus brings them back); touches cannot hit them. */
@@ -4037,6 +4038,28 @@ html.replay-filling { overflow: hidden; }
 .replay-heading .replay-confirm { flex: 1 1 100%; min-width: 0; }
 .replay-heading .replay-confirm-yes { color: var(--danger); }
 .replay-top .replay-confirm-yes { color: #ffb4a8; }
+/* Keep the picture tall when the phone turns sideways. Idle playback
+   returns to the full-width stage. Large controls can scroll vertically. */
+@media (orientation: landscape) and (min-width: 560px) and (max-height: 500px) {
+  .replay-player:is(:fullscreen, .is-filling):not(.is-idle) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(280px, 40vw, 368px);
+    grid-template-rows: 1fr repeat(5, auto) 1fr;
+    column-gap: 12px;
+    overflow-y: auto;
+    padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right));
+  }
+  .replay-player:is(:fullscreen, .is-filling) .replay-stage-wrap {
+    grid-area: 1 / 1 / -1 / 2;
+    min-width: 0;
+    max-height: calc(100dvh - 24px);
+  }
+  .replay-top { grid-area: 2 / 2; flex-wrap: wrap; }
+  .replay-info { grid-area: 3 / 2; }
+  .replay-pan { grid-area: 4 / 2; }
+  .replay-progress { grid-area: 5 / 2; }
+  .replay-actions { grid-area: 6 / 2; }
+}
 /* A click plays or pauses; only an enlarged picture shows the zoom-out cursor. */
 .replay-frame.replay-stage:not(.is-zoomed) { cursor: pointer; touch-action: pan-y; user-select: none; }
 .card-replay > summary { display: flex; align-items: center; gap: 12px; width: 100%; padding: 6px 10px 6px 6px; border: 1px solid var(--edge); border-radius: 12px; }
