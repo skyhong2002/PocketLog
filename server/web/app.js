@@ -2829,6 +2829,13 @@ function cardReplay(c, current, inlineHeading = null) {
           current, startId: selectedId, onSelect: (id) => { selectedId = id; },
           onReady: () => holder.onready?.(), setStop: (fn) => { stop = fn; }, autoplay: true, memoryKey: c.id ?? null, heading: cardTitle(c),
           onDelete: (item) => api(`/v1/replay/${encodeURIComponent(item.id)}`, null, "DELETE", current),
+          onEmpty: () => {
+            results.replaceChildren();
+            status.hidden = false;
+            status.textContent = "這段時間沒有可回放的畫面。";
+            status.tabIndex = -1;
+            status.focus();
+          },
         }));
         hideRetry();
       }
@@ -2855,7 +2862,7 @@ function cardReplay(c, current, inlineHeading = null) {
 
 /* The video player itself. Returns its nodes: the stage, progress, controls and footer. */
 const replayMemory = new Map(); // card id -> capture time on screen, so reopening resumes there
-function replayPlayer(images, { current, startId, onSelect, onReady, setStop, autoplay = false, memoryKey = null, onDelete = null, heading = "" }) {
+function replayPlayer(images, { current, startId, onSelect, onReady, setStop, autoplay = false, memoryKey = null, onDelete = null, onEmpty = null, heading = "" }) {
   let timeline = replayTimeline(images.map(i => i.at_ms));
   const attempts = new Map(); // id -> retry count, so a retry only changes that picture's address
   const urlOf = (item) => `/v1/replay/${encodeURIComponent(item.id)}/image${attempts.get(item.id) ? `?retry=${attempts.get(item.id)}` : ""}`;
@@ -3034,7 +3041,7 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
   const tick = (now) => {
     if (!playing || !current() || !player.isConnected) { pause(); return; }
     // Capped, so returning to a background tab does not jump ahead by the time spent away.
-    const dt = last ? Math.min(100, now - last) : 0;
+    const dt = last ? Math.min(250, now - last) : 0; // same cap as Android
     last = now;
     let next = Math.min(timeline.duration, position + dt * REPLAY_SPEEDS[speed]);
     let target = timeline.frameAt(next);
@@ -3208,30 +3215,42 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
     toggle();
     flashMark();
   });
+  let asked = null; // the moment the open confirmation names, fixed when it opens
   remove.onclick = () => {
     const item = images[shown];
     if (!item || !onDelete) return;
     pause();
+    asked = item;
     askText.textContent = `從伺服器刪除 ${sourceTime(item.at_ms)} 的回放畫面，無法復原？`;
     remove.hidden = true; ask.hidden = false;
     cancelDelete.focus();
   };
-  const closeAsk = () => { ask.hidden = true; remove.hidden = !onDelete; };
+  const closeAsk = () => { ask.hidden = true; remove.hidden = !onDelete; asked = null; };
   cancelDelete.onclick = () => { closeAsk(); remove.focus(); };
   confirmDelete.onclick = async () => {
-    const index = shown, item = images[index];
+    // Deletes the moment the question named, even if the slider moved meanwhile.
+    const item = asked;
     if (!item) return closeAsk();
     confirmDelete.disabled = true;
     try { await onDelete(item); }
     catch { confirmDelete.disabled = false; say("刪除未完成，請稍後再試。"); return; }
     confirmDelete.disabled = false;
     closeAsk();
+    const index = images.findIndex((i) => i.id === item.id);
+    if (index < 0) return;
     // Removed in place: full screen and the moment around it stay.
     images.splice(index, 1);
     const node = pictures.get(item.id);
     pictures.delete(item.id); decoded.delete(item.id);
     if (onStage === node || !images.length) { onStage?.remove(); onStage = null; }
-    if (!images.length) { exitFilling(); if (document.fullscreenElement === player) document.exitFullscreen?.(); frameMessage.textContent = "這段時間沒有可回放的畫面。"; frameError.hidden = false; reload.hidden = true; return; }
+    if (!images.length) {
+      // Nothing left to play: leave full screen and replace the player with the empty message.
+      exitFilling();
+      if (document.fullscreenElement === player) document.exitFullscreen?.();
+      if (memoryKey !== null) replayMemory.delete(memoryKey);
+      onEmpty?.();
+      return;
+    }
     timeline = replayTimeline(images.map(i => i.at_ms));
     progress.max = String(timeline.duration);
     progress.replayStarts = images.map((_, i) => timeline.startOf(i));

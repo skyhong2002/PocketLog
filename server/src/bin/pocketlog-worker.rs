@@ -9,10 +9,6 @@ fn main() -> Result<(), &'static str> {
         .map_err(|_| "cannot configure journal")?;
     let config_directory = std::env::var("POCKETLOG_AI_CONFIG_DIR").ok();
     loop {
-        // Needs no AI provider: shrinks already-analyzed screenshots a few at a time.
-        if pocketlog_server::compact_images(&mut db).is_err() {
-            eprintln!("image compaction failed");
-        }
         let provider = match &config_directory {
             Some(directory) => {
                 pocketlog_server::Provider::from_config_directory(std::path::Path::new(directory))
@@ -24,6 +20,7 @@ fn main() -> Result<(), &'static str> {
             Ok(provider) => provider,
             Err(_) => {
                 eprintln!("AI settings unavailable");
+                compact(&mut db);
                 std::thread::sleep(std::time::Duration::from_secs(60));
                 continue;
             }
@@ -37,6 +34,15 @@ fn main() -> Result<(), &'static str> {
         if pocketlog_server::process_briefs(&mut db, provider.as_ref()).is_err() {
             eprintln!("brief processing failed");
         }
+        // After analysis, so new captures are never delayed by it.
+        compact(&mut db);
         std::thread::sleep(std::time::Duration::from_secs(60));
+    }
+}
+
+/// Shrinks a few already-analyzed screenshots; needs no AI provider.
+fn compact(db: &mut rusqlite::Connection) {
+    if pocketlog_server::compact_images(db).is_err() {
+        eprintln!("image compaction failed");
     }
 }

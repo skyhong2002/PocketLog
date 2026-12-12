@@ -131,7 +131,7 @@ pub(super) fn erase(db: &Connection) -> Result<()> {
     .map_err(storage_error)?;
     db.execute("DELETE FROM review_records", [])
         .map_err(storage_error)?;
-    db.execute_batch("UPDATE journal_meta SET epoch=epoch+1; DELETE FROM analysis_jobs; DELETE FROM screen_jobs; DELETE FROM screen_cards; DELETE FROM observations; DELETE FROM receipts; DELETE FROM notes; DELETE FROM reflections; DELETE FROM title_topics; UPDATE storage_settings SET text_only_before_ms=NULL;").map_err(storage_error)
+    db.execute_batch("UPDATE journal_meta SET epoch=epoch+1; DELETE FROM analysis_jobs; DELETE FROM screen_jobs; DELETE FROM screen_cards; DELETE FROM observations; DELETE FROM receipts; DELETE FROM notes; DELETE FROM reflections; DELETE FROM title_topics; UPDATE storage_settings SET text_only_before_ms=NULL; DELETE FROM image_compaction_skip;").map_err(storage_error)
 }
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

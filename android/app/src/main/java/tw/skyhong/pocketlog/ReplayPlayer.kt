@@ -114,7 +114,8 @@ internal class ReplayPlayer(
     private var chromeHidden = false
     private var shownBitmap: Bitmap? = null
     private var tapUndo: Pair<Long, Long>? = null // tap time, position before it
-    private val hideChrome = Runnable { setChrome(false) }
+    // Rechecked when it fires: TalkBack or keyboard focus may have arrived during the delay.
+    private val hideChrome = Runnable { if (playing && !assisted()) setChrome(false) }
     private lateinit var announcer: TextView
     private var playIcon = 0
     private lateinit var overlay: LinearLayout
@@ -182,13 +183,14 @@ internal class ReplayPlayer(
     fun background() {
         val top = fullscreen
         if (top != null) top.background() else if (playing) pause(announce = false)
-        remember()
+        remember(top?.currentAt())
     }
 
-    private fun remember() {
+    /** [shownAt]: the moment a full-screen view shows, which is newer than this player's own. */
+    private fun remember(shownAt: Long? = null) {
         if (memoryKey == null || !indexed || frames.isEmpty()) return
         // The capture time, not the playback position: it survives expiry, deletion and a source switch.
-        val at = currentAt()
+        val at = shownAt ?: currentAt()
         if (at != null && position < timeline.duration - 500) positions.put(memoryKey, at) else positions.remove(memoryKey)
     }
 
@@ -516,6 +518,13 @@ internal class ReplayPlayer(
         flash.animate().alpha(0f).setStartDelay(250).setDuration(300).start()
     }
 
+    /** TalkBack is exploring, or a keyboard user is on a control: controls must stay put. */
+    private fun assisted(): Boolean {
+        val exploring = activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
+        val keyboard = ::root.isInitialized && root.findFocus()?.let { it !== canvas } == true && !root.isInTouchMode
+        return exploring || keyboard
+    }
+
     /** Full screen only: controls fade out after a few seconds of playback and come back on a tap. */
     private fun setChrome(visible: Boolean) {
         main.removeCallbacks(hideChrome)
@@ -528,9 +537,7 @@ internal class ReplayPlayer(
             else view.animate().alpha(0f).setDuration(250).withEndAction { if (chromeHidden) view.visibility = View.INVISIBLE }.start()
         }
         // Never hide controls from TalkBack users: hidden views leave the accessibility tree.
-        val exploring = activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
-        val keyboard = root.findFocus()?.let { it !== canvas } == true && !root.isInTouchMode
-        if (visible && playing && !exploring && !keyboard) main.postDelayed(hideChrome, CHROME_MS)
+        if (visible && playing && !assisted()) main.postDelayed(hideChrome, CHROME_MS)
     }
 
     private fun display(index: Int, bitmap: Bitmap) {
@@ -571,7 +578,10 @@ internal class ReplayPlayer(
     private fun pump() {
         if (closed || wanted !in frames.indices) return
         // Read further ahead at higher speeds, so 4× keeps pace on a slow connection too.
-        val ahead = (PREFETCH * ReplayTimeline.SPEEDS[speed]).toInt()
+        // Bounded by what the cache can hold (so prefetch never evicts what it just read) and only
+        // one ahead while paused.
+        val fits = shownBitmap?.byteCount?.takeIf { it > 0 }?.let { (cache.maxSize() / it - 2).coerceAtLeast(1) } ?: PREFETCH
+        val ahead = if (!playing) 1 else minOf((PREFETCH * ReplayTimeline.SPEEDS[speed]).toInt(), fits)
         while (inflight.size < readers.coerceIn(1, 3)) {
             val target = (wanted..minOf(frames.lastIndex, wanted + ahead))
                 .firstOrNull { !ready(it) && frames[it].key !in inflight } ?: return

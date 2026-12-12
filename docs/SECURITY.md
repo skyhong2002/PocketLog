@@ -137,15 +137,21 @@ report suspected vulnerabilities privately through the repository owner.
   images. Worker decoding bounds dimensions, pixel count, encoded bytes and allocation.
 - Long-term compaction: each worker pass converts up to four analyzed screenshots
   older than a day to AVIF (libaom, 4:4:4, crf 26; about 41 % of the size at SSIM
-  0.984 on real captures). The image is first bounds-checked like any upload, then a
-  fixed FFmpeg command without a shell reads and writes two `0600` scratch files in the
-  container's temp directory (its AVIF muxer cannot write to a pipe); both are deleted
-  as soon as the call returns. A row is replaced only when the result is valid and at
-  least 10 % smaller; failures are recorded and not retried. Model requests read an
+  0.984 on real captures), after that pass's analysis work. The worker decodes the
+  image with the usual bounds and gives a fixed FFmpeg command (no shell) only raw RGB
+  pixels on stdin, so FFmpeg never parses an uploaded file; its AVIF output goes to a
+  fresh `0700` scratch directory (the muxer cannot write to a pipe) that is removed as
+  soon as the call returns. A call is killed after 30 s. A row is replaced only when the
+  result is valid and at least 10 % smaller; unsuitable images are recorded and skipped,
+  while an encoder that cannot start leaves them for a later pass. Uploads cannot claim
+  the storage-only AVIF format. Model requests read an
   AVIF back through FFmpeg into a bounded 720 px JPEG that is validated before use.
 - Uploaded lossless/lossy WebP replay images keep their image data: only the single
   `VP8 `/`VP8L` chunk is kept and every other chunk (EXIF, XMP, ICC, animation) is
-  dropped, instead of re-encoding to a larger JPEG.
+  dropped, instead of re-encoding to a larger JPEG. Trade-off: the uploaded VP8/VP8L
+  bitstream itself now reaches the owner's browser and phone decoders unchanged, so
+  re-encoding no longer shields them from a malicious image crafted by a holder of a
+  journal device key.
 - Optional model requests require server configuration and the owner's
   provider-bound automatic switch (legacy per-observation consent bound to the
   current provider is still honored). Cleaned card titles are also sent for topic

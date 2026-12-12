@@ -14,7 +14,9 @@ const MAX_PIXELS: u32 = 8_500_000;
 pub(crate) enum Format {
     Jpeg,
     Webp,
-    /// Long-term storage only: the worker converts analyzed screenshots (never uploads).
+    /// Long-term storage only: the worker converts analyzed screenshots. Never accepted from an
+    /// upload, so ffmpeg only ever reads AVIF that this worker wrote.
+    #[serde(skip_deserializing)]
     Avif,
 }
 
@@ -155,91 +157,136 @@ fn webp_image_only(bytes: &[u8]) -> Option<Vec<u8>> {
 
 const FFMPEG: &str = "/usr/bin/ffmpeg";
 
-/// A private scratch file for ffmpeg (its AVIF muxer cannot write to a pipe). Removed on drop.
+/// A private scratch directory (`0700`) for ffmpeg, whose AVIF muxer cannot write to a pipe.
+/// Everything in it, including files ffmpeg creates, is removed on drop.
 struct Scratch(std::path::PathBuf);
 impl Scratch {
-    fn new(extension: &str) -> Option<Self> {
+    fn new() -> Option<Self> {
+        use std::os::unix::fs::DirBuilderExt;
         let mut name = [0u8; 12];
         getrandom::fill(&mut name).ok()?;
         let hex: String = name.iter().map(|b| format!("{b:02x}")).collect();
-        Some(Self(
-            std::env::temp_dir().join(format!("pocketlog-{hex}.{extension}")),
-        ))
+        let path = std::env::temp_dir().join(format!("pocketlog-{hex}"));
+        std::fs::DirBuilder::new().mode(0o700).create(&path).ok()?;
+        Some(Self(path))
     }
-    fn write(&self, bytes: &[u8]) -> Option<()> {
+    fn file(&self, name: &str) -> Option<String> {
+        self.0.join(name).to_str().map(str::to_owned)
+    }
+    fn write(&self, name: &str, bytes: &[u8]) -> Option<String> {
         use std::io::Write;
         use std::os::unix::fs::OpenOptionsExt;
+        let path = self.file(name)?;
         let mut file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
-            .open(&self.0)
+            .open(&path)
             .ok()?;
-        file.write_all(bytes).ok()
+        file.write_all(bytes).ok()?;
+        Some(path)
     }
 }
 impl Drop for Scratch {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
-fn ffmpeg(args: &[&str]) -> Option<()> {
-    let status = std::process::Command::new(FFMPEG)
+/// Why a conversion did not happen: the encoder could not run (try again later) or the image
+/// cannot or should not be converted (do not retry).
+#[derive(Debug, PartialEq)]
+pub(crate) enum Unconverted {
+    Unavailable,
+    Unsuitable,
+}
+
+/// Longest a single conversion may take before ffmpeg is stopped (normally about a second).
+const FFMPEG_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Runs ffmpeg, optionally feeding `input` on stdin. `Err(Unavailable)` when it cannot be started;
+/// `Ok(false)` when it failed or exceeded [FFMPEG_TIMEOUT] (then it is killed), so a stuck
+/// encode can never stall the worker.
+fn run_ffmpeg(args: &[&str], input: Option<&[u8]>) -> std::result::Result<bool, Unconverted> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = std::process::Command::new(FFMPEG)
         .args(["-nostdin", "-v", "error", "-y"])
         .args(args)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .ok()?;
-    status.success().then_some(())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| Unconverted::Unavailable)?;
+    let stdin = child.stdin.take();
+    let deadline = std::time::Instant::now() + FFMPEG_TIMEOUT;
+    std::thread::scope(|scope| {
+        if let (Some(mut stdin), Some(bytes)) = (stdin, input) {
+            // A write error only means ffmpeg exited early; its status reports that.
+            scope.spawn(move || {
+                let _ = stdin.write_all(bytes);
+            });
+        }
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => return Ok(status.success()),
+                Ok(None) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Ok(false);
+                }
+            }
+        }
+    })
+}
+
+fn ffmpeg(args: &[&str]) -> Option<()> {
+    run_ffmpeg(args, None).ok()?.then_some(())
 }
 
 /// Re-encodes an analyzed screenshot as AVIF for long-term storage. Measured on real captures with
 /// this ffmpeg build (libaom, 4:4:4, crf 26): about 41 % of the JPEG/WebP size at SSIM 0.984.
 /// Returns `None` unless the result is valid and clearly smaller.
-pub(crate) fn compact_avif(encoded: &str, format: Format) -> Option<String> {
+pub(crate) fn compact_avif(
+    encoded: &str,
+    format: Format,
+) -> std::result::Result<String, Unconverted> {
+    use Unconverted::{Unavailable, Unsuitable};
     if matches!(format, Format::Avif) {
-        return None;
+        return Err(Unsuitable);
     }
-    // Same size and dimension limits as every other decode before ffmpeg sees the bytes.
-    decode(encoded, Some(format))?;
-    let original = STANDARD.decode(encoded).ok()?;
-    let input = Scratch::new(format.name())?;
-    let output = Scratch::new("avif")?;
-    input.write(&original)?;
-    let source = input.0.to_str()?;
-    let target = output.0.to_str()?;
-    ffmpeg(&[
-        "-threads",
-        "1",
-        "-i",
-        source,
-        "-frames:v",
-        "1",
-        "-map_metadata",
-        "-1",
-        "-c:v",
-        "libaom-av1",
-        "-still-picture",
-        "1",
-        "-crf",
-        "26",
-        "-cpu-used",
-        "6",
-        "-threads",
-        "1",
-        "-pix_fmt",
-        "yuv444p",
-        "-f",
-        "avif",
-        target,
-    ])?;
-    let avif = std::fs::read(&output.0).ok()?;
+    // Decoded here with the usual size and dimension limits; ffmpeg only receives raw pixels,
+    // never the uploaded file itself.
+    let pixels = decode(encoded, Some(format)).ok_or(Unsuitable)?.to_rgb8();
+    let original = STANDARD.decode(encoded).map_err(|_| Unsuitable)?;
+    let scratch = Scratch::new().ok_or(Unavailable)?;
+    let target = scratch.file("out.avif").ok_or(Unavailable)?;
+    let size = format!("{}x{}", pixels.width(), pixels.height());
+    #[rustfmt::skip]
+    let ran = run_ffmpeg(&[
+        "-threads", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", &size, "-i", "pipe:0",
+        "-frames:v", "1", "-map_metadata", "-1",
+        "-c:v", "libaom-av1", "-still-picture", "1", "-crf", "26", "-cpu-used", "6",
+        "-threads", "1", "-pix_fmt", "yuv444p", "-f", "avif", &target,
+    ], Some(pixels.as_raw()))?;
+    if !ran {
+        return Err(Unsuitable);
+    }
+    let avif = std::fs::read(&target).map_err(|_| Unsuitable)?;
     let smaller =
         avif.len() >= 32 && avif.len() * 10 <= original.len() * 9 && &avif[4..8] == b"ftyp";
-    smaller.then(|| STANDARD.encode(avif))
+    if smaller {
+        Ok(STANDARD.encode(avif))
+    } else {
+        Err(Unsuitable)
+    }
 }
 
 /// A stored AVIF read back as a bounded JPEG for model input.
@@ -251,29 +298,16 @@ fn avif_jpeg(encoded: &str) -> Option<String> {
     if bytes.len() > MAX_BYTES || bytes.len() < 12 || &bytes[4..8] != b"ftyp" {
         return None;
     }
-    let input = Scratch::new("avif")?;
-    let output = Scratch::new("jpg")?;
-    input.write(&bytes)?;
+    let scratch = Scratch::new()?;
+    let source = scratch.write("in.avif", &bytes)?;
+    let target = scratch.file("out.jpg")?;
+    #[rustfmt::skip]
     ffmpeg(&[
-        "-threads",
-        "1",
-        "-i",
-        input.0.to_str()?,
-        "-frames:v",
-        "1",
-        "-map_metadata",
-        "-1",
-        "-vf",
-        "scale='min(720,iw)':'min(720,ih)':force_original_aspect_ratio=decrease",
-        "-c:v",
-        "mjpeg",
-        "-q:v",
-        "4",
-        "-f",
-        "image2",
-        output.0.to_str()?,
+        "-threads", "1", "-i", &source, "-frames:v", "1", "-map_metadata", "-1",
+        "-vf", "scale='min(720,iw)':'min(720,ih)':force_original_aspect_ratio=decrease",
+        "-c:v", "mjpeg", "-q:v", "4", "-f", "image2", &target,
     ])?;
-    let jpeg = std::fs::read(&output.0).ok()?;
+    let jpeg = std::fs::read(&target).ok()?;
     // Validated like an upload before it reaches a model.
     let encoded = STANDARD.encode(jpeg);
     decode(&encoded, Some(Format::Jpeg))?;
@@ -356,6 +390,13 @@ mod tests {
         assert!(decode(&"A".repeat(MAX_BASE64 + 1), Some(Format::Webp)).is_none());
     }
 
+    #[test]
+    fn uploads_cannot_claim_the_storage_only_avif_format() {
+        assert!(serde_json::from_str::<Format>("\"webp\"").is_ok());
+        assert!(serde_json::from_str::<Format>("\"jpeg\"").is_ok());
+        assert!(serde_json::from_str::<Format>("\"avif\"").is_err());
+    }
+
     fn chunk(tag: &[u8; 4], body: &[u8]) -> Vec<u8> {
         let mut out = tag.to_vec();
         out.extend_from_slice(&(body.len() as u32).to_le_bytes());
@@ -412,9 +453,19 @@ mod tests {
         }
         let jpeg = encode_jpeg(&DynamicImage::ImageRgb8(image), &[95], MAX_BYTES).unwrap();
         let avif = compact_avif(&jpeg, Format::Jpeg).expect("smaller AVIF");
+        // Scratch files never outlive the call.
+        assert!(
+            !std::fs::read_dir(std::env::temp_dir())
+                .unwrap()
+                .flatten()
+                .any(|e| e.file_name().to_string_lossy().starts_with("pocketlog-"))
+        );
         assert!(avif.len() < jpeg.len());
         let back = model_jpeg(&avif, Some(Format::Avif)).expect("model JPEG from AVIF");
         assert!(decode(&back, Some(Format::Jpeg)).is_some());
-        assert!(compact_avif(&avif, Format::Avif).is_none());
+        assert_eq!(
+            compact_avif(&avif, Format::Avif),
+            Err(Unconverted::Unsuitable)
+        );
     }
 }

@@ -182,7 +182,7 @@ pub(crate) fn compact(db: &Connection) -> Result<usize> {
     let rows: Vec<(String, String, String)> = db
         .prepare(
             "SELECT o.id,o.jpeg_base64,o.image_format FROM observations o
-             WHERE o.processed=1 AND o.jpeg_base64 IS NOT NULL AND o.image_format IN ('jpeg','webp')
+             WHERE o.jpeg_bytes IS NOT NULL AND o.processed=1 AND o.image_format IN ('jpeg','webp')
                AND o.at_ms<? AND NOT EXISTS (SELECT 1 FROM image_compaction_skip s WHERE s.id=o.id)
              ORDER BY o.at_ms LIMIT ?",
         )
@@ -195,10 +195,11 @@ pub(crate) fn compact(db: &Connection) -> Result<usize> {
         .map_err(storage_error)?;
     let mut converted = 0;
     for (id, encoded, name) in rows {
-        let avif = crate::screenshots::Format::from_storage(&name)
-            .and_then(|format| crate::screenshots::compact_avif(&encoded, format));
-        match avif {
-            Some(avif) => {
+        let Some(format) = crate::screenshots::Format::from_storage(&name) else {
+            continue;
+        };
+        match crate::screenshots::compact_avif(&encoded, format) {
+            Ok(avif) => {
                 // Only if the row still holds the image that was converted (eviction may have run).
                 converted += db
                     .execute(
@@ -208,7 +209,9 @@ pub(crate) fn compact(db: &Connection) -> Result<usize> {
                     )
                     .map_err(storage_error)?;
             }
-            None => {
+            // The encoder could not run: leave the rest for a later pass, remember nothing.
+            Err(crate::screenshots::Unconverted::Unavailable) => break,
+            Err(crate::screenshots::Unconverted::Unsuitable) => {
                 db.execute(
                     "INSERT OR IGNORE INTO image_compaction_skip(id) VALUES(?)",
                     [&id],
@@ -217,6 +220,13 @@ pub(crate) fn compact(db: &Connection) -> Result<usize> {
             }
         }
     }
+    // Skip records only name rows that still exist (journal erasure removes the rest).
+    db.execute(
+        "DELETE FROM image_compaction_skip WHERE NOT EXISTS
+         (SELECT 1 FROM observations o WHERE o.id=image_compaction_skip.id)",
+        [],
+    )
+    .map_err(storage_error)?;
     Ok(converted)
 }
 
