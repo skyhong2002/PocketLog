@@ -2126,21 +2126,37 @@ function replayPeriods(cards) {
     while (eligible(ordered[head]) && stop < ordered.length && eligible(ordered[stop]) && ordered[stop].start_ms - end < minimum) {
       end = Math.max(end, ordered[stop++].end_ms);
     }
-    while (head < stop) {
-      const first = ordered[head], span = end - first.start_ms;
-      const parts = Math.max(1, Math.ceil(span / maximum)), target = Math.floor(span / parts);
-      let tail = head + 1, until = first.end_ms;
-      while (tail < stop) {
-        const next = ordered[tail], combined = Math.max(until, next.end_ms) - first.start_ms;
-        const length = until - first.start_ms;
-        if (combined > maximum || (parts > 1 && length >= minimum && end - next.start_ms >= minimum &&
-          Math.abs(length - target) <= Math.abs(combined - target))) break;
-        until = Math.max(until, next.end_ms);
-        tail++;
-      }
-      periods.push(tail === head + 1 ? first : replayPeriod(ordered.slice(head, tail)));
-      head = tail;
+    if (end - ordered[head].start_ms <= maximum || head + 1 === stop) {
+      periods.push(stop === head + 1 ? ordered[head] : replayPeriod(ordered.slice(head, stop)));
+      head = stop;
+      continue;
     }
+    // Optimize across the run: fewest short spans, fewest periods, then balanced lengths.
+    const n = stop - head;
+    const short = new Int32Array(n + 1), count = new Int32Array(n + 1), cost = new Float64Array(n + 1);
+    const cut = new Int32Array(n);
+    for (let i = n - 1; i >= 0; i--) {
+      const from = ordered[head + i].start_ms;
+      let until = from;
+      for (let j = i + 1; j <= n; j++) {
+        until = Math.max(until, ordered[head + j - 1].end_ms);
+        const length = until - from;
+        if (length > maximum && j > i + 1) break;
+        const shorts = short[j] + Number(length < minimum), groups = count[j] + 1;
+        const score = cost[j] + length * length;
+        if (!cut[i] || shorts < short[i] || (shorts === short[i] &&
+            (groups < count[i] || (groups === count[i] && score < cost[i])))) {
+          short[i] = shorts;
+          count[i] = groups;
+          cost[i] = score;
+          cut[i] = j;
+        }
+      }
+    }
+    for (let i = 0; i < n; i = cut[i]) {
+      periods.push(cut[i] === i + 1 ? ordered[head + i] : replayPeriod(ordered.slice(head + i, head + cut[i])));
+    }
+    head = stop;
   }
   return periods;
 }
@@ -3041,18 +3057,25 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   // Shown until the first picture is decoded, so the stage is never an unexplained dark box.
   const spinner = el("span", null, "replay-spinner");
   spinner.setAttribute("aria-hidden", "true");
-  // A tap answers with a brief mark in the corner (never the middle, where captured video apps
-  // show their own play button).
-  const flash = el("span", null, "replay-flash");
-  flash.setAttribute("aria-hidden", "true");
-  add(stage, spinner, flash);
-  // The error and its 重試 sit beside the picture control, not inside its role=button.
-  const gapHint = el("span", "", "replay-stamp replay-gap");
-  gapHint.hidden = true;
+  add(stage, spinner);
+  const gapHint = el("span", "縮時", "replay-gap");
+  const zoom = el("button", "放大", "replay-zoom");
+  zoom.type = "button";
+  zoom.setAttribute("aria-label", "放大畫面");
+  const info = add(el("div", null, "replay-info"), stamp, zoom);
+  const directions = el("div", null, "replay-pan");
+  directions.hidden = true;
+  for (const [arrow, label, dx, dy] of [["←", "向左", -1, 0], ["↑", "向上", 0, -1], ["↓", "向下", 0, 1], ["→", "向右", 1, 0]]) {
+    const move = el("button", arrow);
+    move.type = "button";
+    move.setAttribute("aria-label", label + "查看");
+    move.onclick = () => moveZoom(dx, dy);
+    directions.append(move);
+  }
   const scrubTime = el("span", "", "replay-scrub-time");
   scrubTime.setAttribute("aria-hidden", "true");
   scrubTime.hidden = true;
-  const stageWrap = add(el("div", null, "replay-stage-wrap"), stage, stamp, gapHint, scrubTime, frameError);
+  const stageWrap = add(el("div", null, "replay-stage-wrap"), stage, scrubTime, frameError);
   let gapTimer;
   const announcer = el("p", "", "sr-only");
   announcer.setAttribute("role", "status");
@@ -3064,7 +3087,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   progress.replayStarts = images.map((_, i) => timeline.startOf(i));
   const elapsed = el("span", "0:00"), total = el("span", replayClock(timeline.duration));
   elapsed.setAttribute("aria-hidden", "true"); total.setAttribute("aria-hidden", "true");
-  const slider = add(el("div", null, "replay-progress"), progress, add(el("div", null, "replay-ends"), elapsed, el("span", "縮時"), total));
+  const slider = add(el("div", null, "replay-progress"), progress, add(el("div", null, "replay-ends"), elapsed, gapHint, total));
   // Short clips use one-second jumps so the controls don't skip the whole movie.
   const back = iconBtn("rewind", "回放倒退 5 秒", () => jump(-timeline.jumpMs), "replay-step");
   const play = el("button", null, "replay-play");
@@ -3104,7 +3127,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   };
   placeRemoval(false);
   const actions = add(el("div", null, "replay-actions"), back, play, ahead, add(el("span", null, "replay-actions-end"), speedBtn, full));
-  const player = add(el("div", null, "replay-player"), top, stageWrap, slider, actions, announcer);
+  const player = add(el("div", null, "replay-player"), top, stageWrap, info, directions, slider, actions, announcer);
   stage.setAttribute("aria-keyshortcuts", "Space K J L Z");
 
   const ready = (i) => i < 0 || i >= images.length || decoded.has(images[i].id);
@@ -3177,14 +3200,14 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (i !== shown) {
       if (gap >= 60000 && i === shown + 1 && playing) {
         gapHint.textContent = `跳過 ${duration(gap)}`;
-        gapHint.hidden = false;
         clearTimeout(gapTimer);
-        gapTimer = setTimeout(() => { gapHint.hidden = true; }, 1100);
-      } else if (!playing || i !== shown + 1) gapHint.hidden = true;
+        gapTimer = setTimeout(() => { gapHint.textContent = "縮時"; }, 1100);
+      } else if (!playing || i !== shown + 1) gapHint.textContent = "縮時";
     }
     shown = i;
     onSelect?.(item.id);
     place(pictures.get(item.id));
+    if (scale > 1) placeZoom(parseFloat(stage.style.getPropertyValue("--zoom-x")), parseFloat(stage.style.getPropertyValue("--zoom-y")));
     frameError.hidden = true; spinner.hidden = true; bufferingSince = 0;
     stamp.hidden = false;
     // Hours and minutes only, so the caption never ticks in 10-second steps or jumps back on
@@ -3207,7 +3230,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (!images.length) return;
     const seeking = dragging || (pan?.moved && !pan.zoomed);
     scrubTime.hidden = !seeking;
-    stamp.hidden = seeking || shown < 0;
+    stamp.hidden = shown < 0;
+    zoom.disabled = shown < 0 || shown !== wanted;
     if (seeking) {
       const time = sourceTime(images[timeline.frameAt(position)].at_ms);
       if (scrubTime.textContent !== time) scrubTime.textContent = time;
@@ -3309,6 +3333,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const detach = new MutationObserver(() => { if (!player.isConnected) dispose(); });
   const dispose = () => {
     detach.disconnect();
+    stageSize.disconnect();
     pause(false);
     exitFilling();
     remove.remove();
@@ -3318,6 +3343,10 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     clearTimeout(gapTimer);
     clearTimeout(refreshTimer);
   };
+  const stageSize = new ResizeObserver(() => {
+    if (scale > 1) placeZoom(parseFloat(stage.style.getPropertyValue("--zoom-x")), parseFloat(stage.style.getPropertyValue("--zoom-y")));
+  });
+  stageSize.observe(stage);
   detach.observe(document.body, { childList: true, subtree: true });
   setStop(dispose);
   const toggle = () => playing || waiting ? pause() : resume();
@@ -3332,17 +3361,48 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   // Double-click zooms into the clicked point, like the Android pinch/double-tap.
   let scale = 1;
   const setZoom = (on, x = 50, y = 50, amount = 2.5) => {
-    scale = on ? Math.max(1, Math.min(5, amount)) : 1;
+    scale = on ? Math.max(1, Math.min(6, amount)) : 1;
+    if (directions.hidden === (scale > 1)) {
+      directions.hidden = scale <= 1;
+      zoom.textContent = scale > 1 ? "縮回" : "放大";
+      zoom.setAttribute("aria-label", scale > 1 ? "縮回全圖" : "放大畫面");
+    }
     stage.classList.toggle("is-zoomed", scale > 1);
     stage.style.setProperty("--zoom-scale", scale);
-    stage.style.setProperty("--zoom-x", `${x}%`);
-    stage.style.setProperty("--zoom-y", `${y}%`);
+    placeZoom(x, y);
   };
+  // The image is contained inside the stage. Clamp against its actual painted area
+  // so a portrait picture cannot be panned entirely off a landscape screen.
+  function placeZoom(x, y) {
+    const width = stage.clientWidth, height = stage.clientHeight;
+    if (!onStage || !width || !height) return;
+    const fit = Math.min(width / onStage.naturalWidth, height / onStage.naturalHeight);
+    function limit(value, size, viewport) {
+      if (scale <= 1) return 50;
+      const room = Math.max(0, (size * fit * scale / viewport - 1) * 50 / (scale - 1));
+      return Math.min(50 + room, Math.max(50 - room, value));
+    }
+    stage.style.setProperty("--zoom-x", `${limit(x, onStage.naturalWidth, width)}%`);
+    stage.style.setProperty("--zoom-y", `${limit(y, onStage.naturalHeight, height)}%`);
+  }
+  function moveZoom(dx, dy) {
+    if (scale <= 1) return;
+    const step = 50 / (scale - 1);
+    placeZoom(parseFloat(stage.style.getPropertyValue("--zoom-x")) + dx * step,
+      parseFloat(stage.style.getPropertyValue("--zoom-y")) + dy * step);
+  }
+  function toggleZoom() {
+    const on = scale === 1;
+    if (on) pause();
+    setZoom(on);
+    say(on ? "放大 250%，可用方向鍵移動" : "符合畫面");
+  }
+  zoom.onclick = toggleZoom;
   let tapUndo = null; // the first click of a double-click already toggled playback
   stage.addEventListener("dblclick", (event) => {
     const box = stage.getBoundingClientRect();
     const on = !stage.classList.contains("is-zoomed");
-    if (on && tapUndo && performance.now() - tapUndo.t < 400) { pause(false); seek(tapUndo.position, false); flash.classList.remove("is-on"); }
+    if (on && tapUndo && performance.now() - tapUndo.t < 400) { pause(false); seek(tapUndo.position, false); }
     tapUndo = null;
     if (on) pause();
     setZoom(on, ((event.clientX - box.left) / box.width) * 100, ((event.clientY - box.top) / box.height) * 100);
@@ -3392,10 +3452,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       return;
     }
     if (Math.abs(dx) + Math.abs(dy) > 4) pan.moved = true;
-    const clamp = (v) => Math.max(0, Math.min(100, v));
     // Compensate for the extra scaled width/height so the image follows the finger.
-    stage.style.setProperty("--zoom-x", `${clamp(pan.zx - (dx / ((scale - 1) * pan.w)) * 100)}%`);
-    stage.style.setProperty("--zoom-y", `${clamp(pan.zy - (dy / ((scale - 1) * pan.h)) * 100)}%`);
+    placeZoom(pan.zx - dx * 100 / ((scale - 1) * pan.w), pan.zy - dy * 100 / ((scale - 1) * pan.h));
   });
   const endPan = (event) => {
     contacts.delete(event.pointerId);
@@ -3454,12 +3512,6 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     // Cleared afterwards, so a screen reader moving through the page does not find an old message.
     setTimeout(() => { if (announcer.textContent === text) announcer.textContent = ""; }, 4000);
   };
-  const flashMark = () => {
-    flash.replaceChildren(icon(playing ? "play" : "pause"));
-    flash.classList.remove("is-on");
-    void flash.offsetWidth;
-    flash.classList.add("is-on");
-  };
   document.addEventListener("visibilitychange", function onVisible() {
     if (!player.isConnected) { document.removeEventListener("visibilitychange", onVisible); return; }
     last = 0;
@@ -3503,7 +3555,6 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (player.classList.contains("is-idle")) { wake(); return; }
     tapUndo = { t: performance.now(), position };
     toggle();
-    flashMark();
   });
   let asked = null; // the moment the open confirmation names, fixed when it opens
   remove.onclick = () => {
@@ -3536,7 +3587,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
         asked || dragging || contacts.size || pan?.moved) return;
     const next = deferredImages;
     deferredImages = null;
-    if (next.length <= images.length || !images.length) return stopWaiting();
+    if (!next.length || !images.length ||
+        (next.length === images.length && next.every((item, i) => item.id === images[i].id))) return stopWaiting();
     const oldIndex = timeline.frameAt(position);
     const target = next.findIndex(item => item.id === images[oldIndex].id);
     if (target < 0) return stopWaiting();
@@ -3642,10 +3694,15 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.target === speedBtn && event.key !== "Tab") return;
     const onControl = event.target instanceof HTMLButtonElement || event.target instanceof HTMLAnchorElement;
-    if ((event.key === " " && !onControl) || event.key === "k" || (event.key === "Enter" && event.target === stage)) { event.preventDefault(); toggle(); flashMark(); }
+    if ((event.key === " " && !onControl) || event.key === "k" || (event.key === "Enter" && event.target === stage)) { event.preventDefault(); toggle(); }
     else if (event.key === "j") { event.preventDefault(); jump(-timeline.jumpMs); }
     else if (event.key === "l") { event.preventDefault(); jump(timeline.jumpMs); }
-    else if (event.key === "z") { event.preventDefault(); const on = !stage.classList.contains("is-zoomed"); if (on) pause(); setZoom(on); }
+    else if (event.key === "z") { event.preventDefault(); toggleZoom(); }
+    else if (scale > 1 && event.target !== progress && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
+      event.preventDefault();
+      moveZoom(Number(event.key === "ArrowRight") - Number(event.key === "ArrowLeft"),
+        Number(event.key === "ArrowDown") - Number(event.key === "ArrowUp"));
+    }
     else if (event.key === "Escape" && player.classList.contains("is-filling")) { event.preventDefault(); event.stopPropagation(); toggleFullscreen(); }
     else if (event.key === "Tab" && player.classList.contains("is-filling")) {
       // Keep keyboard focus inside the window-filling player.
@@ -3672,8 +3729,8 @@ function replayTimeline(ats, reading = false) {
   ats.forEach((at, i) => {
     starts.push(clock);
     const hold = ats.length <= 4 ? 1000 : ats.length <= 12 ? 500 : 250;
-    const gap = i + 1 < ats.length ? ats[i + 1] - at : 10000;
-    clock += reading ? 2000 : Math.floor(Math.max(5000, Math.min(10000, gap)) * hold / 10000);
+    const gap = i + 1 < ats.length ? ats[i + 1] - at : Math.max(10000, at - (ats[i - 1] ?? at));
+    clock += reading ? 2000 : Math.min(1000, Math.floor(Math.max(5000, Math.min(40000, gap)) * hold / 10000));
   });
   return {
     duration: clock,

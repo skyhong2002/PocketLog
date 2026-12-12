@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
@@ -113,7 +114,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             while (SystemClock.uptimeMillis() < deadline) {
                 val ready = main {
                     val seek = views(card).filterIsInstance<SeekBar>().firstOrNull()
-                    seek?.max == 6000 && (talkBack || seek.progress >= 3000) &&
+                    seek?.max == 24000 && (talkBack || seek.progress >= 500) &&
                         views(card).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null }
                 }
                 if (ready) break
@@ -127,12 +128,39 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             main {
                 picture.performClick()
                 val seek = views(card).filterIsInstance<SeekBar>().single()
-                check(seek.progress in 3000..4500)
+                check(seek.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, android.os.Bundle().apply {
+                    putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 12000f)
+                }))
+            }
+            test.waitForIdleSync()
+            SystemClock.sleep(350)
+            main {
+                val seek = views(card).filterIsInstance<SeekBar>().single()
+                check(seek.progress == 12000)
                 val output = Bitmap.createBitmap(card.width, card.height, Bitmap.Config.ARGB_8888)
                 card.draw(Canvas(output))
                 val file = File(ctx.getExternalFilesDir(null), "synthetic-period.png")
                 file.outputStream().use { check(output.compress(Bitmap.CompressFormat.PNG, 100, it)) }
                 output.recycle()
+            }
+            // A missed tap on the transport must not activate the enclosing card.
+            main {
+                val label = views(card).filterIsInstance<TextView>().single { it.text == "縮時" }
+                val bounds = android.graphics.Rect()
+                label.getDrawingRect(bounds)
+                (card as ViewGroup).offsetDescendantRectToMyCoords(label, bounds)
+                val now = SystemClock.uptimeMillis()
+                for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                    val tap = MotionEvent.obtain(now, now, action, bounds.exactCenterX(), bounds.exactCenterY(), 0)
+                    try { check(card.dispatchTouchEvent(tap)) } finally { tap.recycle() }
+                }
+            }
+            test.waitForIdleSync()
+            main {
+                check(picture.isAttachedToWindow)
+                val zoom = views(card).single { it.contentDescription == "放大畫面" }
+                check(zoom.performClick() && picture.enlarged && zoom.contentDescription == "縮回全圖")
+                check(zoom.performClick() && !picture.enlarged)
             }
             val controls = GalleryInteractionCheck(test)
             val position = main { views(card).filterIsInstance<SeekBar>().single().progress }
@@ -140,14 +168,14 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             controls.selectSpeed("慢讀 · 每個畫面 2 秒")
             main {
                 val seek = views(card).filterIsInstance<SeekBar>().single()
-                check(seek.max == 48000 && seek.progress == position * 8 && (picture.drawable as android.graphics.drawable.BitmapDrawable).bitmap === original)
+                check(seek.max == 48000 && seek.progress == position * 2 && (picture.drawable as android.graphics.drawable.BitmapDrawable).bitmap === original)
             }
             controls.selectSpeed("1×")
             main {
                 val seek = views(card).filterIsInstance<SeekBar>().single()
-                check(seek.max == 6000 && seek.progress == position && (picture.drawable as android.graphics.drawable.BitmapDrawable).bitmap === original)
+                check(seek.max == 24000 && seek.progress == position && (picture.drawable as android.graphics.drawable.BitmapDrawable).bitmap === original)
             }
-            return "20-minute card opened, 22 saved + 2 queued. Reading mode 6s to 48s and back preserved the paused picture and playhead."
+            return "20-minute card opened, 22 saved + 2 queued. Reading mode 24s to 48s and back preserved the paused picture and playhead."
         } finally {
             main { activity.finish() }
             pending().forEach(queue::acknowledge)

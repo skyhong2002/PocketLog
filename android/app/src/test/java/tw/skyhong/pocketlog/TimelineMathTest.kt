@@ -101,6 +101,13 @@ class TimelineMathTest {
             TimelineMath.displayGroups(records))
     }
 
+    @Test fun preserveAValidLaterPeriodInsteadOfStrandingTwelveMinutes() {
+        val records = listOf(0L, 15L, 19L, 31L, 50L).zipWithNext { a, b ->
+            TimelineMath.TimelineEntry(Interval(a * 60_000, b * 60_000), true)
+        }
+        assertEquals(listOf(listOf(0), listOf(1, 2), listOf(3)), TimelineMath.displayGroups(records))
+    }
+
     @Test fun periodGalleryUsesTheUnionOfOriginalRecordedInstants() {
         fun span(start: Int, end: Int) = JSONObject().put("start_ms", start).put("end_ms", end)
         val gapped = span(0, 100).put("capture_gaps", org.json.JSONArray().put(span(10, 50)))

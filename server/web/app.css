@@ -3941,9 +3941,15 @@ button.secondary:not(:disabled) {
 .replay-player { display: grid; gap: 0; min-width: 0; }
 .replay-frame.replay-stage { position: relative; display: grid; place-items: center; margin: 6px 0 4px; padding: 0; height: min(57svh, 560px); grid-template: minmax(0, 1fr) / minmax(0, 1fr); max-height: none; overflow: hidden; background: #1b201c; border: 0; border-radius: 10px; cursor: pointer; }
 .replay-stage img { grid-area: 1 / 1; width: 100%; height: 100%; max-height: none; object-fit: contain; }
-.replay-stamp { position: absolute; z-index: 2; left: 8px; bottom: 8px; max-width: calc(100% - 16px); padding: 3px 8px; border-radius: 8px; background: rgb(0 0 0 / 0.6); color: #fff; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
-.replay-stamp[hidden] { display: none; }
-.replay-gap { top: 12px; bottom: auto; }
+.replay-info, .replay-pan { display: flex; align-items: center; gap: 6px; padding: 0 6px; }
+.replay-info { justify-content: space-between; }
+.replay-pan { justify-content: center; flex-wrap: wrap; }
+.replay-pan[hidden] { display: none; }
+.replay-info button, .replay-pan button { min-width: 44px; min-height: 44px; padding: 4px 8px; color: var(--accent-deep); background: transparent; border-color: transparent; }
+.replay-info button { margin-inline-start: auto; white-space: nowrap; }
+.replay-stamp, .replay-gap { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.replay-stamp { color: var(--muted); font-size: 13px; }
+.replay-player:is(:fullscreen, .is-filling) :is(.replay-stamp, .replay-info button, .replay-pan button) { color: white; }
 .replay-scrub-time { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); bottom: 8px; padding: 6px 12px; border-radius: 12px; background: rgb(16 23 16 / 0.88); color: white; font-size: 15px; font-variant-numeric: tabular-nums; pointer-events: none; }
 .replay-spinner { position: absolute; inset: 50% auto auto 50%; width: 28px; height: 28px; margin: -14px 0 0 -14px; border: 3px solid rgb(255 255 255 / 0.35); border-top-color: #fff; border-radius: 50%; animation: replay-spin 0.9s linear infinite; }
 .replay-spinner[hidden] { display: none; }
@@ -4001,11 +4007,6 @@ html.replay-filling { overflow: hidden; }
 .replay-player:is(:fullscreen, .is-filling) .replay-actions button:not(.replay-play) { color: #fff; }
 .replay-player:is(:fullscreen, .is-filling) .replay-actions button:not(.replay-play):hover { background: rgb(255 255 255 / 0.12); }
 /* A tap answers with a brief mark in the stage corner. */
-.replay-flash { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: rgb(0 0 0 / 0.6); color: #fff; opacity: 0; pointer-events: none; }
-.replay-flash .icon { width: 20px; height: 20px; fill: currentColor; }
-.replay-flash.is-on { animation: replay-flash 0.55s ease forwards; }
-@keyframes replay-flash { 0%, 45% { opacity: 1; } 100% { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .replay-flash.is-on { animation-duration: 0.01s; } }
 .replay-stage.is-pinching img { transition: none; }
 .replay-stage.is-zoomed { touch-action: none; cursor: grab; }
 /* Full screen has its own header. Inline players share the period header. */
@@ -4017,7 +4018,7 @@ html.replay-filling { overflow: hidden; }
 /* Full screen: after three seconds of playback the controls fade until the next touch or key. */
 .replay-player .replay-progress, .replay-player .replay-actions { transition: opacity 0.25s ease; }
 /* Faded, not removed: screen readers still reach them (focus brings them back); touches cannot hit them. */
-.replay-player.is-idle :is(.replay-top, .replay-progress, .replay-actions, .replay-stamp) { opacity: 0; pointer-events: none; transition: opacity 0.25s ease; }
+.replay-player.is-idle :is(.replay-top, .replay-progress, .replay-actions, .replay-info) { opacity: 0; pointer-events: none; transition: opacity 0.25s ease; }
 .replay-player.is-idle { cursor: none; }
 .replay-heading .replay-confirm, .replay-top .replay-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; }
 .replay-heading .replay-confirm[hidden], .replay-top .replay-confirm[hidden] { display: none; }

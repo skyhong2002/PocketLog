@@ -32,7 +32,11 @@ object ContextImage {
         require(if (format == null) bounds.outWidth in 1..480 && bounds.outHeight in 1..480
             else fitsDimensions(bounds.outWidth, bounds.outHeight))
         val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = 1 }
-        while (maxOf(bounds.outWidth, bounds.outHeight) / options.inSampleSize > maxEdge) {
+        // Keep typical 1080 × 2424 captures readable at full resolution. Bound the
+        // working set for larger displays and devices with a smaller heap.
+        val pixelBudget = (Runtime.getRuntime().maxMemory() / 96).coerceIn(1_000_000L, 3_000_000L)
+        while (maxOf(bounds.outWidth, bounds.outHeight) / options.inSampleSize > maxEdge ||
+            bounds.outWidth.toLong() * bounds.outHeight > pixelBudget * options.inSampleSize * options.inSampleSize) {
             options.inSampleSize *= 2
         }
         return requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes, offset, length, options))

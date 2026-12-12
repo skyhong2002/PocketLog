@@ -48,11 +48,12 @@ class ReplayTimelineTest {
         val times = List(24) { it * 50_000L }
         val normal = ReplayTimeline(times)
         val reading = ReplayTimeline(times, reading = true)
+        assertEquals(24_000, normal.duration)
         assertEquals(48_000, reading.duration)
         assertEquals(11, reading.frameAt(23_999))
         assertEquals(12, reading.frameAt(24_000))
-        assertEquals(25_000, normal.transfer(3_125, reading, 12))
-        assertEquals(3_125, reading.transfer(25_000, normal, 12))
+        assertEquals(25_000, normal.transfer(12_500, reading, 12))
+        assertEquals(12_500, reading.transfer(25_000, normal, 12))
     }
 
     @Test fun clockAndSpokenFormats() {

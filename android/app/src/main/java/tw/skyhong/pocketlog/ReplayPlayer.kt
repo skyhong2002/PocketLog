@@ -46,6 +46,7 @@ internal class ReplayFrame @JvmOverloads constructor(
     val removable: Boolean = true,
     /** Not on the server yet: the one place a replay says anything about where a moment lives. */
     val unsynced: Boolean = false,
+    val onPhone: Boolean = false,
     val read: (Int) -> Bitmap?,
 )
 
@@ -88,16 +89,18 @@ internal class ReplayPlayer(
     private val ui = Ui(activity)
     private val main = Handler(Looper.getMainLooper())
     private val indexWorker = Executors.newSingleThreadExecutor()
-    private val imageWorker = Executors.newFixedThreadPool(readers.coerceIn(1, 3))
+    private val parallelReads = readers.coerceIn(1, 2)
+    private val imageWorker = Executors.newFixedThreadPool(parallelReads + 1)
     private var frames: List<ReplayFrame> = emptyList()
     private var timeline = ReplayTimeline(emptyList())
     private val failed = mutableMapOf<String, Boolean>() // key -> true when reading threw (vs expired/removed)
     private val removedKeys = mutableSetOf<String>()
     private val inflight = mutableSetOf<String>()
+    private var localReads = 0
     private var indexed = false
     private var deferredIndex: List<ReplayFrame>? = null
     private lateinit var gapHint: TextView
-    private val clearGap = Runnable { gapHint.visibility = View.GONE }
+    private val clearGap = Runnable { gapHint.text = "縮時" }
     private lateinit var pending: TextView
     private var awaitingIndex = false
     private var pendingBookmark: Long? = null
@@ -134,7 +137,8 @@ internal class ReplayPlayer(
     private lateinit var stamp: TextView
     private lateinit var scrubTime: TextView
     private lateinit var fade: ImageView
-    private lateinit var flash: ImageView
+    private lateinit var info: LinearLayout
+    private lateinit var zoom: android.widget.Button
     private lateinit var bar: LinearLayout
     private var chromeHidden = false
     private var shownBitmap: Bitmap? = null
@@ -255,7 +259,11 @@ internal class ReplayPlayer(
             accessibilityPaneTitle = if (dark) "$heading · 回放" else null
             // Full screen: a tap anywhere (including the dark bands) brings hidden controls back. A touch
             // listener, not a click listener, so TalkBack does not merge the player into one item.
-            if (dark) setOnTouchListener { _, event ->
+            if (!dark) {
+                // Empty space between controls belongs to the player, not the clickable card.
+                // Let the parent ScrollView intercept a vertical swipe as usual.
+                setOnTouchListener { _, _ -> true }
+            } else setOnTouchListener { _, event ->
                 if (chromeHidden && event.actionMasked == android.view.MotionEvent.ACTION_UP) { setChrome(true); true } else chromeHidden
             }
         }
@@ -288,11 +296,14 @@ internal class ReplayPlayer(
         }
         canvas = ScreenshotCanvas(activity, onTap = { tapped() }, onScrub = ::scrub,
             tapLabel = { if (playing || resumeAfterIndex) "暫停" else if (position >= timeline.duration && frames.isNotEmpty()) "重新播放" else "播放" }) { enlarged ->
+            if (::zoom.isInitialized) {
+                zoom.text = if (enlarged) "縮回" else "放大"
+                zoom.contentDescription = if (enlarged) "縮回全圖" else "放大畫面"
+            }
             if (enlarged) {
                 // The first tap of a double tap already toggled playback: undo it, then zoom.
                 tapUndo?.takeIf { SystemClock.uptimeMillis() - it.first < DOUBLE_TAP_MS }?.let { (_, at) ->
                     pause(announce = false); seekTo(at, announce = false)
-                    flash.animate().cancel(); flash.alpha = 0f
                 }
                 tapUndo = null
                 pause()
@@ -308,17 +319,6 @@ internal class ReplayPlayer(
             visibility = View.GONE
         }
         stage.addView(fade, FrameLayout.LayoutParams(-1, -1))
-        stamp = TextView(activity).apply {
-            textSize = 12f; setTextColor(Color.WHITE)
-            background = ui.shape(0x99000000.toInt(), 8f)
-            setPadding(ui.dp(8), ui.dp(3), ui.dp(8), ui.dp(3))
-            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            visibility = View.GONE
-        }
-        stage.addView(stamp, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply {
-            setMargins(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8))
-        })
         // Show the requested capture time even when decoding trails the user's finger.
         scrubTime = TextView(activity).apply {
             textSize = 15f
@@ -330,32 +330,6 @@ internal class ReplayPlayer(
         }
         stage.addView(scrubTime, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             bottomMargin = ui.dp(8)
-        })
-        val hints = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        stage.addView(hints, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
-            setMargins(ui.dp(8), ui.dp(8), ui.dp(60), ui.dp(8))
-        })
-        fun hint() = TextView(activity).apply {
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            background = ui.shape(0xC0000000.toInt(), 8f)
-            setPadding(ui.dp(8), ui.dp(3), ui.dp(8), ui.dp(3))
-            visibility = View.GONE
-            hints.addView(this, ui.lp(-2, bottom = 4))
-        }
-        pending = hint()
-        gapHint = hint()
-        // No play mark over the middle of the picture: captured screens often show a video app's own
-        // play button. A tap answers with a brief mark in the corner instead.
-        flash = ImageView(activity).apply {
-            imageTintList = ColorStateList.valueOf(Color.WHITE)
-            background = ui.shape(0x99000000.toInt(), 20f)
-            scaleType = ImageView.ScaleType.CENTER
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            alpha = 0f
-        }
-        stage.addView(flash, FrameLayout.LayoutParams(ui.dp(40), ui.dp(40), Gravity.TOP or Gravity.END).apply {
-            setMargins(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10))
         })
         overlay = ui.column(null).apply {
             gravity = Gravity.CENTER_HORIZONTAL
@@ -375,6 +349,28 @@ internal class ReplayPlayer(
 
         stage.addView(overlay, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { setMargins(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12)) })
         root.addView(stage, if (dark) ui.lp(height = 0, weight = 1f) else ui.lp(height = stageHeight(), top = ui.dp(2)))
+        // Captions and actions get their own space, leaving every corner readable.
+        info = ui.horizontal(root, 6).apply { setPadding(ui.dp(8), 0, ui.dp(4), 0) }
+        stamp = ui.text(info, "", 13f, muted).apply {
+            layoutParams = ui.lp(0, weight = 1f)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        pending = ui.text(info, "", 12f, muted).apply {
+            layoutParams = ui.lp(-2)
+            maxWidth = ui.dp(112)
+            visibility = View.GONE
+        }
+        zoom = ui.button(info, "放大", Ui.Tone.TEXT) {
+            tapUndo = null
+            canvas.toggleZoom()
+        }.apply {
+            layoutParams = ui.lp(-2)
+            contentDescription = "放大畫面"
+            setTextColor(ink)
+            setPadding(ui.dp(6), 0, ui.dp(6), 0)
+        }
         // 3. Continuous progress with elapsed and total time under its ends.
         seek = SeekBar(activity).apply {
             contentDescription = "回放進度"
@@ -395,7 +391,7 @@ internal class ReplayPlayer(
         root.addView(seek, ui.lp(height = ui.dp(48), top = 2))
         times = ui.horizontal(root, 8).apply { setPadding(seek.paddingStart, 0, seek.paddingEnd, 0) }
         elapsed = ui.text(times, "0:00", 13f, muted).apply { layoutParams = ui.lp(-2); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
-        ui.text(times, "縮時", 12f, muted).apply {
+        gapHint = ui.text(times, "縮時", 12f, muted).apply {
             layoutParams = ui.lp(0, weight = 1f)
             gravity = Gravity.CENTER
             maxLines = 1
@@ -471,7 +467,6 @@ internal class ReplayPlayer(
     private fun endDrag() {
         dragging = false
         scrubTime.visibility = View.GONE
-        if (shown >= 0 && !chromeHidden) stamp.visibility = View.VISIBLE
         applyDeferredIndex()
         if (resumeAfterDrag && position < timeline.duration) resume() else describe()
     }
@@ -496,7 +491,21 @@ internal class ReplayPlayer(
         }
 
     private fun key(code: Int, event: KeyEvent): Boolean {
-        if (event.action != KeyEvent.ACTION_UP || frames.isEmpty()) return false
+        if (frames.isEmpty()) return false
+        if (canvas.enlarged && canvas.hasFocus()) {
+            val action = when (code) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> android.R.id.accessibilityActionScrollLeft
+                KeyEvent.KEYCODE_DPAD_RIGHT -> android.R.id.accessibilityActionScrollRight
+                KeyEvent.KEYCODE_DPAD_UP -> android.R.id.accessibilityActionScrollUp
+                KeyEvent.KEYCODE_DPAD_DOWN -> android.R.id.accessibilityActionScrollDown
+                else -> null
+            }
+            if (action != null) {
+                if (event.action == KeyEvent.ACTION_DOWN) canvas.performAccessibilityAction(action, null)
+                return true
+            }
+        }
+        if (event.action != KeyEvent.ACTION_UP) return false
         return when (code) {
             KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_K -> { toggle(); true }
             KeyEvent.KEYCODE_J -> { jump(-timeline.jumpMs); true }
@@ -686,19 +695,21 @@ internal class ReplayPlayer(
 
     // ------------------------------------------------------------------ pictures
 
-    private fun ready(index: Int) = frames.getOrNull(index)?.key?.let { cache.get(it) != null || it in failed } ?: true
+    private fun ready(index: Int) = index == shown && shownBitmap != null ||
+        (frames.getOrNull(index)?.key?.let { cache.get(it) != null || it in failed } ?: true)
 
     /** Ask for the picture at [index]; it appears now if decoded, otherwise as soon as it is. */
     private fun want(index: Int) {
         if (index !in frames.indices) return
         wanted = index
         val frame = frames[index]
-        val bitmap = cache.get(frame.key)
+        val bitmap = if (index == shown) shownBitmap else cache.get(frame.key)
         when {
             bitmap != null -> display(index, bitmap)
             frame.key in failed && !playing -> unavailable(index)
             else -> {
                 deleteButton?.isEnabled = false
+                zoom.isEnabled = false
                 if (!playing) {
                     status()
                     main.postDelayed({
@@ -739,10 +750,6 @@ internal class ReplayPlayer(
         if (chromeHidden) { setChrome(true); return }
         tapUndo = SystemClock.uptimeMillis() to position
         toggle()
-        flash.setImageResource(if (playing) R.drawable.ic_play else R.drawable.ic_pause)
-        flash.animate().cancel()
-        flash.alpha = 1f
-        flash.animate().alpha(0f).setStartDelay(250).setDuration(300).start()
     }
 
     /** TalkBack is exploring, or a keyboard user is on a control: controls must stay put. */
@@ -757,8 +764,7 @@ internal class ReplayPlayer(
         main.removeCallbacks(hideChrome)
         if (inline || !::bar.isInitialized) return
         chromeHidden = !visible
-        for (view in listOf(bar, seek, times, controls, stamp)) {
-            if (view === stamp && stamp.visibility == View.GONE) continue
+        for (view in listOf(bar, seek, times, controls, info)) {
             view.animate().cancel()
             if (visible) { view.visibility = View.VISIBLE; view.animate().alpha(1f).setDuration(150).start() }
             else view.animate().alpha(0f).setDuration(250).withEndAction { if (chromeHidden) view.visibility = View.INVISIBLE }.start()
@@ -785,7 +791,6 @@ internal class ReplayPlayer(
             val gap = frames.getOrNull(index - 1)?.let { frames[index].at - it.at } ?: 0L
             if (gap >= 60_000 && index == shown + 1 && playing) {
                 gapHint.text = "跳過 ${TimelineMath.duration(gap)}"
-                gapHint.visibility = View.VISIBLE
                 main.removeCallbacks(clearGap)
                 main.postDelayed(clearGap, 1_100)
             } else if (!playing || index != shown + 1) clearGap.run()
@@ -795,7 +800,7 @@ internal class ReplayPlayer(
         if (previous !== bitmap) canvas.show(bitmap)
         val frame = frames[index]
         stamp.text = caption(frame)
-        stamp.visibility = if (chromeHidden || dragging) View.INVISIBLE else View.VISIBLE
+        stamp.visibility = View.VISIBLE
         // Not refreshed every second while playing, so TalkBack does not keep re-reading the picture.
         canvas.contentDescription = if (playing) "回放畫面，播放中" else spoken(frame)
         if (retryAction != null || overlay.visibility == View.VISIBLE) status()
@@ -820,21 +825,29 @@ internal class ReplayPlayer(
         // Read further ahead at higher speeds, so 4× keeps pace on a slow connection too.
         // Bounded by what the cache can hold (so prefetch never evicts what it just read) and only
         // one ahead while paused.
-        val fits = shownBitmap?.byteCount?.takeIf { it > 0 }?.let { (cache.maxSize() / it - 2).coerceAtLeast(1) } ?: PREFETCH
+        val bytes = shownBitmap?.byteCount ?: 0
+        val fits = if (bytes > 0) (cache.maxSize() / bytes - 1).coerceAtLeast(1) else PREFETCH
         val ahead = if (!playing) 1 else minOf((PREFETCH * speed.rate).toInt(), fits)
-        while (inflight.size < readers.coerceIn(1, 3)) {
-            val target = (wanted..minOf(frames.lastIndex, wanted + ahead))
-                .firstOrNull { !ready(it) && frames[it].key !in inflight } ?: return
-            read(frames[target])
+        val window = wanted..minOf(frames.lastIndex, wanted + ahead)
+        // Keep one slot for the phone. A pair of slow network reads must never block
+        // a seek to a saved picture or the next available local moment.
+        for (i in window) {
+            val frame = frames[i]
+            if (ready(i) || frame.key in inflight) continue
+            if (frame.onPhone && localReads == 0 || !frame.onPhone && inflight.size - localReads < parallelReads) {
+                read(frame)
+            }
         }
     }
 
     private fun read(frame: ReplayFrame) {
         inflight += frame.key
+        if (frame.onPhone) localReads++
         imageWorker.execute {
             val result = runCatching { frame.read(EDGE) }
             main.post {
                 inflight -= frame.key
+                if (frame.onPhone) localReads--
                 val bitmap = result.getOrNull()
                 if (!usable()) return@post
                 if (bitmap == null) failed[frame.key] = result.isFailure else cache.put(frame.key, bitmap)
@@ -856,6 +869,23 @@ internal class ReplayPlayer(
         // Skip pictures that cannot be read while playing, like dropped video frames.
         while (target < frames.lastIndex && frames[target].key in failed && target != shown) target++
         if (target != timeline.frameAt(next)) next = maxOf(next, timeline.startOf(target))
+        if (target != shown && !ready(target) && !frames[target].onPhone && bufferingSince != 0L &&
+            SystemClock.uptimeMillis() - bufferingSince >= LOCAL_FALLBACK_MS) {
+            // If a connection stalls mid-clip, continue on the first reachable picture.
+            // Do not invalidate the pending reads: scrubbing back can still show them.
+            val following = (target + 1..frames.lastIndex).firstOrNull {
+                val frame = frames[it]
+                frame.key !in failed && (frame.onPhone || cache.get(frame.key) != null)
+            }
+            if (following != null) {
+                val frame = frames[following]
+                if (cache.get(frame.key) != null) {
+                    target = following
+                    next = timeline.startOf(target)
+                    announce("略過尚未載入的片段")
+                } else if (localReads == 0 && frame.key !in inflight) read(frame)
+            }
+        }
         if (target != shown && !ready(target)) {
             // Buffering: hold at the start of the picture we are waiting for.
             next = minOf(next, timeline.startOf(target)).coerceAtLeast(position)
@@ -903,7 +933,6 @@ internal class ReplayPlayer(
             frames.getOrNull(timeline.frameAt(position))?.let { frame ->
                 if (scrubTime.text != frame.time) scrubTime.text = frame.time
                 scrubTime.visibility = View.VISIBLE
-                if (stamp.visibility == View.VISIBLE) stamp.visibility = View.INVISIBLE
             }
         } else seek.progress = position.toInt()
         val clock = ReplayTimeline.clock(position)
@@ -1012,8 +1041,14 @@ internal class ReplayPlayer(
         val ready = indexed && frames.isNotEmpty()
         canvas.isEnabled = ready
         canvas.importantForAccessibility = if (ready) View.IMPORTANT_FOR_ACCESSIBILITY_YES else View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        val show = if (ready || !indexed) View.VISIBLE else View.GONE
+        val show = when {
+            indexed && !ready -> View.GONE
+            chromeHidden -> View.INVISIBLE
+            else -> View.VISIBLE
+        }
         seek.visibility = show; times.visibility = show; controls.visibility = show
+        info.visibility = show
+        zoom.isEnabled = ready && shown >= 0 && shown == wanted
         seek.isEnabled = ready
         for (button in listOfNotNull(rewind, play, forward, speedButton, fullButton)) {
             button.isEnabled = ready
@@ -1184,7 +1219,8 @@ internal class ReplayPlayer(
         private const val CHROME_MS = 3_000L
         private val positions = LruCache<String, Long>(32)
         private const val PREFETCH = 3
-        private const val EDGE = 1600
+        private const val EDGE = 2560
+        private const val LOCAL_FALLBACK_MS = 900L
         private const val BUFFER_HINT_MS = 400L
     }
 }

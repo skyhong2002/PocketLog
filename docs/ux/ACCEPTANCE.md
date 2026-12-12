@@ -2393,7 +2393,7 @@ phone's saved or pending captures with the server's copies by capture time (a mo
 held by both appears once and plays from the phone copy), reads the server list in
 parallel and starts playback as soon as the phone index is ready. Late arrivals
 extend the playing index at its current capture and offset. A failed request leaves
-local playback available with a retry action. The entry and the stage show a quiet
+local playback available with a retry action. The entry and the caption row show a quiet
 「N 個尚未上傳」 when uploads are pending, including during playback. Deleting
 a moment removes every copy of it. The phone setting that keeps copies for offline
 use is called 「離線回放」.
@@ -2552,7 +2552,9 @@ data (only metadata chunks are dropped) instead of being re-encoded to JPEG.
 
 The same 20-minute garden note appears below in the two players. Both examples
 are synthetic. The phone clip combines 22 saved and two queued moments. The web
-fixture starts with 20 and receives four more while paused at three seconds.
+fixture starts with 20 and receives four more while paused at twelve seconds. The images below reflect the
+latest sparse-capture timing and controls. Measurements from earlier builds
+are retained for comparison.
 
 | Android inline | Web inline at 390 CSS px |
 | --- | --- |
@@ -2604,7 +2606,8 @@ fixture starts with 20 and receives four more while paused at three seconds.
 
 The playback speed menu now offers 慢讀, 0.5×, 1×, 2× and 4×. Reading speed
 gives every available moment two seconds. A 20-minute period with 24 captures
-takes six seconds at 1× and 48 seconds at reading speed. A denser 20-minute
+initially took six seconds at 1× and 48 seconds at reading speed. The
+sparse-capture adjustment below increases the former to 24 seconds. A denser 20-minute
 period with 120 evenly spaced ten-second captures takes 30 seconds at 1×.
 Both clocks preserve capture identity when switching.
 
@@ -2645,7 +2648,7 @@ a thumbnail only after a successful read. An empty result offers a fresh check.
   dismissal on release. Both the period and day player passed online and with
   the development service stopped and port forwarding removed. Day readiness
   was 1.309 s and 1.150 s respectively on the final build. The same private
-  sample and the same four periods were used. Pixel 7 TalkBack stayed off.
+  sample and four periods were used before the grouping change below. Pixel 7 TalkBack stayed off.
 - The Android emulator verified that cancelling a wait at the end kept the
   same capture after new footage arrived. A failed request followed by a
   retry restored the bookmarked capture without starting playback.
@@ -2659,3 +2662,41 @@ a thumbnail only after a successful read. An empty result offers a fresh check.
   inline and full-screen confirmation, scoped accessibility checks, zoom,
   slow reading, resume, keyboard controls and details. Only synthetic data
   is used in the reproducible fixture.
+
+
+### Balanced periods and reading controls on the latest build
+
+The period examples above now show 0:12 of 0:24 at 1×. The same picture
+at reading speed appears at 0:24 of 0:48. A typical ten-second interval
+still takes 250 ms. Sparse moments in longer clips now stay up to one
+second each. The 20-minute synthetic example uses 50-second intervals.
+Neither capture cadence nor retention changed.
+
+- Android and Web optimize cuts across each eligible run. The 15, 4, 12 and
+  19 minute regression now yields 15, 16 and 19 minutes instead of stranding
+  a 12-minute period. Original visits remain whole, so edits, large gaps and
+  unsplittable records can still fall outside the target range.
+- Pixel 7 sandbox, private development sample, saved copies enabled. The runner
+  found three playable periods on the phone. From clicking the selected card
+  to observing its first drawable took 204 ms with the loopback server and
+  180 ms with that server stopped and forwarding removed. These are individual
+  observations sampled every 75 ms, not frame presentation times. The separate
+  day entry was ready in 1.273 s and 1.262 s respectively. The day replay ran
+  for 50.442 s connected and 47.997 s offline on the adjusted clock.
+- All four Pixel runs checked a paused 1080 × 2424 picture, switching reading
+  speed without moving, two-contact pinch and fit, and horizontal seeking.
+  Both period runs checked full-screen handoff. Decoder bounds still apply
+  on smaller heaps and larger captures. TalkBack remained off. The earlier
+  muted TalkBack test predates the caption row and explicit zoom button.
+- The emulator held two simulated server reads open at once. The player
+  reached the following saved picture within three seconds while both gates
+  remained closed. After 900 ms of buffering the player can skip to a ready
+  picture, leaving the requests available for a later seek. This synthetic
+  stall test does not measure cellular network performance.
+- Android and Web place the app and capture time below the image and offer a
+  focusable zoom control. Android also puts the pending count there. The
+  synthetic Android test clicked the time row without collapsing the player
+  and activated zoom and fit. The Chromium continuation fixture now also
+  verifies keyboard and button panning, fit and an equal-size index rotation
+  from A/B/C to B/C/D while paused on B. The private four-width Chromium
+  regression passed again, including scoped axe checks in both layouts.

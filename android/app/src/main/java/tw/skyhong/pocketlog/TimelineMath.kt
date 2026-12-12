@@ -92,25 +92,41 @@ object TimelineMath {
                 runEnd = maxOf(runEnd, entries[stop].interval.end)
                 stop++
             }
-            var head = start
-            while (head < stop) {
-                val first = entries[head].interval
-                val span = runEnd - first.start
-                val parts = ((span + maximum - 1) / maximum).coerceAtLeast(1)
-                val target = span / parts
-                var end = first.end
-                var tail = head + 1
-                while (tail < stop) {
-                    val next = entries[tail].interval
-                    val combined = maxOf(end, next.end) - first.start
-                    if (combined > maximum) break
-                    if (parts > 1 && end - first.start >= minimum && runEnd - next.start >= minimum &&
-                        kotlin.math.abs(end - first.start - target) <= kotlin.math.abs(combined - target)) break
-                    end = maxOf(end, next.end)
-                    tail++
+            if (runEnd - entries[start].interval.start <= maximum || start + 1 == stop) {
+                groups += (start until stop).toList()
+            } else {
+                // Choose cuts for the entire run. A locally balanced first cut can strand
+                // a short period later, e.g. 15 + 4 + 12 + 19 minutes. Prefer fewer short
+                // periods, then fewer cuts, then more even spans.
+                val n = stop - start
+                val short = IntArray(n + 1)
+                val count = IntArray(n + 1)
+                val cost = LongArray(n + 1)
+                val cut = IntArray(n)
+                for (i in n - 1 downTo 0) {
+                    val from = entries[start + i].interval.start
+                    var until = from
+                    for (j in i + 1..n) {
+                        until = maxOf(until, entries[start + j - 1].interval.end)
+                        val length = until - from
+                        if (length > maximum && j > i + 1) break
+                        val shorts = short[j] + if (length < minimum) 1 else 0
+                        val groupsNeeded = count[j] + 1
+                        val score = cost[j] + length * length
+                        if (cut[i] == 0 || shorts < short[i] || (shorts == short[i] &&
+                            (groupsNeeded < count[i] || (groupsNeeded == count[i] && score < cost[i])))) {
+                            short[i] = shorts
+                            count[i] = groupsNeeded
+                            cost[i] = score
+                            cut[i] = j
+                        }
+                    }
                 }
-                groups += (head until tail).toList()
-                head = tail
+                var i = 0
+                while (i < n) {
+                    groups += (start + i until start + cut[i]).toList()
+                    i = cut[i]
+                }
             }
             start = stop
         }

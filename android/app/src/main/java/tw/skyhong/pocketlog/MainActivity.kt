@@ -2506,7 +2506,8 @@ class MainActivity : Activity() {
         }
         if (local != null) return local
         // Sync may have removed the queue file between indexing and decoding.
-        val id = moment.serverId ?: moment.captureId?.takeIf { moment.unsynced && !networkDown() } ?: return null
+        if (networkDown()) throw ReplayOffline()
+        val id = moment.serverId ?: moment.captureId?.takeIf { moment.unsynced } ?: return null
         return ContextImage.decodeReplay(PocketLogApi(connection ?: return null).request("/v1/replay/$id"), edge)
     }
 
@@ -2519,7 +2520,7 @@ class MainActivity : Activity() {
             val key = moment.local?.name ?: "s:${moment.serverId}"
             moments[key] = moment
             return ReplayFrame(key, moment.at, sourceClock(moment.at), appNames.name(moment.app),
-                moment.removable, connection != null && moment.unsynced) { edge ->
+                moment.removable, connection != null && moment.unsynced, onPhone = moment.local != null) { edge ->
                 replayPicture(moment, from, to, card, store, edge, connection)
             }
         }

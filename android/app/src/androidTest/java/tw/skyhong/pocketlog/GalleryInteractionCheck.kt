@@ -88,8 +88,12 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             }
             test.sendStatus(1, Bundle().apply { putString("stream", "Found ${periods.size} periods.\n") })
             for (open in periods.take(8)) {
-                onMain { open.performClick() }
+                val clicked = onMain { SystemClock.uptimeMillis().also { open.performClick() } }
+                var decodedMs: Long? = null
                 val available = waitFor {
+                    if (decodedMs == null && views().filterIsInstance<ScreenshotCanvas>().any { it.drawable != null }) {
+                        decodedMs = SystemClock.uptimeMillis() - clicked
+                    }
                     val seek = views().filterIsInstance<SeekBar>().firstOrNull { it.contentDescription == "回放進度" }
                     when {
                         seek?.isEnabled == true -> seek.max >= 3000
@@ -97,7 +101,15 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
                         else -> null
                     }
                 }
-                if (available) break
+                if (available) {
+                    val decoded = decodedMs ?: waitFor {
+                        views().filterIsInstance<ScreenshotCanvas>().firstOrNull { it.drawable != null }?.let {
+                            SystemClock.uptimeMillis() - clicked
+                        }
+                    }
+                    test.sendStatus(1, Bundle().apply { putString("stream", "Period click to first drawable ${decoded}ms (75ms poll).\n") })
+                    break
+                }
                 button("收合時段回放").let { close -> onMain { close.performClick() } }
                 test.waitForIdleSync()
             }
@@ -162,6 +174,9 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             }
             val initial = onMain { matrix(view) }
             val frame = onMain { (view.drawable as android.graphics.drawable.BitmapDrawable).bitmap }
+            test.sendStatus(1, Bundle().apply {
+                putString("stream", "Decoded paused image dimensions ${frame.width} x ${frame.height}.\n")
+            })
             val position = onMain { seek.progress }
             val normalDuration = onMain { seek.max }
             selectSpeed("慢讀 · 每個畫面 2 秒")

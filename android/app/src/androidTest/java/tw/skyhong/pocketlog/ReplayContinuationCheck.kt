@@ -40,6 +40,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         val resources = activity.resources
         val original = Configuration(resources.configuration)
         try {
+            checkStalledConnection()
             main { resources.updateConfiguration(Configuration(original).apply { fontScale = 2f }, null) }
             checkIndex(append = true, paused = false)
             checkIndex(append = false, paused = false)
@@ -49,6 +50,38 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkIndex(append = true, paused = false, bookmark = true, failOnce = true)
         } finally {
             main { resources.updateConfiguration(original, null) }
+        }
+    }
+
+    private fun checkStalledConnection() {
+        val gate = CountDownLatch(1)
+        val blocked = CountDownLatch(2)
+        fun frame(i: Int, phone: Boolean) = ReplayFrame("stall-$i", i * 10_000L, "09:00", "Synthetic", onPhone = phone) {
+            if (!phone) {
+                blocked.countDown()
+                check(gate.await(8, TimeUnit.SECONDS))
+            }
+            Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
+        }
+        val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
+        val player = main {
+            ReplayPlayer(activity, "合成資料", { true }, { _, _ ->
+                listOf(frame(1, true), frame(2, false), frame(3, false), frame(4, true))
+            }, "無回放", startPlaying = true, readers = 2).also { it.showIn(host) {} }
+        }
+        try {
+            check(blocked.await(3, TimeUnit.SECONDS))
+            val start = SystemClock.uptimeMillis()
+            waitFor("Stalled requests blocked the next phone picture") {
+                player.currentAt() == 40_000L && views(host).filterIsInstance<ScreenshotCanvas>().single().drawable != null
+            }
+            check(SystemClock.uptimeMillis() - start < 3000 && gate.count == 1L)
+        } finally {
+            gate.countDown()
+            main {
+                player.dismiss()
+                (host.parent as ViewGroup).removeView(host)
+            }
         }
     }
 

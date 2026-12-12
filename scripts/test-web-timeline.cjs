@@ -616,6 +616,7 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
   assert.equal(tl.startOf(12), 3000);
   assert.equal(tl.jumpMs, 1000);
   assert.equal(tl.holdAt(30), 250);
+  assert.equal(m.replayTimeline(Array.from({ length: 24 }, (_, i) => i * 50000)).duration, 24000);
   const reading = m.replayTimeline(Array.from({ length: 24 }, (_, i) => i * 50000), true);
   assert.equal(reading.duration, 48000);
   assert.equal(reading.frameAt(23999), 11);
@@ -779,6 +780,8 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
   const records = Array.from({length: 88}, (_, i) => visit(i, i + 1)).reverse();
   const before = JSON.stringify(records);
   const periods = replayPeriods(records);
+  const tricky = replayPeriods([visit(0, 15), visit(15, 19), visit(19, 31), visit(31, 50)]);
+  assert.deepEqual(tricky.map(c => (c.end_ms - c.start_ms) / minute), [15, 16, 19]);
   assert.deepEqual(periods.map(c => c.members.length), [29, 29, 30]);
   assert.ok(periods.every(c => c.screen_derived && !c.sameAppVisits && c.capture_gaps.length === 0));
   assert.deepEqual(periods.flatMap(c => c.members), [...records].reverse());

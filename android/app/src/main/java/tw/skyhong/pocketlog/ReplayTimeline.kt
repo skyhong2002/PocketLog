@@ -17,8 +17,11 @@ internal class ReplayTimeline(ats: List<Long>, reading: Boolean = false) {
         for (i in ats.indices) {
             starts[i] = clock
             val hold = when { size <= 4 -> 1000L; size <= 12 -> 500L; else -> 250L }
-            val gap = ats.getOrNull(i + 1)?.let { it - ats[i] } ?: 10_000L
-            clock += if (reading) 2000L else gap.coerceIn(5_000L, 10_000L) * hold / 10_000L
+            // Sparse captures need longer to read. Keep the preceding pace on the last
+            // picture, without making the viewer wait through a long inactivity gap.
+            val gap = ats.getOrNull(i + 1)?.let { it - ats[i] }
+                ?: ats.getOrNull(i - 1)?.let { maxOf(10_000L, ats[i] - it) } ?: 10_000L
+            clock += if (reading) 2000L else minOf(1000L, gap.coerceIn(5_000L, 40_000L) * hold / 10_000L)
         }
         duration = clock
     }
