@@ -52,17 +52,10 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         views().firstOrNull { (it is Button && it.text == label) || (it is ImageButton && it.contentDescription == label) }
     }
 
-    /** Opens the first period replay from the requested source and returns its picture once decoded. */
+    /** Opens the first period replay (one replay for every copy) and returns its picture once decoded. */
     private fun openReplay(phone: Boolean): ScreenshotCanvas {
         val open = waitFor { views().filterIsInstance<Button>().firstOrNull { it.contentDescription?.startsWith("播放 ") == true && it.contentDescription?.endsWith("的回放") == true } }
         onMain { open.performClick() }
-        val header = if (phone) "手機回放" else "伺服器回放"
-        val shown = waitFor { views().filterIsInstance<TextView>().firstOrNull { TimelineReading.plain(it.text?.toString().orEmpty()).startsWith("手機回放") || TimelineReading.plain(it.text?.toString().orEmpty()).startsWith("伺服器回放") } }
-        if (!TimelineReading.plain(onMain { shown.text.toString() }).startsWith(header)) {
-            val switch = button(if (phone) "改看手機回放" else "改看伺服器回放")
-            onMain { switch.performClick() }
-            waitFor { views().filterIsInstance<TextView>().firstOrNull { TimelineReading.plain(it.text?.toString().orEmpty()).startsWith(header) } }
-        }
         return waitFor { views().filterIsInstance<ScreenshotCanvas>().firstOrNull { it.drawable != null && it.width > 0 } }
     }
 

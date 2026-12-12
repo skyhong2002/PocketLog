@@ -62,6 +62,9 @@ import javax.net.ssl.SSLException
  * Native PocketLog shell with exactly three destinations: 時間軸, 回顧 and 設定.
  * Pages are built from platform Views via [Ui]; no WebView, no new dependencies.
  */
+/** How long a replay waits for the server's list before playing the phone's moments alone. */
+private const val SERVER_INDEX_WAIT_MS = 4_000L
+
 class MainActivity : Activity() {
     private enum class Tab(val label: String, val icon: Int) {
         TIMELINE("時間軸", R.drawable.ic_nav_timeline), REVIEW("回顧", R.drawable.ic_nav_weekly), SETTINGS("設定", R.drawable.ic_nav_settings)
@@ -89,7 +92,6 @@ class MainActivity : Activity() {
     private val uploadStatusExecutor = Executors.newSingleThreadExecutor()
     private val timelinePreviewExecutor = Executors.newSingleThreadExecutor()
     private val localMediaExecutor = Executors.newSingleThreadExecutor()
-    private val replayExecutor = Executors.newSingleThreadExecutor()
     private val updateExecutor = Executors.newSingleThreadExecutor()
     private var updateChecking = false
     private val appNames = LocalAppNames()
@@ -2004,28 +2006,18 @@ class MainActivity : Activity() {
         val host = ui.column(card)
         val actionLabel = "播放 ${clock(start)} 至 ${clock(end)} 的回放"
         var active: ReplayPlayer? = null
-        // Reading position before the first open; kept across source switches so
-        // collapsing always returns to where the reader started.
+        // Reading position before the first open, so collapsing returns to where the reader started.
         var originY = -1
         lateinit var button: Button
-        fun open(phone: Boolean) {
+        fun open() {
             if (!host.isAttachedToWindow) return
             val returnY = if (active != null && originY >= 0) originY else scroll.scrollY
             originY = returnY
             val token = generation
             val returnAccessibilityFocus = button.isAccessibilityFocused
             val keyboardFocus = button.isFocused
-            val connection = credentials
-            // Switching source keeps the moment on screen.
-            val at = active?.currentAt()
-            // ...and its speed, and stays paused if it was paused.
-            val play = active?.takeIf { it.currentAt() != null }?.isPlaying() ?: true
-            val speed = active?.speedIndex() ?: 0
-            val browser = if (phone) phonePlayer(start, end, scope, at, play, speed,
-                    alternative = if (connection != null && !networkDown()) TimelineReading.replaySourceSwitch(true, false) to { open(false) } else null)
-                else serverPlayer(connection ?: return, scope, at = at, play = play, speed = speed, alternative = TimelineReading.replaySourceSwitch(false, false) to {
-                    if (!settings.localReplay) toggleLocalReplay(settings, cancel = {}) { open(true) } else open(true)
-                })
+            // One replay for the period: the phone's and the server's moments on one timeline.
+            val browser = replayPlayer(start, end, scope)
             replayDialog?.dismiss()
             active = browser
             replayDialog = browser
@@ -2034,9 +2026,7 @@ class MainActivity : Activity() {
             button.text = "收合"
             button.contentDescription = "收合時段回放"
             button.visibility = View.GONE
-            // 「離線」 only when the network is really down; a saved-copy day with the network up is a server failure.
-            val offline = networkDown()
-            browser.showIn(host, TimelineReading.replayHeader(phone, offline)) {
+            browser.showIn(host, "") {
                 if (replayDialog === browser) replayDialog = null
                 if (inlineReplay === browser) { inlineReplay = null; updateBackHandler() }
                 active = null
@@ -2126,24 +2116,15 @@ class MainActivity : Activity() {
                     host.requestLayout()
                 }
             }
-            if (connection != null) ui.button(host, TimelineReading.replaySourceSwitch(phone, offline), Tone.TEXT) {
-                if (phone && networkDown()) {
-                    notice("目前離線，連線後可播放伺服器回放。", Kind.INFO)
-                    return@button
-                }
-                if (!phone && !settings.localReplay) toggleLocalReplay(settings, cancel = {}) { open(true) }
-                else open(!phone)
-            }.layoutParams = wrap()
         }
         button = ui.button(row, "回放", Tone.TEXT) {
             val current = active
             when {
                 current != null -> current.dismiss()
-                // Checked on every tap: a card opened before the network dropped goes to the phone copy.
-                credentials != null && (!settings.localReplay || (!networkDown() &&
-                    loaded?.optBoolean("offline") != true && loaded?.optBoolean("local_preview") != true)) -> open(false)
-                settings.localReplay -> open(true)
-                else -> toggleLocalReplay(settings, cancel = {}) { open(true) }
+                // Without a reachable server only the phone holds moments: offer phone replay first.
+                !settings.localReplay && (credentials == null || networkDown()) ->
+                    toggleLocalReplay(settings, cancel = {}) { open() }
+                else -> open()
             }
         }.apply {
             layoutParams = wrap()
@@ -2314,10 +2295,10 @@ class MainActivity : Activity() {
         val summary = card.optString("summary")
         if (card.optBoolean("local_record")) {
             summary.takeIf { it.isNotBlank() }?.let { ui.body(content, it, top = 8) }
-            // A phone-only record has only the phone copy: same 回放 entry, no source switch.
+            // A phone-only record: the same 回放 entry (only phone copies exist).
             val shots = ui.column(content).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(14) }
             ui.heading(shots, "回放")
-            localPreview(shots, card.getLong("start_ms"), card.getLong("end_ms"), card)
+            replayEntry(shots, card.getLong("start_ms"), card.getLong("end_ms"), card)
             activityDetail?.dismiss()
             activityDetail = sheet(content)
             return
@@ -2425,50 +2406,112 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun localPreview(parent: LinearLayout, from: Long, to: Long, card: JSONObject? = null) {
+    /**
+     * The replay index for a range: the phone's saved or pending captures and the server's copies
+     * merged onto one clock, so there is a single replay whatever is reachable. The server list is
+     * read in parallel and given a few seconds; without it the phone's moments play alone.
+     */
+    private fun replayMoments(from: Long, to: Long, card: JSONObject?, store: LocalReplay): List<ReplayMoment> {
         val settings = RecordingSettings(this)
-        if (!settings.localReplay) {
-            ui.button(parent, "開啟手機回放", Tone.OUTLINE) { button ->
+        val connection = credentials
+        val target = connection?.let(JournalQueue::destination)
+        val now = System.currentTimeMillis()
+        val scope = card ?: JSONObject().put("start_ms", from).put("end_ms", to).put("screen_derived", true)
+            .put("capture_gaps", org.json.JSONArray())
+        val window = if (connection != null && !networkDown()) ReplayFrames.window(scope, now) else null
+        val pool = if (connection != null && window != null) Executors.newSingleThreadExecutor() else null
+        try {
+            val remote = pool?.submit<List<JSONObject>> { ReplayFrames.matching(PocketLogApi(connection!!).request(window!!), scope) }
+            val local = if (!settings.localReplay) emptyList() else store.candidates(from, to, now).mapNotNull { ref ->
+                if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                runCatching { store.moment(ref, target, from, to, card, now) }.getOrNull()
+                    ?.let { (at, app) -> ReplayMoment(at, app, ref, null) }
+            }
+            val server = runCatching { remote?.get(SERVER_INDEX_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                .getOrNull().orEmpty().map { ReplayMoment(it.getLong("at_ms"), it.getString("app"), null, it.getString("id")) }
+            return ReplayMoments.merge(local, server)
+        } finally { pool?.shutdownNow() }
+    }
+
+    /** Reads one moment's picture: the phone copy first (fast, offline), else the server copy. */
+    private fun replayPicture(moment: ReplayMoment, from: Long, to: Long, card: JSONObject?, store: LocalReplay, edge: Int): Bitmap? {
+        val connection = credentials
+        val local = moment.local?.takeIf { RecordingSettings(this).localReplay }?.let { ref ->
+            store.read(ref, connection?.let(JournalQueue::destination), from, to, card, System.currentTimeMillis())
+        }
+        if (local != null) return ContextImage.decodeReplay(local.body, edge)
+        val id = moment.serverId ?: return null
+        return ContextImage.decodeReplay(PocketLogApi(connection ?: return null).request("/v1/replay/$id"), edge)
+    }
+
+    /** The one replay player for a range, whichever copies exist. */
+    private fun replayPlayer(from: Long, to: Long, card: JSONObject?, onRemoved: () -> Unit = {}): ReplayPlayer {
+        val connection = credentials
+        val store = LocalReplay(PrivateFiles(this))
+        val moments = java.util.concurrent.ConcurrentHashMap<String, ReplayMoment>()
+        return ReplayPlayer(this, card?.let(::cardTitle) ?: dateTitle(day),
+            allowed = { !isFinishing && credentials == connection },
+            load = {
+                replayMoments(from, to, card, store).map { moment ->
+                    val key = moment.local?.name ?: "s:${moment.serverId}"
+                    moments[key] = moment
+                    ReplayFrame(key, moment.at, sourceClock(moment.at), appNames.name(moment.app), moment.removable, moment.unsynced) { edge ->
+                        replayPicture(moment, from, to, card, store, edge)
+                    }
+                }.iterator()
+            }, emptyHint = emptyReplayHint(card), autoplay = true, readers = 2, memoryKey = "replay:$from:$to",
+            // Deleting a moment removes every copy of it.
+            remove = { frame ->
+                val moment = moments[frame.key]
+                moment?.serverId?.let { id -> connection?.let { PocketLogApi(it).request("/v1/replay/$id", method = "DELETE") } }
+                moment?.local?.let { ref -> synchronized(SyncEngine.lock) { store.delete(ref) } }
+            }, onRemoved = onRemoved)
+    }
+
+    private fun emptyReplayHint(card: JSONObject?) = when {
+        card?.optBoolean("protected_screen") == true -> "這段沒有可回放的畫面，部分畫面可能受保護。"
+        card?.optBoolean("pending_context") == true -> "目前沒有可回放的畫面。剛保存的畫面需要等伺服器處理。"
+        else -> TimelineReading.NO_REPLAY_HERE
+    }
+
+    /**
+     * The one replay entry for a range: poster, 「播放回放」, its length, where it was left and how many
+     * moments are still waiting to upload. Without a server to reach and with phone replay off, it
+     * offers to turn phone replay on instead.
+     */
+    private fun replayEntry(parent: LinearLayout, from: Long, to: Long, card: JSONObject?) {
+        val settings = RecordingSettings(this)
+        if (!settings.localReplay && (credentials == null || networkDown())) {
+            ui.button(parent, "開啟離線回放", Tone.OUTLINE) { button ->
                 toggleLocalReplay(settings, cancel = {}) {
                     parent.removeView(button)
-                    localPreview(parent, from, to, card)
+                    replayEntry(parent, from, to, card)
                 }
             }
             return
         }
-        val target = credentials?.let(JournalQueue::destination)
-        parent.addView(LocalReplayView(this, ui, localMediaExecutor, from, to, card, target) {
-            openReplay(phonePlayer(from, to, card))
-        }, ui.lp(bottom = 4))
-    }
-
-    private fun phonePlayer(from: Long, to: Long, card: JSONObject?, at: Long? = null, play: Boolean = true, speed: Int = 0,
-                            alternative: Pair<String, () -> Unit>? = null): ReplayPlayer {
-        val settings = RecordingSettings(this)
-        val connection = credentials
-        val target = connection?.let(JournalQueue::destination)
         val store = LocalReplay(PrivateFiles(this))
-        val refs = java.util.concurrent.ConcurrentHashMap<String, LocalReplay.Ref>()
-        return ReplayPlayer(this, card?.let(::cardTitle) ?: dateTitle(day),
-            allowed = { !isFinishing && settings.localReplay && credentials == connection }, initialAt = at, initialSpeed = speed,
-            load = {
-                // Oldest first, like any video. The index reads only each copy's small time/app
-                // sidecar, so the controls are ready almost at once; pictures are read when shown.
-                fun read(ref: LocalReplay.Ref) = if (settings.localReplay)
-                    store.read(ref, target, from, to, card, System.currentTimeMillis()) else null
-                store.candidates(from, to, System.currentTimeMillis()).asSequence().mapNotNull { ref ->
-                    if (Thread.currentThread().isInterrupted) throw InterruptedException()
-                    if (!settings.localReplay) return@mapNotNull null
-                    val (at, app) = runCatching { store.moment(ref, target, from, to, card, System.currentTimeMillis()) }.getOrNull()
-                        ?: return@mapNotNull null
-                    refs[ref.name] = ref
-                    ReplayFrame(ref.name, at, sourceClock(at), appNames.name(app), ref.archive && !ref.pending) { edge ->
-                        read(ref)?.let { ContextImage.decodeReplay(it.body, edge) }
-                    }
-                }.iterator()
-            }, emptyHint = TimelineReading.NO_REPLAY_HERE, autoplay = play, removeFrom = "手機", alternative = alternative,
-            memoryKey = "replay:$from:$to",
-            remove = { frame -> refs[frame.key]?.let { synchronized(SyncEngine.lock) { store.delete(it) } } })
+        lateinit var load: () -> Unit
+        val entry = ReplayEntryView(this, ui) { openReplay(replayPlayer(from, to, card) { load() }) }
+        parent.addView(entry, ui.lp(bottom = 4))
+        load = {
+            entry.summary(null)
+            localMediaExecutor.execute {
+                val result = runCatching {
+                    val moments = replayMoments(from, to, card, store)
+                    val poster = moments.firstOrNull()?.let { runCatching { replayPicture(it, from, to, card, store, 160) }.getOrNull() }
+                    Triple(moments.map { it.at }, moments.count { it.unsynced }, poster)
+                }
+                runOnUiThread {
+                    if (!entry.isAttachedToWindow || isFinishing) return@runOnUiThread
+                    result.onSuccess { (times, unsynced, poster) ->
+                        if (times.isEmpty()) entry.unavailable(emptyReplayHint(card))
+                        else { entry.poster(poster); entry.summaryWithResume("replay:$from:$to", times, unsynced) }
+                    }.onFailure { entry.unavailable("暫時無法讀取，點開重試") }
+                }
+            }
+        }
+        load()
     }
 
     private fun openReplay(browser: ReplayPlayer) {
@@ -2478,178 +2521,24 @@ class MainActivity : Activity() {
         browser.show()
     }
 
-    private fun serverReplay(card: JSONObject, selected: String? = null, onRemoved: () -> Unit = {}) {
-        val connection = credentials ?: return
-        val settings = RecordingSettings(this)
-        val start = card.getLong("start_ms")
-        val end = card.getLong("end_ms")
-        // The same offer as the in-card player when the server cannot be read.
-        val phone = TimelineReading.replaySourceSwitch(false, false) to {
-            fun open() = openReplay(phonePlayer(start, end, card))
-            if (!settings.localReplay) toggleLocalReplay(settings, cancel = {}) { open() } else open()
-        }
-        openReplay(serverPlayer(connection, card, selected, onRemoved, alternative = phone))
-    }
-
-    private fun serverPlayer(connection: Credentials, card: JSONObject, selected: String? = null,
-                             onRemoved: () -> Unit = {}, alternative: Pair<String, () -> Unit>? = null, at: Long? = null,
-                             play: Boolean = true, speed: Int = 0): ReplayPlayer {
-        val replay = PocketLogApi(connection)
-        return ReplayPlayer(this, card.optString("title").ifBlank { dateTitle(day) }, allowed = { credentials == connection && !isFinishing }, initialAt = at, initialSpeed = speed,
-            load = {
-                val window = ReplayFrames.window(card, System.currentTimeMillis())
-                val items = if (window == null) emptyList() else ReplayFrames.matching(replay.request(window), card)
-                items.map { item ->
-                    val id = item.getString("id")
-                    val at = item.getLong("at_ms")
-                    ReplayFrame(id, at, sourceClock(at), appNames.name(item.getString("app")), true) { edge ->
-                        ContextImage.decodeReplay(replay.request("/v1/replay/$id"), edge)
-                    }
-                }.iterator()
-            }, initialKey = selected, emptyHint = TimelineReading.NO_REPLAY_HERE, autoplay = play, alternative = alternative, readers = 2,
-            memoryKey = "replay:${card.optLong("start_ms")}:${card.optLong("end_ms")}",
-            remove = { frame -> replay.request("/v1/replay/${frame.key}", method = "DELETE") },
-            onRemoved = onRemoved)
-    }
-
     private fun toggleLocalReplay(settings: RecordingSettings, cancel: (() -> Unit)? = null, after: () -> Unit) {
         val enabled = settings.localReplay
-        val title = if (enabled) "關閉手機回放？" else "開啟手機回放？"
+        val title = if (enabled) "關閉離線回放？" else "開啟離線回放？"
         val message = if (enabled) "會刪除手機上的回看副本。待上傳的擷取資料會保留。" else
-            "不連線也能在手機上播放剛記錄的畫面，操作和伺服器回放相同。之後擷取的畫面會在手機加密保留最多 24 小時、256 個，上傳後也能回看。"
+            "沒有網路或伺服器連不上時，回放也能播放手機上剛記錄的畫面。之後擷取的畫面會在手機加密保留最多 24 小時、256 個。"
         confirm(title, message, if (enabled) "關閉並刪除" else "開啟回放", cancel ?: after) {
-            task("更新手機預覽…", { synchronized(SyncEngine.lock) {
+            task("更新離線回放…", { synchronized(SyncEngine.lock) {
                 settings.localReplay = !enabled
                 if (enabled) LocalReplay(PrivateFiles(this)).clear()
             } }, failed = { after() }) { after() }
         }
     }
 
-    /**
-     * The activity detail's one 回放 section, worded like the in-card replay: one entry 「播放回放」
-     * for the source that is available (server when online, the phone copy when offline or when the
-     * server copy could not be read) plus one quiet source switch. Returns the disposer for the sheet.
-     */
-    private fun screenshotSection(panel: LinearLayout, owner: android.app.Dialog, card: JSONObject, heading: String? = "回放"): () -> Unit {
+    /** The activity detail's 回放 section: one entry for the activity, whichever copies exist. */
+    private fun screenshotSection(panel: LinearLayout, @Suppress("UNUSED_PARAMETER") owner: android.app.Dialog, card: JSONObject, heading: String? = "回放"): () -> Unit {
         heading?.let { ui.heading(panel, it) }
-        val entry = ui.column(panel)
-        val settings = RecordingSettings(this)
-        val start = card.getLong("start_ms")
-        val end = card.getLong("end_ms")
-        val serverWindow = ReplayFrames.window(card, System.currentTimeMillis())
-        val server = credentials != null && serverWindow != null
-        var dispose: () -> Unit = {}
-        fun show(phone: Boolean) {
-            dispose(); dispose = {}
-            if (!owner.isShowing) return
-            entry.removeAllViews()
-            when {
-                !phone -> dispose = showActivityReplay(entry, owner, card)
-                // Past the 24-hour limit there is no server copy, and phone previews are off.
-                credentials != null && serverWindow == null && !settings.localReplay -> ui.meta(entry, "這段活動已超過回放的 24 小時保存期限。")
-                // Phone copy; with previews off this is the 開啟手機回放 consent entry.
-                else -> localPreview(entry, start, end, card)
-            }
-            if (!server) return
-            quietAction(entry, TimelineReading.replaySourceSwitch(phone, networkDown()), Palette.ACCENT_DARK) {
-                when {
-                    phone && networkDown() -> notice("目前離線，連線後可播放伺服器回放。", Kind.INFO)
-                    phone -> show(false)
-                    !settings.localReplay -> toggleLocalReplay(settings, cancel = {}) { if (owner.isShowing) show(true) }
-                    else -> show(true)
-                }
-            }
-        }
-        // Server first when it can answer; a saved-copy day or no network starts on the phone copy.
-        show(phone = !server || loaded?.optBoolean("offline") == true || networkDown())
-        return { dispose() }
-    }
-
-    /** Replay loads only saved thumbnails for the lifetime of this activity detail. */
-    private fun showActivityReplay(panel: LinearLayout, owner: android.app.Dialog, card: JSONObject): () -> Unit {
-        val slot = ui.column(panel)
-        val connection = credentials
-        val window = ReplayFrames.window(card, System.currentTimeMillis())
-        if (window == null || connection == null) {
-            ui.meta(slot, if (window == null) "這段活動已超過回放的 24 小時保存期限。" else "目前無法讀取回放。")
-            return {}
-        }
-
-        val replay = PocketLogApi(connection)
-        var request = 0
-        var future: java.util.concurrent.Future<*>? = null
-        var cover: ReplayEntryView? = null
-        var active = true
-
-        fun clearImage() {
-            cover?.poster(null)
-            cover = null
-        }
-
-        fun <T> read(work: () -> T, discard: (T) -> Unit = {}, deliver: (Result<T>) -> Unit) {
-            val id = ++request
-            future?.cancel(false)
-            future = replayExecutor.submit {
-                val result = runCatching(work)
-                runOnUiThread {
-                    if (active && id == request && owner.isShowing && !isFinishing && !isDestroyed) deliver(result)
-                    else result.onSuccess(discard)
-                }
-            }
-        }
-
-        fun failed(parent: LinearLayout, error: Throwable, missing: String, retry: () -> Unit) {
-            val message = when (error) {
-                is ApiFailure -> if (error.status == 404) missing else describe(error)
-                is IllegalArgumentException -> "畫面格式無法顯示。"
-                else -> describe(error)
-            }
-            ui.meta(parent, message)
-            quietAction(parent, "重試") { retry() }
-        }
-
-        lateinit var refresh: (String?) -> Unit
-        fun showCover(items: List<JSONObject>) {
-            slot.removeAllViews()
-            // Same entry as the phone copy: poster from the first moment, 「播放回放」 and its length.
-            val first = items.first()
-            val entry = ReplayEntryView(this, ui) { serverReplay(card) { refresh(null) } }
-            entry.summaryWithResume("replay:${card.getLong("start_ms")}:${card.getLong("end_ms")}", items.map { it.getLong("at_ms") }, "伺服器")
-            slot.addView(entry, ui.lp(bottom = 4))
-            cover = entry
-            read({ ContextImage.decodeReplay(replay.request("/v1/replay/${first.getString("id")}"), 160) }) { result ->
-                result.onSuccess { entry.poster(it) }
-            }
-        }
-
-        refresh = refresh@ { removed ->
-            if (!active || !owner.isShowing) return@refresh
-            clearImage()
-            slot.removeAllViews()
-            slot.addView(ReplayEntryView(this, ui) { serverReplay(card) { refresh(null) } }.apply { summary(null, "伺服器") }, ui.lp(bottom = 4))
-            read({ ReplayFrames.matching(replay.request(window), card) }) { result ->
-                slot.removeAllViews()
-                result.onSuccess { rows ->
-                    val items = rows.filterNot { it.getString("id") == removed }
-                    if (items.isEmpty()) {
-                        val message = when {
-                            removed != null -> "這段活動已沒有可回放的畫面。"
-                            card.optBoolean("protected_screen") -> "這段沒有可回放的畫面，部分畫面可能受保護。"
-                            card.optBoolean("pending_context") -> "目前沒有可回放的畫面。剛保存的畫面需要等伺服器處理。"
-                            else -> TimelineReading.NO_REPLAY_HERE
-                        }
-                        ui.meta(slot, message)
-                        if (card.optBoolean("pending_context")) quietAction(slot, "重新檢查") { refresh(null) }
-                    } else showCover(items)
-                }.onFailure { error -> failed(slot, error, "目前無法讀取回放。") { refresh(removed) } }
-            }
-        }
-        refresh(null)
-        return {
-            active = false
-            future?.cancel(false)
-            clearImage()
-        }
+        replayEntry(ui.column(panel), card.getLong("start_ms"), card.getLong("end_ms"), card)
+        return {}
     }
 
     // ---------------------------------------------------------------- 回顧
@@ -3206,7 +3095,7 @@ class MainActivity : Activity() {
                 if (busy) { again(); return@switchRow }
                 toggleContext(s, again)
             }.also(::pad)
-            ui.switchRow(this, "手機回放", "不連線也能播放；新畫面在手機保留最多 24 小時、256 個", s.localReplay) { _ ->
+            ui.switchRow(this, "離線回放", "不連線也能播放；新畫面在手機保留最多 24 小時、256 個", s.localReplay) { _ ->
                 if (!busy) toggleLocalReplay(s, after = again)
             }.also(::pad)
             ui.switchRow(this, "保存截圖供回看", "在伺服器另存 24 小時內的截圖，可從活動卡打開", s.replayConsent) { _ ->
@@ -4207,7 +4096,7 @@ class MainActivity : Activity() {
         activityDetail?.dismiss(); activityDetail = null
         handler.removeCallbacksAndMessages(null)
         if (backRegistered) onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backCallback)
-        executor.shutdown(); statusExecutor.shutdown(); uploadStatusExecutor.shutdown(); timelinePreviewExecutor.shutdown(); localMediaExecutor.shutdownNow(); replayExecutor.shutdown(); updateExecutor.shutdown(); exportBytes?.fill(0); if (!isChangingConfigurations) clearDrafts(); pendingAsk = null; pendingBrief = null; credentials = null
+        executor.shutdown(); statusExecutor.shutdown(); uploadStatusExecutor.shutdown(); timelinePreviewExecutor.shutdown(); localMediaExecutor.shutdownNow(); updateExecutor.shutdown(); exportBytes?.fill(0); if (!isChangingConfigurations) clearDrafts(); pendingAsk = null; pendingBrief = null; credentials = null
         super.onDestroy()
     }
 }

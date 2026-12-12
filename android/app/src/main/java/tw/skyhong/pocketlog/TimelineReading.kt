@@ -255,35 +255,32 @@ object TimelineReading {
 
     // ------------------------------------------------------------ replay (component 5)
 
-    /** Footer source switch, shared by the in-card replay and the detail sheet's replay entry. */
-    fun replaySourceSwitch(phone: Boolean, offline: Boolean): String = when {
-        phone && offline -> "伺服器回放（需連線）"
-        phone -> "改看伺服器回放"
-        else -> "改看手機回放"
-    }
-
-    /** The replay entry title, identical for the phone copy and the server copy. */
+    /** The replay entry title. There is one replay, whichever copies (phone, server) exist. */
     const val PLAY_REPLAY = "播放回放"
     const val NO_REPLAY_HERE = "這段時間沒有可回放的畫面。"
 
-    /** 「0:31 · 手機」; 「手機 · 準備中…」 while the length is still being counted. */
-    fun replayEntryCaption(durationMs: Long?, source: String, resumeMs: Long? = null): String = when {
-        durationMs == null -> "$source · 準備中…"
-        resumeMs != null && resumeMs > 0 -> keepTokens(ReplayTimeline.clock(durationMs), source, "從 ${ReplayTimeline.clock(resumeMs)} 繼續")
-        else -> keepTokens(ReplayTimeline.clock(durationMs), source)
+    /** The only note about where a moment lives: it is not on the server yet. */
+    const val UNSYNCED = "尚未上傳"
+
+    /** 「2:06」, 「2:06 · 從 0:05 繼續」, 「2:06 · 3 個尚未上傳」; 「準備中…」 while counting. */
+    fun replayEntryCaption(durationMs: Long?, unsynced: Int = 0, resumeMs: Long? = null): String {
+        if (durationMs == null) return "準備中…"
+        val parts = listOfNotNull(
+            ReplayTimeline.clock(durationMs),
+            resumeMs?.takeIf { it > 0 }?.let { "從 ${ReplayTimeline.clock(it)} 繼續" },
+            unsynced.takeIf { it > 0 }?.let { "$it 個$UNSYNCED" },
+        )
+        return keepTokens(*parts.toTypedArray())
     }
 
-    fun replayEntryDescription(durationMs: Long?, source: String, resumeMs: Long? = null): String = when {
-        durationMs == null -> "$PLAY_REPLAY，$source，準備中"
-        resumeMs != null && resumeMs > 0 -> "$PLAY_REPLAY，$source，長度 ${ReplayTimeline.spoken(durationMs)}，從 ${ReplayTimeline.spoken(resumeMs)} 繼續"
-        else -> "$PLAY_REPLAY，$source，長度 ${ReplayTimeline.spoken(durationMs)}"
-    }
-
-    /** In-card replay header: only the source (both keep at most 256 moments for 24 hours, see settings). */
-    fun replayHeader(phone: Boolean, offline: Boolean): String = when {
-        phone && offline -> keepTokens("手機回放", "離線")
-        phone -> unbreakable("手機回放")
-        else -> unbreakable("伺服器回放")
+    fun replayEntryDescription(durationMs: Long?, unsynced: Int = 0, resumeMs: Long? = null): String {
+        if (durationMs == null) return "$PLAY_REPLAY，準備中"
+        return listOfNotNull(
+            PLAY_REPLAY,
+            "長度 ${ReplayTimeline.spoken(durationMs)}",
+            resumeMs?.takeIf { it > 0 }?.let { "從 ${ReplayTimeline.spoken(it)} 繼續" },
+            unsynced.takeIf { it > 0 }?.let { "$it 個畫面$UNSYNCED" },
+        ).joinToString("，")
     }
 
     /** The replay control row (play, ±5 s, speed, full screen); the scroll guard keeps it in view. */

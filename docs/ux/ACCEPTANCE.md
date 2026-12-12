@@ -2386,8 +2386,22 @@ screenshots. Android and the web now use one player for both sources:
 - one continuous progress bar with elapsed and total time (`0:12 / 2:06`);
 - −5 s, play/pause (replay from the start at the end), +5 s, speed 1×/2×/4×,
   and full screen, which keeps the position, speed and playing state;
-- every entry reads 「播放回放」 with the replay length and the source word
-  (「2:06 · 手機」 / 「2:06 · 伺服器」); opening it starts playing.
+- every entry reads 「播放回放」 with the replay length; opening it starts playing.
+
+There is one replay per range, not a phone one and a server one. Android merges the
+phone's saved or pending captures with the server's copies by capture time (a moment
+held by both appears once and plays from the phone copy), reads the server list in
+parallel for at most four seconds, and plays the phone's moments alone when the
+server cannot be reached. No screen names a source; the only note is 「尚未上傳」 on
+moments that have not reached the server, and 「N 個尚未上傳」 on the entry. Deleting
+a moment removes every copy of it. The phone setting that keeps copies for offline
+use is called 「離線回放」.
+
+On a Pixel 7 with 107 real captures split three ways (40 only on the phone, 60 on
+both, 7 only on the server), the day entry read 「播放回放 · 1:36」; playback started
+on a phone-only moment and scrubbing to the end showed the last server-only moment.
+With the server unreachable the same entry read 1:30 (the phone's 100 moments)
+within 0.6 s, without an error.
 
 Captures map onto one playback clock: the usual 10-second interval plays as one
 second, longer gaps shrink to one second and close captures stay at least 0.2 s.
@@ -2408,6 +2422,8 @@ A read-only copy of 140 real captures (8 apps, 87 minutes, gaps included) was
 loaded, time-shifted, into a disposable loopback server and into the sandbox
 app's encrypted phone archive on a Pixel 7, so both sources replayed the same
 moments. Nothing from it is published here.
+
+Earlier per-source measurements (before the merge):
 
 | Check | Phone copy | Server copy |
 |---|---|---|

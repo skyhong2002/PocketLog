@@ -2610,7 +2610,8 @@ function activityList(parent, cards) {
         const close = keyed(btn("收合", () => collapse(true), "replay-collapse"), `collapse-${cardKey(c)}`);
         close.id = `replay-collapse-${c.id}`;
         close.setAttribute("aria-label", "收合時段回放");
-        const source = el("span", `伺服器回放${navigator.onLine === false ? " · 離線" : ""}`, "replay-source");
+        // One replay; the header names no source (it only holds 收合).
+        const source = el("span", "", "replay-source");
         const heading = add(el("div", null, "replay-heading"), source, close);
         replay = cardReplay(c, () => seq === renderSeq && !host.hidden && host.isConnected, heading);
         host.hidden = false;

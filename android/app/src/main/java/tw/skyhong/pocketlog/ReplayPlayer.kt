@@ -31,6 +31,8 @@ internal class ReplayFrame @JvmOverloads constructor(
     val key: String, val at: Long, val time: String, val app: String,
     /** False for a phone capture still waiting to upload: only saved copies can be deleted. */
     val removable: Boolean = true,
+    /** Not on the server yet: the one place a replay says anything about where a moment lives. */
+    val unsynced: Boolean = false,
     val read: (Int) -> Bitmap?,
 )
 
@@ -63,11 +65,11 @@ internal class ReplayPlayer(
     /** Start playing once ready, like opening a video, unless TalkBack is exploring the screen. */
     private val autoplay: Boolean = false,
     /** 「手機」 or 「伺服器」, named only in the delete confirmation. */
-    private val removeFrom: String = "伺服器",
+    private val removeFrom: String = "",
     private val remove: ((ReplayFrame) -> Unit)? = null,
     /** Where this replay was last left, so leaving the app and coming back resumes there. */
     private val memoryKey: String? = null,
-    /** Offered next to 重試 when the index cannot be read, e.g. 「改看手機回放」. */
+    /** Offered next to 重試 when the index cannot be read. */
     private val alternative: Pair<String, () -> Unit>? = null,
     /** Pictures read at once: 2 for the server (network), 1 for the phone (local decrypt). */
     private val readers: Int = 1,
@@ -172,7 +174,12 @@ internal class ReplayPlayer(
      * The stage caption shows hours and minutes only, so it never ticks in 10-second steps or jumps
      * back on pause; the exact second stays in the spoken labels.
      */
-    private fun caption(frame: ReplayFrame) = TimelineReading.keepTokens(frame.time.take(5), frame.app)
+    private fun caption(frame: ReplayFrame) =
+        if (frame.unsynced) TimelineReading.keepTokens(frame.time.take(5), frame.app, TimelineReading.UNSYNCED)
+        else TimelineReading.keepTokens(frame.time.take(5), frame.app)
+
+    private fun spoken(frame: ReplayFrame) =
+        "回放畫面，${frame.time}，${frame.app}" + if (frame.unsynced) "，${TimelineReading.UNSYNCED}" else ""
 
     /** Capture time on screen now, handed to the other source when switching. */
     fun currentAt(): Long? = frames.getOrNull(timeline.frameAt(position))?.at?.takeIf { indexed }
@@ -236,9 +243,11 @@ internal class ReplayPlayer(
                 layoutParams = ui.lp(-2); setTextColor(ink); contentDescription = "刪除這個回放畫面"
             }
         } else {
+            // No source to name: the header only holds 收合 at its end.
             ui.meta(bar, sourceStatus.orEmpty()).apply {
                 layoutParams = ui.lp(0, weight = 1f)
                 contentDescription = TimelineReading.plain(sourceStatus.orEmpty())
+                if (sourceStatus.isNullOrBlank()) importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
             ui.button(bar, "收合", Ui.Tone.TEXT) { dismiss() }.apply {
                 layoutParams = ui.lp(-2); contentDescription = "收合時段回放"
@@ -566,7 +575,7 @@ internal class ReplayPlayer(
         stamp.text = caption(frame)
         stamp.visibility = View.VISIBLE
         // Not refreshed every second while playing, so TalkBack does not keep re-reading the picture.
-        canvas.contentDescription = if (playing) "回放畫面，播放中" else "回放畫面，${frame.time}，${frame.app}"
+        canvas.contentDescription = if (playing) "回放畫面，播放中" else spoken(frame)
         if (retryAction != null || overlay.visibility == View.VISIBLE) status()
         bufferingSince = 0L
         updateControls()
@@ -697,7 +706,7 @@ internal class ReplayPlayer(
         if (was && frames.getOrNull(wanted)?.key in failed) unavailable(wanted)
         // Paused, the caption shows the real capture time of the picture on screen.
         frames.getOrNull(shown)?.let {
-            canvas.contentDescription = "回放畫面，${it.time}，${it.app}"
+            canvas.contentDescription = spoken(it)
             stamp.text = caption(it)
         }
         if (::play.isInitialized) updateControls()
@@ -798,7 +807,7 @@ internal class ReplayPlayer(
         val frame = frames.getOrNull(shown)?.takeIf { it.removable } ?: return
         pause()
         confirmation = AlertDialog.Builder(activity).setTitle("刪除這個回放畫面？")
-            .setMessage("從${removeFrom}刪除 ${frame.time} 的回放畫面，無法復原。")
+            .setMessage(if (removeFrom.isBlank()) "刪除 ${frame.time} 的回放畫面，無法復原。" else "從${removeFrom}刪除 ${frame.time} 的回放畫面，無法復原。")
             .setNegativeButton("取消", null).setPositiveButton("刪除") { _, _ ->
                 if (!usable()) return@setPositiveButton
                 indexWorker.execute {

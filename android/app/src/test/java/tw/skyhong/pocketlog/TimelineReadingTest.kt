@@ -211,20 +211,16 @@ class TimelineReadingTest {
         assertNull(TimelineReading.weekAverage(listOf(day(0, 10 * hour), day(-1, hour, partial = true))))
     }
 
-    @Test fun replayWordingIsTheSameForBothSources() {
-        assertEquals("改看手機回放", TimelineReading.replaySourceSwitch(phone = false, offline = false))
-        assertEquals("改看伺服器回放", TimelineReading.replaySourceSwitch(phone = true, offline = false))
-        assertEquals("伺服器回放（需連線）", TimelineReading.replaySourceSwitch(phone = true, offline = true))
-        assertEquals("0:31 · 手機", TimelineReading.plain(TimelineReading.replayEntryCaption(31_000, "手機")))
-        assertEquals("0:31 · 伺服器", TimelineReading.plain(TimelineReading.replayEntryCaption(31_000, "伺服器")))
-        assertEquals("手機 · 準備中…", TimelineReading.replayEntryCaption(null, "手機"))
-        assertEquals("播放回放，伺服器，長度 1 分 5 秒", TimelineReading.replayEntryDescription(65_000, "伺服器"))
-    }
-
-    @Test fun replayHeaderNamesOnlyTheSource() {
-        assertEquals("伺服器回放", TimelineReading.plain(TimelineReading.replayHeader(phone = false, offline = false)))
-        assertEquals("手機回放 · 離線", TimelineReading.plain(TimelineReading.replayHeader(phone = true, offline = true)))
-        assertEquals("手機回放", TimelineReading.plain(TimelineReading.replayHeader(phone = true, offline = false)))
+    @Test fun oneReplayNeverNamesASource() {
+        assertEquals("0:31", TimelineReading.plain(TimelineReading.replayEntryCaption(31_000)))
+        assertEquals("2:06 · 從 0:05 繼續 · 3 個尚未上傳",
+            TimelineReading.plain(TimelineReading.replayEntryCaption(126_000, unsynced = 3, resumeMs = 5_000)))
+        assertEquals("準備中…", TimelineReading.replayEntryCaption(null))
+        assertEquals("播放回放，長度 1 分 5 秒", TimelineReading.replayEntryDescription(65_000))
+        assertEquals("播放回放，長度 1 分 5 秒，2 個畫面尚未上傳", TimelineReading.replayEntryDescription(65_000, unsynced = 2))
+        for (text in listOf(TimelineReading.replayEntryCaption(31_000, 1, 1_000), TimelineReading.replayEntryDescription(31_000, 1, 1_000))) {
+            assertFalse(text.contains("手機") || text.contains("伺服器"))
+        }
     }
 
     @Test fun tieWordingFollowsTheSharedRule() {
