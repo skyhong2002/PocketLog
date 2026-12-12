@@ -43,6 +43,7 @@ final class ReplayOwnershipChecks {
         try {
             activity=test.startActivitySync(new Intent(test.getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             settle();
+            new ReplayContinuationCheck(test, activity).run();
             Bitmap first=syntheticBitmap();
             show(first); settle();
             ReplayPlayer preview=preview();

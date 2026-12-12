@@ -2386,7 +2386,7 @@ screenshots. Android and the web now use one player for both sources:
 - one continuous progress bar with elapsed and total time (`0:12 / 2:06`);
 - horizontal scrubbing on the picture, −5 s, play/pause, +5 s, speed 1×/2×/4×/0.5×,
   and full screen, which keeps the position, speed and playing state;
-- every entry reads 「播放回放」 with the replay length; opening it starts playing.
+- tap a period to play directly. Day and detail entries show 「播放回放」 and the replay length.
 
 There is one replay per range, not a phone one and a server one. Android merges the
 phone's saved or pending captures with the server's copies by capture time (a moment
@@ -2496,6 +2496,33 @@ scale 「縮時」 and briefly mark jumps across gaps of a minute or more.
   picture, secure confirmation, recreation and cancellation. The Web grouping
   regression uses 88 one-minute visits split 29/29/30 and checks overlaps,
   retained internal and trailing gaps, edit boundaries and input immutability.
+
+### Direct period playback, 0.4.51
+
+Tap a period card to play it. 「詳情」 opens the visits and editing controls.
+The header holds deletion and collapse, leaving the entire progress bar for seeking.
+Android stacks pending and gap cues in one corner and reserves the opposite
+corner for tap feedback. An unavailable remote index leaves a compact retry
+control in the header. Day-list refreshes wait for collapse while the player
+accepts late moments in place.
+
+- Pixel 7 opened the card itself on the private development copy, both online
+  and with the server stopped. Both runs found four periods, advanced playback,
+  paused, enlarged the same bitmap 1.62×, returned to fit, scrubbed horizontally
+  and retained position through full screen. The final full-screen edge inset
+  was checked separately on the emulator.
+- Android 16 emulator, `replayOwnership` with synthetic data. At a 200% app font
+  scale and 260 dp available width, all five controls retained at least 48 dp
+  width within the panel. A gated index appended a later moment after a
+  one-second movie ended and playback continued. Adding only an earlier moment
+  left it at the end. Appending while manually paused preserved the playhead.
+- Chromium at 320, 390, 960 and 1280 CSS pixels exercised direct playback, detail
+  access, focus return, zoom, seek, resume, full screen and cancellation of
+  deletion. Scoped axe WCAG 2.0 and 2.1 A/AA scans of the player with its
+  confirmation open in both layouts reported zero violations. At 960 and
+  1280 px selecting the same period from the schedule also played it.
+
+![Android 0.4.51 full-screen replay, synthetic missing-frame fixture](screenshots/android-replay-player-051.png)
 
 ## Screenshot storage efficiency
 

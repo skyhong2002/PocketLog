@@ -62,7 +62,7 @@ import javax.net.ssl.SSLException
  * Native PocketLog shell with exactly three destinations: 時間軸, 回顧 and 設定.
  * Pages are built from platform Views via [Ui]; no WebView, no new dependencies.
  */
-/** How long a replay waits for the server's list before playing the phone's moments alone. */
+/** Deadline for adding server moments to an already playable local index. */
 private const val SERVER_INDEX_WAIT_MS = 20_000L
 
 class MainActivity : Activity() {
@@ -127,6 +127,7 @@ class MainActivity : Activity() {
     private var loaded: JSONObject? = null
     private var replayDialog: ReplayPlayer? = null
     private var inlineReplay: ReplayPlayer? = null
+    private var afterReplay: (() -> Unit)? = null
     private var albumDialog: AlertDialog? = null
     private var activityDetail: android.app.Dialog? = null
     private var reviewWeekly = false
@@ -417,6 +418,7 @@ class MainActivity : Activity() {
         readingKey = positionKey
         readingReady = false
         generation++
+        afterReplay = null
         timelineBanner = null; captureStatus = null
         timelineWatch?.close(); timelineWatch = null
         if (tab != null) this.tab = tab
@@ -1164,6 +1166,11 @@ class MainActivity : Activity() {
                         if (token != generation || isDestroyed) return@post
                         serverLoading = false
                         result.onSuccess { data ->
+                            if (data.optBoolean("server_unreachable") && cardsOf(data).isEmpty() && cardsOf(loaded).isNotEmpty()) {
+                                serverError = TimelineReading.SERVER_DOWN
+                                timelineBanner?.invoke()
+                                return@onSuccess
+                            }
                             if (data.optBoolean("server_unreachable") && cardsOf(data).isEmpty()) {
                                 // Nothing on the server, nothing saved: say so instead of an empty day.
                                 wholeDayFailed(if (networkDown()) "目前離線" else "伺服器沒有回應")
@@ -1547,13 +1554,17 @@ class MainActivity : Activity() {
     }
 
     private fun uploadPanel(parent: LinearLayout) {
-        val card = ui.card(parent).apply { visibility = View.GONE }
-        val message = ui.body(card, "")
+        val card = ui.column(parent).apply { visibility = View.GONE }
+        val row = ui.horizontal(card, 4).apply { gravity = Gravity.CENTER_VERTICAL }
+        val message = ui.meta(row, "").apply { layoutParams = ui.lp(0, weight = 1f) }
         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             card.addView(this, ui.lp(height = ui.dp(8), top = 6, bottom = 6))
         }
-        val action = ui.button(card, if (credentials == null) "連接伺服器" else "立即上傳", Tone.OUTLINE) {
+        val action = ui.button(row, if (credentials == null) "連接伺服器" else "立即上傳", Tone.TEXT) {
             if (credentials == null) setup() else startManualUpload()
+        }.apply {
+            layoutParams = wrap()
+            setPadding(ui.dp(8), 0, ui.dp(8), 0)
         }
         val session = generation
         var uploadLaidOut = false
@@ -1723,6 +1734,14 @@ class MainActivity : Activity() {
     }
 
     private fun replaceTimeline(slot: LinearLayout, data: JSONObject, watch: () -> Unit) {
+        if (inlineReplay != null && slot.isAttachedToWindow) {
+            // Keep the mounted player alive until the reader closes it. A local refresh must
+            // never overwrite an already arrived server snapshot while both are deferred.
+            if (afterReplay == null || !data.optBoolean("local_preview")) {
+                afterReplay = { replaceTimeline(slot, data, watch) }
+            }
+            return
+        }
         val oldY = scroll.scrollY
         // Prefer the first visible card (it may move when a banner or chip above changes height),
         // then the hour axis, then raw scrollY.
@@ -1985,33 +2004,44 @@ class MainActivity : Activity() {
                 ellipsize = TextUtils.TruncateAt.END
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
+            fun details() {
+                if (busy) return
+                if (single) cardDetail(first) else hourDetails("${clock(start)}–${clock(end)}", cards)
+            }
             if (scope != null && ReplayFrames.window(scope, System.currentTimeMillis()) != null) {
-                bindPeriodReplay(this, row, scope)
-            }
-            setOnClickListener {
-                if (!busy) {
-                    if (single) cardDetail(first) else hourDetails("${clock(start)}–${clock(end)}", cards)
+                contentDescription = TimelineReading.cardDescription(title, appName, meta, summary, listOf("播放時段回放"))
+                row.addView(ImageView(this@MainActivity).apply {
+                    setImageDrawable(scaled(R.drawable.ic_play, 18, Palette.ACCENT_DARK))
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, 0, LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)))
+                ui.button(row, "詳情", Tone.TEXT) {
+                    inlineReplay?.background()
+                    details()
+                }.apply {
+                    layoutParams = wrap()
+                    setPadding(ui.dp(8), 0, ui.dp(8), 0)
+                    contentDescription = "活動詳情，${clock(start)} 至 ${clock(end)}"
                 }
-            }
+                bindPeriodReplay(this, scope)
+            } else setOnClickListener { details() }
         }
     }
 
-    private fun bindPeriodReplay(card: LinearLayout, row: LinearLayout, scope: JSONObject) {
+    private fun bindPeriodReplay(card: LinearLayout, scope: JSONObject) {
         val start = scope.getLong("start_ms")
         val end = scope.getLong("end_ms")
         val host = ui.column(card)
-        val actionLabel = "播放 ${clock(start)} 至 ${clock(end)} 的回放"
+        val actionLabel = card.contentDescription
         var active: ReplayPlayer? = null
         // Reading position before the first open, so collapsing returns to where the reader started.
         var originY = -1
-        lateinit var button: Button
         fun open() {
-            if (!host.isAttachedToWindow) return
+            if (!host.isAttachedToWindow || busy) return
             val returnY = if (active != null && originY >= 0) originY else scroll.scrollY
             originY = returnY
             val token = generation
-            val returnAccessibilityFocus = button.isAccessibilityFocused
-            val keyboardFocus = button.isFocused
+            val returnAccessibilityFocus = card.isAccessibilityFocused
+            val keyboardFocus = card.isFocused
             // One replay for the period: the phone's and the server's moments on one timeline.
             val browser = replayPlayer(start, end, scope)
             replayDialog?.dismiss()
@@ -2019,28 +2049,28 @@ class MainActivity : Activity() {
             replayDialog = browser
             inlineReplay = browser
             updateBackHandler()
-            button.text = "收合"
-            button.contentDescription = "收合時段回放"
-            button.visibility = View.GONE
+            card.contentDescription = "收合時段回放，${clock(start)} 至 ${clock(end)}"
             browser.showIn(host) {
                 if (replayDialog === browser) replayDialog = null
                 if (inlineReplay === browser) { inlineReplay = null; updateBackHandler() }
                 active = null
                 host.removeAllViews()
-                button.text = "回放"
-                button.contentDescription = actionLabel
-                button.visibility = View.VISIBLE
+                card.contentDescription = actionLabel
                 scroll.post {
                     if (token == generation && host.isAttachedToWindow && active == null) {
                         originY = -1
-                        button.requestFocusFromTouch()
-                        if (returnAccessibilityFocus) button.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+                        card.requestFocusFromTouch()
+                        if (returnAccessibilityFocus) card.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
                         scroll.scrollTo(0, returnY)
+                        if (inlineReplay == null) {
+                            val refresh = afterReplay
+                            afterReplay = null
+                            refresh?.invoke()
+                        }
                     }
                 }
             }
-            // The 回放 button is hidden while open: move keyboard/TalkBack focus into the
-            // panel (its first control) instead of letting it fall back to the top bar.
+            // Move keyboard or accessibility focus into the panel when opened from the card.
             if (keyboardFocus || returnAccessibilityFocus) host.post {
                 if (token == generation && active === browser && host.requestFocus(View.FOCUS_DOWN) && returnAccessibilityFocus)
                     host.findFocus()?.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
@@ -2113,18 +2143,9 @@ class MainActivity : Activity() {
                 }
             }
         }
-        button = ui.button(row, "回放", Tone.TEXT) {
-            val current = active
-            when {
-                current != null -> current.dismiss()
-                else -> open()
-            }
-        }.apply {
-            layoutParams = wrap()
-            setPadding(ui.dp(8), 0, ui.dp(10), 0)
-            setCompoundDrawablesRelative(scaled(R.drawable.ic_play, 16, Palette.ACCENT_DARK), null, null, null)
-            compoundDrawablePadding = ui.dp(4)
-            contentDescription = actionLabel
+        card.setOnClickListener {
+            val player = active
+            if (player == null) open() else player.dismiss()
         }
     }
 
@@ -2411,8 +2432,8 @@ class MainActivity : Activity() {
         val now = System.currentTimeMillis()
         val scope = card ?: JSONObject().put("start_ms", from).put("end_ms", to).put("screen_derived", true)
             .put("capture_gaps", org.json.JSONArray())
-        val window = if (connection != null && !networkDown()) ReplayFrames.window(scope, now) else null
-        val pool = if (connection != null && window != null) Executors.newSingleThreadExecutor() else null
+        val window = if (connection != null) ReplayFrames.window(scope, now) else null
+        val pool = if (window != null && !networkDown()) Executors.newSingleThreadExecutor() else null
         try {
             val remote = pool?.submit<List<JSONObject>> { ReplayFrames.matching(PocketLogApi(connection!!).request(window!!), scope) }
             // Captures waiting to upload are always part of the replay (they are on the phone anyway);
@@ -2429,6 +2450,10 @@ class MainActivity : Activity() {
                     }
             }
             // Play immediately. Keep the in-flight request alive for the API's connect + read budget.
+            if (window != null && remote == null) {
+                if (local.isNotEmpty()) localReady(local.sortedBy { it.at })
+                throw java.io.IOException("Offline")
+            }
             val published = local.isNotEmpty() && remote?.isDone == false
             if (published) localReady(local.sortedBy { it.at })
             val listed = try {

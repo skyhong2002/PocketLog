@@ -2180,13 +2180,14 @@ function installTimelineInspector(aside, left, cards) {
   const context = `${day}:${filter || ""}`;
   const seq = renderSeq;
   const mark = (key) => {
-    left.querySelectorAll('button[data-key^="card-"]').forEach((b) => {
+    left.querySelectorAll("button.activity, button.event").forEach((b) => {
       const selected = b.dataset.key === key;
       b.classList.toggle("is-selected", selected);
-      if (inspectorMedia.matches) b.setAttribute("aria-pressed", String(selected));
+      if (inspectorMedia.matches && !b.hasAttribute("aria-expanded")) b.setAttribute("aria-pressed", String(selected));
       else b.removeAttribute("aria-pressed");
-      if (selected) b.setAttribute("aria-controls", "activity-inspector");
-      else b.removeAttribute("aria-controls");
+      const detail = b.parentElement.querySelector(".activity-details") || b;
+      if (selected) detail.setAttribute("aria-controls", "activity-inspector");
+      else detail.removeAttribute("aria-controls");
     });
   };
   const reset = (focus) => {
@@ -2197,9 +2198,12 @@ function installTimelineInspector(aside, left, cards) {
     aside.parentElement?.classList.remove("has-inspection");
     aside.replaceChildren(
       add(el("div", null, "inspector-hint"),
-        el("p", cards.length ? "選擇活動卡，查看摘要與截圖。" : "有活動卡時，可在這裡查看與修改。", "muted")),
+        el("p", cards.length ? "選擇詳情，查看或修改活動。" : "有活動卡時，可在這裡查看與修改。", "muted")),
     );
-    if (focus) restoreFocus(origin, true);
+    if (focus) {
+      const detailKey = `detail-${origin}`;
+      restoreFocus(left.querySelector(`[data-key="${CSS.escape(detailKey)}"]`) ? detailKey : origin, true);
+    }
   };
   const open = (c, focus, group = null, returnKey = null) => {
     const key = cardKey(group ?? c);
@@ -2387,7 +2391,17 @@ function track(data, visible) {
       continue;
     }
     for (const { card: c, lane: index, lanes, top, bottom } of group.placed) {
-      const b = keyed(btn("", () => openCard(c), "event"), cardKey(c));
+      // A fixed-height schedule cell opens its movie in the inspector or mobile detail sheet.
+      const b = keyed(btn("", () => {
+        openCard(c);
+        if (!replayAvailable(c)) return;
+        const detail = inspectorMedia.matches ? document.querySelector("#activity-inspector") : $("#modal-body");
+        const movie = detail?.querySelector(".card-replay");
+        if (movie) {
+          movie.open = true;
+          movie.onready = () => movie.scrollIntoView({ block: "nearest" });
+        }
+      }, "event"), cardKey(c));
       if (c.members) b.visitKeys = c.members.map(cardKey);
       const height = bottom - top;
       const category = styleFor(c.category);
@@ -2396,12 +2410,12 @@ function track(data, visible) {
       b.style.setProperty("--cat", category.color);
       b.style.setProperty("--lane", index);
       b.style.setProperty("--lanes", lanes);
-      b.setAttribute("aria-label", eventLabel(c));
+      b.setAttribute("aria-label", replayAvailable(c) ? `${eventLabel(c)}，播放時段回放` : eventLabel(c));
       b.title = eventLabel(c).replaceAll("，", " · ");
       if (bottom > top + minCardHeight) {
         add(b, add(el("span", null, "event-head"),
           el("span", `${cardTimes(c)} · ${cardLength(c)}`, "event-time"),
-          c.pending_context === true ? null : catChip(category),
+          c.pending_context === true || c.category === null ? null : catChip(category),
           ...cardBadges(c).map((x) => el("span", x, badgeClass(x)))));
         add(b, el("strong", cardTitle(c)));
         if (height >= 80 && cardSummary(c)) add(b, el("span", cardSummary(c), "event-summary"));
@@ -2411,7 +2425,7 @@ function track(data, visible) {
         const signal = badge === PENDING_LABEL ? "clock" : badge?.startsWith("受保護畫面") ? "shield" : null;
         add(b, add(el("span", null, "event-title"),
           el("strong", cardTitle(c)), signal ? icon(signal) : null));
-        add(b, el("small", `${category.name} · ${cardTimes(c)} · ${cardLength(c)}`));
+        add(b, el("small", `${c.category === null ? "" : category.name + " · "}${cardTimes(c)} · ${cardLength(c)}`));
       }
       add(lane, b);
     }
@@ -2601,7 +2615,7 @@ function cardTitle(c) {
   return !c.title || c.title === c.app ? appName(c.app) : c.title;
 }
 /* Shared card structure (DESIGN §4): line 1 title; line 2 時間 · 時長 + category +
-   exception badges; line 3 a two-line summary; trailing 回放 when replay exists. */
+   exception badges; line 3 a two-line summary; playable periods have a separate detail action. */
 function cardFace(b, c, category = styleFor(c.category)) {
   const summary = cardSummary(c);
   return add(b, el("strong", cardTitle(c), "activity-title"), cardMeta(c, category),
@@ -2641,16 +2655,22 @@ function activityList(parent, cards) {
       const host = el("div", null, "inline-card-replay");
       host.id = `replay-panel-${c.id}`;
       host.hidden = true;
-      const toggle = keyed(el("button", null, "activity-replay-toggle"), `replay-${cardKey(c)}`);
+      const toggle = b;
+      toggle.classList.add("activity-replay-toggle");
       toggle.id = `replay-toggle-${c.id}`;
-      toggle.type = "button";
-      add(toggle, icon("play"), el("span", "回放"));
+      toggle.querySelector(".activity-title").prepend(icon("play"));
+      const detail = keyed(btn("詳情", () => {
+        closeReplay?.(false);
+        openCard(c);
+      }, "activity-details"), `detail-${cardKey(c)}`);
+      detail.setAttribute("aria-label", `活動詳情，${cardTimes(c)}`);
       let collapse = () => {};
       // This local disclosure must stay enabled so collapse can restore focus to it.
       toggle.onclick = () => safe(() => {
         focusKey = toggle.dataset.key;
         if (!host.hidden) { collapse(true); return; }
         closeReplay?.(false);
+        if (timelineInspector?.key) timelineInspector.reset(false);
         const returnTop = item.getBoundingClientRect().top, seq = renderSeq;
         const returnHeaderHeight = document.querySelector('.main-timeline .top')?.getBoundingClientRect().height || 0;
         let replay = null;
@@ -2659,6 +2679,7 @@ function activityList(parent, cards) {
           item.classList.remove("is-replaying");
           host.replaceChildren(); host.hidden = true;
           toggle.setAttribute("aria-expanded", "false");
+          toggle.setAttribute("aria-label", `${eventLabel(c)}，播放時段回放`);
           if (closeReplay === collapse) closeReplay = null;
           if (restore) {
             toggle.focus({ preventScroll: true });
@@ -2669,12 +2690,11 @@ function activityList(parent, cards) {
           }
         };
         closeReplay = collapse;
-        // Header row: 收合 on the right (DESIGN §5.1); the replay names no source.
+        // Keep the header actions away from the seek track.
         const close = keyed(btn("收合", () => collapse(true), "replay-collapse"), `collapse-${cardKey(c)}`);
         close.id = `replay-collapse-${c.id}`;
         close.setAttribute("aria-label", "收合時段回放");
-        // One replay; the header names no source (it only holds 收合).
-        const source = el("span", "", "replay-source");
+        const source = el("span", "縮時回放", "replay-source");
         const heading = add(el("div", null, "replay-heading"), source, close);
         replay = cardReplay(c, () => seq === renderSeq && !host.hidden && host.isConnected, heading);
         host.hidden = false;
@@ -2686,6 +2706,7 @@ function activityList(parent, cards) {
         host.focus({ preventScroll: true });
         replay.open = true;
         toggle.setAttribute("aria-expanded", "true");
+        toggle.setAttribute("aria-label", `${eventLabel(c)}，收合時段回放`);
         // Once the first screenshot is laid out, bring the card and its panel into view
         // between the sticky date bar and the phone tab bar; 收合 restores returnTop.
         replay.onready = () => {
@@ -2708,10 +2729,10 @@ function activityList(parent, cards) {
         event.preventDefault();
         if (!event.repeat) collapse(true);
       });
-      toggle.setAttribute("aria-label", `回放：${cardTitle(c)}`);
+      toggle.setAttribute("aria-label", `${eventLabel(c)}，播放時段回放`);
       toggle.setAttribute("aria-controls", host.id);
       toggle.setAttribute("aria-expanded", "false");
-      add(item, toggle, host);
+      add(item, detail, host);
     }
     add(list, item);
   });
@@ -2928,7 +2949,7 @@ function cardReplay(c, current, inlineHeading = null) {
         status.textContent = "";
         status.hidden = true;
         add(results, ...replayPlayer(images, {
-          current: () => current() && holder.open,
+          current: () => current() && holder.open, inlineHeading,
           onReady: () => holder.onready?.(), setStop: (fn) => {
             stop = () => {
               fn();
@@ -2972,7 +2993,7 @@ function cardReplay(c, current, inlineHeading = null) {
 
 /* The video player itself. Returns its nodes: the stage, progress, controls and footer. */
 const replayMemory = new Map(); // replay range -> capture time on screen, so reopening resumes there
-function replayPlayer(images, { current, startId, onSelect, onReady, setStop, autoplay = false, memoryKey = null, onDelete = null, onEmpty = null, heading = "" }) {
+function replayPlayer(images, { current, inlineHeading = null, startId, onSelect, onReady, setStop, autoplay = false, memoryKey = null, onDelete = null, onEmpty = null, heading = "" }) {
   let timeline = replayTimeline(images.map(i => i.at_ms));
   const attempts = new Map(); // id -> retry count, so a retry only changes that picture's address
   const urlOf = (item) => `/v1/replay/${encodeURIComponent(item.id)}/image${attempts.get(item.id) ? `?retry=${attempts.get(item.id)}` : ""}`;
@@ -3039,7 +3060,7 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
   speedBtn.type = "button";
   speedBtn.setAttribute("aria-label", "播放速度 1×");
   const full = iconBtn("fullscreen", "全螢幕", () => toggleFullscreen(), "replay-full");
-  // Full screen only, as on Android: delete the moment on screen.
+  // Reuse the same deletion and confirmation controls in both layouts.
   const remove = el("button", "刪除", "replay-delete");
   remove.type = "button";
   remove.setAttribute("aria-label", "刪除這個回放畫面");
@@ -3055,6 +3076,11 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
   confirmDelete.type = cancelDelete.type = "button";
   add(ask, askText, confirmDelete, cancelDelete);
   const top = add(el("div", null, "replay-top"), closeFull, el("strong", heading, "replay-title"), remove, ask);
+  const placeRemoval = (fullScreen) => {
+    if (inlineHeading && !fullScreen) inlineHeading.lastElementChild.before(remove, ask);
+    else top.append(remove, ask);
+  };
+  placeRemoval(false);
   const actions = add(el("div", null, "replay-actions"), back, play, ahead, add(el("span", null, "replay-actions-end"), speedBtn, full));
   const player = add(el("div", null, "replay-player"), top, stageWrap, slider, actions, announcer);
   stage.setAttribute("aria-keyshortcuts", "Space K J L Z");
@@ -3238,6 +3264,8 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
     detach.disconnect();
     pause(false);
     exitFilling();
+    remove.remove();
+    ask.remove();
     listeners.abort();
     clearTimeout(idle);
     clearTimeout(gapTimer);
@@ -3386,6 +3414,7 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
   }, { signal: listeners.signal });
   const fullscreenSupported = document.fullscreenEnabled && player.requestFullscreen;
   const showFull = (on) => {
+    placeRemoval(on);
     full.replaceChildren(icon(on ? "fullscreenExit" : "fullscreen"));
     full.setAttribute("aria-label", on ? "結束全螢幕" : "全螢幕");
     full.title = on ? "結束全螢幕" : "全螢幕";
@@ -3463,6 +3492,7 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
     total.textContent = replayClock(timeline.duration);
     shown = -1;
     seek(timeline.startOf(Math.min(index, images.length - 1)), true);
+    progress.focus({ preventScroll: true });
     say("已刪除");
   };
   speedBtn.onclick = () => {

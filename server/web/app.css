@@ -3600,8 +3600,6 @@ button.week-chart-day:hover {
 .search-heading h2 { margin: 0; }
 .activity-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; border: 1px solid var(--edge); border-left: 4px solid var(--cat); border-radius: 12px; background: var(--panel); }
 .activity-item > .activity { border: 0; box-shadow: none; min-width: 0; background: transparent; }
-.activity-item.is-replaying > .activity-replay-toggle { display: none; }
-.activity-replay-toggle { margin: 8px 8px 0 0; min-height: 44px; }
 .inline-card-replay { grid-column: 1 / -1; padding: 0 12px 12px; min-width: 0; }
 .inline-card-replay[hidden] { display: none; }
 .inline-card-replay .card-replay { margin: 0; }
@@ -3742,8 +3740,8 @@ button.week-chart-day:hover {
 .activity-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; }
 .activity-summary { overflow: hidden; color: var(--muted); }
 .badge.continued { background: #e6eef5; color: #2f4a5f; }
-.activity-replay-toggle { display: inline-flex; align-items: center; gap: 4px; align-self: start; margin: 8px 8px 0 0; min-height: 44px; min-width: 44px; padding: 0.35em 0.8em; border-radius: 999px; background: transparent; border-color: var(--edge); color: var(--accent-deep); font-weight: 600; }
-.activity-replay-toggle .icon { width: 1em; height: 1em; fill: currentColor; }
+.activity-details { display: inline-flex; align-items: center; gap: 4px; align-self: start; margin: 8px 8px 0 0; min-height: 44px; min-width: 44px; padding: 0.35em 0.8em; border-radius: 999px; background: transparent; border-color: var(--edge); color: var(--accent-deep); font-weight: 600; }
+.activity-replay-toggle .activity-title .icon { display: inline-block; vertical-align: -0.12em; margin-inline-end: 0.35em; width: 1em; height: 1em; fill: var(--accent-deep); }
 .search-timeline-day { color: var(--accent-deep); font-size: 13px; }
 
 /* 5. In-card replay: the card stays visible above the panel. */
@@ -3997,7 +3995,7 @@ html.replay-filling { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { .replay-flash.is-on { animation-duration: 0.01s; } }
 .replay-stage.is-pinching img { transition: none; }
 .replay-stage.is-zoomed { touch-action: none; cursor: grab; }
-/* Delete appears in full screen only, as on Android. */
+/* Full screen has its own header. Inline players share the period header. */
 .replay-player .replay-top { display: none; }
 .replay-player:is(:fullscreen, .is-filling) .replay-top { display: flex; align-items: center; gap: 8px; color: #fff; transition: opacity 0.25s ease; }
 .replay-top .replay-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
@@ -4008,8 +4006,10 @@ html.replay-filling { overflow: hidden; }
 /* Faded, not removed: screen readers still reach them (focus brings them back); touches cannot hit them. */
 .replay-player.is-idle :is(.replay-top, .replay-progress, .replay-actions, .replay-stamp) { opacity: 0; pointer-events: none; transition: opacity 0.25s ease; }
 .replay-player.is-idle { cursor: none; }
-.replay-top .replay-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; }
-.replay-top .replay-confirm[hidden] { display: none; }
+.replay-heading .replay-confirm, .replay-top .replay-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; }
+.replay-heading .replay-confirm[hidden], .replay-top .replay-confirm[hidden] { display: none; }
+.replay-heading .replay-confirm { flex: 1 1 100%; min-width: 0; }
+.replay-heading .replay-confirm-yes { color: var(--danger); }
 .replay-top .replay-confirm-yes { color: #ffb4a8; }
 /* A click plays or pauses; only an enlarged picture shows the zoom-out cursor. */
 .replay-frame.replay-stage:not(.is-zoomed) { cursor: pointer; touch-action: pan-y; user-select: none; }

@@ -86,7 +86,8 @@ internal class ReplayPlayer(
     private lateinit var gapHint: TextView
     private val clearGap = Runnable { gapHint.visibility = View.GONE }
     private lateinit var pending: TextView
-    private lateinit var incomplete: android.widget.Button
+    private var awaitingIndex = false
+    private var resumeAfterIndex = false
     private var closed = false
     private var inlineClosed: (() -> Unit)? = null
     private var inline = false
@@ -135,6 +136,8 @@ internal class ReplayPlayer(
     private lateinit var speedButton: android.widget.Button
     private var fullButton: ImageButton? = null
     private var deleteButton: android.widget.Button? = null
+    private lateinit var refresh: ImageButton
+    private var retryIndex: (() -> Unit)? = null
     private var retryAction: (() -> Unit)? = null
 
     private val tick = object : Runnable {
@@ -187,6 +190,7 @@ internal class ReplayPlayer(
     /** The app went to the background: pause like a video and keep the panel, position and picture. */
     fun background() {
         resumeAfterDrag = false
+        resumeAfterIndex = false
         backgrounded = true // a replay still loading must not start playing behind the user's back
         val top = fullscreen
         if (top != null) top.background() else if (playing) pause(announce = false)
@@ -231,18 +235,29 @@ internal class ReplayPlayer(
                 if (chromeHidden && event.actionMasked == android.view.MotionEvent.ACTION_UP) { setChrome(true); true } else chromeHidden
             }
         }
-        // 1. Full screen: close, the title and 刪除. Inline has no header row (收合 ends the controls).
-        bar = ui.horizontal(root, 4).apply { gravity = Gravity.CENTER_VERTICAL; if (!dark) visibility = View.GONE }
-        if (dark) {
-            icon(bar, R.drawable.ic_close, "關閉回放", ink) { dismiss() }
-            ui.text(bar, heading, 16f, ink, bold = true).apply {
-                layoutParams = ui.lp(0, weight = 1f); maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END; isAccessibilityHeading = true
-            }
-            if (remove != null) deleteButton = ui.button(bar, "刪除", Ui.Tone.TEXT) { confirmRemoval() }.apply {
-                layoutParams = ui.lp(-2); setTextColor(ink); contentDescription = "刪除這個回放畫面"
-            }
+        // Keep secondary actions in the header so the entire track is available for seeking.
+        bar = ui.horizontal(root, 4).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            if (dark) setPadding(ui.dp(8), 0, ui.dp(8), 0)
         }
+        if (dark) icon(bar, R.drawable.ic_close, "關閉回放", ink) { dismiss() }
+        ui.text(bar, if (dark) heading else "縮時回放", 15f, ink, bold = true).apply {
+            layoutParams = ui.lp(0, weight = 1f)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            isAccessibilityHeading = true
+        }
+        refresh = icon(bar, R.drawable.ic_sync, "部分時段尚未載入，重試", ink) { retryIndex?.invoke() }.apply {
+            tooltipText = contentDescription
+            visibility = if (retryIndex != null) View.VISIBLE else View.GONE
+        }
+        if (remove != null) deleteButton = ui.button(bar, "刪除", Ui.Tone.TEXT) { confirmRemoval() }.apply {
+            layoutParams = ui.lp(-2)
+            setPadding(ui.dp(8), 0, ui.dp(8), 0)
+            setTextColor(ink)
+            contentDescription = "刪除這個回放畫面"
+        }
+        if (!dark) icon(bar, R.drawable.ic_close, "收合時段回放", ink) { dismiss() }
         // 2. The picture: a dark video stage, with the capture moment as a quiet caption.
         stage = FrameLayout(activity).apply {
             background = ui.shape(STAGE, if (dark) 0f else 10f); clipToOutline = true
@@ -280,26 +295,20 @@ internal class ReplayPlayer(
         stage.addView(stamp, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply {
             setMargins(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8))
         })
-        gapHint = TextView(activity).apply {
+        val hints = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        stage.addView(hints, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
+            setMargins(ui.dp(8), ui.dp(8), ui.dp(60), ui.dp(8))
+        })
+        fun hint() = TextView(activity).apply {
             textSize = 12f
             setTextColor(Color.WHITE)
             background = ui.shape(0xC0000000.toInt(), 8f)
             setPadding(ui.dp(8), ui.dp(3), ui.dp(8), ui.dp(3))
             visibility = View.GONE
+            hints.addView(this, ui.lp(-2, bottom = 4))
         }
-        stage.addView(gapHint, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
-            setMargins(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8))
-        })
-        pending = TextView(activity).apply {
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            background = ui.shape(0xC0000000.toInt(), 8f)
-            setPadding(ui.dp(8), ui.dp(3), ui.dp(8), ui.dp(3))
-            visibility = View.GONE
-        }
-        stage.addView(pending, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
-            setMargins(ui.dp(8), ui.dp(8), ui.dp(56), ui.dp(8))
-        })
+        pending = hint()
+        gapHint = hint()
         // No play mark over the middle of the picture: captured screens often show a video app's own
         // play button. A tap answers with a brief mark in the corner instead.
         flash = ImageView(activity).apply {
@@ -330,11 +339,6 @@ internal class ReplayPlayer(
 
         stage.addView(overlay, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { setMargins(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12)) })
         root.addView(stage, if (dark) ui.lp(height = 0, weight = 1f) else ui.lp(height = stageHeight(), top = ui.dp(2)))
-        incomplete = ui.button(root, "部分時段未載入，點此重試", Ui.Tone.TEXT) { start() }.apply {
-            setTextColor(ink)
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            visibility = View.GONE
-        }
         // 3. Continuous progress with elapsed and total time under its ends.
         seek = SeekBar(activity).apply {
             contentDescription = "回放進度"
@@ -352,11 +356,8 @@ internal class ReplayPlayer(
                 }
             }
         }
-        val transport = ui.horizontal(root, 0).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
-        val track = ui.column(transport).apply { layoutParams = ui.lp(0, weight = 1f) }
-        track.addView(seek, ui.lp(height = ui.dp(48), top = 2))
-        times = ui.horizontal(track, 8).apply { setPadding(seek.paddingStart, 0, seek.paddingEnd, 0) }
-        if (!dark) icon(transport, R.drawable.ic_close, "收合時段回放", ink) { dismiss() }
+        root.addView(seek, ui.lp(height = ui.dp(48), top = 2))
+        times = ui.horizontal(root, 8).apply { setPadding(seek.paddingStart, 0, seek.paddingEnd, 0) }
         elapsed = ui.text(times, "0:00", 13f, muted).apply { layoutParams = ui.lp(-2); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
         ui.text(times, "縮時", 12f, muted).apply {
             layoutParams = ui.lp(0, weight = 1f)
@@ -369,14 +370,21 @@ internal class ReplayPlayer(
         controls = ui.horizontal(root, 0).apply {
             gravity = Gravity.CENTER_VERTICAL
             tag = CONTROLS_TAG
-            setPadding(0, ui.dp(2), 0, ui.dp(if (dark) 12 else 2))
+            val inset = if (dark) ui.dp(8) else 0
+            setPadding(inset, ui.dp(2), inset, ui.dp(if (dark) 12 else 2))
         }
-        back5 = icon(controls, R.drawable.ic_rewind, "回放倒退 5 秒", ink) { jump(-JUMP_MS) }
-        play = icon(controls, R.drawable.ic_play, "播放", if (dark) STAGE else Palette.ACCENT_DARK, size = 56,
+        val transport = ui.horizontal(controls, 0).apply {
+            layoutParams = ui.lp(-2)
+        }
+        back5 = icon(transport, R.drawable.ic_rewind, "回放倒退 5 秒", ink) { jump(-JUMP_MS) }
+        play = icon(transport, R.drawable.ic_play, "播放", if (dark) STAGE else Palette.ACCENT_DARK, size = 56,
             fill = if (dark) Color.WHITE else Palette.ACCENT_SOFT) { toggle() }
-        ahead5 = icon(controls, R.drawable.ic_forward, "回放快轉 5 秒", ink) { jump(JUMP_MS) }
-        View(activity).also { controls.addView(it, ui.lp(0, 1, weight = 1f)) }
-        speedButton = ui.button(controls, ReplayTimeline.speedLabel(ReplayTimeline.SPEEDS[speed]), Ui.Tone.TEXT) { cycleSpeed() }.apply {
+        ahead5 = icon(transport, R.drawable.ic_forward, "回放快轉 5 秒", ink) { jump(JUMP_MS) }
+        val options = ui.horizontal(controls, 0).apply {
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            layoutParams = ui.lp(-1)
+        }
+        speedButton = ui.button(options, ReplayTimeline.speedLabel(ReplayTimeline.SPEEDS[speed]), Ui.Tone.TEXT) { cycleSpeed() }.apply {
             layoutParams = LinearLayout.LayoutParams(-2, ui.dp(48)); setTextColor(ink)
             setPadding(ui.dp(4), 0, ui.dp(4), 0)
             isSingleLine = true
@@ -384,9 +392,19 @@ internal class ReplayPlayer(
             setOnKeyListener { _, code, event -> code != KeyEvent.KEYCODE_SPACE && key(code, event) }
         }
         if (!dark) {
-            fullButton = icon(controls, R.drawable.ic_fullscreen, "全螢幕", ink) { openFullscreen() }
+            fullButton = icon(options, R.drawable.ic_fullscreen, "全螢幕", ink) { openFullscreen() }
         }
-        else if (onExitFullscreen != null) icon(controls, R.drawable.ic_fullscreen_exit, "結束全螢幕", ink) { dismiss() }
+        else if (onExitFullscreen != null) icon(options, R.drawable.ic_fullscreen_exit, "結束全螢幕", ink) { dismiss() }
+        // Reserve enough room for the widest speed before a change of speed can clip full screen.
+        val speedWidth = maxOf(ui.dp(48), speedButton.paint.measureText("0.5×").toInt() + ui.dp(9))
+        controls.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+            val room = right - left - controls.paddingLeft - controls.paddingRight
+            val fullWidth = if (inline || onExitFullscreen != null) ui.dp(48) else 0
+            val narrow = room < ui.dp(152) + fullWidth + speedWidth
+            controls.orientation = if (narrow) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            controls.gravity = Gravity.CENTER
+            options.gravity = if (narrow) Gravity.CENTER else Gravity.END or Gravity.CENTER_VERTICAL
+        }
         announcer = TextView(activity).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             setTextColor(Color.TRANSPARENT); textSize = 1f
@@ -455,7 +473,6 @@ internal class ReplayPlayer(
         !activity.isDestroyed && allowed()
 
     private fun start() {
-        incomplete.visibility = View.GONE
         if (frames.isEmpty()) {
             indexed = false
             status("正在載入回放…", loading = true)
@@ -467,7 +484,12 @@ internal class ReplayPlayer(
                 load({ frame ->
                     if (frame.at >= target) main.post { if (usable() && !indexed) poster(frame) }
                 }, { local ->
-                    main.post { if (usable() && !indexed) loaded(local) }
+                    main.post {
+                        if (usable() && !indexed) {
+                            awaitingIndex = true
+                            loaded(local)
+                        }
+                    }
                 })
             }
             main.post {
@@ -477,7 +499,7 @@ internal class ReplayPlayer(
                     applyDeferredIndex()
                 }.onFailure {
                     if (indexed && frames.isNotEmpty()) {
-                        incomplete.visibility = View.VISIBLE
+                        finishLocalPlayback()
                     } else {
                         indexed = true
                         updateControls()
@@ -487,6 +509,23 @@ internal class ReplayPlayer(
                 }
             }
         }
+    }
+
+    private fun offerRetry(action: (() -> Unit)?) {
+        retryIndex = action
+        if (::refresh.isInitialized) refresh.visibility = if (action != null) View.VISIBLE else View.GONE
+        fullscreen?.offerRetry(action)
+    }
+
+    private fun finishLocalPlayback() {
+        fullscreen?.finishLocalPlayback()
+        offerRetry {
+            offerRetry(null)
+            start()
+        }
+        awaitingIndex = false
+        if (resumeAfterIndex) announce("播放結束")
+        resumeAfterIndex = false
     }
 
     private fun applyDeferredIndex() {
@@ -503,6 +542,7 @@ internal class ReplayPlayer(
             deferredIndex = list
             return
         }
+        awaitingIndex = false
         fullscreen?.extend(list)
         val next = list.filterNot { it.key in removedKeys }
         if (next.isEmpty()) {
@@ -514,8 +554,7 @@ internal class ReplayPlayer(
             restoreStage()
             status()
         }
-        val index = timeline.frameAt(position)
-        val anchor = frames.getOrNull(index)
+        val anchor = frames.getOrNull(timeline.frameAt(position))
         val visibleKey = frames.getOrNull(shown)?.key
         val updated = ReplayTimeline(next.map { it.at })
         val destination = next.indexOfFirst { it.key == anchor?.key }.takeIf { it >= 0 }
@@ -529,7 +568,13 @@ internal class ReplayPlayer(
         setRange()
         render()
         updateControls()
-        if (!playing) describe()
+        if (resumeAfterIndex && position < timeline.duration && !backgrounded && fullscreen == null) {
+            resume()
+        } else if (!playing) {
+            if (resumeAfterIndex) announce("播放結束")
+            resumeAfterIndex = false
+            describe()
+        }
     }
 
     /** Without a picture the in-card stage shrinks to its message, so no large empty box remains. */
@@ -761,13 +806,19 @@ internal class ReplayPlayer(
         if (target != wanted || (target != shown && ready(target))) want(target)
         if (position >= timeline.duration) {
             position = timeline.duration
-            pause()
-            announce("播放結束")
+            if (awaitingIndex) {
+                pause(announce = false)
+                resumeAfterIndex = true
+            } else {
+                pause()
+                announce("播放結束")
+            }
         }
         renderClock()
     }
 
     private fun seekTo(to: Long, announce: Boolean) {
+        resumeAfterIndex = false
         position = to.coerceIn(0, timeline.duration)
         render()
         if (announce) describe()
@@ -805,6 +856,8 @@ internal class ReplayPlayer(
 
     private fun resume() {
         if (frames.isEmpty() || !indexed || closed) return
+        resumeAfterIndex = false
+        backgrounded = false
         if (canvas.enlarged) canvas.toggleZoom()
         if (position >= timeline.duration) seekTo(0, announce = false)
         playing = true
@@ -818,6 +871,7 @@ internal class ReplayPlayer(
     }
 
     private fun pause(announce: Boolean = true) {
+        resumeAfterIndex = false
         val was = playing
         playing = false
         fade.animate().cancel()
@@ -904,6 +958,7 @@ internal class ReplayPlayer(
 
     private fun openFullscreen() {
         if (!indexed || frames.isEmpty() || fullscreen != null) return
+        val continueAtEnd = resumeAfterIndex
         val resumeThere = playing
         val restoreAccessibility = fullButton?.isAccessibilityFocused == true
         val restoreKeyboard = fullButton?.isFocused == true
@@ -913,12 +968,14 @@ internal class ReplayPlayer(
             initialPosition = position, startPlaying = resumeThere, initialSpeed = speed,
             remove = remove, onRemoved = onRemoved, cache = cache, readers = readers,
             onExitFullscreen = { at, wasPlaying, chosenSpeed, removed ->
+                val waiting = fullscreen?.resumeAfterIndex == true
                 fullscreen = null
                 if (usable()) {
                     if (chosenSpeed != speed) { speed = chosenSpeed; showSpeed() }
                     if (removed.isNotEmpty()) dropFrames(removed)
                     if (frames.isNotEmpty()) {
                         seekTo(at, announce = false)
+                        resumeAfterIndex = waiting && awaitingIndex
                         if (wasPlaying) resume() else describe()
                         fullButton?.post {
                             if (restoreKeyboard) fullButton?.requestFocus()
@@ -928,6 +985,9 @@ internal class ReplayPlayer(
                     }
                 }
             })
+        view.offerRetry(retryIndex)
+        view.resumeAfterIndex = continueAtEnd
+        view.awaitingIndex = awaitingIndex
         fullscreen = view
         view.show()
     }

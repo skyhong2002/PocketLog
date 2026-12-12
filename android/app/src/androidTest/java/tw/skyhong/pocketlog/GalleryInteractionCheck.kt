@@ -66,7 +66,7 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             onMain { entry.performClick() }
         } else {
             val periods = waitFor {
-                views().filterIsInstance<Button>().filter { it.contentDescription?.startsWith("播放 ") == true && it.contentDescription?.endsWith("的回放") == true }.toList().takeIf { it.isNotEmpty() }
+                views().filter { it.tag?.toString()?.startsWith("card:") == true && it.contentDescription?.contains("播放時段回放") == true }.toList().takeIf { it.isNotEmpty() }
             }
             test.sendStatus(1, Bundle().apply { putString("stream", "Found ${periods.size} periods.\n") })
             for (open in periods.take(8)) {
@@ -244,7 +244,7 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         mark("TalkBack custom action zoomed in and back to fit")
         activateControl("收合時段回放")
         until("collapse did not return focus to the period replay button") {
-            focused()?.contentDescription?.toString()?.let { it.startsWith("播放 ") && it.endsWith("的回放") } == true
+            focused()?.contentDescription?.toString()?.let { it.contains("播放時段回放") } == true
         }
         check(bound())
         return "TalkBack was active throughout. Play/pause, progress, zoom action and focus return passed."

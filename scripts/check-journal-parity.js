@@ -13,7 +13,8 @@
     await click('nav-timeline');
     await date(fixture.day);
     if (search) await click('search-close');
-    const card = [...document.querySelectorAll('.activity')].find(n => n.dataset.key?.startsWith('card-d0-c12-'));
+    const card = [...document.querySelectorAll('.activity')].find(n =>
+      [n.dataset.key, ...(n.visitKeys || [])].some(key => key?.startsWith('card-d0-c12-')));
     assert(card, 'Fixed activity missing');
     card.scrollIntoView({ block: 'center' });
     const originalY = scrollY;
