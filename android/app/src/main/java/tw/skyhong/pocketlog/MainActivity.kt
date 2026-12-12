@@ -2021,7 +2021,8 @@ class MainActivity : Activity() {
             // ...and its speed, and stays paused if it was paused.
             val play = active?.takeIf { it.currentAt() != null }?.isPlaying() ?: true
             val speed = active?.speedIndex() ?: 0
-            val browser = if (phone) phonePlayer(start, end, scope, at, play, speed)
+            val browser = if (phone) phonePlayer(start, end, scope, at, play, speed,
+                    alternative = if (connection != null && !networkDown()) TimelineReading.replaySourceSwitch(true, false) to { open(false) } else null)
                 else serverPlayer(connection ?: return, scope, at = at, play = play, speed = speed, alternative = TimelineReading.replaySourceSwitch(false, false) to {
                     if (!settings.localReplay) toggleLocalReplay(settings, cancel = {}) { open(true) } else open(true)
                 })
@@ -2441,7 +2442,8 @@ class MainActivity : Activity() {
         }, ui.lp(bottom = 4))
     }
 
-    private fun phonePlayer(from: Long, to: Long, card: JSONObject?, at: Long? = null, play: Boolean = true, speed: Int = 0): ReplayPlayer {
+    private fun phonePlayer(from: Long, to: Long, card: JSONObject?, at: Long? = null, play: Boolean = true, speed: Int = 0,
+                            alternative: Pair<String, () -> Unit>? = null): ReplayPlayer {
         val settings = RecordingSettings(this)
         val connection = credentials
         val target = connection?.let(JournalQueue::destination)
@@ -2464,7 +2466,7 @@ class MainActivity : Activity() {
                         read(ref)?.let { ContextImage.decodeReplay(it.body, edge) }
                     }
                 }.iterator()
-            }, emptyHint = TimelineReading.NO_REPLAY_HERE, autoplay = play, removeFrom = "手機",
+            }, emptyHint = TimelineReading.NO_REPLAY_HERE, autoplay = play, removeFrom = "手機", alternative = alternative,
             memoryKey = "replay:$from:$to",
             remove = { frame -> refs[frame.key]?.let { synchronized(SyncEngine.lock) { store.delete(it) } } })
     }

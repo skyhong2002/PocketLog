@@ -321,6 +321,13 @@ internal class ReplayPlayer(
             keyProgressIncrement = 1000
             isEnabled = false
             setOnKeyListener { _, code, event -> key(code, event) }
+            // While playing the spoken position is not refreshed every frame; refresh it on focus.
+            accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                    describe()
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                }
+            }
         }
         root.addView(seek, ui.lp(height = ui.dp(48), top = ui.dp(2)))
         times = ui.horizontal(root, 8).apply { setPadding(seek.paddingStart, 0, seek.paddingEnd, 0) }
@@ -341,6 +348,7 @@ internal class ReplayPlayer(
             layoutParams = LinearLayout.LayoutParams(-2, ui.dp(48)); setTextColor(ink)
             setPadding(ui.dp(12), 0, ui.dp(12), 0)
             contentDescription = "播放速度 ${ReplayTimeline.speedLabel(ReplayTimeline.SPEEDS[speed])}"
+            setOnKeyListener { _, code, event -> code != KeyEvent.KEYCODE_SPACE && key(code, event) }
         }
         if (!dark) fullButton = icon(controls, R.drawable.ic_fullscreen, "全螢幕", ink) { openFullscreen() }
         else if (onExitFullscreen != null) icon(controls, R.drawable.ic_fullscreen_exit, "結束全螢幕", ink) { dismiss() }

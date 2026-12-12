@@ -44,9 +44,9 @@ pub(super) fn migrate(db: &Connection) -> rusqlite::Result<()> {
     db.execute_batch(
         "CREATE INDEX IF NOT EXISTS observations_pending ON observations(processed,at_ms);
          CREATE INDEX IF NOT EXISTS observations_images ON observations(at_ms,jpeg_bytes) WHERE jpeg_bytes IS NOT NULL;
-         CREATE TABLE IF NOT EXISTS storage_settings(slot INTEGER PRIMARY KEY CHECK(slot=1),revision INTEGER NOT NULL,limit_bytes INTEGER NOT NULL,text_only_before_ms INTEGER);
-         CREATE TABLE IF NOT EXISTS image_compaction_skip(id TEXT PRIMARY KEY);",
+         CREATE TABLE IF NOT EXISTS storage_settings(slot INTEGER PRIMARY KEY CHECK(slot=1),revision INTEGER NOT NULL,limit_bytes INTEGER NOT NULL,text_only_before_ms INTEGER);",
     )?;
+    db.execute_batch(COMPACTION_SCHEMA)?;
     db.execute(
         "INSERT OR IGNORE INTO storage_settings VALUES(1,0,?,NULL)",
         [DEFAULT_LIMIT],
@@ -168,6 +168,13 @@ pub(crate) fn enforce(db: &Connection) -> Result<usize> {
     Ok(removed)
 }
 
+/// Skip records, and an index holding only rows still waiting for conversion, so a finished
+/// backlog costs nothing to check (the image columns are never read for converted rows).
+const COMPACTION_SCHEMA: &str =
+    "CREATE TABLE IF NOT EXISTS image_compaction_skip(id TEXT PRIMARY KEY);
+     CREATE INDEX IF NOT EXISTS observations_compactable ON observations(at_ms)
+       WHERE processed=1 AND jpeg_bytes IS NOT NULL AND image_format IN ('jpeg','webp');";
+
 /// Screenshots converted per worker pass: about a second of one core each, so a large backlog
 /// drains gradually without competing with capture, analysis or the web server.
 const COMPACTION_BATCH: i64 = 4;
@@ -177,12 +184,11 @@ const COMPACTION_BATCH: i64 = 4;
 /// converted are remembered and not retried.
 pub(crate) fn compact(db: &Connection) -> Result<usize> {
     // The worker may start before the server has migrated a fresh journal.
-    db.execute_batch("CREATE TABLE IF NOT EXISTS image_compaction_skip(id TEXT PRIMARY KEY);")
-        .map_err(storage_error)?;
+    db.execute_batch(COMPACTION_SCHEMA).map_err(storage_error)?;
     let rows: Vec<(String, String, String)> = db
         .prepare(
-            "SELECT o.id,o.jpeg_base64,o.image_format FROM observations o
-             WHERE o.jpeg_bytes IS NOT NULL AND o.processed=1 AND o.image_format IN ('jpeg','webp')
+            "SELECT o.id,o.jpeg_base64,o.image_format FROM observations o INDEXED BY observations_compactable
+             WHERE o.processed=1 AND o.jpeg_bytes IS NOT NULL AND o.image_format IN ('jpeg','webp')
                AND o.at_ms<? AND NOT EXISTS (SELECT 1 FROM image_compaction_skip s WHERE s.id=o.id)
              ORDER BY o.at_ms LIMIT ?",
         )

@@ -167,6 +167,7 @@ function icon(name) {
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("class", "icon");
+  svg.dataset.icon = name;
   svg.setAttribute("aria-hidden", "true");
   svg.setAttribute("focusable", "false");
   const path = document.createElementNS(ns, "path");
@@ -3276,6 +3277,8 @@ function replayPlayer(images, { current, startId, onSelect, onReady, setStop, au
     want(wanted);
   };
   progress.addEventListener("pointerdown", () => { dragging = true; resumeAfterDrag = playing; pause(false); });
+  // While playing the spoken position is not refreshed every frame; refresh it when focus arrives.
+  progress.addEventListener("focus", describe);
   progress.addEventListener("input", () => seek(Number(progress.value), !dragging));
   const release = () => { if (!dragging) return; dragging = false; if (resumeAfterDrag) resume(); else describe(); };
   progress.addEventListener("pointerup", release);

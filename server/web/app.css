@@ -4010,3 +4010,5 @@ html.replay-filling { overflow: hidden; }
 .replay-top .replay-confirm-yes { color: #ffb4a8; }
 /* A click plays or pauses; only an enlarged picture shows the zoom-out cursor. */
 .replay-frame.replay-stage { cursor: pointer; }
+/* Outline icons (restart, full screen, close) keep their stroke; only the solid shapes are filled. */
+.replay-player .icon:is([data-icon="restart"], [data-icon="fullscreen"], [data-icon="fullscreenExit"], [data-icon="close"]) { fill: none; stroke: currentColor; }

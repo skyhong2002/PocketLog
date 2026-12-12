@@ -282,6 +282,15 @@ pub(crate) fn compact_avif(
     let avif = std::fs::read(&target).map_err(|_| Unsuitable)?;
     let smaller =
         avif.len() >= 32 && avif.len() * 10 <= original.len() * 9 && &avif[4..8] == b"ftyp";
+    // The original is overwritten, so the AVIF must decode back to the same dimensions first.
+    let check = scratch.file("check.rgb").ok_or(Unavailable)?;
+    #[rustfmt::skip]
+    let decoded = smaller && run_ffmpeg(&[
+        "-threads", "1", "-i", &target, "-frames:v", "1",
+        "-f", "rawvideo", "-pix_fmt", "gray", &check,
+    ], None)?;
+    let expected = u64::from(pixels.width()) * u64::from(pixels.height());
+    let smaller = decoded && std::fs::metadata(&check).is_ok_and(|m| m.len() == expected);
     if smaller {
         Ok(STANDARD.encode(avif))
     } else {
