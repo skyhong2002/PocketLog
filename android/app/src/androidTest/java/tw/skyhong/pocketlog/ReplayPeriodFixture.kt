@@ -125,6 +125,11 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(key(start + 60_000) == key(start + 120_000))
                 scope.remove("replay_day_end_ms")
                 check(key(start + 60_000) != key(start + 120_000))
+                scope.put("id", "growing")
+                val bookmark = key(end)
+                check(bookmark == key(end + 120_000))
+                scope.put("id", "different")
+                check(bookmark != key(end + 120_000))
                 val method = MainActivity::class.java.getDeclaredMethod("timelineBlock", List::class.java).apply { isAccessible = true }
                 val initial = field("loaded").get(activity)
                 field("loaded").set(activity, JSONObject().put("local_preview", true))
@@ -324,7 +329,32 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(views(card).filterIsInstance<TextView>().none { it.isShown && it.text.contains("尚未上傳") })
                 check(views(card).filterIsInstance<SeekBar>().single().max == 23_000)
             }
-            return "Cached preview and two live upload handoffs passed. Zoomed playback and speed on reopen passed. Full-screen zoom and pan round trip passed. 20-minute card opened, 22 saved + 2 queued. Reading mode 24s to 48s and back preserved the paused picture and playhead."
+            main { check(card.performClick()) }
+            val long = JSONObject(period.toString()).put("id", "long").put("start_ms", end - 2_700_000L)
+            val longerDay = JSONObject().put("cards", org.json.JSONArray().put(long))
+            LocalTimeline(files).render(end - 2_700_000L, end, longerDay, destination = destination)
+            check(long.getJSONArray("phone_parts").toString() == "[1]")
+            val longCard = main {
+                val page = card.parent as LinearLayout
+                page.removeView(card)
+                val method = MainActivity::class.java.getDeclaredMethod("timelineBlock", List::class.java).apply { isAccessible = true }
+                val fresh = method.invoke(activity, listOf(long)) as View
+                page.addView(fresh, Ui(activity).lp())
+                fresh
+            }
+            test.waitForIdleSync()
+            main {
+                val jump = views(longCard).single { it.tag == "card:long:part:1" }
+                check(jump.isShown && jump.height >= Ui(activity).dp(48))
+                check(jump.performClick())
+            }
+            val openedBy = SystemClock.uptimeMillis() + 5000
+            while (!main { views(longCard).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null } }) {
+                check(SystemClock.uptimeMillis() < openedBy) { "No picture from long card shortcut" }
+                SystemClock.sleep(50)
+            }
+            check(long.getLong("start_ms") == end - 2_700_000L)
+            return "Long card direct jump, cached preview and two live upload handoffs passed. Zoomed playback and speed on reopen passed. Full-screen zoom and pan round trip passed. 20-minute card opened, 22 saved + 2 queued. Reading mode 24s to 48s and back preserved the paused picture and playhead."
         } finally {
             main { activity.finish() }
             pending().forEach(queue::acknowledge)

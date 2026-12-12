@@ -313,6 +313,9 @@ pub(super) struct Card {
     replay_linked: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     has_replay: Option<bool>,
+    /// Nonempty half-hour-or-shorter portions of a single long activity.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    replay_parts: Vec<i64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     capture_gaps: Vec<CaptureGap>,
 }
@@ -352,29 +355,39 @@ pub(super) fn replay_availability(db: &Connection, cards: &mut [Card]) -> Result
         )
         .map_err(storage_error)?;
     for card in cards {
-        if card.replay_linked {
-            card.has_replay = Some(
+        let duration = card.end_ms - card.start_ms;
+        const HALF_HOUR: i64 = 30 * 60_000;
+        // Day clips are bounded, including a 25-hour day. Never expand arbitrary ranges.
+        let parts = ((duration + HALF_HOUR - 1) / HALF_HOUR).clamp(1, 50);
+        card.replay_parts.clear();
+        card.has_replay = Some(false);
+        for part in 0..parts {
+            let from = card.start_ms + duration * part / parts;
+            let to = card.start_ms + duration * (part + 1) / parts;
+            let available = if card.replay_linked {
                 linked
-                    .query_row(params![card.id, card.start_ms, card.end_ms], |row| {
-                        row.get(0)
+                    .query_row(params![card.id, from, to], |row| row.get::<_, bool>(0))
+                    .map_err(storage_error)?
+            } else {
+                let first = images.partition_point(|(at, _)| *at >= to);
+                images[first..]
+                    .iter()
+                    .take_while(|(at, _)| *at >= from)
+                    .any(|(at, app)| {
+                        (card.screen_derived || *app == card.app)
+                            && !card
+                                .capture_gaps
+                                .iter()
+                                .any(|gap| gap.start_ms <= *at && *at < gap.end_ms)
                     })
-                    .map_err(storage_error)?,
-            );
-            continue;
+            };
+            if available {
+                card.has_replay = Some(true);
+                if parts > 1 {
+                    card.replay_parts.push(part);
+                }
+            }
         }
-        let first = images.partition_point(|(at, _)| *at >= card.end_ms);
-        card.has_replay = Some(
-            images[first..]
-                .iter()
-                .take_while(|(at, _)| *at >= card.start_ms)
-                .any(|(at, app)| {
-                    (card.screen_derived || *app == card.app)
-                        && !card
-                            .capture_gaps
-                            .iter()
-                            .any(|gap| gap.start_ms <= *at && *at < gap.end_ms)
-                }),
-        );
     }
     Ok(())
 }
@@ -454,6 +467,7 @@ pub(super) fn cards(db: &Connection, activities: &[Activity]) -> Result<Vec<Card
                 screen_derived,
                 replay_linked,
                 has_replay: None,
+                replay_parts: Vec::new(),
                 capture_gaps,
             })
         })
@@ -711,6 +725,20 @@ mod pending_context_tests {
         )
         .unwrap();
         assert!(available(&mut items));
+        items[0].end_ms = items[0].start_ms + 45 * 60_000;
+        assert!(available(&mut items));
+        assert_eq!(items[0].replay_parts, [0]);
+        let middle = items[0].start_ms + 1_350_000;
+        db.execute(
+            "UPDATE image_replay SET at_ms=?1 WHERE id='other'",
+            [middle],
+        )
+        .unwrap();
+        assert!(available(&mut items));
+        assert_eq!(items[0].replay_parts, [1]);
+        items[0].replay_linked = false;
+        assert!(available(&mut items));
+        assert_eq!(items[0].replay_parts, [0, 1]);
     }
 
     #[test]

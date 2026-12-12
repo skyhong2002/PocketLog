@@ -626,6 +626,20 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
   assert.equal(m.pastDayReplayNote([empty], 5000), false);
   assert.equal(m.replayAvailable(m.replayPeriods([empty, {start_ms: 2000, end_ms: 3000, has_replay: true}])[0], 5000), true);
   assert.equal(m.replayTimeline(Array.from({ length: 60 }, (_, i) => i * 10000)).jumpMs, 5000);
+  const recording = { id: "original", start_ms: 0, end_ms: 2700000, replay_linked: true, replay_parts: [0, 1] };
+  const parts = m.replayParts(recording, 2700001);
+  assert.deepEqual(parts.map(c => [c.start_ms, c.end_ms]), [[0, 1350000], [1350000, 2700000]]);
+  assert.ok(parts.every(c => c.replay_linked && c.id === recording.id));
+  assert.equal(m.replayParts({ ...recording, replay_parts: [1] }, 2700001).length, 1);
+  assert.notEqual(m.replayBookmarkKey(recording), m.replayBookmarkKey(parts[0]));
+  assert.equal(recording.end_ms, 2700000);
+  const growing = { id: "same", start_ms: 0, end_ms: 1200000, app: "notes" };
+  const extended = { ...growing, end_ms: 1320000 };
+  assert.equal(m.replayBookmarkKey(growing), m.replayBookmarkKey(extended));
+  for (const changed of [{ id: "other" }, { start_ms: 1 }, { app: "other" }, { replay_linked: true },
+    { members: [growing] }, { capture_gaps: [{ start_ms: 10, end_ms: 50 }] }]) {
+    assert.notEqual(m.replayBookmarkKey(growing), m.replayBookmarkKey({ ...extended, ...changed }));
+  }
   const long = Array.from({ length: 271 }, (_, i) => i * 10000);
   assert.deepEqual(m.replayTimeline(long.slice(0, 181)).chapters, []);
   assert.deepEqual(m.replayTimeline(long).chapters, [0, 135]);

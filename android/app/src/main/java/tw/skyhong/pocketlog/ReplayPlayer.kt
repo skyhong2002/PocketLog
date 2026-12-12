@@ -141,6 +141,8 @@ internal class ReplayPlayer(
     private var wanted = -1
     private var lastTick = 0L
     private var bufferingSince = 0L
+    private var openingKey: String? = null
+    private var openingDeadline = 0L
     private var confirmation: AlertDialog? = null
     private var fullscreen: ReplayPlayer? = null
     private val navigateBack = OnBackInvokedCallback { dismiss() }
@@ -822,6 +824,14 @@ internal class ReplayPlayer(
         }
         setRange()
         status()
+        // A warm detail index can start on a server-only picture just as connectivity fails.
+        // Race a local preview without changing the chosen start on a healthy connection.
+        val first = list[timeline.frameAt(position)]
+        if (initialPosition == null && initialKey == null && !local(first) && list.any(::local)) {
+            openingKey = first.key
+            openingDeadline = SystemClock.uptimeMillis() + LOCAL_FALLBACK_MS
+            main.postDelayed({ if (usable() && openingKey == first.key) pump() }, LOCAL_FALLBACK_MS)
+        }
         render()
         val exploring = activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
         val calm = !android.animation.ValueAnimator.areAnimatorsEnabled()
@@ -840,6 +850,7 @@ internal class ReplayPlayer(
         if (index !in frames.indices) return
         wanted = index
         val frame = frames[index]
+        if (frame.key != openingKey) openingKey = null
         val bitmap = if (index == shown) shownBitmap else cache.get(frame.key)
         when {
             bitmap != null -> display(index, bitmap)
@@ -930,6 +941,7 @@ internal class ReplayPlayer(
 
     private fun display(index: Int, bitmap: Bitmap) {
         // ImageView reuses its BitmapDrawable, so keep the outgoing Bitmap itself for the fade.
+        if (index == wanted) openingKey = null
         val previous = shownBitmap
         if (playing && previous != null && previous !== bitmap && shown >= 0 && shown != index && !canvas.enlarged &&
             android.animation.ValueAnimator.areAnimatorsEnabled()) {
@@ -977,9 +989,42 @@ internal class ReplayPlayer(
         updateControls()
     }
 
+    /** Only during initial loading. An explicit seek always waits at its requested position. */
+    private fun openingPreview() {
+        val key = openingKey ?: return
+        if (frames[wanted].key != key) return
+        val index = (wanted + 1..frames.lastIndex).firstOrNull { local(frames[it]) && frames[it].key !in failed }
+            ?: (wanted - 1 downTo 0).firstOrNull { local(frames[it]) && frames[it].key !in failed }
+        if (index == null) {
+            openingKey = null
+            if (key in failed && !playing) unavailable(wanted)
+            return
+        }
+        val preview = frames[index]
+        val bitmap = if (shown == index) shownBitmap else cache.get(preview.key)
+        if (bitmap == null) {
+            if (localReads == 0 && preview.key !in inflight) read(preview)
+            return
+        }
+        if (key in failed || SystemClock.uptimeMillis() >= openingDeadline) {
+            openingKey = null
+            position = timeline.startOf(index)
+            wanted = index
+            display(index, bitmap)
+            describe()
+            showGap("跳至 ${preview.time}")
+            announce("原畫面尚未載入，跳至 ${preview.time}")
+            lastTick = SystemClock.uptimeMillis()
+        } else if (shown != index) {
+            display(index, bitmap)
+            showGap("預覽")
+        }
+    }
+
     /** Decode one picture at a time: the wanted one first, then a few ahead of it. */
     private fun pump() {
         if (closed || wanted !in frames.indices) return
+        openingPreview()
         // Read further ahead at higher speeds, so 4× keeps pace on a slow connection too.
         // Bounded by what the cache can hold (so prefetch never evicts what it just read) and only
         // one ahead while paused.
@@ -1026,7 +1071,7 @@ internal class ReplayPlayer(
                 }
                 if (bitmap == null) failed[frame.key] = result.isFailure else cache.put(frame.key, bitmap)
                 if (index == wanted) {
-                    if (bitmap != null) display(index, bitmap) else if (!playing) unavailable(index)
+                    if (bitmap != null) display(index, bitmap) else if (!playing && openingKey == null) unavailable(index)
                 }
                 pump()
             }
@@ -1085,6 +1130,7 @@ internal class ReplayPlayer(
     }
 
     private fun seekTo(to: Long, announce: Boolean) {
+        openingKey = null
         pendingBookmark = null
         resumeAfterIndex = false
         position = to.coerceIn(0, timeline.duration)

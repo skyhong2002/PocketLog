@@ -26,6 +26,19 @@ async function check(browser, action) {
     const url = new URL(route.request().url());
     if (url.host !== "fixture.invalid") return route.abort();
     if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" });
+    if (action === "poster" && url.pathname === "/v1/replay") {
+      return route.fulfill({ json: { images: [
+        { id: "cover", at_ms: Date.UTC(2026, 0, 1, 9), app: "org.example.notes" },
+      ] } });
+    }
+    if (action === "parts" && url.pathname === "/v1/replay") {
+      const from = Number(url.searchParams.get("from_ms")), to = Number(url.searchParams.get("to_ms"));
+      requests.push([from, to, url.searchParams.get("card_id")]);
+      return route.fulfill({ json: { images: [
+        { id: "demo-part", at_ms: from, app: "org.example.notes" },
+        { id: "demo-end", at_ms: to - 1, app: "org.example.notes" },
+      ] } });
+    }
     if (url.pathname.endsWith("/image")) {
       requests.push(url.pathname);
       if (action === "stall" && url.pathname.endsWith("/demo-1/image")) await gate;
@@ -34,13 +47,51 @@ async function check(browser, action) {
     }
     return route.abort();
   });
-  if (action === "expiry") {
+  if (action === "expiry" || action === "poster") {
     await page.clock.install({ time: new Date("2026-01-02T08:59:00Z") });
     await page.clock.pauseAt(new Date("2026-01-02T08:59:59Z"));
-  } else await page.clock.setFixedTime(new Date("2026-01-01T09:10:00Z"));
+  } else await page.clock.setFixedTime(new Date(action === "parts" ? "2026-01-01T10:00:00Z" : "2026-01-01T09:10:00Z"));
   await page.goto("https://fixture.invalid/");
   await page.addStyleTag({ path: "server/web/app.css" });
   await page.addScriptTag({ content: fs.readFileSync("server/web/app.js", "utf8").split("if (inBrowser) {")[0] });
+  if (action === "poster") {
+    await page.evaluate(() => {
+      const start = Date.UTC(2026, 0, 1, 9);
+      document.body.append(cardReplay({ id: "test", app: "org.example.notes", start_ms: start, end_ms: start + 1000 }, () => true));
+    });
+    await page.waitForSelector(".replay-poster img", { state: "attached" });
+    await page.clock.fastForward(1100);
+    assert.equal(await page.locator(".replay-poster img").count(), 0);
+    assert.match(await page.locator(".card-replay summary").textContent(), /預覽畫面已到期/);
+    assert.equal(requests.length, 1);
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
+  if (action === "parts") {
+    await page.setViewportSize({ width: 320, height: 740 });
+    const from = Date.UTC(2026, 0, 1, 9);
+    await page.evaluate(from => {
+      prefs = { categories: [{ id: "learning", name: "學習", color: "#425545" }] };
+      activityList(document.body, [{ id: "long", start_ms: from, end_ms: from + 2700000, category: "learning",
+        app: "org.example.notes", title: "合成資料", source: "user", replay_linked: true, has_replay: true, replay_parts: [0, 1] }]);
+    }, from);
+    const parts = page.locator(".activity-replay-parts button");
+    assert.equal(await parts.count(), 2);
+    assert.equal(requests.length, 0);
+    await parts.nth(1).click();
+    await page.locator(".replay-stage canvas").waitFor();
+    assert.deepEqual(requests[0], [from + 1350000, from + 2700000, "long"]);
+    assert.equal(await parts.nth(1).getAttribute("aria-expanded"), "true");
+    assert(await parts.nth(1).evaluate(node => node.offsetHeight >= 44 && document.documentElement.scrollWidth <= innerWidth));
+    await page.locator(".replay-collapse").click();
+    assert(await parts.nth(1).evaluate(node => node === document.activeElement));
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
   await page.evaluate(action => {
     const total = { chapters: 91, offline: 32, capacity: 90, gap: 12, resume: 24, expiry: 2, stall: 3, fullscreen: 24 }[action];
     const images = Array.from({length: total || 4}, (_, i) => i).map(i => ({ id: "demo-" + i, at_ms: Date.UTC(2026, 0, 1, 9, 0, i * (action === "chapters" ? 30 : 10)), app: "org.example.notes" }));
@@ -289,6 +340,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["chapters", "resume", "gap", "continue", "cancel", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen"]) await check(browser, action);
+    for (const action of ["poster", "parts", "chapters", "resume", "gap", "continue", "cancel", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

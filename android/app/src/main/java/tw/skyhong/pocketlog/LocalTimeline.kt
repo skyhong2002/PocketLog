@@ -131,15 +131,26 @@ internal class LocalTimeline(private val files: JournalFiles) {
                 var last: Long? = null
                 val crossApp = card.optBoolean("screen_derived")
                 val app = card.optString("app")
+                val parts = CardCapture.replayParts(card)
+                val available = mutableSetOf<Int>()
                 for (span in CardCapture.intervals(card)) {
-                    val range = lowerBound(span.start) until lowerBound(span.end)
-                    fun matching(i: Int) = moment(candidates[i].second)?.takeIf {
-                        (crossApp || it.app == app) && it.at in span.start until span.end
-                    }?.at
-                    val start = range.firstNotNullOfOrNull(::matching) ?: continue
-                    if (first == null) first = start
-                    last = range.reversed().firstNotNullOfOrNull(::matching)
+                    fun checkSpan(start: Long, end: Long, index: Int?) {
+                        if (start >= end) return
+                        val range = lowerBound(start) until lowerBound(end)
+                        fun matching(i: Int) = moment(candidates[i].second)?.takeIf {
+                            (crossApp || it.app == app) && it.at in start until end
+                        }?.at
+                        val at = range.firstNotNullOfOrNull(::matching) ?: return
+                        if (first == null) first = at
+                        last = range.reversed().firstNotNullOfOrNull(::matching)
+                        if (index != null) available.add(index)
+                    }
+                    if (parts.isEmpty()) checkSpan(span.start, span.end, null)
+                    else parts.forEachIndexed { i, part ->
+                        checkSpan(maxOf(span.start, part.start), minOf(span.end, part.end), i)
+                    }
                 }
+                if (parts.isNotEmpty()) card.put("phone_parts", JSONArray(available))
                 card.put("phone_replay", first != null)
                 card.put("phone_first_ms", first)
                 card.put("phone_last_ms", last)

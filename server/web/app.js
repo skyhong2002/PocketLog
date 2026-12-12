@@ -2640,6 +2640,16 @@ function cardFace(b, c, category = styleFor(c.category)) {
   return add(b, el("strong", cardTitle(c), "activity-title"), cardMeta(c, category),
     summary ? el("span", summary, "activity-summary") : null);
 }
+// One editable activity, with one-tap entry to each portion with replay evidence.
+function replayParts(c, now = Date.now()) {
+  const length = c.end_ms - c.start_ms;
+  const count = Math.ceil(length / 1800000);
+  if (count <= 1 || count > 50 || !Array.isArray(c.replay_parts)) return [];
+  const edge = n => c.start_ms + Math.floor(length * n / count);
+  return c.replay_parts.filter(n => Number.isInteger(n) && n >= 0 && n < count)
+    .map(n => ({ ...c, start_ms: edge(n), end_ms: edge(n + 1), replay_part: true }))
+    .filter(part => replayAvailable(part, now));
+}
 function activityList(parent, cards) {
   const list = el("ol", null, "activity-list");
   let closeReplay = null;
@@ -2685,9 +2695,9 @@ function activityList(parent, cards) {
       detail.setAttribute("aria-label", `活動詳情，${cardTimes(c)}`);
       let collapse = () => {};
       // This local disclosure must stay enabled so collapse can restore focus to it.
-      toggle.onclick = () => safe(() => {
-        focusKey = toggle.dataset.key;
-        if (!host.hidden) { collapse(true); return; }
+      const openRange = (clip, trigger) => safe(() => {
+        focusKey = trigger.dataset.key;
+        if (!host.hidden && trigger.getAttribute("aria-expanded") === "true") { collapse(true); return; }
         closeReplay?.(false);
         if (timelineInspector?.key) timelineInspector.reset(false);
         const returnTop = item.getBoundingClientRect().top, seq = renderSeq;
@@ -2698,10 +2708,11 @@ function activityList(parent, cards) {
           item.classList.remove("is-replaying");
           host.replaceChildren(); host.hidden = true;
           toggle.setAttribute("aria-expanded", "false");
+          trigger.setAttribute("aria-expanded", "false");
           toggle.setAttribute("aria-label", `${eventLabel(c)}，播放時段回放`);
           if (closeReplay === collapse) closeReplay = null;
           if (restore) {
-            toggle.focus({ preventScroll: true });
+            trigger.focus({ preventScroll: true });
             const header = document.querySelector('.main-timeline .top');
             const safeTop = header && getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().bottom + 8 : 0;
             const reflowed = Math.abs((header?.getBoundingClientRect().height || 0) - returnHeaderHeight) > 1;
@@ -2713,9 +2724,9 @@ function activityList(parent, cards) {
         const close = keyed(btn("收合", () => collapse(true), "replay-collapse"), `collapse-${cardKey(c)}`);
         close.id = `replay-collapse-${c.id}`;
         close.setAttribute("aria-label", "收合時段回放");
-        const source = el("span", "縮時回放", "replay-source");
+        const source = el("span", clip.replay_part ? cardTimes(clip) : "縮時回放", "replay-source");
         const heading = add(el("div", null, "replay-heading"), source, close);
-        replay = cardReplay(c, () => seq === renderSeq && !host.hidden && host.isConnected, heading);
+        replay = cardReplay(clip, () => seq === renderSeq && !host.hidden && host.isConnected && host.contains(replay), heading);
         host.hidden = false;
         item.classList.add("is-replaying");
         add(host, heading, replay);
@@ -2725,6 +2736,7 @@ function activityList(parent, cards) {
         host.focus({ preventScroll: true });
         replay.open = true;
         toggle.setAttribute("aria-expanded", "true");
+        trigger.setAttribute("aria-expanded", "true");
         toggle.setAttribute("aria-label", `${eventLabel(c)}，收合時段回放`);
         // Once the first screenshot is laid out, bring the card and its panel into view
         // between the sticky date bar and the phone tab bar; 收合 restores returnTop.
@@ -2742,7 +2754,24 @@ function activityList(parent, cards) {
             controls: host.querySelector('.replay-actions')?.getBoundingClientRect() || null,
           }, safeTop, limit));
         };
-      }, toggle);
+      }, trigger);
+      toggle.onclick = () => openRange(c, toggle);
+      const portions = replayParts(c);
+      if (portions.length) {
+        const row = el("div", null, "activity-replay-parts");
+        for (const part of portions) {
+          const label = cardTimes(part);
+          const jump = keyed(el("button", label), `replay-part-${cardKey(part)}`);
+          jump.type = "button";
+          jump.prepend(icon("play"));
+          jump.setAttribute("aria-label", `播放 ${label} 時段回放`);
+          jump.setAttribute("aria-controls", host.id);
+          jump.setAttribute("aria-expanded", "false");
+          jump.onclick = () => openRange(part, jump);
+          row.append(jump);
+        }
+        item.append(detail, row);
+      } else item.append(detail);
       host.addEventListener("keydown", event => {
         if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
         event.preventDefault();
@@ -2751,7 +2780,7 @@ function activityList(parent, cards) {
       toggle.setAttribute("aria-label", `${eventLabel(c)}，播放時段回放`);
       toggle.setAttribute("aria-controls", host.id);
       toggle.setAttribute("aria-expanded", "false");
-      add(item, detail, host);
+      item.append(host);
     }
     add(list, item);
   });
@@ -2883,9 +2912,15 @@ function cardDetail(box, c, { current, saved, openVisit }) {
    then cross-fades in, so playback never flashes. */
 let replaySpeed = "1×";
 const REPLAY_SPEEDS = ["慢讀", "0.5×", "1×", "2×", "4×"];
+// Keep the bookmark as the same visit grows. A different source, member list or
+// capture scope must still get its own position even when it starts at the same time.
+function replayBookmarkKey(c) {
+  return JSON.stringify([c.id, c.start_ms, c.id && !c.replay_part ? null : c.end_ms, c.app, !!c.screen_derived,
+    !!c.replay_linked, c.members?.map(m => m.id), c.capture_gaps || []]);
+}
 function cardReplay(c, current, inlineHeading = null) {
   const holder = el("details", null, "card-replay");
-  const memoryKey = `${cardKey(c)}-${c.end_ms}-${c.members?.map(m => m.id).join(",") || ""}`;
+  const memoryKey = replayBookmarkKey(c);
   const poster = el("span", null, "replay-poster");
   poster.setAttribute("aria-hidden", "true");
   add(poster, icon("play"));
@@ -2915,15 +2950,28 @@ function cardReplay(c, current, inlineHeading = null) {
       ((c.screen_derived || i.app === c.app) && ranges.some(r => i.at_ms >= r.start_ms && i.at_ms < r.end_ms)))
       .sort((a, b) => a.at_ms - b.at_ms);
   }
-  function cover(images) {
-    const revision = ++coverRevision;
+  let coverTimer;
+  const watchPoster = new MutationObserver(() => {
+    if (!holder.isConnected) clearCover();
+  });
+  function clearCover() {
+    coverRevision++;
+    clearTimeout(coverTimer);
+    watchPoster.disconnect();
     poster.querySelector("img")?.remove();
+  }
+  function cover(images) {
+    clearCover();
+    if (!holder.isConnected) return;
+    const revision = coverRevision;
+    images = images.filter(item => item.at_ms > Date.now() - REPLAY_WINDOW_MS);
     if (!images.length) {
       index = null;
       action.textContent = "重新檢查回放";
       length.textContent = "這段時間沒有可回放的畫面";
       return;
     }
+    if (holder.open) return;
     action.textContent = "播放回放";
     const timeline = replayTimeline(images.map(item => item.at_ms), replaySpeed === "慢讀");
     const at = replayMemory.get(memoryKey) ?? -Infinity;
@@ -2933,7 +2981,19 @@ function cardReplay(c, current, inlineHeading = null) {
     length.textContent = replayClock(timeline.duration) + (resume >= 1000 ? ` · 從 ${replayClock(resume)} 繼續` : "");
     const img = new Image();
     img.alt = "";
-    img.onload = () => { if (revision === coverRevision && current() && !holder.open) poster.prepend(img); };
+    const until = images[start].at_ms + REPLAY_WINDOW_MS;
+    // Do not fetch replacement pictures in the background when a detail is left open.
+    watchPoster.observe(document.body, { childList: true, subtree: true });
+    coverTimer = setTimeout(() => {
+      if (revision !== coverRevision) return;
+      clearCover();
+      index = null;
+      action.textContent = "重新檢查回放";
+      length.textContent = "預覽畫面已到期";
+    }, Math.max(1, until - Date.now()));
+    img.onload = () => {
+      if (revision === coverRevision && current() && !holder.open && Date.now() < until) poster.prepend(img);
+    };
     img.src = `/v1/replay/${encodeURIComponent(images[start].id)}/image`;
   }
   // Only the selected activity detail reads a poster. The timeline list stays lazy.
@@ -2948,7 +3008,7 @@ function cardReplay(c, current, inlineHeading = null) {
   async function load() {
     if (reading || !current()) return;
     reading = true;
-    coverRevision++;
+    clearCover();
     holder.stop();
     retry.setAttribute("aria-disabled", "true");
     if (inlineHeading) holder.before(inlineHeading);
@@ -2967,7 +3027,7 @@ function cardReplay(c, current, inlineHeading = null) {
       }
       const pending = index && now < expires ? index : listImages();
       index = null;
-      const images = await pending;
+      const images = (await pending).filter(item => item.at_ms > Date.now() - REPLAY_WINDOW_MS);
       if (!current() || !holder.open) return;
       results.replaceChildren();
       if (!images.length) {
@@ -5897,7 +5957,7 @@ if (typeof module !== "undefined")
     timeAxis, isPrivateHost, originHints, proxyBase, collapseAppOnly, replayPeriods, aiSummary, providerName, recordState, deviceStatus, storageLine, weekAverage, askDisclosure, badgeClass, modelsRequest, parseModels, topicsVisible,
     askExamples, weekHours, weekActivityRows, gib, cardSummary,
     shortDate, weekRange, cardLength, cardTimes, cardBadges,
-    weekRowStatus, weekTopText, searchOrder, replayAvailable, pastDayReplayNote, replayScroll, bannerState, nearestRecordedDay, timelineDayOf, searchGroups, replayTimeline, replayClock, replaySpoken, cardRange, cardContinued, eventLabel,
+    weekRowStatus, weekTopText, searchOrder, replayAvailable, pastDayReplayNote, replayScroll, bannerState, nearestRecordedDay, timelineDayOf, searchGroups, replayParts, replayBookmarkKey, replayTimeline, replayClock, replaySpoken, cardRange, cardContinued, eventLabel,
     nearestLookupPath, nearestFromActivities, searchHeading, clipText, weekAverageText, dateTokens, compactDate,
     customOutputLanguage,
   };

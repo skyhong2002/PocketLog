@@ -280,6 +280,32 @@ class RecordingTest {
         assertEquals(at, replay.moment(replay.candidates(from, to, at).single(), null, from, to, card, at)?.at)
     }
 
+    @Test fun longCardOffersOnlyPartsWithMatchingPhonePictures() {
+        val files = MemoryFiles()
+        val queue = JournalQueue(files) {}
+        val now = System.currentTimeMillis()
+        val from = now - 2_700_000
+        val card = JSONObject().put("id", "long").put("app", "notes").put("start_ms", from).put("end_ms", now)
+        val middle = from + 1_350_000
+        val parts = CardCapture.replayParts(card)
+        assertEquals(listOf(TimelineMath.Interval(from, middle), TimelineMath.Interval(middle, now)), parts)
+        fun save(at: Long, app: String) {
+            val body = JSONObject().put("app", app).put("at_ms", at).put("image_consent", true).put("jpeg_base64", "test")
+            queue.enqueue(null, "/v1/observations", body, at)
+        }
+        fun available(): String {
+            LocalTimeline(files).render(from, now, JSONObject().put("cards", JSONArray().put(card)))
+            return card.getJSONArray("phone_parts").toString()
+        }
+        save(from, "unrelated")
+        save(middle, "notes")
+        assertEquals("[1]", available())
+        save(middle - 1, "notes")
+        assertEquals("[0,1]", available())
+        card.put("capture_gaps", JSONArray().put(JSONObject().put("start_ms", middle).put("end_ms", now)))
+        assertEquals("[0]", available())
+    }
+
     @Test fun offlineReplayPresenceFollowsQueueAndSkipsGaps() {
         val files = MemoryFiles()
         val local = LocalTimeline(files)

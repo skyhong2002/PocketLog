@@ -2052,29 +2052,29 @@ class MainActivity : Activity() {
                     setPadding(ui.dp(8), 0, ui.dp(8), 0)
                     contentDescription = "活動詳情，${clock(start)} 至 ${clock(end)}"
                 }
-                bindPeriodReplay(this, scope)
+                bindPeriodReplay(this, scope, remoteReplay)
             } else setOnClickListener { details() }
         }
     }
 
-    private fun bindPeriodReplay(card: LinearLayout, scope: JSONObject) {
-        val start = scope.getLong("start_ms")
-        val end = scope.getLong("end_ms")
-        val host = ui.column(card)
+    private fun bindPeriodReplay(card: LinearLayout, scope: JSONObject, includeRemote: Boolean) {
+        val host = ui.column(null)
         val actionLabel = card.contentDescription
         var active: ReplayPlayer? = null
         // Reading position before the first open, so collapsing returns to where the reader started.
         var originY = -1
-        fun open() {
+        fun open(range: JSONObject, trigger: View) {
             if (!host.isAttachedToWindow || busy) return
+            val start = range.getLong("start_ms")
+            val end = range.getLong("end_ms")
             val returnY = if (active != null && originY >= 0) originY else scroll.scrollY
             originY = returnY
             val token = generation
-            val returnAccessibilityFocus = card.isAccessibilityFocused ||
+            val returnAccessibilityFocus = trigger.isAccessibilityFocused ||
                 getSystemService(android.view.accessibility.AccessibilityManager::class.java).isTouchExplorationEnabled
-            val keyboardFocus = card.isFocused
+            val keyboardFocus = trigger.isFocused
             // One replay for the period: the phone's and the server's moments on one timeline.
-            val browser = replayPlayer(start, end, scope)
+            val browser = replayPlayer(start, end, range)
             replayDialog?.dismiss()
             active = browser
             replayDialog = browser
@@ -2091,7 +2091,7 @@ class MainActivity : Activity() {
                     if (token == generation && host.isAttachedToWindow && active == null) {
                         originY = -1
                         scroll.scrollTo(0, returnY)
-                        card.requestFocusFromTouch()
+                        trigger.requestFocusFromTouch()
                         if (inlineReplay == null) {
                             val refresh = afterReplay
                             afterReplay = null
@@ -2101,7 +2101,7 @@ class MainActivity : Activity() {
                         // Restore accessibility focus on the laid-out card, including its replacement.
                         if (returnAccessibilityFocus) scroll.postOnAnimation {
                             if (token == generation && inlineReplay == null) {
-                                val target = if (card.isAttachedToWindow) card else scroll.findViewWithTag<View>(card.tag)
+                                val target = if (trigger.isAttachedToWindow) trigger else scroll.findViewWithTag<View>(trigger.tag) ?: scroll.findViewWithTag<View>(card.tag)
                                 target?.let(::announceHeading)
                             }
                         }
@@ -2181,9 +2181,36 @@ class MainActivity : Activity() {
                 }
             }
         }
+        fun indices(name: String): Set<Int> = scope.optJSONArray(name)?.let { list ->
+            (0 until list.length()).map { list.optInt(it, -1) }.toSet()
+        }.orEmpty()
+        val phone = indices("phone_parts")
+        val remote = if (includeRemote) indices("replay_parts") else emptySet()
+        val parts = CardCapture.replayParts(scope)
+        val available = parts.indices.filter { i ->
+            i in phone || (i in remote && parts[i].end > System.currentTimeMillis() - RecordingRules.RAW_TTL)
+        }
+        if (available.isNotEmpty()) {
+            val row = ui.flow(card, 6)
+            for (i in available) {
+                val part = parts[i]
+                val label = "${clock(part.start)}–${clock(part.end)}"
+                ui.button(row, label, Tone.CHIP) { trigger ->
+                    val range = JSONObject(scope.toString()).put("start_ms", part.start).put("end_ms", part.end)
+                        .put("replay_part", true)
+                    open(range, trigger)
+                }.apply {
+                    tag = "${card.tag}:part:$i"
+                    contentDescription = "播放 $label 時段回放"
+                    setCompoundDrawablesRelative(scaled(R.drawable.ic_play, 14, Palette.ACCENT_DARK), null, null, null)
+                    compoundDrawablePadding = ui.dp(4)
+                }
+            }
+        }
+        card.addView(host, ui.lp())
         card.setOnClickListener {
             val player = active
-            if (player == null) open() else player.dismiss()
+            if (player == null) open(scope, card) else player.dismiss()
         }
     }
 
@@ -2511,9 +2538,17 @@ class MainActivity : Activity() {
     }
 
     private fun replayKey(from: Long, to: Long, card: JSONObject?) = RecordingRules.digest(listOf(
-        // Today's request ends at "now", but its bookmark belongs to the whole journal day.
-        credentials?.let(JournalQueue::destination), from, card?.optLong("replay_day_end_ms", to) ?: to,
-        card?.optString("id"), card?.optString("app"),
+        // Extending the same activity must not change its position. Unidentified ranges
+        // still need both bounds, and today's bookmark belongs to the whole journal day.
+        credentials?.let(JournalQueue::destination), from,
+        when {
+            card?.has("replay_day_end_ms") == true -> card.getLong("replay_day_end_ms")
+            card?.optBoolean("replay_part") == true -> "part-$to"
+            !card?.optString("id").isNullOrBlank() -> "card"
+            card?.has("replay_members") == true -> card.getJSONArray("replay_members")
+            else -> to
+        },
+        card?.optString("id"), card?.optString("app"), card?.optBoolean("replay_linked"),
         card?.optBoolean("screen_derived"), card?.optJSONArray("capture_gaps"),
     ).joinToString("\n"))
 

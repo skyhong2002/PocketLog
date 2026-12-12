@@ -18,7 +18,10 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
     private fun <T> main(block: () -> T): T {
         val task = FutureTask(block)
         test.runOnMainSync(task)
-        return task.get()
+        return try { task.get() } catch (failure: java.util.concurrent.ExecutionException) {
+            val where = failure.cause?.stackTrace?.firstOrNull { it.fileName == "ReplayContinuationCheck.kt" }
+            throw IllegalStateException("Replay fixture line ${where?.lineNumber}", failure.cause)
+        }
     }
 
     private fun waitFor(label: String, ready: () -> Boolean) {
@@ -44,6 +47,8 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkTailResume()
             checkQueuedRevalidation()
             checkExpiryAndRetry()
+            checkMixedStart(quick = false)
+            checkMixedStart(quick = true)
             checkStalledConnection(false)
             checkStalledConnection(true)
             main { resources.updateConfiguration(Configuration(original).apply { fontScale = 2f }, null) }
@@ -182,6 +187,41 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             main { check(views(host).filterIsInstance<android.widget.Button>().single { it.text == "重試" && it.isShown }.performClick()) }
             waitFor("Empty player did not reload") { player.currentAt() == 3L && canvas.drawable != null }
         } finally {
+            main {
+                player.dismiss()
+                (host.parent as ViewGroup).removeView(host)
+            }
+        }
+    }
+
+    private fun checkMixedStart(quick: Boolean) {
+        val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
+        val gate = CountDownLatch(1)
+        val phone = Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
+        val server = Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
+        val player = main {
+            ReplayPlayer(activity, "合成資料", { true }, { _, _ ->
+                listOf(ReplayFrame("remote", 1000L, "09:00:00", "Synthetic") {
+                    check(gate.await(5, TimeUnit.SECONDS))
+                    server
+                }, ReplayFrame("phone", 11000L, "09:00:10", "Synthetic", onPhone = true) { phone })
+            }, "無回放").also { it.showIn(host) {} }
+        }
+        try {
+            fun picture() = (views(host).filterIsInstance<ScreenshotCanvas>().single().drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+            waitFor("Local preview missing while paused") { picture() === phone }
+            check(main { player.currentAt() == 1000L && !player.isPlaying() }) { "Preview moved the initial target" }
+            if (quick) {
+                gate.countDown()
+                waitFor("Responsive server did not restore the intended start") { picture() === server && player.currentAt() == 1000L }
+            } else {
+                waitFor("Paused start stuck on remote") { player.currentAt() == 11000L && picture() === phone && !player.isPlaying() }
+                gate.countDown()
+                SystemClock.sleep(200)
+                check(main { player.currentAt() == 11000L && picture() === phone }) { "Late remote displaced the preview" }
+            }
+        } finally {
+            gate.countDown()
             main {
                 player.dismiss()
                 (host.parent as ViewGroup).removeView(host)

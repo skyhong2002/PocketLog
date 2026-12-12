@@ -2894,3 +2894,45 @@ online event retries a disconnected picture and keeps playback paused.
 - Chromium at 320, 390, 960 and 1280 CSS pixels passed the scoped axe checks
   on the isolated sample. Those results do not cover the entire journal,
   mobile Safari or a human assessment of screen reader speech.
+
+### Direct playback of long activities and mixed-source startup
+
+- The list now offers direct playback ranges below a long activity on both
+  platforms. Tapping the main card still opens the whole recording. Editing
+  stays on the one original record. The number of parts is the duration
+  divided by 30 minutes, rounded up. Half-open intervals share boundaries
+  without duplicating the picture at the cut. The server supplies the
+  nonempty part indices with its existing availability hint. Validating a
+  capture can still delay playback. The phone computes its own availability
+  for matching local pictures and ignores server hints in offline previews.
+- A synthetic 45-minute card on the Android emulator had phone pictures
+  only in the second half. Only that shortcut appeared. It was at least
+  48 dp high, opened directly to a drawable and left the record unchanged.
+  The Rust and Android tests include an image on the exact midpoint, a
+  different app and a gap. Chromium at 320 CSS pixels showed both available
+  choices with no image fetch before selection, requested only the second
+  interval and kept the original card ID for explicit links. Collapse
+  returned focus to that choice. The in-player jump menu is still available
+  on the full recording.
+- The paused Android player was given a mixed index with a remote first
+  capture and local second capture. It drew the second as a preview while
+  the first request was blocked. In one run the server responded before
+  900 ms and the original start appeared. In another the player moved to
+  the phone capture after the stall threshold. Releasing the request then
+  left that picture paused. This simulates a service disappearing between
+  viewing a detail and opening it. It does not simulate a cellular network.
+- For an identified card extended from 20 to 22 minutes, both platforms
+  tested that the bookmark key stays stable. A different ID or explicit
+  part has a different key. A change of scope or grouping can still start
+  a new position. The Android task and Web page lifetime limits still apply.
+- The Web detail thumbnail now clears at its capture deadline without
+  fetching a replacement. The synthetic Chromium test advanced the clock
+  across expiry, checked the retry label and counted one image request.
+  All 16 Chromium continuation cases passed.
+- The Pixel 7 sandbox repeat saw the first drawable at 189 ms connected and
+  187 ms with forwarding removed and the development service stopped. Day
+  readiness was 1.161 s and 1.097 s. The connected 4× sample advanced
+  7,530 ms in 2,002 ms with 15 draw-time changes. Offline it advanced
+  7,632 ms in 2,003 ms with 14 changes. Both were below 4×. These are
+  individual 75 ms readiness polls and two short playback samples. TalkBack
+  stayed off. Scoped Chromium axe checks passed at the same four widths.

@@ -18,6 +18,16 @@ internal object CardCapture {
             }
         })
 
+    /** Non-destructive playback ranges. See journal::replay_availability and replayParts. */
+    fun replayParts(card: JSONObject): List<TimelineMath.Interval> {
+        val from = card.getLong("start_ms")
+        val length = card.getLong("end_ms") - from
+        val maximum = 30 * 60_000L
+        if (length <= maximum || length > 25 * 3_600_000L) return emptyList()
+        val count = ((length + maximum - 1) / maximum).toInt()
+        return List(count) { i -> TimelineMath.Interval(from + length * i / count, from + length * (i + 1) / count) }
+    }
+
     fun timelineEntry(card: JSONObject): TimelineMath.TimelineEntry {
         val span = TimelineMath.Interval(card.getLong("start_ms"), card.getLong("end_ms"))
         val canGroup = card.optString("source") != "user" && !card.optBoolean("pending_edit") &&
@@ -58,7 +68,10 @@ internal object CardCapture {
             end = maxOf(end, range.end)
         }
         return JSONObject().put("start_ms", first.start).put("end_ms", end).put("capture_gaps", gaps)
-            .put("screen_derived", true).put("title", title)
+            .put("screen_derived", true).put("title", title).apply {
+                val ids = cards.map { it.optString("id") }
+                if (ids.all { it.isNotBlank() }) put("replay_members", org.json.JSONArray(ids))
+            }
     }
 
     fun duration(ms: Long): String {
