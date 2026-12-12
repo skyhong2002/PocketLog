@@ -63,6 +63,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkIndex(append = true, paused = false, cancelWait = true)
             checkIndex(append = true, paused = false, bookmark = true)
             checkIndex(append = true, paused = false, bookmark = true, failOnce = true)
+            checkIndex(append = true, paused = false, slow = true)
         } finally {
             main { resources.updateConfiguration(original, null) }
         }
@@ -365,7 +366,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
-    private fun checkIndex(append: Boolean, paused: Boolean, cancelWait: Boolean = false, bookmark: Boolean = false, failOnce: Boolean = false) {
+    private fun checkIndex(append: Boolean, paused: Boolean, cancelWait: Boolean = false, bookmark: Boolean = false, failOnce: Boolean = false, slow: Boolean = false) {
         val gate = CountDownLatch(1)
         fun frame(at: Long) = ReplayFrame(at.toString(), at, "09:41", "Synthetic") {
             Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
@@ -427,19 +428,44 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 }
                 seek.progress
             }
+            fun checkRestart() {
+                val labels = views(host).filterIsInstance<android.widget.TextView>().map { it.text.toString() }.toList()
+                check("載入中…" !in labels && labels.count { it == "0:01" } == 2)
+                check(views(host).none { it.contentDescription == "暫停" })
+                check(views(host).single { it.contentDescription == "重新播放" }.isEnabled)
+            }
+            if (slow) {
+                val started = SystemClock.uptimeMillis()
+                main { check(views(host).single { it.contentDescription == "全螢幕" }.performClick()) }
+                fun windows() = android.view.inspector.WindowInspector.getGlobalWindowViews().asSequence().flatMap(::views)
+                waitFor("Full screen did not inherit the wait") {
+                    val close = windows().singleOrNull { it.contentDescription == "結束全螢幕" }
+                    close != null && views(close.rootView).filterIsInstance<android.widget.TextView>().any { it.text == "載入中…" }
+                }
+                SystemClock.sleep(1500)
+                main { check(windows().single { it.contentDescription == "結束全螢幕" }.performClick()) }
+                waitFor("Local replay unavailable while the index is stalled") {
+                    views(host).any { it.contentDescription == "重新播放" }
+                }
+                check(SystemClock.uptimeMillis() - started < 5000) { "Full screen reset the wait" }
+                main { checkRestart() }
+            }
             gate.countDown()
             if (failOnce) {
                 waitFor("Missing retry action") {
                     views(host).single { it.contentDescription == "部分時段尚未載入，重試" }.isShown
                 }
-                main { views(host).single { it.contentDescription == "部分時段尚未載入，重試" }.performClick() }
+                main {
+                    checkRestart()
+                    views(host).single { it.contentDescription == "部分時段尚未載入，重試" }.performClick()
+                }
             }
             waitFor("Index extension missing") { seek.max == if (bookmark) 3000 else 2000 }
             main {
                 when {
                     failOnce -> check(!player.isPlaying() && player.currentAt() == 40_000L)
                     bookmark -> check(player.isPlaying() && player.currentAt() == 40_000L)
-                    paused || cancelWait -> {
+                    paused || cancelWait || slow -> {
                         check(!player.isPlaying() && player.currentAt() == local.at)
                         check(kotlin.math.abs(seek.progress - position) <= 1)
                     }

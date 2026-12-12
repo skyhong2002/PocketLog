@@ -3008,3 +3008,28 @@ online event retries a disconnected picture and keeps playback paused.
   disconnected tail message present at 320, 390, 960 and 1280 CSS pixels.
   No violations were reported in those scopes. Mobile Safari and VoiceOver
   remain untested.
+
+### A stalled index at the local end and window-filling Web playback
+
+- On the Android emulator at 200% font size and 260 dp, a one-second phone
+  replay reached its end while the next index was blocked. The test switched
+  to full screen for 1.5 seconds and back. The four-second wait uses one
+  deadline across both views. Before five seconds had elapsed from the
+  first wait, both clocks showed 0:01 and 重新播放 was enabled. The later
+  response extended the timeline without starting playback or leaving the
+  phone picture. The network request keeps its own timeout.
+- A separate forced index failure verified the existing control refresh.
+  載入中… and 暫停 disappeared, both clocks showed 0:01 and 重新播放 was
+  enabled before retry. Retry recovered the server-only bookmark.
+- All 18 synthetic Chromium continuation cases passed. The fallback uses a
+  modal dialog around the same player when the Fullscreen API is unavailable
+  or rejects the request. Chromium's accessibility tree exposed the dialog
+  and progress control and excluded two background buttons, including one
+  added after opening. Both returned after Escape. Programmatic focus could
+  not reach the background. Tab and Shift+Tab wrapped inside the player.
+- Escape returned focus to the full-screen button on the same long-visit
+  picture. Dismissing the player from the speed control left the underlying
+  detail dialog open. Disposal and last-frame expiry released the page scroll
+  lock. Scoped axe checks of the fallback player reported no violations at
+  320, 390, 960 and 1280 CSS pixels. These checks do not cover Safari,
+  VoiceOver or human speech evaluation.

@@ -4007,7 +4007,8 @@ button.secondary:not(:disabled) {
 .replay-stage.is-zoomed canvas { transform: scale(var(--zoom-scale, 2.5)); transform-origin: var(--zoom-x, 50%) var(--zoom-y, 50%); }
 @media (prefers-reduced-motion: reduce) { .replay-stage canvas { transition: none; } }
 /* Full screen without the Fullscreen API (iPhone Safari): the player fills the window. */
-.replay-player.is-filling { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; padding: max(12px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom)); background: #1b201c; color: #fff; }
+dialog.replay-window { position: fixed; inset: 0; margin: 0; padding: 0; border: 0; border-radius: 0; width: 100%; height: 100%; max-width: none; max-height: none; background: #1b201c; }
+.replay-player.is-filling { height: 100%; display: flex; flex-direction: column; padding: max(12px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom)); background: #1b201c; color: #fff; }
 .replay-player.is-filling .replay-stage-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .replay-player.is-filling .replay-stage { flex: 1; height: auto; margin: 0; border-radius: 0; }
 .replay-player.is-filling .replay-ends { color: rgb(255 255 255 / 0.8); }

@@ -3560,11 +3560,19 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (was && announce) describe();
   };
   // Collapsing the card also leaves the window-filling mode, so the page never stays locked.
-  const exitFilling = () => {
-    if (!player.classList.contains("is-filling")) return;
+  let windowDialog = null;
+  const exitFilling = (restoreFocus = true) => {
+    if (!windowDialog) return;
+    const dialog = windowDialog;
+    windowDialog = null;
+    dialog.close();
+    if (player.parentNode === dialog) dialog.replaceWith(player);
+    else dialog.remove();
     player.classList.remove("is-filling");
     document.documentElement.classList.remove("replay-filling");
     showFull(false);
+    wake();
+    if (restoreFocus && player.isConnected) full.focus({ preventScroll: true });
   };
   const listeners = new AbortController();
   const detach = new MutationObserver(() => { if (!player.isConnected) dispose(); });
@@ -3580,7 +3588,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     stage.querySelectorAll("canvas").forEach(node => node.remove());
     onStage = null;
     pause(false);
-    exitFilling();
+    exitFilling(false);
     remove.remove();
     ask.remove();
     listeners.abort();
@@ -3784,14 +3792,28 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     fillWindow();
   };
   function fillWindow() {
-    const on = player.classList.toggle("is-filling");
-    document.documentElement.classList.toggle("replay-filling", on);
-    showFull(on);
+    if (windowDialog || !player.isConnected) return;
+    // Keep the player in its original card. The modal makes even newly inserted
+    // background controls inert for touch exploration as well as keyboard focus.
+    const dialog = el("dialog", null, "replay-window");
+    dialog.setAttribute("aria-label", "全螢幕回放");
+    dialog.addEventListener("cancel", event => { event.preventDefault(); exitFilling(); });
+    dialog.addEventListener("keydown", event => {
+      // Escape on a select belongs to the picker or dialog, never the enclosing card.
+      if (event.key === "Escape") event.stopPropagation();
+    });
+    windowDialog = dialog;
+    player.before(dialog);
+    dialog.append(player);
+    player.classList.add("is-filling");
+    document.documentElement.classList.add("replay-filling");
+    showFull(true);
+    dialog.showModal();
     wake();
   }
   document.addEventListener("fullscreenchange", function onFull() {
     if (!player.isConnected) { document.removeEventListener("fullscreenchange", onFull); return; }
-    showFull(document.fullscreenElement === player);
+    showFull(filling());
     wake();
   }, { signal: listeners.signal });
   play.onclick = toggle;
@@ -3882,6 +3904,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (!images.length) {
       if (memoryKey !== null) replayMemory.delete(memoryKey);
       pause(false);
+      exitFilling(false);
       if (document.fullscreenElement === player) document.exitFullscreen?.();
       onEmpty?.();
       return;
@@ -3929,7 +3952,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (onStage === node || !images.length) { onStage?.remove(); onStage = null; }
     if (!images.length) {
       // Nothing left to play: leave full screen and replace the player with the empty message.
-      exitFilling();
+      exitFilling(false);
       if (document.fullscreenElement === player) document.exitFullscreen?.();
       if (memoryKey !== null) replayMemory.delete(memoryKey);
       onEmpty?.();

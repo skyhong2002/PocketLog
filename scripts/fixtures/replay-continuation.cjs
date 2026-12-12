@@ -110,6 +110,14 @@ async function check(browser, action) {
     const progress = page.locator(".replay-slider-input");
     await progress.evaluate(input => { input.value = 1000; input.dispatchEvent(new Event("input")); });
     await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
+    await page.locator(".replay-player").evaluate(node => {
+      node.requestFullscreen = () => Promise.reject(new Error("Denied"));
+    });
+    await page.locator(".replay-full").click();
+    await page.getByRole("dialog", { name: "全螢幕回放" }).waitFor();
+    await page.keyboard.press("Escape");
+    assert.equal(await progress.inputValue(), "1000");
+    assert(await page.locator(".replay-full").evaluate(node => node === document.activeElement));
     await page.locator(".replay-collapse").click();
     assert(await parts.nth(1).evaluate(node => node === document.activeElement));
     await page.evaluate(() => { document.body.replaceChildren(); window.longVisit(2760000); });
@@ -124,7 +132,7 @@ async function check(browser, action) {
     return;
   }
   await page.evaluate(action => {
-    const total = { tail: 3, chapters: 91, offline: 32, capacity: 90, gap: 12, resume: 24, expiry: 2, stall: 3, fullscreen: 24 }[action];
+    const total = { tail: 3, chapters: 91, offline: 32, capacity: 90, gap: 12, resume: 24, expiry: 2, stall: 3, fullscreen: 24, fallback: 24 }[action];
     const images = Array.from({length: total || 4}, (_, i) => i).map(i => ({ id: "demo-" + i, at_ms: Date.UTC(2026, 0, 1, 9, 0, i * (action === "chapters" ? 30 : 10)), app: "org.example.notes" }));
     const replace = action === "replace" || action === "evict";
     const gate = new Promise(resolve => { window.releaseIndex = () => resolve(replace ? images.slice(1) : images.slice(0, 3)); });
@@ -132,6 +140,10 @@ async function check(browser, action) {
       memoryKey: key, current: () => true, setStop: stop => { window.stopPlayer = stop; },
     }));
     if (action === "resume") return window.openClip("first");
+    if (action === "fallback" || action === "expiry") {
+      Object.defineProperty(document, "fullscreenEnabled", { value: false });
+      document.body.append(el("button", "背景活動"));
+    }
     document.body.append(...replayPlayer(images.slice(0, total || (replace ? 3 : 1)), {
       current: () => true, setStop: stop => { window.stopPlayer = stop; }, refreshIndex: total ? null : () => gate,
       onEmpty: () => { window.stopPlayer(); document.body.replaceChildren(); },
@@ -218,8 +230,11 @@ async function check(browser, action) {
     assert.equal(await track.getAttribute("max"), "1000");
     assert.equal(await page.evaluate(() => window.oldFrame.isConnected), false);
     assert.match(await track.getAttribute("aria-valuetext"), /09:00:10/);
+    await page.locator(".replay-full").evaluate(node => node.click());
+    assert.equal(await page.locator("dialog.replay-window[open]").count(), 1);
     await page.clock.fastForward(10000);
     assert.equal(await page.locator(".replay-stage canvas").count(), 0);
+    assert.equal(await page.locator("html.replay-filling, .replay-window").count(), 0);
     assert.deepEqual(errors, []);
     await page.close();
     console.log("Passed", action);
@@ -285,6 +300,52 @@ async function check(browser, action) {
     }
     await page.evaluate(() => window.stopPlayer());
     assert.equal(await page.locator(".replay-stage canvas").count(), 0);
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
+  if (action === "fallback") {
+    const full = page.locator(".replay-full"), close = page.locator(".replay-close");
+    const modal = page.getByRole("dialog", { name: "全螢幕回放" });
+    await full.click();
+    await modal.waitFor();
+    await page.evaluate(() => document.body.append(el("button", "背景更新")));
+    // DOM role queries still find inert elements behind a native modal.
+    const session = await page.context().newCDPSession(page);
+    const exposed = async () => (await session.send("Accessibility.getFullAXTree")).nodes
+      .filter(node => !node.ignored).map(node => node.name?.value);
+    const names = await exposed();
+    assert(names.includes("全螢幕回放") && names.includes("回放進度"));
+    assert(!names.includes("背景活動") && !names.includes("背景更新"));
+    await page.evaluate(() => document.body.lastElementChild.focus());
+    assert(await modal.evaluate(node => node.contains(document.activeElement)));
+    await close.press("Shift+Tab");
+    assert(await full.evaluate(node => node === document.activeElement));
+    await page.keyboard.press("Tab");
+    assert(await close.evaluate(node => node === document.activeElement));
+    await auditPlayer();
+    assert((await page.locator(".replay-stage").boundingBox()).height > 400);
+    await page.keyboard.press("Escape");
+    assert(await full.evaluate(node => node === document.activeElement));
+    const restored = await exposed();
+    assert(restored.includes("背景活動") && restored.includes("背景更新"));
+    await session.detach();
+    assert(await first.isVisible());
+    await page.evaluate(() => {
+      const outer = el("dialog");
+      document.body.append(outer);
+      outer.append(el("button", "詳情按鈕"), document.querySelector(".replay-player"));
+      outer.showModal();
+    });
+    await full.click();
+    await modal.waitFor();
+    await page.locator(".replay-speed").press("Escape");
+    await modal.waitFor({ state: "detached" });
+    assert(await page.getByRole("button", { name: "詳情按鈕" }).isVisible());
+    await full.click();
+    await page.evaluate(() => window.stopPlayer());
+    assert.equal(await page.locator("html.replay-filling, .replay-window").count(), 0);
     assert.deepEqual(errors, []);
     await page.close();
     console.log("Passed", action);
@@ -398,6 +459,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["poster", "parts", "tail", "chapters", "resume", "gap", "continue", "cancel", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen"]) await check(browser, action);
+    for (const action of ["poster", "parts", "tail", "chapters", "resume", "gap", "continue", "cancel", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen", "fallback"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

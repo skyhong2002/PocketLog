@@ -124,12 +124,21 @@ internal class ReplayPlayer(
     private lateinit var pending: TextView
     private var awaitingIndex = false
     private var pendingBookmark: Long? = null
-    private var resumeAfterIndex = false
+    // Bound the wait at the local end independently of the network deadline.
+    // Full screen inherits the same deadline. A later index can still extend the paused replay.
+    private val stopWaiting = Runnable {
+        waitUntil = 0L
+        announce("已播完手機上的畫面")
+    }
+    private val resumeAfterIndex get() = waitUntil != 0L
+    private var waitUntil = 0L
         set(value) {
             if (field == value) return
             field = value
+            main.removeCallbacks(stopWaiting)
+            if (value != 0L) main.postAtTime(stopWaiting, value)
             if (::seek.isInitialized) {
-                if (value) announce("正在載入後續片段")
+                if (value != 0L) announce("正在載入後續片段")
                 renderClock()
             }
         }
@@ -244,7 +253,7 @@ internal class ReplayPlayer(
     /** The app went to the background: pause like a video and keep the panel, position and picture. */
     fun background() {
         resumeAfterDrag = false
-        resumeAfterIndex = false
+        waitUntil = 0L
         backgrounded = true // a replay still loading must not start playing behind the user's back
         val top = fullscreen
         if (top != null) top.background() else if (playing) pause(announce = false, keepBookmark = true)
@@ -654,7 +663,7 @@ internal class ReplayPlayer(
         // can still resolve it unless the user explicitly changes position.
         awaitingIndex = false
         if (resumeAfterIndex) announce("後續片段尚未載入，可重試")
-        resumeAfterIndex = false
+        waitUntil = 0L
     }
 
     private fun applyDeferredIndex() {
@@ -715,7 +724,7 @@ internal class ReplayPlayer(
             resume()
         } else if (!playing) {
             if (resumeAfterIndex) announce("播放結束")
-            resumeAfterIndex = false
+            waitUntil = 0L
             describe()
         }
     }
@@ -1188,7 +1197,7 @@ internal class ReplayPlayer(
             position = timeline.duration
             if (awaitingIndex) {
                 pause(announce = false, keepBookmark = true)
-                resumeAfterIndex = true
+                waitUntil = SystemClock.uptimeMillis() + 4_000L
             } else {
                 pause(keepBookmark = retryIndex != null)
                 announce("播放結束")
@@ -1202,7 +1211,7 @@ internal class ReplayPlayer(
         retryingTail = null
         localDelay = 0L
         pendingBookmark = null
-        resumeAfterIndex = false
+        waitUntil = 0L
         position = to.coerceIn(0, timeline.duration)
         render()
         if (announce) describe()
@@ -1252,7 +1261,7 @@ internal class ReplayPlayer(
 
     private fun resume() {
         if (frames.isEmpty() || !indexed || closed) return
-        resumeAfterIndex = false
+        waitUntil = 0L
         backgrounded = false
         if (position >= timeline.duration) seekTo(0, announce = false)
         playing = true
@@ -1267,7 +1276,7 @@ internal class ReplayPlayer(
 
     private fun pause(announce: Boolean = true, keepBookmark: Boolean = false) {
         if (!keepBookmark) pendingBookmark = null
-        resumeAfterIndex = false
+        waitUntil = 0L
         val was = playing
         playing = false
         localDelay = 0L
@@ -1417,7 +1426,7 @@ internal class ReplayPlayer(
     private fun openFullscreen() {
         if (!indexed || frames.isEmpty() || fullscreen != null) return
         val bookmark = pendingBookmark
-        val continueAtEnd = resumeAfterIndex
+        val continueUntil = waitUntil
         val resumeThere = playing
         // Entering full screen from the opening preview selects the visible phone picture.
         // An explicit seek has already cancelled the preview and keeps its own target.
@@ -1433,7 +1442,7 @@ internal class ReplayPlayer(
             onExitFullscreen = { at, wasPlaying, chosenSpeed, removed, viewport ->
                 val unplayed = fullscreen?.pendingBookmark
                 val lastKey = fullscreen?.let { it.frames.getOrNull(it.shown)?.key }
-                val waiting = fullscreen?.resumeAfterIndex == true
+                val waitingUntil = fullscreen?.waitUntil ?: 0L
                 fullscreen = null
                 if (usable()) {
                     changeSpeed(chosenSpeed)
@@ -1442,7 +1451,7 @@ internal class ReplayPlayer(
                         restoreView = lastKey?.let { it to viewport }
                         seekTo(at, announce = false)
                         pendingBookmark = unplayed
-                        resumeAfterIndex = waiting && awaitingIndex
+                        if (awaitingIndex) waitUntil = waitingUntil
                         if (wasPlaying) resume() else describe()
                         fullButton?.post {
                             if (restoreKeyboard) fullButton?.requestFocus()
@@ -1455,7 +1464,7 @@ internal class ReplayPlayer(
         view.restoreView = frames.getOrNull(shown)?.let { it.key to canvas.viewport() }
         view.pendingBookmark = bookmark
         view.offerRetry(retryIndex)
-        view.resumeAfterIndex = continueAtEnd
+        view.waitUntil = continueUntil
         view.awaitingIndex = awaitingIndex
         fullscreen = view
         view.show()
@@ -1532,6 +1541,7 @@ internal class ReplayPlayer(
             main.removeCallbacks(hideChrome)
             main.removeCallbacks(clearGap)
             main.removeCallbacks(expiry)
+            main.removeCallbacks(stopWaiting)
             remember()
             ReplayUpload.forget(uploadListener)
             closed = true; confirmation?.dismiss(); fullscreen?.dismiss()
