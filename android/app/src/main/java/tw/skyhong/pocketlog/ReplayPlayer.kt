@@ -50,6 +50,7 @@ internal class ReplayFrame @JvmOverloads constructor(
     val expiresAt: Long = Long.MAX_VALUE,
     // After the shorter archive lifetime, require a fresh queue read even on cache hits.
     val recheckAt: Long = Long.MAX_VALUE,
+    val moment: ReplayMoment? = null,
     val remoteFallback: ((Int) -> Bitmap?)? = null,
     val read: (Int) -> Bitmap?,
 )
@@ -87,6 +88,7 @@ internal class ReplayPlayer(
     /** Pictures read at once: 2 for the server (network), 1 for the phone (local decrypt). */
     private val readers: Int = 1,
     private val onRemoved: () -> Unit = {},
+    private val afterUpload: ((ReplayFrame, ReplayUpload) -> ReplayFrame?)? = null,
     private val cache: ReplayCache = ReplayCache(),
     /** Set when this dialog is the full-screen view of an in-card player: position, playing, speed, removed keys and viewport. */
     private val onExitFullscreen: ((Long, Boolean, ReplaySpeed, Set<String>, ScreenshotCanvas.Viewport?) -> Unit)? = null,
@@ -109,7 +111,11 @@ internal class ReplayPlayer(
     private var indexed = false
     private var deferredIndex: List<ReplayFrame>? = null
     private lateinit var gapHint: TextView
-    private val clearGap = Runnable { gapHint.text = "縮時" }
+    private lateinit var chapters: android.widget.Button
+    private val clearGap = Runnable {
+        gapHint.text = "縮時"
+        chapters.text = "跳至時段 ▾"
+    }
     private lateinit var pending: TextView
     private var awaitingIndex = false
     private var pendingBookmark: Long? = null
@@ -406,6 +412,15 @@ internal class ReplayPlayer(
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
+        chapters = ui.button(times, "跳至時段 ▾", Ui.Tone.TEXT) { chooseChapter() }.apply {
+            layoutParams = ui.lp(0, height = ui.dp(48), weight = 1f)
+            setPadding(0, 0, 0, 0)
+            setTextColor(ink)
+            contentDescription = "跳至時段"
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            visibility = View.GONE
+        }
         total = ui.text(times, "0:00", 13f, muted).apply { layoutParams = ui.lp(-2); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
         // 4. Video controls: rewind, play/pause, forward, then speed and full screen.
         controls = ui.horizontal(root, 0).apply {
@@ -530,7 +545,40 @@ internal class ReplayPlayer(
     private fun usable() = !closed && (if (inline) root.isAttachedToWindow else isShowing) &&
         !activity.isDestroyed && allowed()
 
+    // A queue acknowledgement can race the local poster, the full index and a late remote
+    // response. Only keep receipts until that in-flight load has delivered its last list.
+    private val receipts = mutableMapOf<String, ReplayUpload>()
+    private var loading = false
+    private fun reconciled(frame: ReplayFrame): ReplayFrame? {
+        if (receipts.isEmpty() || frame.moment?.local?.archive != false) return frame
+        val receipt = receipts[frame.key.substringAfter('_')] ?: return frame
+        return afterUpload?.invoke(frame, receipt)
+    }
+    private val uploadListener: (ReplayUpload) -> Unit = { receipt ->
+        main.post {
+            if (!usable()) return@post
+            receipts[receipt.suffix] = receipt
+            deferredIndex = deferredIndex?.mapNotNull(::reconciled)
+            val index = frames.indexOfFirst { it.moment?.local?.archive == false && it.key.substringAfter('_') == receipt.suffix }
+            if (index >= 0) {
+                val previous = frames[index]
+                val updated = reconciled(previous)
+                if (updated == null || updated.expiresAt <= System.currentTimeMillis()) {
+                    expireFrames(previous.key)
+                } else {
+                    frames = frames.toMutableList().apply { set(index, updated) }
+                    setRange()
+                    updateControls()
+                    if (!playing && index == shown) canvas.contentDescription = spoken(updated)
+                }
+            }
+            if (!loading) receipts.clear()
+        }
+    }
+
     private fun start() {
+        if (afterUpload != null) ReplayUpload.observe(uploadListener)
+        loading = true
         if (frames.isEmpty()) {
             offerRetry(null)
             indexed = false
@@ -541,19 +589,21 @@ internal class ReplayPlayer(
             val target = memoryKey?.let { rememberedAt(it, rangeStart) } ?: Long.MIN_VALUE
             val result = runCatching {
                 load({ frame ->
-                    if (frame.at >= target) main.post { if (usable() && !indexed) poster(frame) }
+                    if (frame.at >= target) main.post { if (usable() && !indexed) reconciled(frame)?.let(::poster) }
                 }, { local ->
                     main.post {
                         if (usable() && !indexed) {
                             awaitingIndex = true
-                            loaded(local)
+                            loaded(local.mapNotNull(::reconciled))
                         }
                     }
                 })
             }
             main.post {
                 if (!usable()) return@post
-                result.onSuccess { list ->
+                loading = false
+                result.onSuccess { input ->
+                    val list = input.mapNotNull(::reconciled)
                     if (indexed && frames.isNotEmpty()) extend(list) else loaded(list.filterNot { it.key in removedKeys })
                     applyDeferredIndex()
                 }.onFailure {
@@ -567,6 +617,7 @@ internal class ReplayPlayer(
                         status(hint, retry = { restoreStage(); start() })
                     }
                 }
+                receipts.clear()
             }
         }
     }
@@ -678,8 +729,12 @@ internal class ReplayPlayer(
     fun checkExpiry() {
         if (closed) return
         fullscreen?.checkExpiry()
+        expireFrames()
+    }
+
+    private fun expireFrames(removed: String? = null) {
         val now = System.currentTimeMillis()
-        val expired = frames.filter { it.expiresAt <= now }.mapTo(mutableSetOf()) { it.key }
+        val expired = frames.filter { it.key == removed || it.expiresAt <= now }.mapTo(mutableSetOf()) { it.key }
         val due = frames.filter { it.recheckAt <= now && rechecked.add(it.key) }.mapTo(mutableSetOf()) { it.key }
         due.forEach(cache::remove)
         if (frames.getOrNull(shown)?.key in due) {
@@ -806,6 +861,8 @@ internal class ReplayPlayer(
     /** D-pad and keyboard move one second; AbsSeekBar resets the step whenever the range changes. */
     private fun setRange() {
         scheduleExpiry()
+        chapters.visibility = if (timeline.chapters.size > 1) View.VISIBLE else View.GONE
+        gapHint.visibility = if (chapters.visibility == View.GONE) View.VISIBLE else View.GONE
         val step = timeline.jumpMs / 1000
         rewind.contentDescription = "回放倒退 $step 秒"
         forward.contentDescription = "回放快轉 $step 秒"
@@ -866,6 +923,7 @@ internal class ReplayPlayer(
 
     private fun showGap(message: String) {
         gapHint.text = message
+        chapters.text = message
         main.removeCallbacks(clearGap)
         main.postDelayed(clearGap, 1_100)
     }
@@ -1114,6 +1172,33 @@ internal class ReplayPlayer(
         if (was && announce) describe()
     }
 
+    private fun chooseChapter() {
+        val menu = android.widget.PopupMenu(activity, chapters)
+        val keys = timeline.chapters.map { frames[it].key }
+        val current = timeline.frameAt(position)
+        timeline.chapters.forEachIndexed { n, first ->
+            val last = (timeline.chapters.getOrNull(n + 1) ?: frames.size) - 1
+            val label = if (first == last) frames[first].time else "${frames[first].time}–${frames[last].time}"
+            menu.menu.add(0, n, android.view.Menu.NONE, label).apply {
+                isCheckable = true
+                isChecked = current in first..last
+            }
+        }
+        menu.setOnMenuItemClickListener { item ->
+            // An index refresh or expiry can move the target while the menu is open.
+            val index = frames.indexOfFirst { it.key == keys[item.itemId] }
+            if (!closed && index >= 0) {
+                seekTo(timeline.startOf(index), announce = true)
+                lastTick = SystemClock.uptimeMillis()
+                announce("跳至 ${frames[index].time}")
+            } else if (!closed) announce("原畫面已到期或移除")
+            true
+        }
+        main.removeCallbacks(hideChrome)
+        menu.setOnDismissListener { if (!closed && playing) setChrome(true) }
+        menu.show()
+    }
+
     private fun chooseSpeed() {
         val menu = android.widget.PopupMenu(activity, speedButton)
         for (choice in ReplaySpeed.entries) {
@@ -1220,7 +1305,7 @@ internal class ReplayPlayer(
         val snapshot = frames.toList()
         val view = ReplayPlayer(activity, heading, allowed, { _, _ -> snapshot }, emptyHint,
             initialPosition = position, startPlaying = resumeThere, initialSpeed = speed,
-            remove = remove, onRemoved = onRemoved, cache = cache, readers = readers,
+            remove = remove, onRemoved = onRemoved, cache = cache, readers = readers, afterUpload = afterUpload,
             onExitFullscreen = { at, wasPlaying, chosenSpeed, removed, viewport ->
                 val unplayed = fullscreen?.pendingBookmark
                 val lastKey = fullscreen?.let { it.frames.getOrNull(it.shown)?.key }
@@ -1324,6 +1409,7 @@ internal class ReplayPlayer(
             main.removeCallbacks(clearGap)
             main.removeCallbacks(expiry)
             remember()
+            ReplayUpload.forget(uploadListener)
             closed = true; confirmation?.dismiss(); fullscreen?.dismiss()
             playing = false; main.removeCallbacks(tick)
             imageWorker.shutdownNow(); indexWorker.shutdownNow()

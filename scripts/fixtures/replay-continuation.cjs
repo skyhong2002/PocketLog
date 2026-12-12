@@ -42,8 +42,8 @@ async function check(browser, action) {
   await page.addStyleTag({ path: "server/web/app.css" });
   await page.addScriptTag({ content: fs.readFileSync("server/web/app.js", "utf8").split("if (inBrowser) {")[0] });
   await page.evaluate(action => {
-    const total = { offline: 32, capacity: 90, gap: 12, resume: 24, expiry: 2, stall: 3, fullscreen: 24 }[action];
-    const images = Array.from({length: total || 4}, (_, i) => i).map(i => ({ id: "demo-" + i, at_ms: Date.UTC(2026, 0, 1, 9, 0, i * 10), app: "org.example.notes" }));
+    const total = { chapters: 91, offline: 32, capacity: 90, gap: 12, resume: 24, expiry: 2, stall: 3, fullscreen: 24 }[action];
+    const images = Array.from({length: total || 4}, (_, i) => i).map(i => ({ id: "demo-" + i, at_ms: Date.UTC(2026, 0, 1, 9, 0, i * (action === "chapters" ? 30 : 10)), app: "org.example.notes" }));
     const replace = action === "replace" || action === "evict";
     const gate = new Promise(resolve => { window.releaseIndex = () => resolve(replace ? images.slice(1) : images.slice(0, 3)); });
     window.openClip = key => document.body.replaceChildren(...replayPlayer(images.slice(), {
@@ -59,6 +59,25 @@ async function check(browser, action) {
   const play = page.locator(".replay-play");
   const first = page.locator('.replay-stage canvas[data-position="0"]');
   await first.waitFor();
+  if (action === "chapters") {
+    await page.setViewportSize({ width: 320, height: 740 });
+    const menu = page.getByRole("combobox", { name: "跳至時段" });
+    assert.deepEqual(await menu.locator("option").allTextContents(), ["跳至時段", "09:00:00–09:22:00", "09:22:30–09:45:00"]);
+    assert(await menu.evaluate(node => node.clientHeight >= 42 && document.documentElement.scrollWidth <= innerWidth));
+    await menu.selectOption("demo-45");
+    await page.locator('.replay-stage canvas[data-position="45"]').waitFor();
+    assert.equal(await track.inputValue(), "33750");
+    assert.equal(await play.getAttribute("data-state"), "play");
+    await page.locator(".replay-speed").selectOption("慢讀");
+    await menu.selectOption("demo-0");
+    await first.waitFor();
+    await menu.selectOption("demo-45");
+    assert.equal(await track.inputValue(), "90000");
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
   if (action === "resume") {
     const speed = page.locator(".replay-speed");
     await speed.selectOption("2×");
@@ -270,6 +289,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["resume", "gap", "continue", "cancel", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen"]) await check(browser, action);
+    for (const action of ["chapters", "resume", "gap", "continue", "cancel", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

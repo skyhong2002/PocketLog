@@ -1081,6 +1081,7 @@ class MainActivity : Activity() {
         val slot = ui.column(body)
         fun wholeDayFailed(reason: String) {
             loaded = null
+            headerSubtitle?.visibility = View.GONE
             serverError = null
             timelineWatch?.close(); timelineWatch = null
             slot.removeAllViews()
@@ -1154,7 +1155,10 @@ class MainActivity : Activity() {
         timelinePreviewExecutor.execute {
             val (from, to) = range(selected)
             val local = runCatching {
-                LocalTimeline(this).render(from, to, offline = connection == null, preview = usagePreview(to),
+                val saved = connection?.let {
+                    runCatching { SyncEngine.dayPreview(this, "/v1/timeline?from_ms=$from&to_ms=$to", it) }.getOrNull()
+                }
+                LocalTimeline(this).render(from, to, saved, offline = connection == null || saved != null, preview = usagePreview(to),
                     destination = connection?.let(JournalQueue::destination))
                     .put("local_preview", connection != null)
                     .also { data -> prepareApps(cardsOf(data).asSequence().map { it.getString("app") }) }
@@ -1194,7 +1198,11 @@ class MainActivity : Activity() {
                             statusLine(status, query = false)
                         }.onFailure {
                             val reason = TimelineReading.failureReason(it, networkDown()) ?: describe(it)
-                            if (cardsOf(loaded).isEmpty()) wholeDayFailed(reason)
+                            if (it is ApiFailure && RetryPolicy.permanent(it.status) && loaded?.has("cached_at") == true) {
+                                afterReplay = null
+                                replayDialog?.dismiss()
+                                wholeDayFailed(reason)
+                            } else if (cardsOf(loaded).isEmpty()) wholeDayFailed(reason)
                             else { serverError = reason; timelineBanner?.invoke() }
                         }
                     }
@@ -1804,8 +1812,12 @@ class MainActivity : Activity() {
         val offline = data.optBoolean("offline") && !preview
         headerSubtitle?.apply {
             // The same split as the banner: 離線 only when the network is down (or no server is set up).
-            text = if (offline) TimelineReading.savedCopyLabel(serverDown = credentials != null && !networkDown()) else ""
-            visibility = if (offline) View.VISIBLE else View.GONE
+            text = when {
+                preview && data.has("cached_at") -> "已儲存的時間軸 · 更新中"
+                offline -> TimelineReading.savedCopyLabel(serverDown = credentials != null && !networkDown())
+                else -> ""
+            }
+            visibility = if (text.isNotEmpty()) View.VISIBLE else View.GONE
         }
         // Offline, partial, loading and pending-sync states share the single banner above (component 2).
         timelineBanner?.invoke()
@@ -2523,13 +2535,10 @@ class MainActivity : Activity() {
     private fun replayPlayer(from: Long, to: Long, card: JSONObject?, prepared: List<ReplayMoment>? = null, onRemoved: () -> Unit = {}): ReplayPlayer {
         val connection = credentials
         val store = LocalReplay(PrivateFiles(this))
-        val moments = java.util.concurrent.ConcurrentHashMap<String, ReplayMoment>()
-        fun frame(moment: ReplayMoment): ReplayFrame {
-            val key = moment.local?.name ?: "s:${moment.serverId}"
-            moments[key] = moment
+        fun frame(moment: ReplayMoment, key: String = moment.local?.name ?: "s:${moment.serverId}"): ReplayFrame {
             return ReplayFrame(key, moment.at, sourceClock(moment.at), appNames.name(moment.app),
                 moment.removable, connection != null && moment.unsynced, onPhone = moment.local != null,
-                expiresAt = moment.at + if (moment.local?.archive == false) RecordingRules.CONTEXT_TTL else RecordingRules.RAW_TTL,
+                expiresAt = moment.expiresAt, moment = moment,
                 recheckAt = if (moment.local?.archive == false) moment.at + RecordingRules.RAW_TTL else Long.MAX_VALUE,
                 remoteFallback = if (moment.local != null && connection != null && (moment.serverId != null || moment.unsynced && moment.captureId != null))
                     { edge -> remotePicture(moment, edge, connection) } else null) { edge ->
@@ -2544,9 +2553,12 @@ class MainActivity : Activity() {
                     localReady = { partial(it.map(::frame)) }, preview = { poster(frame(it)) })
                 index.map(::frame)
             }, emptyHint = emptyReplayHint(card), autoplay = true, readers = 2, memoryKey = replayKey(from, to, card), rangeStart = from,
+            afterUpload = { old, receipt ->
+                old.moment?.acknowledged(receipt)?.let { frame(it, old.key) }
+            },
             // Deleting a moment removes every copy of it.
             remove = { frame ->
-                val moment = moments[frame.key]
+                val moment = frame.moment
                 if (moment != null) {
                     check(moment.removable && credentials == connection)
                     val id = moment.serverId ?: moment.captureId
@@ -2589,10 +2601,47 @@ class MainActivity : Activity() {
             }
         }
         var pendingCover: java.util.concurrent.Future<*>? = null
+        var displayed: List<ReplayMoment> = emptyList()
+        var posterMoment: ReplayMoment? = null
+        val uploads = mutableMapOf<String, ReplayUpload>()
+        var indexing = false
+        fun reconcile(moment: ReplayMoment): ReplayMoment? {
+            val ref = moment.local ?: return moment
+            val receipt = uploads[ref.name.substringAfter('_')] ?: return moment
+            return moment.acknowledged(receipt)
+        }
+        fun summarize(list: List<ReplayMoment>) {
+            displayed = list
+            checkAgain = list.isEmpty()
+            if (checkAgain) entry.unavailable(emptyReplayHint(card))
+            else entry.summaryWithResume(key, list.map { it.at }, if (connection == null) 0 else list.count { it.unsynced })
+        }
+        fun showPoster(moment: ReplayMoment, image: Bitmap) {
+            posterMoment = reconcile(moment)
+            val current = posterMoment ?: return
+            entry.poster(image, current.expiresAt)
+        }
+        val upload: (ReplayUpload) -> Unit = { receipt ->
+            handler.post {
+                if (entry.isAttachedToWindow && credentials == connection) {
+                    if (indexing) uploads[receipt.suffix] = receipt
+                    val previous = posterMoment
+                    if (previous != null) {
+                        posterMoment = previous.acknowledged(receipt)
+                        if (posterMoment !== previous) entry.limitPoster(posterMoment?.expiresAt ?: 0L)
+                    }
+                    if (displayed.any { it.local?.name?.substringAfter('_') == receipt.suffix }) {
+                        prepared = null
+                        summarize(displayed.mapNotNull { it.acknowledged(receipt) })
+                    }
+                }
+            }
+        }
         entry.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(view: View) = Unit
+            override fun onViewAttachedToWindow(view: View) = ReplayUpload.observe(upload)
             override fun onViewDetachedFromWindow(view: View) {
                 revision++
+                ReplayUpload.forget(upload)
                 pendingCover?.cancel(true)
                 prepared = null
             }
@@ -2600,6 +2649,10 @@ class MainActivity : Activity() {
         parent.addView(entry, ui.lp(bottom = 4))
         load = {
             val request = ++revision
+            indexing = true
+            uploads.clear()
+            displayed = emptyList()
+            posterMoment = null
             checkAgain = false
             prepared = null
             entry.poster(null)
@@ -2614,32 +2667,30 @@ class MainActivity : Activity() {
                     replayMoments(from, to, card, store, connection, localReady = { local ->
                         hasLocal = true
                         runOnUiThread {
-                            if (current()) entry.summaryWithResume(key, local.map { it.at }, local.count { it.unsynced })
+                            if (current()) summarize(local.mapNotNull(::reconcile))
                         }
                     }) { moment ->
                         cover(moment)?.let { image ->
                             first = moment
-                            runOnUiThread { if (current()) entry.poster(image) }
+                            runOnUiThread { if (current()) showPoster(moment, image) }
                         }
                     }
                 }
                 runOnUiThread {
                     if (!current()) return@runOnUiThread
-                    result.onSuccess { moments ->
-                        if (moments.isEmpty()) {
-                            checkAgain = true
-                            entry.unavailable(emptyReplayHint(card))
-                            return@onSuccess
-                        }
+                    indexing = false
+                    result.onSuccess { index ->
+                        val moments = index.mapNotNull(::reconcile).filter { it.expiresAt > System.currentTimeMillis() }
+                        summarize(moments)
+                        if (moments.isEmpty()) return@onSuccess
                         prepared = moments
                         expires = android.os.SystemClock.elapsedRealtime() + 5_000
                         entry.postDelayed({ if (request == revision) prepared = null }, 5_000)
-                        entry.summaryWithResume(key, moments.map { it.at }, if (connection == null) 0 else moments.count { it.unsynced })
                         val at = ReplayPlayer.rememberedAt(key, from) ?: Long.MIN_VALUE
                         val start = moments.firstOrNull { it.at >= at } ?: moments.last()
                         if (first?.local != start.local || first == null) pendingCover = remotePosterExecutor.submit poster@{
                             val image = cover(start) ?: runCatching { remotePicture(start, 160, connection) }.getOrNull() ?: return@poster
-                            runOnUiThread { if (current()) entry.poster(image) }
+                            runOnUiThread { if (current() && start in displayed) showPoster(start, image) }
                         }
                     }.onFailure {
                         if (!hasLocal) {
@@ -2647,6 +2698,7 @@ class MainActivity : Activity() {
                             entry.unavailable(if (it is ReplayOffline) ReplayOffline.HINT else "暫時無法讀取回放")
                         }
                     }
+                    uploads.clear()
                 }
             }
         }

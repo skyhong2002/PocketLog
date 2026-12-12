@@ -67,7 +67,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
         val end = start + 20 * 60_000
         val replay = LocalReplay(files)
         check(replay.candidates(start, end, System.currentTimeMillis()).isEmpty())
-        val connection = Credentials("https://127.0.0.1:1", java.util.UUID.randomUUID().toString())
+        val connection = Credentials("https://127.0.0.1:1", RecordingRules.digest(java.util.UUID.randomUUID().toString()))
         val app = "org.example.notes"
         val queue = JournalQueue(files) { error("Fixture dropped") }
         val saved = mutableListOf<String>()
@@ -87,12 +87,30 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     val name = "q_${at}_demo_${at}_ctx"
                     saved.add(name.replaceFirst("q_", "preview_"))
                     replay.save(name, JSONObject().put("destination", JournalQueue.destination(connection)).put("body", body))
-                } else queue.enqueue(connection, "/v1/observations", body, at)
+                } else queue.enqueue(connection, "/v1/observations", body, at, saveLocalReplay = i == 23)
             }
             check(pending().size == 2)
             val period = JSONObject().put("id", "garden").put("app", app).put("start_ms", start).put("end_ms", end)
                 .put("category", "learning").put("source", "user").put("title", "整理花園筆記").put("summary", "安排週末的播種工作")
             val snapshot = JSONObject().put("cards", org.json.JSONArray().put(period))
+            val date = TimelineMath.journalDay(java.time.Instant.ofEpochMilli(start).atZone(now.zone))
+            val dayFrom = TimelineMath.dayStart(date, now.zone)
+            val dayTo = minOf(TimelineMath.dayStart(date.plusDays(1), now.zone), System.currentTimeMillis())
+            val path = "/v1/timeline?from_ms=$dayFrom&to_ms=$dayTo"
+            val scopeKey = TimelineCacheScope.forPath(path)
+            val cache = JournalSnapshotCache(files, destination)
+            try {
+                CredentialStore(ctx).save(connection)
+                cache.completeRead(snapshot, scopeKey, System.currentTimeMillis())
+                val initial = checkNotNull(SyncEngine.dayPreview(ctx, path, connection))
+                check(SyncEngine.dayPreview(ctx, path, connection.copy(token = "0".repeat(64))) == null)
+                val preview = LocalTimeline(files).render(dayFrom, dayTo, initial, destination = destination)
+                val preloaded = preview.getJSONArray("cards").getJSONObject(0)
+                check(preloaded.getString("id") == "garden" && preloaded.getBoolean("phone_replay"))
+            } finally {
+                CredentialStore(ctx).clear()
+                files.remove(cache.name(scopeKey))
+            }
             LocalTimeline(files).render(start, end, snapshot, destination = destination)
             check(period.getBoolean("phone_replay")) { "Offline period has no replay hint" }
             val card = main {
@@ -275,7 +293,38 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(SystemClock.uptimeMillis() < deadlineSpeed) { "Speed was reset on reopen" }
                 SystemClock.sleep(50)
             }
-            return "Zoomed playback and speed on reopen passed. Full-screen zoom and pan round trip passed. 20-minute card opened, 22 saved + 2 queued. Reading mode 24s to 48s and back preserved the paused picture and playhead."
+            val last = pending().single { it.data.getJSONObject("body").getString("id") == "demo-23" }
+            val lastDeadline = SystemClock.uptimeMillis() + 5000
+            while (!main { views(card).filterIsInstance<SeekBar>().any { it.max == 24_000 } }) {
+                check(SystemClock.uptimeMillis() < lastDeadline)
+                SystemClock.sleep(50)
+            }
+            main {
+                views(card).firstOrNull { it.contentDescription == "暫停" }?.performClick()
+                check(views(card).filterIsInstance<SeekBar>().single().performAccessibilityAction(
+                    AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, android.os.Bundle().apply {
+                        putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 23_700f)
+                    }))
+            }
+            while (!main { views(card).any { it.contentDescription == "上傳完成後才能刪除這張回放畫面" } }) {
+                check(SystemClock.uptimeMillis() < lastDeadline) { "Pending picture not shown" }
+                SystemClock.sleep(50)
+            }
+            saved.add(last.name.replaceFirst("q_", "preview_"))
+            queue.acknowledge(last, allowSavedCopy = true)
+            test.waitForIdleSync()
+            main {
+                check(views(card).filterIsInstance<TextView>().any { it.isShown && it.text == "1 個尚未上傳" })
+                check(views(card).any { it.contentDescription == "刪除這張回放畫面" && it.isEnabled })
+                check(views(card).filterIsInstance<SeekBar>().single().progress == 23_700)
+            }
+            queue.acknowledge(pending().single())
+            test.waitForIdleSync()
+            main {
+                check(views(card).filterIsInstance<TextView>().none { it.isShown && it.text.contains("尚未上傳") })
+                check(views(card).filterIsInstance<SeekBar>().single().max == 23_000)
+            }
+            return "Cached preview and two live upload handoffs passed. Zoomed playback and speed on reopen passed. Full-screen zoom and pan round trip passed. 20-minute card opened, 22 saved + 2 queued. Reading mode 24s to 48s and back preserved the paused picture and playhead."
         } finally {
             main { activity.finish() }
             pending().forEach(queue::acknowledge)

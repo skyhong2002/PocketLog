@@ -3087,11 +3087,40 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   scrubTime.setAttribute("aria-hidden", "true");
   scrubTime.hidden = true;
   const stageWrap = add(el("div", null, "replay-stage-wrap"), stage, scrubTime, frameError);
+  const chapters = el("select", null, "replay-chapters");
+  chapters.setAttribute("aria-label", "跳至時段");
+  function labelChapters() {
+    chapters.hidden = timeline.chapters.length < 2;
+    gapHint.hidden = !chapters.hidden;
+    const prompt = new Option("跳至時段", "");
+    prompt.disabled = true;
+    chapters.replaceChildren(prompt);
+    timeline.chapters.forEach((first, n) => {
+      const end = (timeline.chapters[n + 1] ?? images.length) - 1;
+      const from = sourceTime(images[first].at_ms);
+      chapters.add(new Option(first === end ? from : from + "–" + sourceTime(images[end].at_ms), images[first].id));
+    });
+    chapters.selectedIndex = 0;
+  }
+  labelChapters();
+  chapters.onchange = () => {
+    const index = images.findIndex(item => item.id === chapters.value);
+    chapters.selectedIndex = 0;
+    if (index < 0) return;
+    seek(timeline.startOf(index), true);
+    last = 0;
+    say("跳至 " + sourceTime(images[index].at_ms));
+  };
   let gapTimer;
   const showGap = text => {
     gapHint.textContent = text;
+    chapters.options[0].text = text;
     clearTimeout(gapTimer);
-    gapTimer = setTimeout(() => { gapHint.textContent = "縮時"; }, 1100);
+    gapTimer = setTimeout(clearGap, 1100);
+  };
+  const clearGap = () => {
+    gapHint.textContent = "縮時";
+    chapters.options[0].text = "跳至時段";
   };
   const announcer = el("p", "", "sr-only");
   announcer.setAttribute("role", "status");
@@ -3103,7 +3132,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   progress.replayStarts = images.map((_, i) => timeline.startOf(i));
   const elapsed = el("span", "0:00"), total = el("span", replayClock(timeline.duration));
   elapsed.setAttribute("aria-hidden", "true"); total.setAttribute("aria-hidden", "true");
-  const slider = add(el("div", null, "replay-progress"), progress, add(el("div", null, "replay-ends"), elapsed, gapHint, total));
+  const slider = add(el("div", null, "replay-progress"), progress, add(el("div", null, "replay-ends"), elapsed, gapHint, chapters, total));
   // Short clips use one-second jumps so the controls don't skip the whole movie.
   const back = iconBtn("rewind", "回放倒退 5 秒", () => jump(-timeline.jumpMs), "replay-step");
   const play = el("button", null, "replay-play");
@@ -3295,7 +3324,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (i !== shown) {
       if (gap >= 60000 && i === shown + 1 && playing) {
         showGap(`跳過 ${duration(gap)}`);
-      } else if (!playing) gapHint.textContent = "縮時";
+      } else if (!playing) clearGap();
     }
     shown = i;
     onSelect?.(item.id);
@@ -3704,6 +3733,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     scheduleExpiry();
     timeline = replayTimeline(images.map(i => i.at_ms), speedBtn.value === "慢讀");
     labelSteps();
+    labelChapters();
     progress.max = String(timeline.duration);
     progress.replayStarts = images.map((_, i) => timeline.startOf(i));
     total.textContent = replayClock(timeline.duration);
@@ -3862,7 +3892,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   });
   player.addEventListener("keydown", (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.target === speedBtn && event.key !== "Tab") return;
+    if ((event.target === speedBtn || event.target === chapters) && event.key !== "Tab") return;
     const onControl = event.target instanceof HTMLButtonElement || event.target instanceof HTMLAnchorElement;
     if ((event.key === " " && !onControl) || event.key === "k" || (event.key === "Enter" && event.target === stage)) { event.preventDefault(); toggle(); }
     else if (event.key === "j") { event.preventDefault(); jump(-timeline.jumpMs); }
@@ -3908,7 +3938,28 @@ function replayTimeline(ats, reading = false) {
     const gap = i + 1 < ats.length ? ats[i + 1] - at : Math.max(10000, at - (ats[i - 1] ?? at));
     clock += reading ? 2000 : Math.min(1000, Math.floor(Math.max(5000, Math.min(40000, gap)) * hold / 10000));
   });
+  // Match Android. Only actual captures are jump targets, including across idle gaps.
+  const chapters = [];
+  const minimum = 15 * 60000, maximum = 2 * minimum;
+  if (ats.at(-1) - ats[0] > maximum) {
+    let first = 0;
+    for (let end = 1; end <= ats.length; end++) {
+      if (end < ats.length && ats[end] - ats[end - 1] < minimum) continue;
+      const span = ats[end - 1] - ats[first];
+      const parts = Math.max(1, Math.ceil(span / maximum));
+      chapters.push(first);
+      let part = 1;
+      for (let i = first + 1; i < end; i++) {
+        if (part < parts && (ats[i] - ats[first]) * parts >= span * part) {
+          chapters.push(i);
+          part++;
+        }
+      }
+      first = end;
+    }
+  }
   return {
+    chapters,
     duration: clock,
     jumpMs: clock < 15000 ? 1000 : 5000,
     holdAt: (i) => (starts[i + 1] ?? clock) - starts[i],

@@ -626,6 +626,11 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
   assert.equal(m.pastDayReplayNote([empty], 5000), false);
   assert.equal(m.replayAvailable(m.replayPeriods([empty, {start_ms: 2000, end_ms: 3000, has_replay: true}])[0], 5000), true);
   assert.equal(m.replayTimeline(Array.from({ length: 60 }, (_, i) => i * 10000)).jumpMs, 5000);
+  const long = Array.from({ length: 271 }, (_, i) => i * 10000);
+  assert.deepEqual(m.replayTimeline(long.slice(0, 181)).chapters, []);
+  assert.deepEqual(m.replayTimeline(long).chapters, [0, 135]);
+  assert.deepEqual(m.replayTimeline(long, true).chapters, [0, 135]);
+  assert.deepEqual(m.replayTimeline([...long, 7200000]).chapters, [0, 135, 271]);
   const gaps = m.replayTimeline([0, 2000, 1802000, 1812000]);
   assert.deepEqual([0, 1, 2, 3].map(gaps.startOf), [0, 500, 1500, 2500]);
   assert.equal(gaps.duration, 3500);

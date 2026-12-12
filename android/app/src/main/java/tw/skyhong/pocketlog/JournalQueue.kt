@@ -93,6 +93,11 @@ class JournalQueue internal constructor(private val files: JournalFiles, private
             catch (_: Exception) { dropped() }
         }
         discard(entry.name)
+        if (entry.name.endsWith(CONTEXT_SUFFIX) && LocalReplay.hasImage(entry.data.getJSONObject("body"))) {
+            val suffix = entry.name.substringAfter('_')
+            ReplayUpload.publish(ReplayUpload(suffix, files.size("preview_$suffix") > 0L,
+                entry.data.getJSONObject("body").optBoolean("replay_consent")))
+        }
     }
     fun reject(entry: Entry) {
         val bytes = entry.data.toString().toByteArray()

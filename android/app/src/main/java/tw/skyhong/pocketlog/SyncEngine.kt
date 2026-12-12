@@ -340,6 +340,17 @@ object SyncEngine {
         }
     }
 
+    /** Only the selected day's existing encrypted snapshot, before starting a network read. */
+    internal fun dayPreview(context: Context, path: String, connection: Credentials): JSONObject? = synchronized(timelineLock) {
+        val scope = TimelineCacheScope.forPath(path)
+        if (!scope.key.startsWith("timeline-day:") || CredentialStore(context).load() != connection ||
+            RecordingSettings(context).isAuthRejected(connection)) return@synchronized null
+        val saved = JournalSnapshotCache(PrivateFiles(context), JournalQueue.destination(connection))
+            .read(scope, System.currentTimeMillis()) ?: return@synchronized null
+        val edits = JournalQueue(context).pendingJournalEdits(connection)
+        if (edits.isEmpty()) saved else PendingCardEdits.overlay(PendingReflections.overlay(saved, path, edits), path, edits)
+    }
+
     fun readTimeline(context: Context, path: String): JSONObject {
         val store = CredentialStore(context)
         val files = PrivateFiles(context)

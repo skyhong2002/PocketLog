@@ -2849,3 +2849,48 @@ online event retries a disconnected picture and keeps playback paused.
   Both paths checked pinch, fit, horizontal seeking and reading mode. Period
   runs checked full screen. TalkBack stayed off. The four Chromium widths
   passed scoped axe checks and all 13 synthetic continuation cases passed.
+
+### Opening a saved day, uploads during playback and long recordings
+
+- Android checks the existing encrypted day snapshot before requesting a
+  fresh timeline. It verifies the current destination, snapshot scope and
+  age, checks for a previously rejected key and overlays queued edits. The
+  interim list identifies the saved timeline and only offers playback when
+  it finds matching phone captures. A permanent request failure dismisses
+  the cached preview. On the Android 16 emulator a synthetic saved card was
+  available from the preview read without any HTTP request. The same read
+  for a different destination returned nothing. This test exercises the
+  preview reader, not the wall time from app launch.
+- The emulator paused on the last queued picture at 23.7 s of 24 s. After
+  a synthetic upload acknowledgement the saved picture remained selected,
+  the pending count went from two to one and deletion became available.
+  The other upload had no replay copy. Its acknowledgement removed that
+  moment, shortened the clip to 23 s and cleared the pending message.
+  A separate short expiry cleared the drawable of a mounted detail poster.
+- A unit test recorded text at the first instant and the only screenshot
+  ten seconds later, with no app session. The grouped local card's exclusive
+  end was one millisecond after the picture. Both the hint and the player
+  index included that last capture.
+- A long activity still has one original record for editing. When the
+  available captures span more than 30 minutes, choose 跳至時段 between
+  the two clocks. Breaks of 15 minutes or more start a new run. Each run
+  is divided into balanced spans of at most about half an hour, with each
+  jump landing on the first actual capture in that span. Sparse runs can
+  be shorter. Playback continues across the divisions.
+- In the same synthetic 45-minute case on Android and Chromium the second
+  choice sought to the capture at 09:22:30 and remained paused. Chromium
+  repeated the jump in reading mode at 320 CSS pixels without horizontal
+  overflow. All 14 synthetic Chromium continuation cases passed.
+- Pixel 7 sandbox, isolated sample and TalkBack off. Polling every 75 ms
+  found the first drawable 185 ms after a card click while connected and
+  187 ms with the service stopped and port forwarding removed. Day readiness
+  took 1.164 s and 1.174 s. The 4× check then sampled the day player after
+  a seek. In 2,002 ms connected, the clock advanced 7,948 ms with 15 bitmap
+  changes at draw time. In 2,001 ms disconnected it advanced 7,448 ms with
+  14 changes. These are single samples from different available timelines.
+  Capture spacing varies. This measures neither display refresh rate nor
+  sustained throughput with dense captures. The offline clock ran below
+  the requested 4× in this sample.
+- Chromium at 320, 390, 960 and 1280 CSS pixels passed the scoped axe checks
+  on the isolated sample. Those results do not cover the entire journal,
+  mobile Safari or a human assessment of screen reader speech.

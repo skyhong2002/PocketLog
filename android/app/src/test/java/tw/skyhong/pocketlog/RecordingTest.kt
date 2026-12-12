@@ -258,6 +258,28 @@ class RecordingTest {
         assertEquals(listOf(true, false), flags("original"))
     }
 
+    @Test fun lastCaptureIsIncludedWhenOnlyTheFinalObservationHasAPicture() {
+        val files = MemoryFiles()
+        val local = LocalTimeline(files)
+        val at = System.currentTimeMillis() - 1000
+        val first = JSONObject().put("id", "text").put("app", "notes").put("at_ms", at - 10_000)
+        val last = JSONObject().put("id", "picture").put("app", "notes").put("at_ms", at)
+            .put("image_consent", true).put("jpeg_base64", "test")
+        local.recordObservation(first)
+        local.recordObservation(last)
+        JournalQueue(files) {}.enqueue(null, "/v1/observations", last, at)
+        val cards = local.render(at - 11_000, at + 1).getJSONArray("cards")
+        assertEquals(1, cards.length())
+        val card = cards.getJSONObject(0)
+        assertEquals(at + 1, card.getLong("end_ms"))
+        assertTrue(card.getBoolean("phone_replay"))
+        assertEquals(at, card.getLong("phone_last_ms"))
+        val replay = LocalReplay(files)
+        val from = card.getLong("start_ms")
+        val to = card.getLong("end_ms")
+        assertEquals(at, replay.moment(replay.candidates(from, to, at).single(), null, from, to, card, at)?.at)
+    }
+
     @Test fun offlineReplayPresenceFollowsQueueAndSkipsGaps() {
         val files = MemoryFiles()
         val local = LocalTimeline(files)

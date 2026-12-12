@@ -53,9 +53,27 @@ internal open class ReplayEntryView(context: Context, protected val ui: Ui, priv
         setOnClickListener { onOpen() }
     }
 
-    fun poster(bitmap: Bitmap?) {
-        poster.setImageBitmap(bitmap)
+    private var posterUntil = Long.MAX_VALUE
+    private val expiry = Runnable { checkPoster() }
+
+    fun poster(bitmap: Bitmap?, until: Long = Long.MAX_VALUE) {
+        removeCallbacks(expiry)
+        posterUntil = if (bitmap == null) Long.MAX_VALUE else until
+        if (bitmap == null) poster.setImageDrawable(null) else poster.setImageBitmap(bitmap)
         thumb.visibility = if (bitmap == null) GONE else VISIBLE
+        checkPoster()
+    }
+
+    fun limitPoster(until: Long) {
+        posterUntil = minOf(posterUntil, until)
+        checkPoster()
+    }
+
+    private fun checkPoster() {
+        if (posterUntil == Long.MAX_VALUE) return
+        removeCallbacks(expiry)
+        val remaining = posterUntil - System.currentTimeMillis()
+        if (remaining <= 0) poster(null) else postDelayed(expiry, remaining)
     }
 
     /** TalkBack announces the entry as a button. */
@@ -86,6 +104,7 @@ internal open class ReplayEntryView(context: Context, protected val ui: Ui, priv
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus) checkPoster()
         if (hasWindowFocus) resume?.let { (key, times, unsynced) -> summaryWithResume(key, times, unsynced) }
     }
 

@@ -4,6 +4,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ReplayTimelineTest {
+    @Test fun longClipsOfferBalancedJumpsWithoutEmptyTimeRanges() {
+        val ats = List(271) { it * 10_000L }
+        assertEquals(emptyList<Int>(), ReplayTimeline(ats.take(181)).chapters)
+        assertEquals(listOf(0, 135), ReplayTimeline(ats).chapters)
+        assertEquals(listOf(0, 135), ReplayTimeline(ats, reading = true).chapters)
+        assertEquals(listOf(0, 135, 271), ReplayTimeline(ats + 7_200_000L).chapters)
+        assertEquals(listOf(0, 1), ReplayTimeline(listOf(0L, 86_399_000L)).chapters)
+    }
+
     @Test fun tenSecondCapturesPlayAsATimeLapse() {
         val timeline = ReplayTimeline((0 until 31).map { 1_000_000L + it * 10_000L })
         assertEquals(7_750, timeline.duration)

@@ -9,6 +9,7 @@ internal class ReplayTimeline(ats: List<Long>, reading: Boolean = false) {
     private val starts: LongArray
     val duration: Long
     val size = ats.size
+    val chapters = chapterStarts(ats)
     val jumpMs get() = if (duration < 15_000L) 1_000L else 5_000L
 
     init {
@@ -53,6 +54,30 @@ internal class ReplayTimeline(ats: List<Long>, reading: Boolean = false) {
     }
 
     companion object {
+        /** Navigation only. Keep the original activity, scope, gaps and playback clock intact. */
+        private fun chapterStarts(ats: List<Long>): List<Int> = buildList {
+            val minimum = 15 * 60_000L
+            val maximum = minimum * 2
+            if (ats.isEmpty() || ats.last() - ats.first() <= maximum) return@buildList
+            var first = 0
+            for (end in 1..ats.size) {
+                if (end < ats.size && ats[end] - ats[end - 1] < minimum) continue
+                // Balance a long run, e.g. 45 minutes becomes two roughly equal parts.
+                // The last capture belongs to the last part, never to an extra sliver.
+                val span = ats[end - 1] - ats[first]
+                val parts = (span + maximum - 1).div(maximum).coerceAtLeast(1)
+                add(first)
+                var part = 1L
+                for (i in first + 1 until end) {
+                    if (part < parts && (ats[i] - ats[first]) * parts >= span * part) {
+                        add(i)
+                        part++
+                    }
+                }
+                first = end
+            }
+        }
+
         /** 「0:07」, 「12:30」, 「1:02:03」. */
         fun clock(ms: Long): String {
             val total = (ms.coerceAtLeast(0) / 1000)

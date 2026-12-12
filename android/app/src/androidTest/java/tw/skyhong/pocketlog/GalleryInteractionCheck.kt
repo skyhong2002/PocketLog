@@ -52,9 +52,11 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         views().firstOrNull { (it is Button && it.text == label) || (it is ImageButton && it.contentDescription == label) }
     }
 
-    fun selectSpeed(label: String) {
-        val speed = waitFor { views().filterIsInstance<Button>().firstOrNull { it.contentDescription?.startsWith("播放速度 ") == true } }
-        onMain { check(speed.performClick()) }
+    fun selectSpeed(label: String) = selectMenu("播放速度 ", label)
+
+    fun selectMenu(prefix: String, label: String) {
+        val button = waitFor { views().filterIsInstance<Button>().firstOrNull { it.contentDescription?.startsWith(prefix) == true } }
+        onMain { check(button.performClick()) }
         val list = waitFor {
             views().filterIsInstance<android.widget.ListView>().firstOrNull { menu ->
                 descendants(menu).filterIsInstance<TextView>().any { it.text == label }
@@ -66,7 +68,7 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             check(list.performItemClick(list.getChildAt(index - list.firstVisiblePosition), index, list.adapter.getItemId(index)))
         }
         // A dismissed PopupMenu keeps its input window during the exit animation.
-        waitFor { (!list.isAttachedToWindow && speed.hasWindowFocus()).takeIf { it } }
+        waitFor { (!list.isAttachedToWindow && button.hasWindowFocus()).takeIf { it } }
         test.waitForIdleSync()
     }
 
@@ -227,7 +229,10 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             send(MotionEvent.ACTION_UP, center[0] + .25f * center[2])
             waitFor { (!targetTime.isShown).takeIf { it } }
             val at = onMain { seek.progress }
-            if (day) return "Day playback, pause, pinch to %.2fx, fit and horizontal scrubbing passed.".format(java.util.Locale.ROOT, ratio)
+            if (day) {
+                if (normalDuration - at >= 10_000) checkFastPlayback(view, seek)
+                return "Day playback, pause, pinch to %.2fx, fit and horizontal scrubbing passed.".format(java.util.Locale.ROOT, ratio)
+            }
             button("全螢幕").let { full -> onMain { full.performClick() } }
             val big = waitFor { views().filterIsInstance<SeekBar>().firstOrNull { it !== seek && it.isEnabled } }
             check(abs(onMain { big.progress } - at) < 50) { "Full screen did not open at the same moment" }
@@ -238,6 +243,38 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             settings.protectAppScreen = protected
             activity?.let { active -> test.runOnMainSync { active.finish() } }
         }
+    }
+
+    /** Count actual changes at draw time without reading pixels or recording individual times. */
+    private fun checkFastPlayback(view: ScreenshotCanvas, seek: SeekBar) {
+        selectSpeed("4×")
+        var previous: android.graphics.Bitmap? = null
+        var changes = 0
+        val draw = android.view.ViewTreeObserver.OnDrawListener {
+            val bitmap = (view.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+            if (bitmap != null && bitmap !== previous) {
+                previous = bitmap
+                changes++
+            }
+        }
+        val play = button("播放")
+        val (start, before) = onMain {
+            previous = (view.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+            view.viewTreeObserver.addOnDrawListener(draw)
+            check(play.performClick())
+            SystemClock.uptimeMillis() to seek.progress
+        }
+        SystemClock.sleep(2000)
+        val result = onMain {
+            view.viewTreeObserver.removeOnDrawListener(draw)
+            val elapsed = SystemClock.uptimeMillis() - start
+            val advanced = seek.progress - before
+            if (play.contentDescription == "暫停") play.performClick()
+            check(changes > 0 && advanced > 0) { "Fast playback did not advance" }
+            "4x sample: $elapsed ms wall, $advanced ms playhead, $changes bitmap changes at draw."
+        }
+        test.sendStatus(1, Bundle().apply { putString("stream", "$result\n") })
+        selectSpeed("1×")
     }
 
     fun verifyTalkBack(canvas: ScreenshotCanvas): String {

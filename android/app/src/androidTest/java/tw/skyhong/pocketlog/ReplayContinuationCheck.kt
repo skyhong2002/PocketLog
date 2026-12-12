@@ -40,6 +40,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         val resources = activity.resources
         val original = Configuration(resources.configuration)
         try {
+            checkChaptersAndPoster()
             checkTailResume()
             checkQueuedRevalidation()
             checkExpiryAndRetry()
@@ -54,6 +55,40 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkIndex(append = true, paused = false, bookmark = true, failOnce = true)
         } finally {
             main { resources.updateConfiguration(original, null) }
+        }
+    }
+
+    private fun checkChaptersAndPoster() {
+        val host = main { LinearLayout(activity).also {
+            it.orientation = LinearLayout.VERTICAL
+            activity.addContentView(it, ViewGroup.LayoutParams(-1, -2))
+        } }
+        val entry = main {
+            ReplayEntryView(activity, Ui(activity), 0L) {}.also {
+                host.addView(it)
+                it.poster(Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888), System.currentTimeMillis() + 600)
+                check(views(it).filterIsInstance<android.widget.ImageView>().first().drawable != null)
+            }
+        }
+        val frames = List(91) { i ->
+            val time = "09:%02d:%02d".format(java.util.Locale.ROOT, i / 2, (i % 2) * 30)
+            ReplayFrame("chapter-$i", i * 30_000L, time, "Synthetic") {
+                Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
+            }
+        }
+        val player = main {
+            ReplayPlayer(activity, "合成資料", { true }, { _, _ -> frames }, "無回放").also { it.showIn(host) {} }
+        }
+        try {
+            waitFor("Chapter menu missing") { views(host).any { it.isShown && it.contentDescription == "跳至時段" } }
+            GalleryInteractionCheck(test).selectMenu("跳至時段", "09:22:30–09:45:00")
+            waitFor("Wrong capture after chapter jump") { !player.isPlaying() && player.currentAt() == 1_350_000L }
+            waitFor("Expired poster still visible") { views(entry).filterIsInstance<android.widget.ImageView>().first().drawable == null }
+        } finally {
+            main {
+                player.dismiss()
+                (host.parent as ViewGroup).removeView(host)
+            }
         }
     }
 
