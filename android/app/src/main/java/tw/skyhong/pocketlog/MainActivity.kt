@@ -2524,7 +2524,7 @@ class MainActivity : Activity() {
                 val moment = ReplayMoment(item.getLong("at_ms"), item.getString("app"), null, item.getString("id"))
                 moment.takeUnless { deleted.any { mark -> mark.matches(moment) } }
             }
-            return ReplayMoments.merge(local, server)
+            return ReplayMoments.merge(local, server, linked = card?.optBoolean("replay_linked") == true)
         } finally { pool?.shutdownNow() }
     }
 
@@ -2655,7 +2655,9 @@ class MainActivity : Activity() {
             checkAgain = displayed.isEmpty()
             prepared = null
             replacement?.cancel(true)
-            if ((posterMoment?.expiresAt ?: 0L) <= now) {
+            val cover = posterMoment
+            if (cover == null || cover.expiresAt <= now ||
+                (cover.local != null && displayed.none { it.local == cover.local })) {
                 posterMoment = null
                 entry.poster(null)
             }

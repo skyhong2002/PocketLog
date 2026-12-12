@@ -3059,3 +3059,33 @@ online event retries a disconnected picture and keeps playback paused.
   With the first read deliberately blocked, the accessibility action reached
   23.7 seconds in a 24-second clip. Restoring the task state selected the
   last capture, and playing to the natural end cleared the bookmark.
+
+### Preview before a missing bookmark and short playback endings
+
+- In the 121-observation Android unit test, another bookmark fell 30 seconds
+  after the final phone capture. With its sidecar missing, the first two
+  reads checked the absent metadata and then read that last envelope. The
+  preview arrived before scanning the earlier captures. Deleting that
+  candidate also skipped the next one for a different destination. The
+  completed index retained chronological order. This tests record order,
+  without measuring hardware latency or the cost of listing filenames.
+- On the emulator, the player displayed an earlier phone picture while the
+  local index was deliberately held back. A later full index could still
+  restore the exact bookmark, including after a failed request and retry.
+- Both clients now keep the elapsed and total clocks visible at the end
+  and show 確認後續 between them while checking for more footage. The
+  pause action becomes 取消續播. The wait now follows the clip duration,
+  with a one-second minimum and a four-second maximum. This supersedes the
+  fixed four-second wait above. The one-second Android case switched to
+  full screen for half a second and back, then offered replay within
+  1.45 seconds of observing the wait. In Chromium, replay was available
+  within 1.8 seconds. Releasing a late index extended both paused timelines.
+  All 19 Chromium cases passed.
+- For an explicitly linked activity, the Android merge checks simultaneous
+  captures against the IDs in the scoped server response. A different
+  saved image with the same app and millisecond was excluded. The exact
+  match, pending upload and phone-only instant remained available.
+  A gated emulator check cleared the provisional picture before the linked
+  image finished decoding. Before a response, or offline, the phone can
+  only infer membership from the available time, app and gap information.
+  No new list of server capture IDs is persisted.

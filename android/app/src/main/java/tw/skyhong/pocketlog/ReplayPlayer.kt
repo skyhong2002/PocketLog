@@ -118,8 +118,8 @@ internal class ReplayPlayer(
     private lateinit var gapHint: TextView
     private lateinit var chapters: android.widget.Button
     private val clearGap = Runnable {
-        gapHint.text = "縮時"
-        chapters.text = "跳至時段 ▾"
+        gapHint.text = if (resumeAfterIndex) "確認後續" else "縮時"
+        chapters.text = if (resumeAfterIndex) "確認後續" else "跳至時段 ▾"
     }
     private lateinit var pending: TextView
     private var awaitingIndex = false
@@ -138,7 +138,8 @@ internal class ReplayPlayer(
             main.removeCallbacks(stopWaiting)
             if (value != 0L) main.postAtTime(stopWaiting, value)
             if (::seek.isInitialized) {
-                if (value != 0L) announce("正在載入後續片段")
+                if (value != 0L) announce("已播完，正在確認是否有後續畫面")
+                clearGap.run()
                 renderClock()
             }
         }
@@ -336,7 +337,7 @@ internal class ReplayPlayer(
         canvas = ScreenshotCanvas(activity, onTap = { tapped() }, onScrub = ::scrub,
             describePicture = ::describePicture,
             hasActivityDescription = { frames.getOrNull(shown)?.activityDescription != null },
-            tapLabel = { if (playing || resumeAfterIndex) "暫停" else if (position >= timeline.duration && frames.isNotEmpty()) "重新播放" else "播放" }) { enlarged ->
+            tapLabel = { if (resumeAfterIndex) "取消續播" else if (playing) "暫停" else if (position >= timeline.duration && frames.isNotEmpty()) "重新播放" else "播放" }) { enlarged ->
             if (::zoom.isInitialized) labelZoom(enlarged)
             if (enlarged) {
                 // The first tap of a double tap already toggled playback: undo it, then zoom.
@@ -611,10 +612,11 @@ internal class ReplayPlayer(
             updateControls()
         }
         indexWorker.execute {
-            val target = bookmark() ?: Long.MIN_VALUE
             val result = runCatching {
                 load({ frame ->
-                    if (frame.at >= target) main.post { if (usable() && !indexed) reconciled(frame)?.let(::poster) }
+                    // The local index may offer an earlier picture when the bookmark
+                    // is beyond the last phone capture. Keep the bookmark for the full index.
+                    main.post { if (usable() && !indexed) reconciled(frame)?.let(::poster) }
                 }, { local ->
                     main.post {
                         if (usable() && !indexed) {
@@ -713,7 +715,7 @@ internal class ReplayPlayer(
         }
         frames = next
         timeline = updated
-        shown = next.indexOfFirst { it.key == visibleKey }
+        reconcileShown(visibleKey)
         failed.clear()
         missingLocal.clear()
         setRange()
@@ -820,6 +822,22 @@ internal class ReplayPlayer(
         want(0)
     }
 
+    // A scoped index can disqualify a provisional picture. Clear it before
+    // waiting for the replacement, even if the capture times are identical.
+    private fun reconcileShown(key: String?) {
+        shown = frames.indexOfFirst { it.key == key }
+        if (shown >= 0 || key == null) return
+        cache.remove(key)
+        confirmation?.dismiss()
+        fade.animate().cancel()
+        fade.setImageDrawable(null)
+        fade.visibility = View.GONE
+        shownBitmap = null
+        canvas.show(null)
+        canvas.contentDescription = "正在載入回放…"
+        stamp.visibility = View.GONE
+    }
+
     private fun loaded(input: List<ReplayFrame>) {
         val now = System.currentTimeMillis()
         val list = input.filter { it.expiresAt > now && it.key !in removedKeys }
@@ -827,7 +845,7 @@ internal class ReplayPlayer(
         val keep = frames.getOrNull(shown)?.key
         frames = list
         timeline = clockFor(list)
-        shown = keep?.let { k -> list.indexOfFirst { it.key == k } } ?: -1
+        reconcileShown(keep)
         if (list.isEmpty()) {
             main.removeCallbacks(expiry)
             shownBitmap = null
@@ -849,6 +867,7 @@ internal class ReplayPlayer(
                 } ?: 0L
         }
         setRange()
+        if (resumeAfterIndex) clearGap.run()
         status()
         // A warm detail index can start on a server-only picture just as connectivity fails.
         // Race a local preview without changing the chosen start on a healthy connection.
@@ -1201,7 +1220,7 @@ internal class ReplayPlayer(
             position = timeline.duration
             if (awaitingIndex) {
                 pause(announce = false, keepBookmark = true)
-                waitUntil = SystemClock.uptimeMillis() + 4_000L
+                waitUntil = SystemClock.uptimeMillis() + timeline.duration.coerceIn(1_000L, 4_000L)
             } else {
                 pause(keepBookmark = retryIndex != null)
                 announce("播放結束")
@@ -1243,7 +1262,7 @@ internal class ReplayPlayer(
         } else seek.progress = position.toInt()
         val clock = ReplayTimeline.clock(position)
         if (elapsed.text != clock) elapsed.text = clock
-        val length = if (resumeAfterIndex) "載入中…" else ReplayTimeline.clock(timeline.duration)
+        val length = ReplayTimeline.clock(timeline.duration)
         if (total.text != length) total.text = length
         updatePlayIcon()
     }
@@ -1373,10 +1392,16 @@ internal class ReplayPlayer(
         if (!::play.isInitialized) return
         val atEnd = indexed && frames.isNotEmpty() && position >= timeline.duration
         val icon = when { playing || resumeAfterIndex -> R.drawable.ic_pause; atEnd -> R.drawable.ic_restart; else -> R.drawable.ic_play }
+        val label = when {
+            resumeAfterIndex -> "取消續播"
+            playing -> "暫停"
+            atEnd -> "重新播放"
+            else -> "播放"
+        }
+        if (play.contentDescription != label) play.contentDescription = label
         if (icon == playIcon) return
         playIcon = icon
         play.setImageResource(icon)
-        play.contentDescription = when (icon) { R.drawable.ic_pause -> "暫停"; R.drawable.ic_restart -> "重新播放"; else -> "播放" }
     }
 
     private fun updateControls() {

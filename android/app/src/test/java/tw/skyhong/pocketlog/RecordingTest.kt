@@ -84,6 +84,19 @@ class RecordingTest {
         previews.clear()
         replay.index(from, now + 1, now, null, null, listOf(deleted), bookmark) { previews.add(it.at) }
         assertEquals(listOf(now), previews)
+        reads.clear()
+        previews.clear()
+        val missingTail = replay.index(from, now + 60_000, now, null, null, emptyList(), now + 30_000) {
+            previews.add(it.at)
+            assertEquals(2, reads.size) // absent metadata, then the latest full envelope
+            assertTrue(reads.last().endsWith("_${now}_ctx"))
+        }
+        assertEquals(listOf(now), previews)
+        assertEquals(moments.map { it.at }, missingTail.map { it.at })
+        val hidden = LocalReplay.Deletion(now, "notes", null, "deleted")
+        previews.clear()
+        replay.index(from, now + 60_000, now, null, null, listOf(hidden), now + 30_000) { previews.add(it.at) }
+        assertEquals(listOf(bookmark), previews)
     }
 
     @Test fun localPreviewRetainsOnlyApprovedCopiesAndReadsLegacyPendingFramesInScope() {

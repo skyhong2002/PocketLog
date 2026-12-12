@@ -25,9 +25,14 @@ internal class ReplayMoment(val at: Long, val app: String, val local: LocalRepla
 
 internal object ReplayMoments {
     /** Merges both copies into one time-ordered list; a moment held by both appears once. */
-    fun merge(local: List<ReplayMoment>, server: List<ReplayMoment>): List<ReplayMoment> {
+    fun merge(local: List<ReplayMoment>, server: List<ReplayMoment>, linked: Boolean = false): List<ReplayMoment> {
+        // For an explicitly linked visit the scoped index can disambiguate simultaneous
+        // captures. No server evidence exists for a phone-only instant or pending upload.
+        val links = if (linked) server.groupBy { it.at to it.app } else emptyMap()
         val remaining = server.sortedBy { it.at }.toMutableList()
-        val merged = local.sortedBy { it.at }.map { phone ->
+        val merged = local.sortedBy { it.at }.mapNotNull { phone ->
+            if (linked && !phone.unsynced && phone.captureId != null &&
+                links[phone.at to phone.app]?.none { it.serverId == phone.captureId } == true) return@mapNotNull null
             // Older archives lack observation IDs. Avoid conflating simultaneous captures on two devices.
             val match = remaining.singleOrNull { it.at == phone.at && it.app == phone.app &&
                 (phone.captureId == null || it.serverId == phone.captureId) }

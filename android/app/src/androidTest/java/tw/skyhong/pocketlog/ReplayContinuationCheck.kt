@@ -53,6 +53,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkMixedStart(quick = true)
             checkMixedStart(quick = false, lostLocal = true)
             checkMixedStart(quick = false, full = true)
+            checkScopedReplacement()
             checkOfflineTail()
             checkStalledConnection(false)
             checkStalledConnection(true)
@@ -249,6 +250,37 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
+    private fun checkScopedReplacement() {
+        val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
+        val index = CountDownLatch(1)
+        val pixels = CountDownLatch(1)
+        val phone = Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
+        val linked = Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
+        val player = main {
+            ReplayPlayer(activity, "合成資料", { true }, { _, partial ->
+                partial(listOf(ReplayFrame("phone", 1000L, "09:00:00", "Synthetic", onPhone = true) { phone }))
+                check(index.await(5, TimeUnit.SECONDS))
+                listOf(ReplayFrame("linked", 1000L, "09:00:00", "Synthetic") {
+                    check(pixels.await(5, TimeUnit.SECONDS))
+                    linked
+                })
+            }, "無回放").also { it.showIn(host) {} }
+        }
+        try {
+            val canvas = main { views(host).filterIsInstance<ScreenshotCanvas>().single() }
+            fun picture() = (canvas.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+            waitFor("Provisional picture missing") { picture() === phone }
+            index.countDown()
+            waitFor("Unlinked picture still shown") { canvas.drawable == null }
+            pixels.countDown()
+            waitFor("Linked picture missing") { picture() === linked }
+        } finally {
+            index.countDown()
+            pixels.countDown()
+            main { player.dismiss(); (host.parent as ViewGroup).removeView(host) }
+        }
+    }
+
     private fun checkOfflineTail() {
         val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
         val phone = Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
@@ -383,6 +415,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             }
         }
         val key = if (bookmark) "test-delayed-bookmark" else null
+        val scan = CountDownLatch(if (bookmark) 1 else 0)
         if (key != null) {
             val seed = main {
                 ReplayPlayer(activity, "合成資料", { true }, { _, _ -> listOf(local, frame(40_000)) },
@@ -394,7 +427,11 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
         var failed = false
         val player = main {
-            ReplayPlayer(activity, "合成資料", { true }, { _, partial ->
+            ReplayPlayer(activity, "合成資料", { true }, { poster, partial ->
+                if (bookmark) {
+                    poster(local)
+                    check(scan.await(5, TimeUnit.SECONDS))
+                }
                 partial(listOf(local))
                 check(gate.await(8, TimeUnit.SECONDS))
                 if (failOnce && !failed) {
@@ -410,13 +447,20 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
         try {
             val seek = main { views(host).filterIsInstance<SeekBar>().single() }
+            if (bookmark) {
+                waitFor("Earlier phone preview missing during scan") {
+                    player.currentAt() == null && views(host).filterIsInstance<ScreenshotCanvas>().single().drawable != null
+                }
+                scan.countDown()
+            }
             waitFor("Initial movie did not play") { player.isPlaying() && seek.progress > 0 }
             if (paused) main { views(host).single { it.contentDescription == "暫停" }.performClick() }
             else waitFor("Local end was not reached") { !player.isPlaying() && seek.progress == 1000 }
             val position = main {
                 if (!paused) {
-                    check(views(host).filterIsInstance<android.widget.TextView>().any { it.text == "載入中…" })
-                    val pause = views(host).filterIsInstance<android.widget.ImageButton>().single { it.contentDescription == "暫停" }
+                    check(views(host).filterIsInstance<android.widget.TextView>().any { it.text == "確認後續" })
+                    check(views(host).filterIsInstance<android.widget.TextView>().count { it.text == "0:01" } == 2)
+                    val pause = views(host).filterIsInstance<android.widget.ImageButton>().single { it.contentDescription == "取消續播" }
                     if (cancelWait) check(pause.performClick())
                 }
                 val controls = views(host).single { it.tag == ReplayPlayer.CONTROLS_TAG }
@@ -434,7 +478,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             }
             fun checkRestart() {
                 val labels = views(host).filterIsInstance<android.widget.TextView>().map { it.text.toString() }.toList()
-                check("載入中…" !in labels && labels.count { it == "0:01" } == 2)
+                check("確認後續" !in labels && labels.count { it == "0:01" } == 2)
                 check(views(host).none { it.contentDescription == "暫停" })
                 check(views(host).single { it.contentDescription == "重新播放" }.isEnabled)
             }
@@ -444,14 +488,14 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 fun windows() = android.view.inspector.WindowInspector.getGlobalWindowViews().asSequence().flatMap(::views)
                 waitFor("Full screen did not inherit the wait") {
                     val close = windows().singleOrNull { it.contentDescription == "結束全螢幕" }
-                    close != null && views(close.rootView).filterIsInstance<android.widget.TextView>().any { it.text == "載入中…" }
+                    close != null && views(close.rootView).filterIsInstance<android.widget.TextView>().any { it.text == "確認後續" }
                 }
-                SystemClock.sleep(1500)
+                SystemClock.sleep(500)
                 main { check(windows().single { it.contentDescription == "結束全螢幕" }.performClick()) }
                 waitFor("Local replay unavailable while the index is stalled") {
                     views(host).any { it.contentDescription == "重新播放" }
                 }
-                check(SystemClock.uptimeMillis() - started < 5000) { "Full screen reset the wait" }
+                check(SystemClock.uptimeMillis() - started < 1450) { "Full screen reset the wait" }
                 main { checkRestart() }
             }
             gate.countDown()
@@ -478,6 +522,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 }
             }
         } finally {
+            scan.countDown()
             gate.countDown()
             main {
                 player.dismiss()

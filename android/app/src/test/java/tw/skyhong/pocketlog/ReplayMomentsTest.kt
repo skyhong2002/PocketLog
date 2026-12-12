@@ -33,6 +33,18 @@ class ReplayMomentsTest {
         assertFalse(server(5_000).unsynced)
     }
 
+    @Test fun linkedCardDisambiguatesSimultaneousSavedCapturesWithoutDroppingPendingOnes() {
+        fun capture(id: String, at: Long = 20, pending: Boolean = false) =
+            ReplayMoment(at, "chat", LocalReplay.Ref(id, at, !pending), null, id)
+        val phone = listOf(capture("id20"), capture("unrelated"), capture("pending", pending = true), capture("later", 30))
+        val linked = ReplayMoments.merge(phone, listOf(server(20)), linked = true)
+        assertEquals(listOf("id20", "pending", "later"), linked.map { it.local?.name })
+        assertEquals("id20", linked.first().serverId)
+        assertEquals(phone.size, ReplayMoments.merge(phone, listOf(server(20))).size)
+        assertEquals(phone, ReplayMoments.merge(phone, emptyList(), linked = true))
+        assertEquals(phone.size + 1, ReplayMoments.merge(phone, listOf(server(20, "other")), linked = true).size)
+    }
+
     @Test fun sameInstantOnAnotherDeviceIsNotTheSameCapture() {
         val phone = ReplayMoment(20, "chat", LocalReplay.Ref("q_20", 20, false), null, "second")
         val merged = ReplayMoments.merge(listOf(phone), listOf(server(20), ReplayMoment(20, "chat", null, "second")))

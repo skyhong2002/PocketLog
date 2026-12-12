@@ -3202,8 +3202,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     gapTimer = setTimeout(clearGap, 1100);
   };
   const clearGap = () => {
-    gapHint.textContent = "縮時";
-    chapters.options[0].text = "跳至時段";
+    gapHint.textContent = waiting ? "確認後續" : "縮時";
+    chapters.options[0].text = waiting ? "確認後續" : "跳至時段";
   };
   const announcer = el("p", "", "sr-only");
   announcer.setAttribute("role", "status");
@@ -3469,13 +3469,13 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (!dragging) progress.value = String(Math.round(position));
     const clock = replayClock(position);
     if (elapsed.textContent !== clock) elapsed.textContent = clock;
-    const length = waiting ? "載入中…" : replayClock(timeline.duration);
+    const length = replayClock(timeline.duration);
     if (total.textContent !== length) total.textContent = length;
     const state = playing || waiting ? "pause" : position >= timeline.duration ? "restart" : "play";
     if (play.dataset.state !== state) {
       play.dataset.state = state;
       if (playing) stage.setAttribute("aria-label", "播放中，按下暫停");
-      const label = { pause: "暫停", restart: "重新播放", play: "播放" }[state];
+      const label = waiting ? "取消續播" : { pause: "暫停", restart: "重新播放", play: "播放" }[state];
       play.replaceChildren(icon(state));
       play.setAttribute("aria-label", label);
       play.title = label;
@@ -3519,12 +3519,13 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       pause();
       if (refreshPending && !deleted) {
         waiting = true;
-        stage.setAttribute("aria-label", "正在載入後續片段，按下暫停");
+        clearGap();
+        stage.setAttribute("aria-label", "已播完，正在確認是否有後續畫面，按下取消續播");
         sync();
-        say("正在載入後續片段");
+        say("已播完，正在確認是否有後續畫面");
         // A very short or accelerated clip can reach the end before the scheduled check.
         if (refreshTimer != null) { clearTimeout(refreshTimer); refresh(); }
-        waitTimer = setTimeout(stopWaiting, 4000);
+        waitTimer = setTimeout(stopWaiting, Math.max(1000, Math.min(4000, timeline.duration)));
       } else say("播放結束");
       return;
     }
@@ -3545,7 +3546,10 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   };
   const pause = (announce = true) => {
     const was = playing || waiting;
-    waiting = false;
+    if (waiting) {
+      waiting = false;
+      clearGap();
+    }
     clearTimeout(waitTimer);
     playing = false; bufferingSince = 0; spinner.hidden = true;
     stage.querySelectorAll(".is-leaving").forEach(node => node.remove());

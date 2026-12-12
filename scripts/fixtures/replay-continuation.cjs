@@ -437,8 +437,13 @@ async function check(browser, action) {
     await page.locator(".replay-scrub-time").waitFor({ state: "hidden" });
   } else {
     await play.click();
-    await page.getByText("載入中…", { exact: true }).waitFor();
-    assert.equal(await play.getAttribute("aria-label"), "暫停");
+    await page.locator(".replay-gap").filter({ hasText: "確認後續" }).waitFor();
+    assert.equal(await page.getByText("0:01", { exact: true }).count(), 2);
+    assert.equal(await play.getAttribute("aria-label"), "取消續播");
+    if (action === "timeout") {
+      await page.locator('.replay-play[data-state="restart"]').waitFor({ timeout: 1800 });
+      assert.equal(await page.locator(".replay-gap").textContent(), "縮時");
+    }
     if (action === "cancel") await play.click();
     await page.evaluate(() => window.releaseIndex());
   }
@@ -459,6 +464,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["poster", "parts", "tail", "chapters", "resume", "gap", "continue", "cancel", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen", "fallback"]) await check(browser, action);
+    for (const action of ["poster", "parts", "tail", "chapters", "resume", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen", "fallback"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
