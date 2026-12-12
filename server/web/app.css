@@ -3940,7 +3940,7 @@ button.secondary:not(:disabled) {
 /* Replay plays as one video for every source: a dark stage, continuous progress, video controls. */
 .replay-player { display: grid; gap: 0; min-width: 0; }
 .replay-frame.replay-stage { position: relative; display: grid; place-items: center; margin: 6px 0 4px; padding: 0; height: min(57svh, 560px); grid-template: minmax(0, 1fr) / minmax(0, 1fr); max-height: none; overflow: hidden; background: #1b201c; border: 0; border-radius: 10px; cursor: pointer; }
-.replay-stage img { grid-area: 1 / 1; width: 100%; height: 100%; max-height: none; object-fit: contain; }
+.replay-stage canvas { grid-area: 1 / 1; width: 100%; height: 100%; max-height: none; object-fit: contain; }
 .replay-info, .replay-pan { display: flex; align-items: center; gap: 6px; padding: 0 6px; }
 .replay-info { justify-content: space-between; }
 .replay-pan { justify-content: center; flex-wrap: wrap; }
@@ -3990,12 +3990,12 @@ button.secondary:not(:disabled) {
 .replay-player .replay-actions button:not(.replay-play) { background: transparent; border-color: transparent; color: var(--accent-deep); }
 .replay-player .replay-actions button:not(.replay-play):hover { background: var(--wash); }
 /* Pictures stack in one cell so the outgoing one can fade over the incoming one. */
-.replay-stage img { transition: transform 0.2s ease; }
-.replay-stage img.is-leaving { z-index: 1; animation: replay-fade-out var(--replay-fade, 90ms) ease forwards; pointer-events: none; }
+.replay-stage canvas { transition: transform 0.2s ease; }
+.replay-stage canvas.is-leaving { z-index: 1; animation: replay-fade-out var(--replay-fade, 90ms) ease forwards; pointer-events: none; }
 @keyframes replay-fade-out { to { opacity: 0; } }
 .replay-stage.is-zoomed { cursor: zoom-out; }
-.replay-stage.is-zoomed img { transform: scale(var(--zoom-scale, 2.5)); transform-origin: var(--zoom-x, 50%) var(--zoom-y, 50%); }
-@media (prefers-reduced-motion: reduce) { .replay-stage img { transition: none; } }
+.replay-stage.is-zoomed canvas { transform: scale(var(--zoom-scale, 2.5)); transform-origin: var(--zoom-x, 50%) var(--zoom-y, 50%); }
+@media (prefers-reduced-motion: reduce) { .replay-stage canvas { transition: none; } }
 /* Full screen without the Fullscreen API (iPhone Safari): the player fills the window. */
 .replay-player.is-filling { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; padding: max(12px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom)); background: #1b201c; color: #fff; }
 .replay-player.is-filling .replay-stage-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -4007,7 +4007,7 @@ html.replay-filling { overflow: hidden; }
 .replay-player:is(:fullscreen, .is-filling) .replay-actions button:not(.replay-play) { color: #fff; }
 .replay-player:is(:fullscreen, .is-filling) .replay-actions button:not(.replay-play):hover { background: rgb(255 255 255 / 0.12); }
 /* A tap answers with a brief mark in the stage corner. */
-.replay-stage.is-pinching img { transition: none; }
+.replay-stage.is-pinching canvas { transition: none; }
 .replay-stage.is-zoomed { touch-action: none; cursor: grab; }
 /* Full screen has its own header. Inline players share the period header. */
 .replay-player .replay-top { display: none; }

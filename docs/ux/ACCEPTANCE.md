@@ -2700,3 +2700,34 @@ Neither capture cadence nor retention changed.
   verifies keyboard and button panning, fit and an equal-size index rotation
   from A/B/C to B/C/D while paused on B. The private four-width Chromium
   regression passed again, including scoped axe checks in both layouts.
+
+### Revisiting loaded pictures after a connection loss
+
+The Android settings and opt-in prompt now explain how quickly continuous
+capture can fill the saved-copy limit. At one picture every ten seconds the
+256 slots cover about 43 minutes. Additional app switches can shorten this.
+The retention policy and default-off switch are unchanged.
+
+The web player still needs a server to open a period. While that player
+remains open it reuses up to 24 MiB of compressed responses in memory.
+Decoded pictures around the playhead use additional graphics memory.
+A missing connection pauses playback at an unavailable picture. A button
+returns to an already loaded picture when one is available. The browser's
+online event retries a disconnected picture and keeps playback paused.
+
+- In a 390 px Chromium viewport with the isolated private sample, the test
+  delayed each image request by 150 ms. An 18-picture, nine-second period
+  reached the replay button in 9.191 seconds from the first image request.
+  With subsequent image requests blocked, all 18 pictures could then be
+  viewed in reverse order. The request count stayed at 18. This measures
+  one loopback run with added latency, without a bandwidth limit.
+- The synthetic Chromium fixture now covers disconnected seeks, keyboard
+  focus after returning to a buffered picture, retry on reconnect, and
+  clearing the stage on close. At 90 responses padded to 300,000 bytes each
+  the first picture required a new request while picture 13 was still
+  available offline. A separate clock test crossed the 24-hour limit with
+  the player open, verified advancement to the next picture, and removed
+  the player when the last picture expired.
+- Chromium also passed the four-width regression including the inline and
+  full-screen scoped axe checks. This run did not cover mobile Safari or
+  Android speech output.

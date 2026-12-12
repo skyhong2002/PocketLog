@@ -26,11 +26,10 @@
     assert(starts?.length === 12, 'Twelve screenshots required');
     for (const start of starts) {
       range.value = String(start); range.dispatchEvent(new Event('input'));
-      await until(() => host.querySelector('.replay-stage img:not([hidden])')?.src.includes('/v1/replay/'));
-      await host.querySelector('.replay-stage img').decode();
+      await until(() => host.querySelector(`.replay-stage canvas[data-position="${starts.indexOf(start)}"]`)?.width > 0);
       assert(range.getAttribute('aria-valuetext').startsWith(replaySpoken(start)), 'Replay label mismatch');
     }
-    range.value = String(starts[6]); range.dispatchEvent(new Event('input')); await host.querySelector('.replay-stage img').decode();
+    range.value = String(starts[6]); range.dispatchEvent(new Event('input')); await until(() => host.querySelector('.replay-stage canvas[data-position="6"]')?.width > 0);
     evidence.replay = { decoded: 12, selected: 7, label: range.getAttribute('aria-valuetext'), before: originalY };
     host.querySelector('.replay-collapse').click();
     evidence.replay.after = scrollY; evidence.replay.focusRestored = document.activeElement === inline;

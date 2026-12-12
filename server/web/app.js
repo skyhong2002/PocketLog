@@ -3022,13 +3022,21 @@ function cardReplay(c, current, inlineHeading = null) {
 const replayMemory = new Map(); // replay range -> capture time on screen, so reopening resumes there
 function replayPlayer(images, { current, refreshIndex = null, inlineHeading = null, startId, onSelect, onReady, setStop, autoplay = false, memoryKey = null, onDelete = null, onEmpty = null, heading = "" }) {
   let timeline = replayTimeline(images.map(i => i.at_ms));
-  const attempts = new Map(); // id -> retry count, so a retry only changes that picture's address
-  const urlOf = (item) => `/v1/replay/${encodeURIComponent(item.id)}/image${attempts.get(item.id) ? `?retry=${attempts.get(item.id)}` : ""}`;
-  // Decoded pictures are kept as elements and moved into the stage, so the browser never fetches
-  // a picture twice (the image route is no-store). Only a small window around the playhead stays.
-  const pictures = new Map(); // id -> HTMLImageElement
-  const decoded = new Map(); // id -> "ok" | "failed"
-  const loading = new Set();
+  // Only this open player holds compressed responses. No browser storage, object
+  // URLs or HTTP caching. Retain a full typical period without keeping hundreds
+  // of decoded phone screens in graphics memory.
+  const encoded = new Map();
+  let bufferedBytes = 0;
+  const forget = (id) => {
+    const bytes = encoded.get(id);
+    if (bytes) {
+      bufferedBytes -= bytes.byteLength;
+      encoded.delete(id);
+    }
+  };
+  const pictures = new Map(); // id -> rendered canvas
+  const decoded = new Map(); // id -> ok, failed or disconnected
+  const loading = new Map(); // id -> abort controller
   const reduceMotion = matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
   // The capture time is remembered (not the playback position), so it survives expiry and deletion.
   const remembered = memoryKey !== null && !startId ? replayMemory.get(memoryKey) : undefined;
@@ -3048,12 +3056,13 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const stamp = el("span", "", "replay-stamp");
   stamp.setAttribute("aria-hidden", "true");
   const frameError = el("div", null, "replay-frame-error");
-  frameError.setAttribute("role", "alert");
   frameError.hidden = true;
   const frameMessage = el("p", "");
+  frameMessage.setAttribute("role", "alert");
   const reload = el("button", "重試");
-  reload.type = "button";
-  add(frameError, frameMessage, reload);
+  const buffered = el("button", "");
+  reload.type = buffered.type = "button";
+  add(frameError, frameMessage, buffered, reload);
   // Shown until the first picture is decoded, so the stage is never an unexplained dark box.
   const spinner = el("span", null, "replay-spinner");
   spinner.setAttribute("aria-hidden", "true");
@@ -3134,36 +3143,99 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const trim = () => {
     for (const [id, node] of pictures) {
       const i = images.findIndex(item => item.id === id);
-      if ((i < wanted - 6 || i > wanted + 12) && node !== onStage) { pictures.delete(id); decoded.delete(id); }
+      if ((i < wanted - 1 || i > wanted + 3) && node !== onStage) {
+        pictures.delete(id);
+        decoded.delete(id);
+      }
+    }
+    for (const [id, controller] of loading) {
+      const i = images.findIndex(item => item.id === id);
+      if (i < wanted - 1 || i > wanted + 8) {
+        controller.abort();
+        loading.delete(id);
+      }
     }
   };
-  const preload = (i) => {
-    const item = images[i];
-    if (!item || decoded.has(item.id) || loading.has(item.id)) return;
-    const probe = new Image();
-    probe.alt = "";
-    probe.draggable = false;
-    loading.add(item.id);
-    probe.src = urlOf(item);
-    probe.decode().then(() => "ok", () => "failed").then((result) => {
-      loading.delete(item.id);
-      if (!current() || !player.isConnected) return;
-      decoded.set(item.id, result);
-      if (result === "ok") pictures.set(item.id, probe);
-      if (images[wanted]?.id === item.id) show(wanted);
-      pump();
-    });
-  };
-  // Read further ahead at higher speeds, so 4× keeps pace on a slow connection too.
+  async function preload(item, render) {
+    const id = item.id;
+    const controller = new AbortController();
+    loading.set(id, controller);
+    let state = "failed", timeout;
+    const alive = () => loading.get(id) === controller && current() && player.isConnected && images.some(image => image.id === id);
+    try {
+      let bytes = encoded.get(id);
+      if (!bytes) {
+        state = "disconnected";
+        timeout = setTimeout(() => controller.abort(), 10000);
+        const response = await fetch(`/v1/replay/${encodeURIComponent(id)}/image`, {
+          cache: "no-store", credentials: "same-origin", redirect: "error", signal: controller.signal,
+        });
+        if (response.status === 401) {
+          if (alive()) login("expired");
+          return;
+        }
+        if (!response.ok) {
+          if (response.status === 404) state = "failed";
+          throw new Error("Unavailable");
+        }
+        bytes = await response.arrayBuffer();
+        clearTimeout(timeout);
+        if (!alive()) return;
+        state = "failed";
+        if (!bytes.byteLength || bytes.byteLength > 300000) throw new Error("Invalid image size");
+      }
+      forget(id);
+      encoded.set(id, bytes);
+      bufferedBytes += bytes.byteLength;
+      while (bufferedBytes > 24 * 1024 * 1024) forget(encoded.keys().next().value);
+      if (!render) return;
+      state = "failed";
+      const bitmap = await createImageBitmap(new Blob([bytes]));
+      try {
+        if (!alive()) return;
+        const node = el("canvas");
+        node.width = bitmap.width;
+        node.height = bitmap.height;
+        node.setAttribute("aria-hidden", "true");
+        const renderer = node.getContext("bitmaprenderer");
+        if (renderer) renderer.transferFromImageBitmap(bitmap);
+        else node.getContext("2d").drawImage(bitmap, 0, 0);
+        pictures.set(id, node);
+        decoded.set(id, "ok");
+      } finally { bitmap.close(); }
+    } catch {
+      if (!alive()) return;
+      forget(id);
+      decoded.set(id, state);
+    } finally {
+      clearTimeout(timeout);
+      const active = alive();
+      if (loading.get(id) === controller) loading.delete(id);
+      if (active) {
+        if (images[wanted]?.id === id && decoded.has(id)) show(wanted);
+        pump();
+      }
+    }
+  }
+  // Read further ahead at higher speeds, but decode only the next three.
   const pump = () => {
-    const ahead = playing ? Math.min(8, Math.ceil(3 * speed)) : 1;
-    for (let i = wanted; loading.size < 3 && i <= Math.min(images.length - 1, wanted + ahead); i++) preload(i);
     trim();
+    const ahead = playing ? Math.min(8, Math.ceil(3 * speed)) : 1;
+    for (let i = wanted; loading.size < 3 && i <= Math.min(images.length - 1, wanted + ahead); i++) {
+      const item = images[i];
+      if (!item || decoded.has(item.id) || loading.has(item.id)) continue;
+      const render = i <= wanted + 3;
+      if (render || !encoded.has(item.id)) preload(item, render);
+    }
+  };
+  const hideError = () => {
+    if (frameError.contains(document.activeElement)) stage.focus({ preventScroll: true });
+    frameError.hidden = true;
   };
   const want = (i) => {
     wanted = i;
     if (ready(i)) show(i);
-    else { remove.disabled = true; frameError.hidden = true; if (!playing) spinner.hidden = false; }
+    else { remove.disabled = true; hideError(); if (!playing) spinner.hidden = false; }
     pump();
   };
   const place = (node) => {
@@ -3183,11 +3255,21 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const show = (i) => {
     const item = images[i];
     const state = decoded.get(item.id);
-    if (state === "failed") {
+    if (state === "failed" || state === "disconnected") {
+      if (state === "disconnected" && playing) pause(false);
       if (playing) return; // dropped frame: keep the last picture while playing
       shown = -1;
       onStage?.remove(); onStage = null; stamp.hidden = true;
-      frameMessage.textContent = "這段畫面暫時無法載入";
+      const available = image => pictures.has(image.id) || encoded.has(image.id);
+      const previous = images.slice(0, i).findLastIndex(available);
+      const fallback = previous >= 0 ? previous : images.findIndex(available);
+      buffered.hidden = fallback < 0;
+      if (fallback >= 0) {
+        buffered.textContent = `查看已載入的 ${sourceTime(images[fallback].at_ms)}`;
+        buffered.onclick = () => seek(timeline.startOf(fallback), true);
+      }
+      frameMessage.textContent = state === "disconnected"
+        ? "暫時連不上伺服器。請稍後重試。" : "這段畫面暫時無法載入";
       stage.setAttribute("aria-label", frameMessage.textContent);
       remove.disabled = true;
       frameError.hidden = false; spinner.hidden = true;
@@ -3206,9 +3288,10 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     }
     shown = i;
     onSelect?.(item.id);
+    pictures.get(item.id).dataset.position = String(i);
     place(pictures.get(item.id));
     if (scale > 1) placeZoom(parseFloat(stage.style.getPropertyValue("--zoom-x")), parseFloat(stage.style.getPropertyValue("--zoom-y")));
-    frameError.hidden = true; spinner.hidden = true; bufferingSince = 0;
+    hideError(); spinner.hidden = true; bufferingSince = 0;
     stamp.hidden = false;
     // Hours and minutes only, so the caption never ticks in 10-second steps or jumps back on
     // pause; the exact second stays in the spoken labels.
@@ -3276,6 +3359,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     }
     position = next;
     if (target !== wanted || (target !== shown && ready(target))) want(target);
+    if (!playing) return;
     if (position >= timeline.duration) {
       position = timeline.duration;
       pause();
@@ -3334,6 +3418,14 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const dispose = () => {
     detach.disconnect();
     stageSize.disconnect();
+    for (const controller of loading.values()) controller.abort();
+    loading.clear();
+    encoded.clear();
+    bufferedBytes = 0;
+    pictures.clear();
+    decoded.clear();
+    stage.querySelectorAll("canvas").forEach(node => node.remove());
+    onStage = null;
     pause(false);
     exitFilling();
     remove.remove();
@@ -3342,6 +3434,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     clearTimeout(idle);
     clearTimeout(gapTimer);
     clearTimeout(refreshTimer);
+    clearTimeout(expiryTimer);
   };
   const stageSize = new ResizeObserver(() => {
     if (scale > 1) placeZoom(parseFloat(stage.style.getPropertyValue("--zoom-x")), parseFloat(stage.style.getPropertyValue("--zoom-y")));
@@ -3376,14 +3469,14 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   function placeZoom(x, y) {
     const width = stage.clientWidth, height = stage.clientHeight;
     if (!onStage || !width || !height) return;
-    const fit = Math.min(width / onStage.naturalWidth, height / onStage.naturalHeight);
+    const fit = Math.min(width / onStage.width, height / onStage.height);
     function limit(value, size, viewport) {
       if (scale <= 1) return 50;
       const room = Math.max(0, (size * fit * scale / viewport - 1) * 50 / (scale - 1));
       return Math.min(50 + room, Math.max(50 - room, value));
     }
-    stage.style.setProperty("--zoom-x", `${limit(x, onStage.naturalWidth, width)}%`);
-    stage.style.setProperty("--zoom-y", `${limit(y, onStage.naturalHeight, height)}%`);
+    stage.style.setProperty("--zoom-x", `${limit(x, onStage.width, width)}%`);
+    stage.style.setProperty("--zoom-y", `${limit(y, onStage.height, height)}%`);
   }
   function moveZoom(dx, dy) {
     if (scale <= 1) return;
@@ -3517,7 +3610,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     last = 0;
     // Like Android leaving the app: another tab pauses the replay.
     if (document.hidden) { resumeAfterDrag = false; if (playing || waiting) pause(false); }
-    else applyRefresh();
+    else { expireImages(); applyRefresh(); }
   }, { signal: listeners.signal });
   const fullscreenSupported = document.fullscreenEnabled && player.requestFullscreen;
   const showFull = (on) => {
@@ -3566,7 +3659,22 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     remove.hidden = true; ask.hidden = false;
     cancelDelete.focus();
   };
+  let expiryTimer;
+  function scheduleExpiry() {
+    clearTimeout(expiryTimer);
+    if (!images.length) return;
+    const until = images[0].at_ms + 86400000 - Date.now();
+    expiryTimer = setTimeout(expireImages, Math.max(1, until));
+  }
+  function expireImages() {
+    if (!current() || !player.isConnected) return;
+    const cutoff = Date.now() - 86400000;
+    const retained = images.filter(item => item.at_ms > cutoff);
+    if (retained.length !== images.length) replaceIndex(retained);
+    else scheduleExpiry();
+  }
   function resetRange() {
+    scheduleExpiry();
     timeline = replayTimeline(images.map(i => i.at_ms), speedBtn.value === "慢讀");
     labelSteps();
     progress.max = String(timeline.duration);
@@ -3585,17 +3693,45 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   function applyRefresh() {
     if (!deferredImages || deleted || !current() || !player.isConnected || document.hidden ||
         asked || dragging || contacts.size || pan?.moved) return;
-    const next = deferredImages;
+    const next = deferredImages.filter(item => item.at_ms > Date.now() - 86400000);
     deferredImages = null;
-    if (!next.length || !images.length ||
-        (next.length === images.length && next.every((item, i) => item.id === images[i].id))) return stopWaiting();
+    replaceIndex(next);
+  }
+  function replaceIndex(next) {
+    if (!images.length || (next.length === images.length && next.every((item, i) => item.id === images[i].id))) return stopWaiting();
     const oldIndex = timeline.frameAt(position);
-    const target = next.findIndex(item => item.id === images[oldIndex].id);
-    if (target < 0) return stopWaiting();
+    const anchor = images[oldIndex];
+    const found = next.findIndex(item => item.id === anchor.id);
+    const later = next.findIndex(item => item.at_ms >= anchor.at_ms);
+    const target = found >= 0 ? found : later >= 0 ? later : next.length - 1;
     const shownId = images[shown]?.id;
-    const fraction = (position - timeline.startOf(oldIndex)) / timeline.holdAt(oldIndex);
-    const continuing = waiting && target < next.length - 1;
+    const fraction = found < 0 ? 0 : (position - timeline.startOf(oldIndex)) / timeline.holdAt(oldIndex);
+    const continuing = waiting && (found < 0 ? later >= 0 : target < next.length - 1);
+    const retained = new Set(next.map(item => item.id));
+    for (const item of images) if (!retained.has(item.id)) {
+      forget(item.id);
+      loading.get(item.id)?.abort();
+      loading.delete(item.id);
+      pictures.get(item.id)?.remove();
+      pictures.delete(item.id);
+      decoded.delete(item.id);
+    }
+    if (asked && !retained.has(asked.id)) closeAsk();
+    if (!retained.has(shownId)) {
+      onStage?.remove();
+      onStage = null;
+      stamp.hidden = true;
+    }
     images.splice(0, images.length, ...next);
+    if (!images.length) {
+      if (memoryKey !== null) replayMemory.delete(memoryKey);
+      pause(false);
+      if (document.fullscreenElement === player) document.exitFullscreen?.();
+      onEmpty?.();
+      return;
+    }
+    if (found < 0) say("原畫面已到期或移除");
+
     resetRange();
     shown = images.findIndex(item => item.id === shownId);
     // Dragging to the old end or cancelling the wait must preserve that picture.
@@ -3632,6 +3768,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     // Removed in place: full screen and the moment around it stay.
     images.splice(index, 1);
     const node = pictures.get(item.id);
+    forget(item.id);
     pictures.delete(item.id); decoded.delete(item.id);
     if (onStage === node || !images.length) { onStage?.remove(); onStage = null; }
     if (!images.length) {
@@ -3664,10 +3801,15 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   reload.onclick = (event) => {
     event.stopPropagation();
     const item = images[wanted];
-    if (item) { attempts.set(item.id, (attempts.get(item.id) || 0) + 1); decoded.delete(item.id); }
-    frameError.hidden = true; spinner.hidden = false;
+    for (const [id, state] of decoded) if (state === "disconnected") decoded.delete(id);
+    if (item) decoded.delete(item.id);
     want(wanted);
   };
+  window.addEventListener("online", () => {
+    const retry = decoded.get(images[wanted]?.id) === "disconnected";
+    for (const [id, state] of decoded) if (state === "disconnected") decoded.delete(id);
+    if (retry && current() && player.isConnected) want(wanted);
+  }, { signal: listeners.signal });
   progress.addEventListener("pointerdown", () => { dragging = true; resumeAfterDrag = playing; pause(false); });
   // While playing the spoken position is not refreshed every frame; refresh it when focus arrives.
   progress.addEventListener("focus", describe);
@@ -3717,6 +3859,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   want(timeline.frameAt(position));
   sync();
   describe();
+  scheduleExpiry();
   say(`回放已就緒，長度 ${replaySpoken(timeline.duration)}`);
   if (autoplay && !reduceMotion) resume();
   return [player];

@@ -8,38 +8,117 @@ async function check(browser, action) {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   page.setDefaultTimeout(5000);
+  let disconnected = false;
+  const requests = [];
+  const picture = await page.evaluate(() => {
+    const image = document.createElement("canvas");
+    image.width = 120;
+    image.height = 240;
+    image.getContext("2d").fillRect(0, 0, 120, 240);
+    return image.toDataURL().split(",")[1];
+  });
+  const payload = Buffer.from(picture, "base64");
+  // Padding after the PNG end marker exercises the real encoded-byte cap.
+  const body = action === "capacity" ? Buffer.concat([payload], 300000) : payload;
   await page.route("**/*", route => {
     const url = new URL(route.request().url());
     if (url.host !== "fixture.invalid") return route.abort();
     if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" });
-    if (url.pathname.endsWith("/image")) return route.fulfill({
-      contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="240"><rect width="120" height="240"/></svg>',
-    });
+    if (url.pathname.endsWith("/image")) {
+      requests.push(url.pathname);
+      if (disconnected) return route.abort();
+      return route.fulfill({ contentType: "image/png", body });
+    }
     return route.abort();
   });
+  if (action === "expiry") {
+    await page.clock.install({ time: new Date("2026-01-02T08:59:00Z") });
+    await page.clock.pauseAt(new Date("2026-01-02T08:59:59Z"));
+  } else await page.clock.setFixedTime(new Date("2026-01-01T09:10:00Z"));
   await page.goto("https://fixture.invalid/");
   await page.addStyleTag({ path: "server/web/app.css" });
   await page.addScriptTag({ content: fs.readFileSync("server/web/app.js", "utf8").split("if (inBrowser) {")[0] });
   await page.evaluate(action => {
-    const images = [0, 1, 2, 3].map(i => ({ id: "demo-" + i, at_ms: Date.UTC(2026, 0, 1, 9, 0, i * 10), app: "org.example.notes" }));
+    const total = { offline: 32, capacity: 90, expiry: 2 }[action];
+    const images = Array.from({length: total || 4}, (_, i) => i).map(i => ({ id: "demo-" + i, at_ms: Date.UTC(2026, 0, 1, 9, 0, i * 10), app: "org.example.notes" }));
     const replace = action === "replace";
     const gate = new Promise(resolve => { window.releaseIndex = () => resolve(replace ? images.slice(1) : images.slice(0, 3)); });
-    document.body.append(...replayPlayer(images.slice(0, replace ? 3 : 1), {
-      current: () => true, setStop: () => {}, refreshIndex: () => gate,
+    document.body.append(...replayPlayer(images.slice(0, total || (replace ? 3 : 1)), {
+      current: () => true, setStop: stop => { window.stopPlayer = stop; }, refreshIndex: total ? null : () => gate,
+      onEmpty: () => { window.stopPlayer(); document.body.replaceChildren(); },
     }));
   }, action);
   const track = page.locator(".replay-slider-input");
   const play = page.locator(".replay-play");
-  const first = page.locator('.replay-stage img[src*="demo-0"]');
+  const first = page.locator('.replay-stage canvas[data-position="0"]');
   await first.waitFor();
+  if (action === "expiry") {
+    await first.evaluate(node => { window.oldFrame = node; });
+    await page.clock.fastForward(1100);
+    await first.waitFor();
+    assert.equal(await track.getAttribute("max"), "1000");
+    assert.equal(await page.evaluate(() => window.oldFrame.isConnected), false);
+    assert.match(await track.getAttribute("aria-valuetext"), /09:00:10/);
+    await page.clock.fastForward(10000);
+    assert.equal(await page.locator(".replay-stage canvas").count(), 0);
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
+  if (action === "offline" || action === "capacity") {
+    const seek = async index => {
+      await track.evaluate((input, i) => {
+        input.value = input.replayStarts[i];
+        input.dispatchEvent(new Event("input"));
+      }, index);
+    };
+    for (let i = 1; i < (action === "capacity" ? 90 : 24); i++) {
+      await seek(i);
+      await page.locator(`.replay-stage canvas[data-position="${i}"]`).waitFor();
+    }
+    disconnected = true;
+    if (action === "capacity") {
+      // 83 full payloads fit. Seeking to a retained picture works offline,
+      // while the evicted first picture requires another request.
+      await seek(12);
+      await page.locator('.replay-stage canvas[data-position="12"]').waitFor();
+      await seek(0);
+      await page.locator(".replay-frame-error:visible").waitFor();
+      assert.equal(requests.filter(path => path.endsWith("/demo-0/image")).length, 2);
+    } else {
+      await seek(0);
+      await first.waitFor();
+      assert.equal(requests.filter(path => path.endsWith("/demo-0/image")).length, 1);
+      await seek(31);
+      await page.locator(".replay-frame-error:visible").waitFor();
+      await page.getByRole("button", { name: /查看已載入的/ }).click();
+      await page.locator('.replay-stage canvas').waitFor();
+      assert(await page.locator(".replay-stage").evaluate(node => node === document.activeElement));
+      await seek(12);
+      await page.locator('.replay-stage canvas[data-position="12"]').waitFor();
+      assert.equal(requests.filter(path => path.endsWith("/demo-12/image")).length, 1);
+      await seek(31);
+      disconnected = false;
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      await page.locator('.replay-stage canvas[data-position="31"]').waitFor();
+      assert.equal(await play.getAttribute("data-state"), "play");
+    }
+    await page.evaluate(() => window.stopPlayer());
+    assert.equal(await page.locator(".replay-stage canvas").count(), 0);
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
   if (action === "replace") {
     await track.evaluate(input => { input.value = 1500; input.dispatchEvent(new Event("input")); });
-    await page.locator('.replay-stage img[src*="demo-1"]').waitFor();
+    await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
     await page.evaluate(() => window.releaseIndex());
     await page.waitForFunction(() => document.querySelector(".replay-slider-input").value === "500");
-    assert(await page.locator('.replay-stage img[src*="demo-1"]').isVisible());
+    assert(await first.isVisible());
     await track.press("End");
-    await page.locator('.replay-stage img[src*="demo-3"]').waitFor();
+    await page.locator('.replay-stage canvas[data-position="2"]').waitFor();
   } else if (action === "zoom") {
     const zoom = page.locator(".replay-zoom");
     await zoom.click();
@@ -74,7 +153,7 @@ async function check(browser, action) {
   }
   await page.waitForFunction(() => document.querySelector(".replay-slider-input").max === "3000");
   if (action === "continue") {
-    await page.locator('.replay-stage img[src*="demo-1"]').waitFor();
+    await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
     assert.equal(await play.getAttribute("data-state"), "pause");
   } else if (action !== "replace") {
     assert.equal(await play.getAttribute("data-state"), "play");
@@ -89,6 +168,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["continue", "cancel", "drag", "replace", "zoom"]) await check(browser, action);
+    for (const action of ["continue", "cancel", "drag", "replace", "zoom", "offline", "expiry", "capacity"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

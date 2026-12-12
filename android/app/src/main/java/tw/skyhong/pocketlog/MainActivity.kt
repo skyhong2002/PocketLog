@@ -2641,7 +2641,7 @@ class MainActivity : Activity() {
         val enabled = settings.localReplay
         val title = if (enabled) "關閉離線回放？" else "開啟離線回放？"
         val message = if (enabled) "會刪除手機上的回看副本。待上傳的擷取資料會保留。" else
-            "沒有網路或伺服器連不上時，回放也能播放手機上剛記錄的畫面。之後擷取的畫面會在手機加密保留最多 24 小時、256 個。"
+            "之後擷取的畫面會加密保存在手機上，斷線也能回放。最多保留最近 256 張，超過 24 小時會移除。每 10 秒一張時約能回看 43 分鐘，切換 App 頻繁時會更短。"
         confirm(title, message, if (enabled) "關閉並刪除" else "開啟回放", cancel ?: after) {
             task("更新離線回放…", { synchronized(SyncEngine.lock) {
                 settings.localReplay = !enabled
@@ -3211,10 +3211,10 @@ class MainActivity : Activity() {
                 if (busy) { again(); return@switchRow }
                 toggleContext(s, again)
             }.also(::pad)
-            ui.switchRow(this, "離線回放", "不連線也能播放；新畫面在手機保留最多 24 小時、256 個", s.localReplay) { _ ->
+            ui.switchRow(this, "離線回放", "加密保留最近 256 張，最多 24 小時。每 10 秒一張約可回看 43 分鐘", s.localReplay) { _ ->
                 if (!busy) toggleLocalReplay(s, after = again)
             }.also(::pad)
-            ui.switchRow(this, "保存截圖供回看", "在伺服器另存 24 小時內的截圖，可從活動卡打開", s.replayConsent) { _ ->
+            ui.switchRow(this, "保存截圖供回看", "在伺服器另存最近 256 張截圖，最多 24 小時。從時段卡點開回放", s.replayConsent) { _ ->
                 if (busy) { again(); return@switchRow }
                 toggleReplay(s, again)
             }.also(::pad)

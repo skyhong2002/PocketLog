@@ -135,7 +135,14 @@ report suspected vulnerabilities privately through the repository owner.
   become readable, with metadata stripped and a 300,000-byte image cap. Legacy
   uploads still produce 480 px / 24 KiB JPEGs. No implicit archive of old
   images. Replay requires owner/journal-device authentication, remains no-store,
-  is excluded from ordinary exports and is erased with the journal. This is not OCR
+  is excluded from ordinary exports and is erased with the journal.
+  An open web player can reuse up to 24 MiB of compressed image responses in
+  memory, plus a small window of decoded pictures. It does not write them to
+  browser storage. Closing the player releases its references. While open, the
+  player removes expired images using the browser clock and drops images removed
+  by its own delete action or a refreshed index. A disconnected page cannot
+  learn of remote deletion or session revocation until it reconnects.
+  This is not OCR
   masking. Default-on local suspected-secret text checks reject the whole window
   before pixels, with false positives and no guarantee for secrets rendered only
   as pixels. Receipts
