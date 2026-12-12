@@ -1,0 +1,23 @@
+{
+  "activities": [],
+  "checkins": [],
+  "truncated": false,
+  "cards": [{
+    "id": "visit",
+    "start_ms": 0,
+    "end_ms": 1000,
+    "app": "chat",
+    "title": "chat",
+    "summary": "",
+    "category": "work",
+    "source": "app_only",
+    "pending_context": false,
+    "protected_screen": false,
+    "screen_derived": true,
+    "replay_linked": true,
+    "has_replay": true,
+    "replay_exclusions": ["d03d0aeda8ee43396113908cb0386435113bff8ec5fb93e152eff375e8d3817e"]
+  }],
+  "reflections": [],
+  "context_pending": false
+}

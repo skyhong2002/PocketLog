@@ -246,7 +246,7 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
     }
 
     /** A full 256-capture run. Only the synthetic JPEG is read, decrypted and decoded afresh each time. */
-    fun denseReplay(legacy: Boolean, progressiveFirst: Boolean): String {
+    fun denseReplay(legacy: Boolean, progressiveFirst: Boolean, sparse: Boolean): String {
         val context = test.targetContext
         check(context.packageName == "tw.skyhong.pocketlog.sandbox")
         val connection = CredentialStore(context).load()
@@ -270,7 +270,7 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         val activity = test.startActivitySync(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         var dialog: ReplayPlayer? = null
         try {
-            if (legacy) return legacyStart(activity, files, name + "_", bytes, progressiveFirst)
+            if (legacy) return legacyStart(activity, files, name + "_", bytes, progressiveFirst, sparse)
             files.write(name, bytes)
             val frames = List(256) { i ->
                 ReplayFrame("dense-$i", i * 10_000L, "09:00:00", "Synthetic", onPhone = true) { edge ->
@@ -322,7 +322,7 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
     }
 
     /** A separate random namespace keeps synthetic records out of the sync queue. */
-    private fun legacyStart(activity: Activity, files: PrivateFiles, namespace: String, jpeg: ByteArray, progressiveFirst: Boolean): String {
+    private fun legacyStart(activity: Activity, files: PrivateFiles, namespace: String, jpeg: ByteArray, progressiveFirst: Boolean, sparse: Boolean): String {
         val sandbox = object : JournalFiles {
             override fun names(prefix: String) = files.names(namespace + prefix).map { it.removePrefix(namespace) }
             override fun size(name: String) = files.size(namespace + name)
@@ -337,8 +337,10 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         val host = onMain { android.widget.LinearLayout(activity).also {
             activity.addContentView(it, ViewGroup.LayoutParams(-1, -2))
         } }
+        val card = org.json.JSONObject().put("id", "visit").put("app", "synthetic")
+            .put("start_ms", from).put("end_ms", now + 1)
         fun frame(moment: ReplayMoment) = ReplayFrame(moment.local!!.name, moment.at, "09:00", "Synthetic", onPhone = true) { edge ->
-            replay.picture(moment.local, null, from, now + 1, null, System.currentTimeMillis(), edge)
+            replay.picture(moment.local, null, from, now + 1, card, System.currentTimeMillis(), edge)
         }
         fun run(progressive: Boolean): String {
             var first = 0L
@@ -359,21 +361,33 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
                     if (first == 0L) first = SystemClock.uptimeMillis() else second = SystemClock.uptimeMillis()
                 }
             }
-            val start = onMain {
+            fun mount() = onMain {
                 player = ReplayPlayer(activity, "合成資料", { true }, { poster, partial ->
                     val batch: (List<ReplayMoment>) -> Unit = { partial(it.map(::frame)) }
-                    val list = replay.index(from, now + 1, now, null, null, emptyList(), from,
+                    val list = replay.index(from, now + 1, now, null, card, emptyList(), from,
                         playable = if (progressive) batch else null, preview = { poster(frame(it)) })
                     count.set(list.size)
-                    check(list.size == 121)
+                    check(list.size == if (sparse) 2 else 121)
                     finished.set(SystemClock.uptimeMillis())
                     list.map(::frame)
                 }, "無回放", startPlaying = true, initialSpeed = ReplaySpeed.NORMAL)
                 host.viewTreeObserver.addOnDrawListener(draw)
                 SystemClock.uptimeMillis().also { player.showIn(host) {} }
             }
+            val day = org.json.JSONObject().put("cards", org.json.JSONArray().put(org.json.JSONObject(card.toString())))
+            val began = SystemClock.uptimeMillis()
+            var start = 0L
+            fun open(data: org.json.JSONObject) {
+                check(data.getJSONArray("cards").getJSONObject(0).getBoolean("phone_replay"))
+                check(start == 0L)
+                start = mount()
+            }
             try {
-                val deadline = start + 30_000L
+                val full = LocalTimeline(sandbox).render(from, now + 1, day, onPlayable = if (progressive) ::open else null)
+                if (start == 0L) open(full)
+                val lastAt = if (sparse) from + 10_000L else now
+                check(full.getJSONArray("cards").getJSONObject(0).getLong("phone_last_ms") == lastAt)
+                val deadline = start + 45_000L
                 while (onMain { second == 0L || finished.get() == 0L }) {
                     if (SystemClock.uptimeMillis() > deadline) error(onMain {
                         "Legacy startup timed out. progressive=$progressive count=${count.get()} attached=${host.isAttachedToWindow} " +
@@ -382,15 +396,18 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
                     SystemClock.sleep(50)
                 }
                 check(controls >= start)
-                return "first=${first-start}ms controls=${controls-start}ms second=${second-start}ms scan=${finished.get()-start}ms"
+                if (progressive) check(controls < finished.get() && second < finished.get())
+                return "dayToMount=${start-began}ms first=${first-start}ms controls=${controls-start}ms " +
+                    "second=${second-start}ms scan=${finished.get()-start}ms dayToSecond=${second-began}ms"
             } finally {
-                onMain { host.viewTreeObserver.removeOnDrawListener(draw); player.dismiss() }
+                if (start != 0L) onMain { host.viewTreeObserver.removeOnDrawListener(draw); player.dismiss() }
             }
         }
         try {
             repeat(121) { i ->
                 val at = from + i * 10_000L
-                val body = org.json.JSONObject().put("id", "sample-$i").put("at_ms", at).put("app", "synthetic")
+                val app = if (sparse && i >= 2) "other" else "synthetic"
+                val body = org.json.JSONObject().put("id", "sample-$i").put("at_ms", at).put("app", app)
                     .put("image_consent", true).put("screenshot", org.json.JSONObject().put("format", "jpeg").put("base64", encoded))
                 val envelope = org.json.JSONObject().put("destination", "local").put("path", "/v1/observations").put("body", body)
                 sandbox.write("q_${at}_sample_${at}_ctx", envelope.toString().toByteArray())
@@ -398,7 +415,7 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             val samples = listOf(progressiveFirst, !progressiveFirst).joinToString(". ") {
                 (if (it) "Progressive " else "Full scan ") + run(it)
             }
-            return "Synthetic legacy JPEG ${jpeg.size} bytes. $samples."
+            return "Synthetic legacy JPEG ${jpeg.size} bytes, sparse=$sparse. $samples."
         } finally {
             sandbox.names("").forEach(sandbox::remove)
             onMain { (host.parent as ViewGroup).removeView(host) }

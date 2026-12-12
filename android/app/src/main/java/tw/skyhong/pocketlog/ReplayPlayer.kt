@@ -119,7 +119,11 @@ internal class ReplayPlayer(
     private lateinit var gapHint: TextView
     private lateinit var chapters: android.widget.Button
     private val clearGap = Runnable {
-        gapHint.text = if (resumeAfterIndex) "確認後續" else "縮時"
+        gapHint.text = when {
+            resumeAfterIndex -> "確認後續"
+            awaitingIndex -> "目前可播"
+            else -> "縮時"
+        }
         chapters.text = if (resumeAfterIndex) "確認後續" else "跳至時段 ▾"
     }
     private lateinit var pending: TextView
@@ -672,6 +676,8 @@ internal class ReplayPlayer(
         awaitingIndex = false
         if (resumeAfterIndex) announce("後續片段尚未載入，可重試")
         waitUntil = 0L
+        clearGap.run()
+        if (!playing) describe()
     }
 
     private fun applyDeferredIndex() {
@@ -688,7 +694,10 @@ internal class ReplayPlayer(
             deferredIndex = IndexUpdate(list, partial)
             return
         }
-        if (!partial) awaitingIndex = false
+        if (!partial && awaitingIndex) {
+            awaitingIndex = false
+            clearGap.run()
+        }
         fullscreen?.extend(list, partial)
         val now = System.currentTimeMillis()
         val next = list.filter { it.key !in removedKeys && it.expiresAt > now }
@@ -873,7 +882,7 @@ internal class ReplayPlayer(
                 } ?: 0L
         }
         setRange()
-        if (resumeAfterIndex) clearGap.run()
+        clearGap.run()
         status()
         // A warm detail index can start on a server-only picture just as connectivity fails.
         // Race a local preview without changing the chosen start on a healthy connection.
@@ -887,7 +896,9 @@ internal class ReplayPlayer(
             describe()
         }
         // The full-screen view continues the same replay; it does not announce it again.
-        if (onExitFullscreen == null) announce("回放已就緒，長度 ${ReplayTimeline.spoken(timeline.duration)}")
+        if (onExitFullscreen == null) {
+            announce(if (awaitingIndex) "已可播放，正在確認其他畫面" else "回放已就緒，長度 ${ReplayTimeline.spoken(timeline.duration)}")
+        }
     }
 
     // ------------------------------------------------------------------ pictures
@@ -1283,7 +1294,8 @@ internal class ReplayPlayer(
     /** What TalkBack says for the progress bar; not refreshed every tick while playing. */
     private fun describe() {
         val frame = frames.getOrNull(timeline.frameAt(position)) ?: return
-        seek.stateDescription = "${ReplayTimeline.spoken(position)}，共 ${ReplayTimeline.spoken(timeline.duration)}，${frame.time}，${frame.app}"
+        val length = if (awaitingIndex) "目前可播共" else "共"
+        seek.stateDescription = "${ReplayTimeline.spoken(position)}，$length ${ReplayTimeline.spoken(timeline.duration)}，${frame.time}，${frame.app}"
     }
 
     private fun toggle() = if (playing || resumeAfterIndex) pause() else resume()

@@ -791,6 +791,67 @@ mod pending_context_tests {
         assert_eq!(items[0].replay_parts, [1]);
     }
 
+    #[tokio::test]
+    async fn linked_replay_matches_the_android_offline_day_fixture() {
+        use axum::{body::Body, http::Request};
+        use http_body_util::BodyExt;
+        use tower::ServiceExt;
+
+        let (state, _) = setup();
+        let end = now_ms();
+        let start = end - 1000;
+        {
+            let db = state.db.lock().unwrap();
+            db.execute(
+                r#"INSERT INTO screen_cards VALUES ('visit',?1,?1,?2,'chat','"work"',NULL,0)"#,
+                params![start, end],
+            )
+            .unwrap();
+            db.execute_batch(
+                "INSERT INTO screen_card_replay_scope VALUES ('visit');
+                 INSERT INTO screen_card_replay VALUES ('visit','matching');",
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO image_replay(id,at_ms,app,jpeg,validated) VALUES
+                 ('matching',?1,'chat','',1),('unrelated',?1,'chat','',1)",
+                [start],
+            )
+            .unwrap();
+        }
+        let app = crate::router(state);
+        for phone in [true, false] {
+            let mut request = Request::builder()
+                .uri(format!("/v1/timeline?from_ms={start}&to_ms={end}"))
+                .header(
+                    "authorization",
+                    format!("Bearer {}", "0123456789abcdef".repeat(4)),
+                );
+            if phone {
+                request = request.header("X-PocketLog-Replay-Hints", "1");
+            }
+            let response = app
+                .clone()
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert!(response.status().is_success());
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            let actual: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            let mut expected: serde_json::Value =
+                serde_json::from_str(include_str!("../tests/fixtures/replay/linked-day.json"))
+                    .unwrap();
+            let card = &mut expected["cards"][0];
+            for field in ["start_ms", "end_ms"] {
+                card[field] = (start + card[field].as_i64().unwrap()).into();
+            }
+            if !phone {
+                card.as_object_mut().unwrap().remove("replay_exclusions");
+            }
+            assert_eq!(actual, expected);
+        }
+    }
+
     #[test]
     fn phone_hints_exclude_verified_unlinked_images_only_within_the_card() {
         let (state, activity) = setup();

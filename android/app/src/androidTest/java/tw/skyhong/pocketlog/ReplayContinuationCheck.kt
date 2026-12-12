@@ -53,6 +53,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkMixedStart(quick = true)
             checkMixedStart(quick = false, lostLocal = true)
             checkMixedStart(quick = false, full = true)
+            checkMixedResolutionZoom()
             checkProgressivePlayback()
             checkScopedReplacement()
             checkOfflineTail()
@@ -251,8 +252,49 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
+    private fun checkMixedResolutionZoom() {
+        val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
+        val images = listOf(160 to 320, 80 to 160, 320 to 160).map { (w, h) ->
+            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        }
+        val frames = images.mapIndexed { i, bitmap ->
+            ReplayFrame("resolution-$i", i * 10_000L, "09:00:0$i", "Synthetic", onPhone = true) { bitmap }
+        }
+        val player = main {
+            ReplayPlayer(activity, "合成資料", { true }, { _, _ -> frames }, "無回放",
+                initialSpeed = ReplaySpeed.NORMAL).also { it.showIn(host) {} }
+        }
+        try {
+            val canvas = main { views(host).filterIsInstance<ScreenshotCanvas>().single() }
+            fun visible(i: Int) = (canvas.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap === images[i]
+            waitFor("First portrait missing") { visible(0) && canvas.height > 0 }
+            val initial = main {
+                canvas.toggleZoom()
+                check(canvas.performAccessibilityAction(android.R.id.accessibilityActionScrollDown, null))
+                check(views(host).single { it.contentDescription == "播放" }.performClick())
+                checkNotNull(canvas.viewport()).also { check(it.y > 0.5f) }
+            }
+            waitFor("Smaller portrait missing") { visible(1) }
+            main {
+                val next = checkNotNull(canvas.viewport())
+                check(next.scale == initial.scale && kotlin.math.abs(next.y - initial.y) < 0.001f)
+            }
+            waitFor("Landscape missing") { visible(2) }
+            main {
+                val wide = checkNotNull(canvas.viewport())
+                check(wide.scale == 2.5f && wide.y in 0.5f..(initial.y + 0.001f))
+                check(canvas.stateDescription == "放大至 250%")
+                check(views(host).single { it.contentDescription == "縮回全圖" }.performClick())
+                check(!canvas.enlarged && canvas.stateDescription == null)
+            }
+        } finally {
+            main { player.dismiss(); (host.parent as ViewGroup).removeView(host) }
+        }
+    }
+
     private fun checkProgressivePlayback() {
         val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
+        val next = CountDownLatch(1)
         val scan = CountDownLatch(1)
         val server = CountDownLatch(1)
         val frames = List(121) { i ->
@@ -263,8 +305,11 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         val player = main {
             ReplayPlayer(activity, "合成資料", { true }, { poster, partial ->
                 poster(frames.first())
-                partial(frames.take(5))
+                partial(frames.take(1))
+                check(next.await(6, TimeUnit.SECONDS))
+                partial(frames.take(2))
                 check(scan.await(6, TimeUnit.SECONDS))
+                partial(frames.take(5))
                 partial(frames.take(13))
                 partial(frames.take(52))
                 partial(frames)
@@ -275,8 +320,16 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         try {
             val seek = main { views(host).filterIsInstance<SeekBar>().single() }
             val canvas = main { views(host).filterIsInstance<ScreenshotCanvas>().single() }
-            waitFor("First batch did not start playback") { seek.max == 2500 && player.isPlaying() && canvas.drawable != null }
-            val first = main { (canvas.drawable as android.graphics.drawable.BitmapDrawable).bitmap }
+            waitFor("First picture did not enable playback") {
+                seek.max == 1000 && seek.isEnabled && player.isPlaying() && canvas.drawable != null &&
+                    views(host).any { it.contentDescription == "暫停" && it.isEnabled }
+            }
+            val first = main {
+                check(views(host).filterIsInstance<android.widget.TextView>().any { it.text == "目前可播" })
+                check(seek.createAccessibilityNodeInfo().stateDescription.toString().contains("目前可播"))
+                (canvas.drawable as android.graphics.drawable.BitmapDrawable).bitmap
+            }
+            next.countDown()
             waitFor("Playback waited for the full scan") {
                 (canvas.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap?.let { it !== first } == true
             }
@@ -287,7 +340,13 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             scan.countDown()
             waitFor("Later phone batches stalled on server") { seek.max == 30_250 }
             main { check(!player.isPlaying() && player.currentAt() == at) }
+            server.countDown()
+            waitFor("Completed playback range still marked provisional") {
+                views(host).filterIsInstance<android.widget.TextView>().any { it.text == "縮時" } &&
+                    !seek.createAccessibilityNodeInfo().stateDescription.toString().contains("目前可播")
+            }
         } finally {
+            next.countDown()
             scan.countDown()
             server.countDown()
             main { player.dismiss(); (host.parent as ViewGroup).removeView(host) }

@@ -87,7 +87,7 @@ class RecordingTest {
             assertEquals(2 * list.size, reads.size)
             assertEquals((0 until list.size).map { from + it * 10_000 }, list.map { it.at })
         }, preview = null)
-        assertEquals(listOf(5, 13, 52), batches)
+        assertEquals(listOf(1, 2, 3, 4, 5, 13, 52), batches)
         val deleted = LocalReplay.Deletion(bookmark, "notes", null, "deleted")
         previews.clear()
         replay.index(from, now + 1, now, null, null, listOf(deleted), bookmark) { previews.add(it.at) }
@@ -107,16 +107,62 @@ class RecordingTest {
         assertEquals(listOf(bookmark), previews)
     }
 
+    @Test fun sparseLegacyDayAndControlsDoNotWaitForUnrelatedEnvelopes() {
+        val now = System.currentTimeMillis()
+        val from = now - 1_200_000
+        for ((skip, matches) in (0..4).map { 0 to it } + (2 to 2)) {
+            val files = MemoryFiles()
+            for (i in 0..120) {
+                val at = from + i * 10_000L
+                val body = JSONObject().put("app", if (i in skip until skip + matches) "notes" else "other").put("at_ms", at)
+                    .put("image_consent", true).put("jpeg_base64", "test")
+                val entry = JSONObject().put("destination", "local").put("path", "/v1/observations").put("body", body)
+                files.write("q_${at}_sample_${at}_ctx", entry.toString().toByteArray())
+            }
+            var reads = 0
+            val counted = object : JournalFiles by files {
+                override fun read(name: String): ByteArray? {
+                    if (name.startsWith("q_")) reads++
+                    return files.read(name)
+                }
+            }
+            val card = JSONObject().put("id", "visit").put("app", "notes").put("start_ms", from).put("end_ms", now + 1)
+            var early: JSONObject? = null
+            LocalTimeline(counted).render(from, now + 1, JSONObject().put("cards", JSONArray().put(card))) { snapshot ->
+                assertEquals(skip + 1, reads)
+                early = snapshot.getJSONArray("cards").getJSONObject(0)
+                assertTrue(early!!.getBoolean("phone_replay"))
+            }
+            assertEquals(matches > 0, early != null)
+            assertEquals(matches > 0, card.getBoolean("phone_replay"))
+            assertFalse(early?.has("phone_last_ms") == true)
+            if (matches > 0) assertEquals(from + (skip + matches - 1) * 10_000L, card.getLong("phone_last_ms"))
+            assertTrue(reads <= 121)
+            reads = 0
+            val batches = mutableListOf<Int>()
+            LocalReplay(counted).index(from, now + 1, now, null, card, emptyList(), from, playable = {
+                assertEquals(skip + it.size, reads)
+                batches.add(it.size)
+            }, preview = null)
+            assertEquals((1..matches).toList(), batches)
+            assertEquals(121, reads)
+        }
+    }
+
     @Test fun offlineCardRechecksCollisionHintsBeforePreviewAndPixelRead() {
         val files = MemoryFiles()
         val now = System.currentTimeMillis()
         val store = LocalReplay(files)
         val queue = JournalQueue(files) {}
         val from = now - 1000
-        val card = JSONObject().put("id", "visit").put("replay_linked", true).put("screen_derived", true)
-            .put("start_ms", from).put("end_ms", now).put("app", "chat")
-            .put("replay_exclusions", JSONArray().put(RecordingRules.digest("visit\nunrelated")))
-        val day = JSONObject().put("cards", JSONArray().put(card))
+        // Rust checks the same response through the authenticated timeline route.
+        val fixture = checkNotNull(javaClass.getResourceAsStream("/linked-day.json")).bufferedReader().use { JSONObject(it.readText()) }
+        val visit = fixture.getJSONArray("cards").getJSONObject(0)
+        for (field in listOf("start_ms", "end_ms")) visit.put(field, from + visit.getLong(field))
+        val scope = TimelineCacheScope.forPath("/v1/timeline?from_ms=$from&to_ms=$now")
+        JournalSnapshotCache(files, "owner").completeRead(fixture, scope, now)
+        val day = checkNotNull(JournalSnapshotCache(files, "owner").read(scope, now))
+        val card = day.getJSONArray("cards").getJSONObject(0)
         fun add(id: String) {
             queue.enqueue(null, "/v1/observations", JSONObject().put("id", id).put("app", "chat")
                 .put("at_ms", from).put("image_consent", true).put("jpeg_base64", "test"), from)

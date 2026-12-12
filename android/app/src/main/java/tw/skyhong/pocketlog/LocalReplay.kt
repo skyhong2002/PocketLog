@@ -165,9 +165,10 @@ internal class LocalReplay(private val files: JournalFiles) {
         val order = (earlier until refs.size).asSequence() + (earlier - 1 downTo 0).asSequence()
         var poster = preview
         val moments = mutableListOf<ReplayMoment>()
-        // Five pictures start the two-per-second clock, thirteen the normal
-        // four-per-second clock. Grow geometrically after that to bound UI work.
-        var batch = 5
+        // Enable controls on the first match. Even a short clip may be followed
+        // by many unrelated legacy envelopes. Grow geometrically after the
+        // clock changes pace at five and thirteen pictures.
+        var batch = 1
         for (i in order) {
             if (Thread.currentThread().isInterrupted) throw InterruptedException()
             val ref = refs[i]
@@ -181,11 +182,15 @@ internal class LocalReplay(private val files: JournalFiles) {
             moments.add(item)
             if (playable != null && moments.size == batch && batch < refs.size) {
                 playable(moments.sortedBy { it.at })
-                batch = if (batch == 5) 13 else batch * 4
+                batch = when { batch < 5 -> batch + 1; batch == 5 -> 13; else -> batch * 4 }
             }
         }
         return moments.sortedBy { it.at }
     }
+
+    private fun indexName(ref: Ref) = if (ref.archive) ref.name + META else queueIndex(ref.name)
+
+    fun hasIndex(ref: Ref) = files.size(indexName(ref)) > 0
 
     /**
      * Time and app of a frame for the replay index, from the small sidecar when there is one; the same
@@ -194,8 +199,7 @@ internal class LocalReplay(private val files: JournalFiles) {
     fun moment(ref: Ref, destination: String?, from: Long, to: Long, card: JSONObject?, now: Long): ReplayMoment? {
         fun index(at: Long, app: String, data: JSONObject) = ReplayMoment(at, app, ref, null,
             data.optString("id").takeIf(ReplayFrames.validId::matches))
-        val indexName = if (ref.archive) ref.name + META else queueIndex(ref.name)
-        val bytes = runCatching { files.read(indexName) }.getOrNull()
+        val bytes = runCatching { files.read(indexName(ref)) }.getOrNull()
             ?: return withFrame(ref, destination, from, to, card, now) { body, _, _ ->
                 index(body.getLong("at_ms"), body.getString("app"), body)
             }

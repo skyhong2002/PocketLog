@@ -3138,3 +3138,61 @@ online event retries a disconnected picture and keeps playback paused.
   refreshed days. Older snapshots, omitted hints and phone-only pictures
   still rely on local scope checks. The two client/server tests used
   synthetic inputs separately.
+
+### First usable card, short clips and zoom during playback
+
+- One verified capture now enables the Android playback controls. The next
+  updates arrive at 2, 3, 4, 5, 13, 52 and then four times the preceding
+  batch size, followed by the complete index. This supersedes the five-picture
+  start above. A provisional clock says 目前可播. The progress node reports
+  the available duration. The emulator held the scan at one picture, checked
+  that seeking and pause were enabled, released the second picture, paused
+  there and extended the range to 30.25 seconds without moving the selected
+  capture. The provisional label cleared when the final index arrived.
+- The initial Android day read checks the small indexes and one older
+  envelope first. If necessary it tries larger groups until a playable card
+  is found. That snapshot omits coverage times until the full pass verifies
+  both ends. Refreshing the day waits for an open inline player to close.
+  Unit tests cover zero through four eligible pictures among 121 legacy
+  records, including two unrelated envelopes before the first match.
+- Pixel 7 sandbox, TalkBack off. Each trial used a 20-minute synthetic day
+  card and 121 encrypted envelopes without sidecars, with capture times in
+  their names and the same 249,633-byte JPEG as above. In the sparse trials
+  only the first two belonged to the card's app. The harness began timing
+  at LocalTimeline.render and mounted the player automatically on receiving
+  a playable day. The control run waited for both the complete day and the
+  complete local playback index to enable playback. The first picture could
+  still draw before playback. All values below are cumulative milliseconds
+  from the start of the day read. The last column measures the player index.
+
+| Eligible pictures and order | Mount | Seek enabled | First draw | Second draw | Index complete |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 121, full scan first | 334 | 12,341 | 558 | 12,619 | 12,316 |
+| 121, progressive second | 175 | 295 | 372 | 951 | 8,712 |
+| 2, progressive first | 142 | 277 | 388 | 1,344 | 8,423 |
+| 2, full scan second | 12,064 | 24,054 | 12,290 | 25,066 | 24,040 |
+
+- This includes the local day reader and player. It excludes app launch,
+  server snapshot retrieval, usage collection, list layout, a human tap
+  and physical screen presentation. Each row is one warm observation.
+  The video clock holds each picture for a second in a two-picture clip.
+  Opening an older day and playing immediately can still run two scans
+  concurrently. Until indexing finishes, seeking reaches only verified
+  captures. A match near the end of many unrelated legacy envelopes can
+  take longer to discover. These trials do not measure battery impact.
+- On the emulator, playback at 2.5× magnification kept the panned reading
+  position across 160×320 and 80×160 pictures, then retained magnification
+  and bounded the position on a 320×160 landscape picture. The accessible
+  zoom state remained 放大至 250% and the fit button restored the full image.
+  The separate period test also passed full-screen pan and zoom, two upload
+  handoffs and direct playback of the second part of a long activity.
+- The Rust HTTP route and Android unit tests now share a synthetic day
+  response with relative timestamps. Two verified images share one app
+  and millisecond. Only one is linked to the card. An authenticated
+  in-process request with the Android header produced the fixture after
+  adjusting timestamps. Without that header the response omitted the
+  exclusion. Android stored the fixture through JournalSnapshotCache,
+  reopened it and excluded the other picture from the card while retaining
+  it for the whole day. The Android test uses an in-memory file substitute.
+  A live network and the Android keystore are outside this contract test.
+  Old snapshots and phone-only images still have the limitations above.

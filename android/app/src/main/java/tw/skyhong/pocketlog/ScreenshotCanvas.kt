@@ -130,14 +130,21 @@ internal class ScreenshotCanvas(
 
     /** Swaps the picture. The previous one stays until the next is ready, so playback never flashes. */
     fun show(bitmap: Bitmap?) {
-        val sameShape = bitmap != null && drawable?.let { it.intrinsicWidth == bitmap.width && it.intrinsicHeight == bitmap.height } == true
-        if (bitmap == null) setImageDrawable(null) else setImageBitmap(bitmap)
-        if (!sameShape || zoom == 1f) {
-            val was = zoom > 1f
-            zoom = 1f
-            if (was) onZoom(false)
+        if (bitmap == null) {
+            setImageDrawable(null)
+            beforeLayout = null
+            stateDescription = null
+            if (enlarged) {
+                zoom = 1f
+                onZoom(false)
+            }
+            return
         }
-        position()
+        // Keep the same point in the picture at the center even when the next
+        // capture has a different resolution. Clamp each axis to the new bounds.
+        val focus = viewport() ?: beforeLayout
+        setImageBitmap(bitmap)
+        position(focus)
     }
 
     fun viewport(w: Int = width, h: Int = height): Viewport? {

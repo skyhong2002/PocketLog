@@ -44,7 +44,7 @@ internal class LocalTimeline(private val files: JournalFiles) {
     }
 
     fun render(from: Long, to: Long, cached: JSONObject? = null, offline: Boolean = true, preview: List<Session> = emptyList(),
-               destination: String? = null): JSONObject {
+               destination: String? = null, onPlayable: ((JSONObject) -> Unit)? = null): JSONObject {
         val existing = cached?.optJSONArray("cards") ?: JSONArray()
         val server = (0 until existing.length()).map(existing::getJSONObject)
         // Include sessions crossing the day boundary. UsageStats does not retain an unbounded open session.
@@ -99,8 +99,7 @@ internal class LocalTimeline(private val files: JournalFiles) {
             }
         }
         val cards = (server + unmatched).sortedBy { it.getLong("start_ms") }
-        // Read only the first and last matching index entries for each card, off the UI
-        // thread. Old filenames lack capture times, so check their envelopes once per render.
+        val result = (cached ?: JSONObject()).put("offline", offline).put("cards", JSONArray(cards))
         if (cards.isNotEmpty()) {
             val now = System.currentTimeMillis()
             val store = LocalReplay(files)
@@ -114,50 +113,69 @@ internal class LocalTimeline(private val files: JournalFiles) {
                 }
                 return checked[ref.name]
             }
-            val candidates = refs.mapNotNull { ref ->
-                (if (ref.exactTime) ref.at else moment(ref)?.at)?.let { it to ref }
-            }.sortedBy { it.first }
-            fun lowerBound(at: Long): Int {
-                var low = 0
-                var high = candidates.size
-                while (low < high) {
-                    val mid = (low + high) / 2
-                    if (candidates[mid].first < at) low = mid + 1 else high = mid
-                }
-                return low
-            }
-            for (card in cards) {
-                var first: Long? = null
-                var last: Long? = null
-                val crossApp = card.optBoolean("screen_derived")
-                val app = card.optString("app")
-                val parts = CardCapture.replayParts(card)
-                val available = mutableSetOf<Int>()
-                for (span in CardCapture.intervals(card)) {
-                    fun checkSpan(start: Long, end: Long, index: Int?) {
-                        if (start >= end) return
-                        val range = lowerBound(start) until lowerBound(end)
-                        fun matching(i: Int) = moment(candidates[i].second)?.takeIf {
-                            (crossApp || it.app == app) && it.at in start until end && !CardCapture.excludes(card, it.captureId)
-                        }?.at
-                        val at = range.firstNotNullOfOrNull(::matching) ?: return
-                        if (first == null) first = at
-                        last = range.reversed().firstNotNullOfOrNull(::matching)
-                        if (index != null) available.add(index)
+            // Try the small indexes and one full envelope first. Expand the search
+            // if the first record belongs elsewhere. Never offer playback on a
+            // filename alone. Reuse verified metadata when resolving exact ranges.
+            if (onPlayable != null) {
+                val (indexed, legacy) = refs.partition(store::hasIndex)
+                var limit = 1
+                while (limit < legacy.size) {
+                    checkCards(cards, indexed + legacy.take(limit), ::moment, ranges = false)
+                    if (cards.any { it.optBoolean("phone_replay") }) {
+                        onPlayable(JSONObject(result.toString()))
+                        break
                     }
-                    if (parts.isEmpty()) checkSpan(span.start, span.end, null)
-                    else parts.forEachIndexed { i, part ->
-                        checkSpan(maxOf(span.start, part.start), minOf(span.end, part.end), i)
-                    }
+                    limit *= 4
                 }
-                if (parts.isNotEmpty()) card.put("phone_parts", JSONArray(available))
-                card.put("phone_replay", first != null)
-                card.put("phone_first_ms", first)
-                card.put("phone_last_ms", last)
             }
+            checkCards(cards, refs, ::moment, ranges = true)
         }
-        return (cached ?: JSONObject()).put("offline", offline)
-            .put("cards", JSONArray(cards))
+        return result
+    }
+
+    private fun checkCards(cards: List<JSONObject>, refs: List<LocalReplay.Ref>,
+                           moment: (LocalReplay.Ref) -> ReplayMoment?, ranges: Boolean) {
+        val candidates = refs.mapNotNull { ref ->
+            (if (ref.exactTime) ref.at else moment(ref)?.at)?.let { it to ref }
+        }.sortedBy { it.first }
+        fun lowerBound(at: Long): Int {
+            var low = 0
+            var high = candidates.size
+            while (low < high) {
+                val mid = (low + high) / 2
+                if (candidates[mid].first < at) low = mid + 1 else high = mid
+            }
+            return low
+        }
+        for (card in cards) {
+            var first: Long? = null
+            var last: Long? = null
+            val crossApp = card.optBoolean("screen_derived")
+            val app = card.optString("app")
+            val parts = CardCapture.replayParts(card)
+            val available = mutableSetOf<Int>()
+            for (span in CardCapture.intervals(card)) {
+                fun checkSpan(start: Long, end: Long, index: Int?) {
+                    if (start >= end) return
+                    val range = lowerBound(start) until lowerBound(end)
+                    fun matching(i: Int) = moment(candidates[i].second)?.takeIf {
+                        (crossApp || it.app == app) && it.at in start until end && !CardCapture.excludes(card, it.captureId)
+                    }?.at
+                    val at = range.firstNotNullOfOrNull(::matching) ?: return
+                    if (first == null) first = at
+                    if (ranges) last = range.reversed().firstNotNullOfOrNull(::matching)
+                    if (index != null) available.add(index)
+                }
+                if (parts.isEmpty()) checkSpan(span.start, span.end, null)
+                else parts.forEachIndexed { i, part ->
+                    checkSpan(maxOf(span.start, part.start), minOf(span.end, part.end), i)
+                }
+            }
+            if (parts.isNotEmpty()) card.put("phone_parts", JSONArray(available))
+            card.put("phone_replay", first != null)
+            card.put("phone_first_ms", first.takeIf { ranges })
+            card.put("phone_last_ms", last)
+        }
     }
 
     fun prune(now: Long = System.currentTimeMillis()) {

@@ -1154,20 +1154,35 @@ class MainActivity : Activity() {
         timelineBanner?.invoke()
         timelinePreviewExecutor.execute {
             val (from, to) = range(selected)
+            var early: JSONObject? = null
+            fun prepareDay(data: JSONObject) {
+                data.put("local_preview", connection != null)
+                prepareApps(cardsOf(data).asSequence().map { it.getString("app") })
+            }
             val local = runCatching {
                 val saved = connection?.let {
                     runCatching { SyncEngine.dayPreview(this, "/v1/timeline?from_ms=$from&to_ms=$to", it) }.getOrNull()
                 }
                 LocalTimeline(this).render(from, to, saved, offline = connection == null || saved != null, preview = usagePreview(to),
-                    destination = connection?.let(JournalQueue::destination))
-                    .put("local_preview", connection != null)
-                    .also { data -> prepareApps(cardsOf(data).asSequence().map { it.getString("app") }) }
+                    destination = connection?.let(JournalQueue::destination)) { snapshot ->
+                    prepareDay(snapshot)
+                    handler.post {
+                        if (token != generation || isDestroyed) return@post
+                        early = snapshot
+                        slot.removeAllViews()
+                        renderTimeline(slot, snapshot)
+                    }
+                }.also(::prepareDay)
             }
             handler.post {
                 if (token != generation || isDestroyed) return@post
-                slot.removeAllViews()
-                local.onSuccess { renderTimeline(slot, it) }.onFailure {
-                    if (connection == null) errorPage(slot, selected, "無法讀取手機上的時間軸") { home() } else skeletons(slot)
+                if (early == null) {
+                    slot.removeAllViews()
+                    local.onSuccess { renderTimeline(slot, it) }.onFailure {
+                        if (connection == null) errorPage(slot, selected, "無法讀取手機上的時間軸") { home() } else skeletons(slot)
+                    }
+                } else if (loaded === early) {
+                    local.onSuccess { replaceTimeline(slot, it) {} }
                 }
                 if (connection == null) return@post
                 executor.execute {

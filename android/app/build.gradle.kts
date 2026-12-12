@@ -7,6 +7,7 @@ val releaseKeystore: String? = System.getenv("POCKETLOG_KEYSTORE")?.takeIf { it.
 android {
     namespace = "tw.skyhong.pocketlog"
     compileSdk = 36
+    sourceSets.getByName("test").resources.srcDir("../../server/tests/fixtures/replay")
     defaultConfig {
         applicationId = "tw.skyhong.pocketlog"
         minSdk = 34
