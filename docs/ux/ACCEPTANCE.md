@@ -2414,7 +2414,7 @@ phone's saved or pending captures with the server's copies by ID, app and captur
 time. It prefers the phone when both copies match, reads the server list in
 parallel and starts playback as soon as the phone index is ready. Late arrivals
 extend the playing index at its current capture and offset. A failed request leaves
-local playback available. Pause to retry with the circular arrow (重試載入其他回放畫面). The entry and the caption row show a quiet
+local playback available. Pause and tap 重試 to check for more pictures. The entry and the caption row show a quiet
 「N 個尚未上傳」 when uploads are pending, including during playback. Deleting an identified
 moment removes its matching copies. For an old phone copy without a capture
 ID the confirmation specifies that deletion applies only to the phone. The phone setting that keeps copies for offline
@@ -4663,7 +4663,7 @@ A programmatic click also left keyboard focus on the new menu, keeping
 the side panel visible. The test verified that keyboard focus stayed
 on the visible time menu after 3.6 seconds. It then injected a touch on
 Play and verified the zoomed picture regained at least 90% of the width.
-That build used an 11:00–11:20 garden visit. The current examples use 13:30–13:50.
+That build used an 11:00–11:20 garden visit. The current examples use 15:30–15:50.
 
 Android passed 214 unit tests, debug and sandbox builds and lint.
 The emulator passed ownership, period and muted TalkBack checks.
@@ -4681,7 +4681,7 @@ zoom now fit on one row when there is space. The Android pane title
 still names the period. The [current portrait view](#the-period-title-in-portrait) also shows it above the capture time. The circled i opens picture information and
 the magnifying glass switches between zoom and fit. Both players give
 these controls accessible names and tooltips. An interrupted list
-request in this build used the text 重試其他畫面. The [current control](#reading-and-seeking-while-paused) shows a list with a refresh arrow.
+request in this build used the text 重試其他畫面. The [current control](#reading-and-seeking-while-paused) says 重試.
 
 - The Android 16 emulator reported a 136 px camera cutout inset and
   zero visible system bar inset on a 1080 × 2400 display. The close
@@ -4828,7 +4828,7 @@ one ignored) and audit (six allowed warnings) passed.
 
 ### Reading and seeking while paused
 
-A list with a refresh arrow retries a failed list request on both platforms.
+Tap 重試 to retry a failed list request on either platform.
 The tooltip and accessible name are 重試載入其他回放畫面. The retry
 target measured at least 48 dp on Android at 260 dp width and 200%
 text size, and at least 44 CSS pixels on Web. The Android inline and
@@ -5000,7 +5000,7 @@ the row. The other four controls were at least 44 × 44 CSS pixels.
 The regression test allows one pixel of rounding. When the row has
 room, extra space separates each clock from the adjacent step label.
 The chapter test measures the outer touch target including its border.
-The six synthetic screenshots use the same 13:30–13:50 garden visit.
+The six synthetic screenshots use the same 15:30–15:50 garden visit.
 
 Android passed 216 unit tests, debug and sandbox assembly, lint, the
 emulator ownership and period scenarios, and muted TalkBack actions
@@ -5136,7 +5136,7 @@ trigger it.
 
 Android and Chromium tests saw the hint on the first drag, changed
 precision in both directions and checked that a second drag left the
-hint hidden. The retry control now pairs a short list with a refresh
+hint hidden. That build paired a short list with a refresh
 arrow on both platforms. Its label remains 重試載入其他回放畫面.
 
 ### Holding the bookmark in full screen
@@ -5203,10 +5203,10 @@ its assertion about the final range. It now delivers both snapshots.
 [Android full screen](screenshots/android-replay-player-051.png) puts
 the period title above the capture time in the same touch target. In
 the emulator both 整理花園筆記 and 2 個尚未上傳 fit without truncation
-alongside the retry icon. The stage still started at pixel 262 and
+alongside 重試. The stage still started at pixel 262 and
 measured 1,697 pixels high below the 136-pixel camera cutout. Longer
 titles can truncate. The pane name keeps the full title. The six
-examples use the same synthetic 13:30–13:50 period.
+examples use the same synthetic 15:30–15:50 period.
 
 Web also displays the period title with the app in portrait full
 screen. Chromium at 320 and 390 CSS pixels wide showed the complete
@@ -5324,7 +5324,7 @@ The first ordinary Android period test found TalkBack enabled on the
 muted emulator and failed because the retry action remained available.
 The ordinary and touch exploration cases passed separately with their
 intended settings. Accessibility was off before shutdown. The six
-synthetic images show 13:35, 13:40 and 13:45 above the track.
+synthetic images show 15:35, 15:40 and 15:45 above the track.
 
 Android passed 218 unit tests, debug and sandbox builds and lint.
 Chromium passed 39 scenarios including 12 full-page axe scans.
@@ -5880,3 +5880,26 @@ clippy with warnings denied, tests (115 passed, one ignored) and
 audit (six allowed warnings) passed. Physical touch, listening
 with a screen reader, mobile Safari, battery impact, cellular
 performance and cold storage after reboot remain unverified.
+
+### Visible labels for playback actions
+
+The Android full-screen examples use an unreachable loopback
+destination. The top-right 重試 button means that an index request
+failed. The two pending uploads have their own count. A working
+connection does not require a manual refresh. In ordinary playback
+the button stays hidden while pictures advance. Pausing after a
+failure makes it available in one tap. The tooltip and spoken name
+remain 重試載入其他回放畫面. 上一張 and 下一張 have a filled
+background to distinguish the two actions from the adjacent clocks.
+
+The Android 16 emulator checked the retry label on one line at
+260 dp and 200% text size, with a target at least 48 dp each way.
+The portrait stage still measured 1,697 pixels high. In landscape,
+a failed retry left 平移 available. Chromium checked the text and
+44-pixel target at 320 CSS pixels, focus after success and the tap
+after a fast scrub. All six examples use synthetic 15:30–15:50
+activity. This round passed both emulator suites, 222 unit tests,
+debug and sandbox builds and lint, 44 Chromium scenarios including
+12 full-page axe scans, Rust formatting, clippy, tests (115 passed,
+one ignored) and audit (six allowed warnings). These checks do not
+measure human recognition or spoken clarity on a physical phone.

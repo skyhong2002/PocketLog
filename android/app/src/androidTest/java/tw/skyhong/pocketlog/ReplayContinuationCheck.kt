@@ -1312,7 +1312,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 }
                 main {
                     checkRestart()
-                    val retryLoad = views(host).filterIsInstance<android.widget.ImageButton>().single { it.contentDescription == "重試載入其他回放畫面" }
+                    val retryLoad = views(host).filterIsInstance<android.widget.Button>().single { it.contentDescription == "重試載入其他回放畫面" }
                     check(retryLoad.tooltipText == retryLoad.contentDescription && retryLoad.width >= Ui(activity).dp(48) &&
                         retryLoad.height >= Ui(activity).dp(48))
                     val title = views(host).filterIsInstance<android.widget.TextView>().single { it.text == "時段回放" }
@@ -1327,6 +1327,8 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                                 "width=${text.width}, text=${text.paint.measureText(text.text.toString())}"
                         }
                     }
+                    check(retryLoad.text == "重試")
+                    requireSingleLine(retryLoad)
                     requireSingleLine(title)
                     requireSingleLine(views(host).filterIsInstance<android.widget.TextView>().single {
                         it.isShown && it.text == "1 個尚未上傳"

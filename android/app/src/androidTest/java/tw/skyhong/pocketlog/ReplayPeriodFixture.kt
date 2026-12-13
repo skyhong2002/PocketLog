@@ -335,8 +335,8 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(running == playBounds()) { "Pause moved the transport from $running to ${playBounds()}" }
                 val seek = views(card).filterIsInstance<SeekBar>().single()
                 check(seek.progress == 12000)
-                check(views(card).filterIsInstance<android.widget.ImageButton>().any {
-                    it.isShown && it.contentDescription == "重試載入其他回放畫面" && it.tooltipText == it.contentDescription &&
+                check(views(card).filterIsInstance<android.widget.Button>().any {
+                    it.isShown && it.text == "重試" && it.lineCount == 1 && it.contentDescription == "重試載入其他回放畫面" && it.tooltipText == it.contentDescription &&
                         it.width >= Ui(activity).dp(48) && it.height >= Ui(activity).dp(48)
                 })
                 val transport = views(card).single { it.tag == ReplayPlayer.CONTROLS_TAG }

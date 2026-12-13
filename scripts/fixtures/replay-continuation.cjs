@@ -754,6 +754,7 @@ async function check(browser, action) {
     const previous = page.getByRole("button", { name: "上一張", exact: true });
     for (const step of [previous, next]) {
       assert(["上一張", "下一張"].includes(await step.innerText()));
+      assert(await step.evaluate(node => getComputedStyle(node).backgroundColor !== "rgba(0, 0, 0, 0)"));
       const bounds = await step.boundingBox();
       assert(bounds.width >= 44 && bounds.height >= 44 && bounds.x >= 0 && bounds.x + bounds.width <= 320);
     }
@@ -1187,7 +1188,7 @@ async function check(browser, action) {
     await play.press("Enter");
     assert(await retry.isVisible());
     assert.equal(await retry.getAttribute("title"), "重試載入其他回放畫面");
-    assert.equal(await retry.locator(".icon").getAttribute("data-icon"), "retryList");
+    assert.equal(await retry.innerText(), "重試");
     assert(await retry.evaluate(node => node.offsetHeight >= 44 && node.offsetWidth >= 44 &&
       node.getBoundingClientRect().right <= innerWidth && document.documentElement.scrollWidth <= innerWidth));
     const paused = await track.inputValue();

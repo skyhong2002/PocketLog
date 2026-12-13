@@ -266,7 +266,7 @@ internal class ReplayPlayer(
     private lateinit var nextPicture: android.widget.Button
     private lateinit var speedButton: android.widget.Button
     private var fullButton: ImageButton? = null
-    private lateinit var refresh: ImageButton
+    private lateinit var refresh: android.widget.Button
     private var retryIndex: ((Boolean) -> Unit)? = null
     private var retryOnReturn: (() -> Unit)? = null
     private var nextReturnCheck = 0L
@@ -501,15 +501,21 @@ internal class ReplayPlayer(
             ellipsize = android.text.TextUtils.TruncateAt.END
             isAccessibilityHeading = true
         }
-        refresh = icon(headingGroup, R.drawable.ic_replay_refresh, "重試載入其他回放畫面", muted) {
+        refresh = ui.button(headingGroup, "重試", Ui.Tone.TEXT) {
             clearGap.run()
             retryIndex?.invoke(true)
         }.apply {
+            textSize = 14f
+            setTextColor(ink)
+            setPadding(ui.dp(6), 0, ui.dp(6), 0)
+            contentDescription = "重試載入其他回放畫面"
             tooltipText = contentDescription
+            setOnKeyListener { _, code, event -> code != KeyEvent.KEYCODE_SPACE && key(code, event) }
             visibility = View.GONE
         }
         // Allow a late retry action to move below the heading at large font sizes.
-        val retryWidth = ui.dp(48)
+        val retryWidth = maxOf(ui.dp(48), kotlin.math.ceil(refresh.paint.measureText("重試")).toInt() + ui.dp(14))
+        refresh.layoutParams = ui.lp(retryWidth)
         val headingWidth = title.paint.measureText("時段回放") + ui.dp(6) + retryWidth
         headingGroup.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
             val stack = right - left < headingWidth
@@ -775,8 +781,13 @@ internal class ReplayPlayer(
             contentDescription = label
             textSize = 14f
             setTextColor(ink)
-            // Leave more space between the time and the adjacent action.
-            setPaddingRelative(ui.dp(if (delta < 0) 18 else 6), 0, ui.dp(if (delta < 0) 6 else 18), 0)
+            // Inset the visual button without shrinking the 48 dp touch target.
+            val left = ui.dp(if (delta < 0) 10 else 0)
+            val right = ui.dp(if (delta > 0) 10 else 0)
+            val inset = (ui.dp(48) - lineHeight - ui.dp(8)).coerceIn(0, ui.dp(14)) / 2
+            val fill = if (dark) 0x20FFFFFF else Palette.ACCENT_SOFT
+            background = ui.ripple(android.graphics.drawable.InsetDrawable(ui.shape(fill, 18f), left, inset, right, inset), 18f)
+            setPadding(left + ui.dp(7), 0, right + ui.dp(7), 0)
         }
         elapsed = clock()
         previousPicture = pictureButton("上一張", -1)

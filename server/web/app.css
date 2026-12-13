@@ -3958,8 +3958,9 @@ button.secondary:not(:disabled) {
 .replay-info:has(.replay-retry-list:not([hidden])) .replay-stamp { min-width: 5em; }
 .replay-info .replay-retry-list[hidden] { display: none; }
 .replay-info .replay-retry-list[aria-disabled="true"] { opacity: .6; }
-.replay-info :is(.replay-read-picture, .replay-zoom, .replay-retry-list) { display: inline-grid; place-items: center; }
-.replay-info :is(.replay-read-picture, .replay-zoom, .replay-retry-list) .icon { width: 22px; height: 22px; }
+.replay-info .replay-retry-list { font-size: 14px; padding-inline: 6px; }
+.replay-info :is(.replay-read-picture, .replay-zoom) { display: inline-grid; place-items: center; }
+.replay-info :is(.replay-read-picture, .replay-zoom) .icon { width: 22px; height: 22px; }
 .replay-info .replay-stamp.is-expanded { order: 1; flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
 .replay-player .replay-info .replay-minutes { flex: none; width: 4.8em; font-size: 14px; }
 .replay-info .replay-minutes:not([hidden]) + .replay-stamp:not(.is-expanded) { min-width: 0; margin-inline-start: 0; }
@@ -4043,13 +4044,14 @@ button.secondary:not(:disabled) {
 .replay-player .replay-gap, .replay-player .replay-chapters { justify-self: center; max-width: 100%; }
 .replay-player .replay-picture-step {
   min-width: 44px; min-height: 44px; padding: 0 10px; color: var(--accent-deep);
-  background: transparent; border: 0; font-size: 14px; white-space: nowrap;
+  background: var(--wash); background-clip: padding-box; border: 6px solid transparent; border-inline-width: 0;
+  border-radius: 22px; font-size: 14px; white-space: nowrap;
 }
 @container replay-progress (width > 21em) {
-  .replay-ends > .replay-picture-step { padding-inline: 18px 6px; }
-  .replay-ends > .replay-picture-step ~ .replay-picture-step { padding-inline: 6px 18px; }
+  .replay-ends > .replay-picture-step { border-left-width: 10px; padding-inline: 7px; }
+  .replay-ends > .replay-picture-step ~ .replay-picture-step { border-inline-width: 0 10px; }
 }
-.replay-player:is(:fullscreen, .is-filling) .replay-picture-step { color: white; }
+.replay-player:is(:fullscreen, .is-filling) .replay-picture-step { background-color: rgb(255 255 255 / .13); color: white; }
 /* A keyboard shortcut can start playback while a step button still owns focus. */
 .replay-progress.is-playing .replay-ends:not(:focus-within) .replay-picture-step { display: none; }
 .replay-progress.is-playing .replay-ends:not(:focus-within) { grid-template-columns: auto minmax(0, 1fr) auto; }

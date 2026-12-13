@@ -144,7 +144,6 @@ const icons = {
   search: "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM15.3 15.3L20 20",
   zoomIn: "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM15.3 15.3L20 20M7.5 10.5h6M10.5 7.5v6",
   zoomOut: "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM15.3 15.3L20 20M7.5 10.5h6",
-  retryList: "M3,5H20M3,11H9M3,17H7M21,14a5,5 0,1 0,-1,5M21,10V14H17",
   refresh: "M19.5 11a7.5 7.5 0 1 0-2.2 5.6M19.5 4.5V11H13",
   prev: "M14.5 5.5L8 12l6.5 6.5",
   next: "M9.5 5.5L16 12l-6.5 6.5",
@@ -3412,7 +3411,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     caption(item, expand);
     if (expand) say(stamp.textContent);
   };
-  const retryList = add(el("button", null, "replay-retry-list"), icon("retryList"));
+  const retryList = el("button", "重試", "replay-retry-list");
   retryList.type = "button";
   retryList.hidden = true;
   retryList.title = "重試載入其他回放畫面";
