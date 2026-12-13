@@ -4125,7 +4125,7 @@ button.secondary:not(:disabled) {
   flex-direction: column; gap: 0; padding-block: 0; line-height: 1.25;
 }
 .replay-step[data-minute]::before {
-  content: attr(data-minute); order: 1; font-size: 12px; font-weight: 400;
+  content: attr(data-minute); order: 1; font-size: 13px; font-weight: 400;
 }
 /* Pressing a paused jump control previews its destination before release. */
 .replay-actions .replay-step[aria-description]:active { position: relative; }

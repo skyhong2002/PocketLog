@@ -190,6 +190,8 @@ async function check(browser, action) {
     await page.locator('.replay-play[data-state="play"]').waitFor();
     const track = page.locator(".replay-slider-input");
     await track.evaluate(node => { node.value = 12000; node.dispatchEvent(new Event("input")); });
+    const durationLabels = page.locator(".replay-ends > span[aria-hidden=true]");
+    assert.deepEqual(await durationLabels.allTextContents(), ["12 秒", "24 秒"]);
     const minutesShown = () => jumps.evaluateAll(nodes => nodes.map(node => getComputedStyle(node, "::before").content));
     assert.deepEqual(await minutesShown(), ['"09:05"', '"09:14"']);
     assert.equal(await center(), playingCenter);
@@ -199,6 +201,7 @@ async function check(browser, action) {
     assert.deepEqual(await speed.locator("option").allTextContents(), ["慢讀 · 每張 2 秒", "0.5×", "1×", "2×", "4×"]);
     await speed.press("Home");
     assert.equal(await speed.inputValue(), "慢讀");
+    assert.deepEqual(await durationLabels.allTextContents(), ["24 秒", "48 秒"]);
     assert.deepEqual(await minutesShown(), ['"09:07"', '"09:11"']);
     await track.press("Home");
     // The information action describes the visible picture. A seek can
@@ -2320,7 +2323,7 @@ async function check(browser, action) {
   } else {
     await play.click();
     await page.locator(".replay-gap").filter({ hasText: "確認後續" }).waitFor();
-    assert.equal(await page.getByText("0:01", { exact: true }).count(), 2);
+    assert.deepEqual(await page.locator(".replay-ends > span[aria-hidden=true]").allTextContents(), ["1 秒", "1 秒"]);
     assert.equal(await play.getAttribute("aria-label"), "取消續播");
     assert.match(await page.locator(".replay-stage").getAttribute("aria-label"), /取消續播/);
     if (action === "timeout") {

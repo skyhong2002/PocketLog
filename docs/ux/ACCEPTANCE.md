@@ -6941,12 +6941,32 @@ rail at 22 of 23 seconds before seeking to 5 seconds and immediately
 closing the card. The [Web example](screenshots/web-replay-gaps.png)
 shows two gaps in a different visit.
 
-The Android 16 period suite passed in 68 seconds with another
-instrumentation process detected. A repeat stopped responding
-during severe host memory pressure. The local test client was
-stopped and that run did not count as a pass. No deadline changed.
-No fresh startup measurement was available from this run.
+The Android 16 period suite passed cleanly in 67 seconds with no
+overlapping instrumentation process. A separate earlier repeat stopped
+responding during severe host memory pressure. The local test client
+was stopped and that run did not count as a pass. No deadline changed.
 All 242 Android unit tests, both builds and lint passed (35 warnings
 and zero errors each). Rust formatting, clippy with warnings denied,
 115 tests (one ignored) and audit with six allowed warnings passed.
-The Web code did not change and its tests were not rerun here.
+The Web player changed in this round. Targeted Web timeline tests passed. Full Chromium replay coverage was not rerun here.
+
+### Playback duration labels and retention shortcut
+
+Both players now show playback durations as 12 秒 or 1分05秒
+and keep the jump destinations in capture time, such as 00:44.
+The offline day summary offers 設定離線回放 after the phone scan
+even if pictures are still available. The existing confirmation
+explains that opting in only affects future captures.
+
+On 395cc01 six Android 16 emulator taps with 120 saved pictures
+and one pending picture took 333–418 ms from release to frame
+submission and 196–347 ms to the full slider. The updated fixture
+found 續播時段回放 in a separate process, displayed picture 58 of 121
+after upload and verified the half-picture offset. The tests cleared
+the synthetic data. These are injected events on an emulator with
+warm storage.
+
+In the same isolated run, all 121 pictures were pending in the new
+queue format. Compressed images totaled 16,536,179 bytes. Encrypted
+records and indexes totaled 16,583,270 bytes, excluding filesystem
+allocation.

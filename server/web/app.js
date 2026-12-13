@@ -3610,7 +3610,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   progress.setAttribute("aria-label", "回放進度");
   progress.className = "replay-slider-input";
   progress.replayStarts = images.map((_, i) => timeline.startOf(i));
-  const elapsed = el("span", "0:00"), total = el("span", replayClock(timeline.duration));
+  const elapsed = el("span", "0 秒"), total = el("span", replayPlaybackTime(timeline.duration));
   elapsed.setAttribute("aria-hidden", "true"); total.setAttribute("aria-hidden", "true");
   const pictureStep = (label, delta) => {
     const button = el("button", label, "replay-picture-step");
@@ -4049,14 +4049,14 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
       previousPicture.setAttribute("aria-disabled", String(index <= 0));
     if ((nextPicture.getAttribute("aria-disabled") === "true") !== (index >= images.length - 1))
       nextPicture.setAttribute("aria-disabled", String(index >= images.length - 1));
-    const clock = replayClock(position);
+    const clock = replayPlaybackTime(position);
     if (elapsed.textContent !== clock) {
       elapsed.textContent = clock;
       // Keep the focused slider in step with the visible clock without
       // rewriting its accessible value on every animation frame.
       if (playing && document.activeElement === progress) describe();
     }
-    const length = replayClock(timeline.duration);
+    const length = replayPlaybackTime(timeline.duration);
     if (total.textContent !== length) total.textContent = length;
     const state = playing || waiting ? "pause" : position >= timeline.duration ? "restart" : "play";
     if (play.dataset.state !== state) {
@@ -4127,7 +4127,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
     if (target !== wanted || (target !== shown && ready(target))) want(target);
     if (!playing) return;
     // A skipped picture can change the target within the same displayed second.
-    if (target > requested && document.activeElement === progress && elapsed.textContent === replayClock(position)) describe();
+    if (target > requested && document.activeElement === progress && elapsed.textContent === replayPlaybackTime(position)) describe();
     if (position >= timeline.duration) {
       position = timeline.duration;
       pause();
@@ -4636,7 +4636,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
     clearGap();
     progress.max = String(timeline.duration);
     progress.replayStarts = images.map((_, i) => timeline.startOf(i));
-    total.textContent = replayClock(timeline.duration);
+    total.textContent = replayPlaybackTime(timeline.duration);
   }
   // An early check catches uploads during startup. One later check
   // catches slower validation without extending the end-of-clip wait.
@@ -4969,6 +4969,13 @@ function replayTimeline(ats, reading = false) {
 function replaySpoken(ms) {
   const t = Math.floor(Math.max(0, ms) / 1000), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
   return `${h ? `${h} 小時 ` : ""}${h || m ? `${m} 分 ` : ""}${s} 秒`;
+}
+// Duration units keep playback seconds distinct from capture times near midnight.
+function replayPlaybackTime(ms) {
+  const seconds = Math.floor(Math.max(0, ms) / 1000);
+  if (seconds < 60) return `${seconds} 秒`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}分${String(seconds % 60).padStart(2, "0")}秒`;
+  return replayClock(ms);
 }
 /* 0:07, 12:30, 1:02:03. */
 function replayClock(ms) {
@@ -6890,7 +6897,7 @@ if (typeof module !== "undefined")
     timeAxis, isPrivateHost, originHints, proxyBase, collapseAppOnly, replayPeriods, aiSummary, providerName, recordState, deviceStatus, storageLine, weekAverage, askDisclosure, badgeClass, modelsRequest, parseModels, topicsVisible,
     askExamples, weekHours, weekActivityRows, gib, cardSummary,
     shortDate, weekRange, cardLength, cardTimes, cardBadges,
-    weekRowStatus, weekTopText, searchOrder, replayAvailable, pastDayReplayNote, replayScroll, bannerState, nearestRecordedDay, timelineDayOf, searchGroups, replayParts, replayActivityDescription, replayBookmarkKey, replayTimeline, replayClock, replaySpoken, cardRange, cardContinued, eventLabel,
+    weekRowStatus, weekTopText, searchOrder, replayAvailable, pastDayReplayNote, replayScroll, bannerState, nearestRecordedDay, timelineDayOf, searchGroups, replayParts, replayActivityDescription, replayBookmarkKey, replayTimeline, replayClock, replayPlaybackTime, replaySpoken, cardRange, cardContinued, eventLabel,
     nearestLookupPath, nearestFromActivities, searchHeading, clipText, weekAverageText, dateTokens, compactDate,
     customOutputLanguage,
   };

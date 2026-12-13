@@ -844,7 +844,7 @@ internal class ReplayPlayer(
         times = ui.column(root)
         val clocks = ui.horizontal(times, 0)
         steps = ui.horizontal(times, 0).apply { visibility = View.GONE }
-        fun clock() = ui.text(clocks, "0:00", 13f, muted).apply {
+        fun clock() = ui.text(clocks, "0 秒", 13f, muted).apply {
             layoutParams = ui.lp(-2)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
@@ -889,11 +889,15 @@ internal class ReplayPlayer(
         total = clock()
         // Move only the two actions together at narrow widths. A change of playback
         // state must never move the control under a finger or accessibility focus.
-        val clockRoom = 2 * elapsed.paint.measureText("00:00") + chapters.paint.measureText("跳至時段 ▾")
+        val shortClocks = 2 * elapsed.paint.measureText("00 秒")
+        val longClocks = 2 * elapsed.paint.measureText("00分00秒")
+        val middleRoom = chapters.paint.measureText("跳至時段 ▾")
         val stepRoom = 2 * (previousPicture.paint.measureText("上一張") + ui.dp(26))
         times.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
             val width = right - left
-            val inset = if (width >= clockRoom + seek.paddingStart + seek.paddingEnd) seek.paddingStart else 0
+            val clockRoom = middleRoom + if (timeline.duration < 60_000) shortClocks else longClocks
+            // Drop the rail inset before adding a second row of controls.
+            val inset = if (width >= clockRoom + stepRoom + seek.paddingStart + seek.paddingEnd) seek.paddingStart else 0
             if (clocks.paddingLeft != inset) clocks.setPadding(inset, 0, inset, 0)
             val stack = width - 2 * inset < clockRoom + stepRoom
             if (stack != (steps.visibility == View.VISIBLE)) {
@@ -2464,9 +2468,9 @@ internal class ReplayPlayer(
         nextPicture.isEnabled = index < frames.lastIndex
         previousPicture.alpha = if (previousPicture.isEnabled) 1f else .35f
         nextPicture.alpha = if (nextPicture.isEnabled) 1f else .35f
-        val clock = ReplayTimeline.clock(position)
+        val clock = ReplayTimeline.playbackTime(position)
         if (elapsed.text != clock) elapsed.text = clock
-        val length = ReplayTimeline.clock(timeline.duration)
+        val length = ReplayTimeline.playbackTime(timeline.duration)
         if (total.text != length) total.text = length
         updatePlayIcon()
     }
@@ -2734,8 +2738,8 @@ internal class ReplayPlayer(
             scrubTime.visibility = View.GONE
             previousPicture.isEnabled = false
             nextPicture.isEnabled = false
-            elapsed.text = "0:00"
-            total.text = if (indexed) "0:00" else ""
+            elapsed.text = "0 秒"
+            total.text = if (indexed) "0 秒" else ""
         }
         updatePlayIcon()
     }

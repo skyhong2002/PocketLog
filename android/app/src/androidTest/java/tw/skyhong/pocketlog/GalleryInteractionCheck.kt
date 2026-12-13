@@ -418,7 +418,7 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             fun findCard() = views().firstOrNull {
                 val tag = it.tag as? String
                 (tag == "card:usage-$id" || sparse && tag?.startsWith("card:usage-$id-") == true) &&
-                    it.contentDescription?.contains("播放時段回放") == true
+                    it.contentDescription?.contains(if (saved == null) "播放時段回放" else "續播時段回放") == true
             }
             if (action == "touch" || action == "held") {
                 check(dedicated)

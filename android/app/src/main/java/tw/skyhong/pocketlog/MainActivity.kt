@@ -1944,9 +1944,10 @@ class MainActivity : Activity() {
             // provisional list intentionally contains no playback hints.
             if ((offline || !recent) && data.optBoolean("phone_scan_complete")) {
                 val onPhone = list.count { it.optBoolean("phone_replay") }
-                if (offline && recent && onPhone == 0) {
+                if (offline && recent) {
                     val settings = RecordingSettings(this@MainActivity)
-                    ui.meta(this, TimelineReading.noPhoneReplay(settings.localReplay), top = 2)
+                    if (onPhone == 0) ui.meta(this, TimelineReading.noPhoneReplay(settings.localReplay), top = 2)
+                    else if (!settings.localReplay) ui.meta(this, "待傳畫面可直接播放。新截圖上傳後預設不留在手機。", top = 2)
                     if (!settings.localReplay) ui.button(this, "設定離線回放", Tone.TEXT) {
                         if (!busy && !settings.localReplay) toggleLocalReplay(settings, cancel = {}) { home() }
                     }.layoutParams = wrap()

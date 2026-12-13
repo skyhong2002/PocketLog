@@ -137,6 +137,13 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check((TimelineReading.noPhoneReplay(false) in labels) == (complete == true))
                 check(TimelineReading.NO_REPLAY_NOTE !in labels)
             }
+            // Give the same shortcut once per day, even if a picture is available.
+            slot.removeAllViews()
+            val available = JSONObject(snapshot.toString()).put("phone_scan_complete", true)
+            available.getJSONArray("cards").getJSONObject(0).put("phone_replay", true)
+            render.invoke(activity, slot, available, false)
+            val labels = views(slot).filterIsInstance<TextView>().map { it.text.toString() }.toList()
+            check(TimelineReading.noPhoneReplay(false) !in labels && labels.any { it.startsWith("待傳畫面可直接播放") })
             slot
         }
         test.waitForIdleSync()
@@ -983,6 +990,8 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             test.waitForIdleSync()
             main {
                 val seek = views(completeCard).filterIsInstance<SeekBar>().single()
+                val durations = views(completeCard).filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
+                check("12 秒" in durations && "23 秒" in durations)
                 check(seek.progress == 12_000 && seek.createAccessibilityNodeInfo().stateDescription.toString().contains("1 處空檔"))
                 check(views(completeCard).filterIsInstance<TextView>().any { it.isShown && it.text == "1 處空檔" })
                 // Picture 22 was removed. Its successor now starts at 22 of 23 seconds.

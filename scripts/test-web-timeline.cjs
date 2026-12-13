@@ -702,6 +702,10 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
     assert(m.replayTimeline([...mixed, at].sort((a, b) => a - b)).duration >= m.replayTimeline(mixed).duration);
   }
   assert.equal(m.replayTimeline([]).frameAt(0), -1);
+  assert.equal(m.replayPlaybackTime(0), '0 秒');
+  assert.equal(m.replayPlaybackTime(59999), '59 秒');
+  assert.equal(m.replayPlaybackTime(60000), '1分00秒');
+  assert.equal(m.replayPlaybackTime(3723000), '1:02:03');
   assert.equal(m.replayClock(31400), '0:31');
   assert.equal(m.replayClock(3723000), '1:02:03');
   assert.equal(m.replaySpoken(65000), '1 分 5 秒');

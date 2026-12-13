@@ -135,6 +135,16 @@ internal class ReplayTimeline(ats: List<Long>, reading: Boolean = false) {
             else "%d:%02d".format(java.util.Locale.ROOT, m, s)
         }
 
+        // Use duration units to distinguish the track from HH:mm capture times.
+        fun playbackTime(ms: Long): String {
+            val seconds = ms.coerceAtLeast(0) / 1000
+            return when {
+                seconds < 60 -> "$seconds 秒"
+                seconds < 3600 -> "${seconds / 60}分${(seconds % 60).toString().padStart(2, '0')}秒"
+                else -> clock(ms)
+            }
+        }
+
         /** Spoken form for TalkBack: 「1 分 5 秒」. */
         fun spoken(ms: Long): String {
             val total = ms.coerceAtLeast(0) / 1000

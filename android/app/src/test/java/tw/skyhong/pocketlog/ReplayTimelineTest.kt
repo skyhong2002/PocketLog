@@ -133,6 +133,10 @@ class ReplayTimelineTest {
     }
 
     @Test fun clockAndSpokenFormats() {
+        assertEquals("0 秒", ReplayTimeline.playbackTime(0))
+        assertEquals("59 秒", ReplayTimeline.playbackTime(59_999))
+        assertEquals("1分00秒", ReplayTimeline.playbackTime(60_000))
+        assertEquals("1:02:03", ReplayTimeline.playbackTime(3_723_000))
         assertEquals("0:00", ReplayTimeline.clock(0))
         assertEquals("0:31", ReplayTimeline.clock(31_400))
         assertEquals("4:16", ReplayTimeline.clock(256_000))
