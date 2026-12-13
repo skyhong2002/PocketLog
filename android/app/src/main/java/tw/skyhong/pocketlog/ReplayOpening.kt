@@ -7,11 +7,23 @@ internal class ReplayOpening {
         // The card owns the reads. A dialog opened before or after the
         // search finishes can offer the same untried picture by identity.
         var jumpKey: String? = null
+        var previewEarlier = false
 
         // A fast run of missing files can leave the next readable picture
         // just outside the initial search. Share one extra time budget
         // across the card and full screen, including repeated pump calls.
         private var extendedUntil: Long? = null
+        private var attempts = 0
+
+        // A new index can insert pictures before the old candidates. Count
+        // actual speculative reads across those changes, not list offsets.
+        fun takeSlot(early: Boolean, extend: Boolean, now: Long): Boolean {
+            if (attempts >= LIMIT) return false
+            if ((!early || attempts >= INITIAL) && (!extend || !canExtend(now))) return false
+            attempts++
+            return true
+        }
+
         fun canExtend(now: Long): Boolean {
             val until = extendedUntil ?: (now + 400L).also { extendedUntil = it }
             return now < until
@@ -20,7 +32,9 @@ internal class ReplayOpening {
 
     companion object {
         const val INITIAL = 24
-        const val LIMIT = 48
+        // One half hour at the regular ten-second cadence. App switches
+        // can add more captures, so keep the manual jump available.
+        const val LIMIT = 180
 
         // First try nearby pictures plus two samples beyond the gap.
         // Additional positions are always local and in capture order.

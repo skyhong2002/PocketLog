@@ -12,7 +12,7 @@ class ReplayOpeningTest {
     @Test fun recoveryChecksNearbyPicturesAndSamplesBeforeFillingHoles() {
         for (count in 0..256) {
             val result = ReplayOpening.alternatives(20, 20 + count) { true }
-            assertEquals(minOf(count, 48), result.size)
+            assertEquals(minOf(count, ReplayOpening.LIMIT), result.size)
             assertEquals(result.distinct(), result)
             assertTrue(result.all { it in 21..20 + count })
             if (count > 0) assertEquals(20 + count, result.take(12).last())
@@ -24,7 +24,7 @@ class ReplayOpeningTest {
 
     @Test fun fillingHolesSkipsServerOnlyPictures() {
         val mixed = ReplayOpening.alternatives(10, 200) { it > 150 }
-        assertEquals((151..186).toList(), mixed.drop(12))
+        assertEquals((151 until 200).toList(), mixed.drop(12))
         assertEquals(12, ReplayOpening.alternatives(10, 200) { false }.size)
     }
 
@@ -37,6 +37,23 @@ class ReplayOpeningTest {
         assertFalse(start.canExtend(1350))
         assertFalse(start.canExtend(2300))
         assertTrue(card.begin("first", 2500).canExtend(2600))
+    }
+
+    @Test fun changingCandidatesAndEnteringFullScreenCannotResetTheReadLimit() {
+        val start = ReplayOpening().begin("first", 900)
+        repeat(24) { assertTrue(start.takeSlot(early = true, extend = false, now = 900)) }
+        assertFalse(start.takeSlot(early = true, extend = false, now = 901))
+        val dialog = ReplayOpening().apply { follow(start, reading = true) }
+        repeat(156) { assertTrue(dialog.target!!.takeSlot(early = false, extend = true, now = 902)) }
+        assertFalse(start.takeSlot(early = true, extend = true, now = 903))
+    }
+
+    @Test fun pauseAndTimeoutStopNewReadsEvenWhenTheIndexGrows() {
+        val start = ReplayOpening().begin("first", 900)
+        assertFalse(start.takeSlot(early = false, extend = false, now = 901))
+        assertTrue(start.takeSlot(early = false, extend = true, now = 1400))
+        assertFalse(start.takeSlot(early = false, extend = false, now = 1401))
+        assertFalse(start.takeSlot(early = false, extend = true, now = 1800))
     }
 
     @Test fun repeatingTheSameBookmarkInvalidatesTheEarlierTimer() {

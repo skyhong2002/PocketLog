@@ -1,5 +1,7 @@
 # UI acceptance evidence
 
+See the [0.4.51 replay checklist](REPLAY_ACCEPTANCE.md) for current results and open questions.
+
 For a concise capability/gap map, see [Dayflow parity](../DAYFLOW_PARITY.md).
 The latest first-run/capture recovery evidence is in [known rejected credentials](#known-rejected-phone-credentials-87),
 [first device creation](#first-device-creation-before-optional-guidance-89) and
@@ -2386,7 +2388,7 @@ next valid position displayed its image.
 | How soon can I see a picture? | In six [Pixel 7 trials](#offline-startup-from-touch-to-frame-submission), 181–218 ms from injected tap release to frame submission. The [emulator backlog trial](#sparse-local-days-and-queued-captures) used 2,169 queued pictures. |
 | How do I find a particular minute? | Drag or focus the slider with the keyboard to see [capture times above the track](#capture-times-above-the-track). Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. [Move up during a horizontal drag](#fine-seeking-on-the-picture) to make small adjustments. [Check the destination minute](#jump-destinations-during-playback) under 倒退 and 快轉 during playback or while paused. Nearby jumps show playback seconds. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
 | Where does the recording skip time? | [Triangles below the track](#gaps-on-the-playback-track) show intervals of a minute or more between listed captures. Open 畫面資訊 for the longest interval. A [completed offline playback index](#resume-targets-and-displayed-pictures) can also refine the closed card. |
-| What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [unreadable neighbours at startup](#recovering-after-a-run-of-unreadable-phone-pictures), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). Entering full screen before or during a [phone preview](#previewing-before-the-opening-deadline) keeps the original read and deadline. [Jumping past broken pictures in full screen](#when-an-offline-card-cannot-read-any-pictures) uses the same search budget. After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
+| What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [unreadable neighbours at startup](#opening-a-period-with-many-unreadable-pictures), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). Entering full screen before or during a [phone preview](#previewing-before-the-opening-deadline) keeps the original read and deadline. [Jumping past broken pictures in full screen](#when-an-offline-card-cannot-read-any-pictures) uses the same search budget. After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
 | Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
 | What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. A [pending seek](#resume-targets-and-displayed-pictures) shows the target minute without a progress line, including [the end of the track](#seeking-to-the-end-before-the-last-picture-loads). [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
 | Where will a tap on a long visit start? | [One range picker](#one-range-picker-for-long-visits) keeps other ranges and the full activity available. Web can [skip empty or unreadable opening ranges](#empty-opening-ranges-on-web). The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. [Checking for a readable phone picture](#checking-for-a-readable-phone-picture) and [late continuations](#late-continuations-with-pan-or-chapter-controls) |
@@ -6860,3 +6862,56 @@ sandbox assembly and both lint tasks. Each lint report had 35 warnings
 and zero errors. Sandbox lint ran separately with an 850 MiB heap.
 Rust formatting, clippy with warnings denied, tests (115 passed, one
 ignored) and audit (six allowed warnings) passed.
+
+### Opening a period with many unreadable pictures
+
+The first read stayed blocked in a 64-picture Android 16 fixture.
+Only picture 49 could be read before the test released that first
+read. Both the card and full screen reached picture 49 automatically.
+The old 48-candidate search required a tap here. The first 24
+candidates still have priority. During active playback the remaining
+search can start more phone reads within the same 400 ms window,
+up to 180 alternatives in total. A read can finish after the deadline.
+The cap corresponds to 30 minutes at ten-second intervals. Switching
+apps can produce more pictures in that time.
+
+The 200-picture fixture exhausted the search and offered 跳至 for
+the first untried picture. The fixture made that picture readable
+on tap. Both views displayed it and kept it when the original read
+returned. The tests use immediate failures. Slow storage and busy
+workers can still delay the preview or require a tap.
+
+The first full-screen case reproduced two reads of picture 50.
+The first started in full screen and the second after returning to
+the card. Returning now transfers completed failures for the same
+local frame and suppresses duplicate prefetch while its result is
+pending. An explicit seek can still request that picture immediately.
+The first successful continuation and period runs passed in 99 and 56 seconds
+with no other instrumentation detected at one-second intervals.
+The 4× mixed-size case read each of 12 pictures once. The eight
+synthetic screenshots predate this change to recovery.
+
+If the three nearest phone pictures have all failed, Android can
+use the remaining grace period to look for a preview among the first
+24 alternatives. The 900 ms deadline still controls automatic jumps.
+When every later file has failed, a stalled bookmark can now preview
+an earlier phone picture even if the bookmark is in the middle of
+the index. In the 25-picture case the last file failed and the
+second-to-last read stayed blocked. Both views showed the earlier
+preview at 23.7 seconds. The bookmark retained its target without a
+progress percentage until that target appeared, then showed 94%.
+
+One intermediate continuation run missed the upload notice during
+overlapping instrumentation. Another stopped after three failed
+neighbours in the 40-picture case with no overlap detected. A third
+lost the test Activity during a configuration change. A period run
+timed out waiting for the gallery with another test active. The
+causes of the misses and timeout remain uncertain. New diagnostics
+report the host and notice state without changing the deadlines.
+
+The final Android 16 continuation and period runs passed in 102 and
+65 seconds with no overlapping test detected. All 241 unit tests,
+debug and sandbox assembly and lint passed with 35 warnings per lint
+report. Web checks and 44 Chromium scenarios passed. Rust formatting,
+clippy with warnings denied, 115 tests (one more ignored) and audit
+with six allowed warnings passed.

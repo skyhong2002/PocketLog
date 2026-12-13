@@ -73,6 +73,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkTailResume(slow = true)
             checkTailResume(slow = true, broken = 1)
             checkTailResume(slow = true, broken = 5)
+            checkTailResume(slow = true, brokenAfter = true)
             checkSimultaneousResume()
             checkRegroupedResume()
             checkMiddleBookmark(seekAway = false)
@@ -95,8 +96,10 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkOpeningPastBrokenPictures(count = 14)
             checkOpeningPastBrokenPictures(count = 25, readable = 11)
             checkOpeningPastBrokenPictures(count = 40, readable = 23)
-            checkOpeningPastBrokenPictures(count = 64, readable = 48, manual = true)
-            checkOpeningPastBrokenPictures(count = 64, readable = 48, manual = true, full = true)
+            for (full in listOf(false, true)) {
+                checkOpeningPastBrokenPictures(count = 64, readable = 48, full = full)
+                checkOpeningPastBrokenPictures(count = 200, readable = 190, manual = true, full = full)
+            }
             checkCancelledPartSearch()
             checkMixedStart(quick = false, lostLocal = true)
             checkMixedStart(quick = false, full = true)
@@ -360,7 +363,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
-    private fun checkTailResume(slow: Boolean = false, broken: Int = 0, end: Boolean = false) {
+    private fun checkTailResume(slow: Boolean = false, broken: Int = 0, end: Boolean = false, brokenAfter: Boolean = false) {
         val lastRead = CountDownLatch(if (slow) 1 else 0)
         val prior = Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
         val last = Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
@@ -368,7 +371,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         val firstRead = CountDownLatch(1)
         val key = RecordingRules.digest("synthetic-tail")
         val from = 1_800_000_000_000L
-        val frames = List(24) { i ->
+        val frames = List(if (brokenAfter) 25 else 24) { i ->
             ReplayFrame("tail-$i", from + i * 50_000, "09:00", if (i == 23) "Target" else "Preview", onPhone = slow) {
                 if (i == 0) check(firstRead.await(8, TimeUnit.SECONDS))
                 when (i) {
@@ -376,6 +379,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                     in 23 - broken..22 -> null
                     in 2 until 22 - broken -> error("Unnecessary earlier read")
                     23 -> { check(lastRead.await(8, TimeUnit.SECONDS)); last }
+                    24 -> null
                     else -> Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
                 }
             }
@@ -393,12 +397,12 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                     android.os.Bundle().apply {
                         putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, if (end) 24_000f else 23_700f)
                     }))
-                check(player.currentAt() == frames.last().at)
+                check(player.currentAt() == frames[23].at)
                 firstRead.countDown()
                 player.dismiss()
                 if (slow) check(player.phoneResult() == null) { "Closing before any picture cleared a previous failure" }
                 val cue = checkNotNull(ReplayPlayer.cardResume(from, from + 1_200_000, 0) { key })
-                check(cue.at == frames.last().at && cue.playedPercent == null)
+                check(cue.at == frames[23].at && cue.playedPercent == null)
                 val state = android.os.Bundle()
                 ReplayPlayer.saveNavigation(state)
                 check(state.getBundle("replay_offsets")?.getLong(key) == 1_150_000L)
@@ -409,7 +413,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             player = open()
             val expected = if (end) 23_000 else 23_700
             waitFor("Last picture fraction not restored") {
-                player.currentAt() == frames.last().at && views(host).filterIsInstance<SeekBar>().single().progress == expected
+                player.currentAt() == frames[23].at && views(host).filterIsInstance<SeekBar>().single().progress == expected
             }
             if (slow) {
                 fun visible() = (views(host).filterIsInstance<ScreenshotCanvas>().single().drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
@@ -430,7 +434,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                     previewLabel() && seek.createAccessibilityNodeInfo().stateDescription.toString()
                         .contains("目標 09:00，Target，目前預覽 09:00，Preview")
                 })
-                check(main { !ready() && player.currentAt() == frames.last().at &&
+                check(main { !ready() && player.currentAt() == frames[23].at &&
                     views(host).filterIsInstance<SeekBar>().single().progress == 23_700 })
                 main { check(views(host).single { it.contentDescription == "全螢幕" }.performClick()) }
                 fun window() = android.view.inspector.WindowInspector.getGlobalWindowViews().firstOrNull { root ->
@@ -455,9 +459,11 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 main {
                     player.pauseForDetails()
                     check(player.phoneResult() == ReplayPlayer.PhoneResult.CONTINUOUS)
-                    check(ReplayPlayer.cardResume(from, from + 1_200_000, 0) { key }?.playedPercent == 98)
+                    val percent = if (brokenAfter) 94 else 98
+                    check(ReplayPlayer.cardResume(from, from + 1_200_000, 0) { key }?.playedPercent == percent)
                 }
             }
+            if (brokenAfter) return // The last file is deliberately unreadable.
             main { views(host).single { it.contentDescription == "播放" }.performClick() }
             waitFor("Natural end missing") { views(host).any { it.contentDescription == "重新播放" } }
             main { player.dismiss() }
@@ -1048,9 +1054,14 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             if (!verified) {
                 main {
                     check(player.currentAt() == null && reads.get() == 0)
-                    check(views(host).filterIsInstance<android.widget.TextView>().any {
-                        it.isShown && it.text.contains("尚未確認可回放")
-                    })
+                    val notice = views(host).filterIsInstance<android.widget.TextView>().firstOrNull {
+                        it.text.contains("尚未確認可回放")
+                    }
+                    check(notice?.isShown == true) {
+                        "Upload notice present=${notice != null}, visibility=${notice?.visibility}, " +
+                            "attached=${host.isAttachedToWindow}, window=${host.windowVisibility}, " +
+                            "focus=${activity.hasWindowFocus()}, stopped=$stopped, checks=${lookups.get()}"
+                    }
                     check(ReplayPlayer.rememberedAt(key) == at)
                     val retry = views(host).single { it.isShown && it.contentDescription == "重試載入其他回放畫面" }
                     if (!automatic) check(retry.performClick())
@@ -1215,7 +1226,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                         it.isShown && it.text.startsWith("跳至 ")
                     } ?: return@waitFor false
                     val attempts = frames.indices.sumOf { reads.get(it) } - 1
-                    check(reads.get(readable) == 0 && attempts in 24..48)
+                    check(reads.get(readable) == 0 && attempts in 24..180)
                     val firstUntried = frames.indices.first { reads.get(it) == 0 }
                     check(action.text == "跳至 ${frames[firstUntried].time}")
                     target.set(firstUntried)
@@ -1223,12 +1234,17 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                     true
                 }
             }
-            check(reached.await(3, TimeUnit.SECONDS)) { "Opening stopped before a readable picture: $reads" }
+            check(reached.await(3, TimeUnit.SECONDS)) {
+                main { "Opening missed target=$readable, full=$full, playing=${player.isPlaying()}, " +
+                    "attached=${host.isAttachedToWindow}, window=${host.windowVisibility}, stopped=$stopped, reads=$reads" }
+            }
             fun decoded(root: View) = (views(root).filterIsInstance<ScreenshotCanvas>().single().drawable
                 as? android.graphics.drawable.BitmapDrawable)?.bitmap === last
+            var beforeReturn = emptyMap<Int, Int>()
             if (full) waitFor("Full screen did not reach the chosen picture") {
                 val root = window() ?: return@waitFor false
                 if (!decoded(root)) return@waitFor false
+                beforeReturn = frames.indices.associateWith { reads.get(it) }
                 check(views(root).single { it.contentDescription == "結束全螢幕" }.performClick())
                 true
             }
@@ -1236,7 +1252,8 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             waitFor("No picture after broken neighbours") { visible() }
             main { player.pauseForDetails() }
             check(gate.count == 1L && frames.indices.all { reads.get(it) <= 1 }) {
-                "Duplicate opening read (full=$full, target=${target.get()}, reads=$reads)"
+                val repeated = frames.indices.filter { reads.get(it) > 1 }.associateWith { beforeReturn[it] to reads.get(it) }
+                "Opening gate=${gate.count}, full=$full, target=${target.get()}, duplicate reads before/after return=$repeated"
             }
             if (readable == count - 1) check(frames.indices.sumOf { reads.get(it) } == minOf(count, 13))
             gate.countDown()

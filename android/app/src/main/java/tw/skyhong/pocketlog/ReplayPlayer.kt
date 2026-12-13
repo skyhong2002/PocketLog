@@ -130,6 +130,10 @@ internal class ReplayPlayer(
     private fun local(frame: ReplayFrame) = frame.onPhone && frame.key !in missingLocal
     private val localReads = mutableSetOf<String>()
     private var slowPhoneRead: String? = null
+    // Returning to the card can race the UI callback for a full-screen
+    // prefetch. Skip speculative duplicates until that result arrives.
+    private val returningReads = mutableMapOf<ReplayFrame, ReplayPlayer>()
+    private var returnToCard: ReplayPlayer? = null
     private var indexed = false
     private var announcedReady = false
     private data class IndexUpdate(val frames: List<ReplayFrame>, val partial: Boolean)
@@ -1675,6 +1679,7 @@ internal class ReplayPlayer(
 
     /** Keep the platform step for other keys when AbsSeekBar changes its range. */
     private fun setRange() {
+        openingCandidates = null
         clearJump.run()
         if (continuationKey != null) {
             val index = timeline.frameAt(position)
@@ -2002,8 +2007,19 @@ internal class ReplayPlayer(
         main.postAtTime({ if (usable() && opening.target === start) pump() }, start.deadline)
     }
 
-    // Only the last capture has no forward fallback. After the grace
-    // period try earlier phone pictures within the initial recovery budget.
+    // A bookmark can also be the last usable phone capture when later
+    // files are missing. The card knows which reads failed. Its dialog
+    // shares that decision, but still checks its own index before display.
+    private fun needsPriorPreview(): Boolean {
+        val start = opening.target ?: return false
+        if (wanted <= 0 || frames[wanted].key != start.key) return false
+        if (wanted == frames.lastIndex) return true
+        if (opening.followingCard) return start.previewEarlier
+        if (slowPhoneRead != start.key) return false
+        start.previewEarlier = (wanted + 1..frames.lastIndex).all { frames[it].key in failed }
+        return start.previewEarlier
+    }
+
     // Never request a server picture or move the bookmark for this preview.
     private fun priorPhonePicture(decoded: Boolean): Int? {
         val start = opening.target ?: return null
@@ -2012,6 +2028,16 @@ internal class ReplayPlayer(
             val frame = frames[i]
             local(frame) && frame.key !in failed && (!decoded || cache.get(frame.key) != null)
         }
+    }
+
+    // Rebuild on index changes, not on every failed decode. This only
+    // caches indices. Availability and expiry are checked at read time.
+    private var openingCandidates: Pair<Int, List<Int>>? = null
+
+    private fun openingAlternatives(): List<Int> {
+        openingCandidates?.let { (first, indices) -> if (first == wanted) return indices }
+        return ReplayOpening.alternatives(wanted, frames.lastIndex) { frames[it].onPhone }
+            .also { openingCandidates = wanted to it }
     }
 
     /** Only during initial loading. An explicit seek always waits at its requested position. */
@@ -2025,9 +2051,7 @@ internal class ReplayPlayer(
         val index = if (phoneBusy) {
             val waiting = SystemClock.uptimeMillis() < start.deadline
             if (waiting && slowPhoneRead != key && opening.cardRead != key) return
-            // At a bookmarked end there is no following picture. Show the
-            // previous local one as a preview without moving the bookmark.
-            if (wanted == frames.lastIndex && wanted > 0) {
+            if (needsPriorPreview()) {
                 val prior = priorPhonePicture(decoded = true) ?: return
                 if (shown != prior) cache.get(frames[prior].key)?.let {
                     display(prior, it)
@@ -2038,12 +2062,17 @@ internal class ReplayPlayer(
             }
             // Keep the usual preview window until the deadline. After it,
             // broken neighbours must not hide a readable phone picture.
-            val nearby = if (waiting) (wanted + 1..minOf(frames.lastIndex, wanted + PREFETCH)).toList()
-                else ReplayOpening.alternatives(wanted, frames.lastIndex) { frames[it].onPhone }
+            // If all three nearby reads have already failed, use the
+            // rest of the grace period to find a poster. Still wait for
+            // the original deadline before moving playback or extending.
+            val nearbyFailed = waiting && (wanted + 1..minOf(frames.lastIndex, wanted + PREFETCH))
+                .all { frames[it].key in failed }
+            val nearby = if (waiting && !nearbyFailed) (wanted + 1..minOf(frames.lastIndex, wanted + PREFETCH)).toList()
+                else openingAlternatives()
             nearby.firstOrNull {
                 (local(frames[it]) || (!waiting && it <= wanted + PREFETCH)) && cache.get(frames[it].key) != null
             } ?: run {
-                if (waiting) return
+                if (waiting && !nearbyFailed) return
                 // Reuse the spare slot after a decode failure. A second
                 // stalled read can still borrow a third worker if available.
                 if (canLendWorker() && slowPhoneRead == key &&
@@ -2051,12 +2080,11 @@ internal class ReplayPlayer(
                     val next = nearby.indexOfFirst { i ->
                         local(frames[i]) && !ready(i) && frames[i].key !in inflight
                     }
-                    // Keep completed reads eligible even after the budget
-                    // expires. Only starting a new local read costs a slot.
-                    val extend = next >= ReplayOpening.INITIAL && localReads.size == 1 &&
-                        (fullscreen ?: this).playing && start.canExtend(SystemClock.uptimeMillis())
-                    if (next in 0 until ReplayOpening.INITIAL || extend) read(frames[nearby[next]])
-                    else if (localReads.size == 1 && (next >= 0 || frames.lastIndex - wanted > nearby.size)) {
+                    if (waiting && (next !in 0 until ReplayOpening.INITIAL || localReads.size != 1)) return
+                    val extend = !waiting && localReads.size == 1 && (fullscreen ?: this).playing
+                    if (next >= 0 && start.takeSlot(next < ReplayOpening.INITIAL, extend, SystemClock.uptimeMillis())) {
+                        read(frames[nearby[next]])
+                    } else if (localReads.size == 1 && (next >= 0 || frames.lastIndex - wanted > nearby.size)) {
                         val untried = (wanted + 1..frames.lastIndex).firstOrNull { i ->
                             local(frames[i]) && !ready(i) && frames[i].key !in inflight
                         }
@@ -2121,7 +2149,8 @@ internal class ReplayPlayer(
     private fun pump() {
         if (closed || wanted !in frames.indices) return
         openingPreview()
-        if (opening.followingCard) return
+        // After the dialog takes over playback, let it own prefetch too.
+        if (opening.followingCard || (fullscreen != null && !opening.active)) return
         // Read further ahead at higher speeds, so 4× keeps pace on a slow connection too.
         // Bounded by what the cache can hold (so prefetch never evicts what it just read) and only
         // one ahead while paused.
@@ -2136,7 +2165,7 @@ internal class ReplayPlayer(
             opening.active && slowPhoneRead != null -> minOf(PREFETCH, fits)
             else -> minOf((PREFETCH * speed.rate).toInt(), fits)
         }
-        val prior = if (opening.active && wanted == frames.lastIndex && shown < 0 && slowPhoneRead != null)
+        val prior = if (shown < 0 && slowPhoneRead != null && needsPriorPreview())
             priorPhonePicture(decoded = false) else null
         val window = if (prior != null) wanted downTo prior else wanted..minOf(frames.lastIndex, wanted + ahead)
         // Keep one slot for the phone. A pair of slow network reads must never block
@@ -2144,13 +2173,20 @@ internal class ReplayPlayer(
         for (i in window) {
             if (i < wanted && i != prior) continue
             val frame = frames[i]
+            if (i != wanted && frame in returningReads) continue
             if (ready(i) || frame.key in inflight || frame.key == opening.cardRead) continue
             if (inflight.size >= parallelReads + 1) break
             val available = if (local(frame)) {
                 localReads.isEmpty() || (canLendWorker() &&
                     slowPhoneRead != null && localReads.singleOrNull() == slowPhoneRead)
             } else inflight.size - localReads.size < parallelReads
-            if (available) read(frame)
+            if (!available) continue
+            // Count early previews too, including prefetch before the
+            // opening deadline. A new index must not restart the budget.
+            val start = opening.target
+            if (i > wanted && local(frame) && start != null && start.key == slowPhoneRead &&
+                !start.takeSlot(early = true, extend = false, now = SystemClock.uptimeMillis())) continue
+            read(frame)
         }
     }
 
@@ -2162,10 +2198,20 @@ internal class ReplayPlayer(
         val decode = if (phone) frame.read else frame.remoteFallback ?: frame.read
         imageWorker.execute {
             val result = runCatching { decode(EDGE) }
+            val interrupted = Thread.currentThread().isInterrupted
             main.post {
                 inflight -= frame.key
                 if (phone) localReads.remove(frame.key)
                 if (slowPhoneRead == frame.key) slowPhoneRead = null
+                val card = returnToCard
+                if (closed && phone && card != null && card.returningReads.remove(frame, this)) {
+                    if (!interrupted && result.isSuccess && card.usable() && frame in card.frames &&
+                        frame.key !in card.inflight && frame.key !in card.failed &&
+                        card.local(frame) && card.cache.get(frame.key) == null) {
+                        card.completeRead(frame, true, beforeRecheck, result)
+                    }
+                    return@post
+                }
                 completeRead(frame, phone, beforeRecheck, result)
                 // Notify the dialog in the same main-thread turn. Posting
                 // again lets an overdue fallback overtake a timely decode.
@@ -2720,6 +2766,22 @@ internal class ReplayPlayer(
         }
     }
 
+    // The card and the dialog share decoded pixels. Carry failed phone
+    // reads over too, but only for the very same indexed file. A new
+    // source, a recheck or a retry in progress must get its own result.
+    private fun inheritPhoneFailures(other: ReplayPlayer, snapshot: List<ReplayFrame> = frames) {
+        if (other.failed.isEmpty() && failed.isEmpty()) return
+        val same = other.frames.toHashSet()
+        for (frame in snapshot) {
+            val key = frame.key
+            if (frame !in same || !local(frame) || !other.local(frame) ||
+                key in inflight || key in other.inflight || (key in rechecked) != (key in other.rechecked)) continue
+            if (key !in failed && key !in other.failed) continue
+            if (cache.get(key) != null) failed.remove(key)
+            else other.failed[key]?.let { failed[key] = it }
+        }
+    }
+
     private fun openFullscreen() {
         if (!indexed || frames.isEmpty() || fullscreen != null) return
         val bookmark = pendingBookmark
@@ -2745,6 +2807,16 @@ internal class ReplayPlayer(
                 val endedInFullscreen = fullscreen?.timedOutTail
                 val continuedInFullscreen = fullscreen?.continuationKey
                 val stillOpening = start != null && fullscreen?.opening?.target === start && opening.target === start
+                fullscreen?.let { dialog ->
+                    inheritPhoneFailures(dialog)
+                    returningReads.clear()
+                    if (dialog.localReads.isNotEmpty()) {
+                        dialog.returnToCard = this
+                        for (frame in dialog.frames) {
+                            if (frame.key in dialog.localReads && frame in frames) returningReads[frame] = dialog
+                        }
+                    }
+                }
                 fullscreen = null
                 if (usable()) {
                     changeSpeed(chosenSpeed)
@@ -2786,6 +2858,7 @@ internal class ReplayPlayer(
                     }
                 }
             })
+        view.inheritPhoneFailures(this, snapshot)
         if (start != null) view.opening.follow(start, start.key in localReads)
         view.restoreView = frames.getOrNull(shown)?.let { it.key to canvas.readingPoint }
         view.pendingBookmark = bookmark
@@ -2878,6 +2951,7 @@ internal class ReplayPlayer(
             main.removeCallbacks(showServerWait)
             main.removeCallbacks(verify)
             validating.clear()
+            returningReads.clear()
             remember()
             ReplayUpload.forget(uploadListener)
             closed = true; confirmation?.dismiss(); fullscreen?.dismiss()
