@@ -157,8 +157,6 @@ const icons = {
   play: "M8 5.5v13l10.5-6.5z",
   pause: "M8.5 5.5v13M15.5 5.5v13",
   back: "M19.5 12h-14M11 5.5L4.5 12l6.5 6.5",
-  rewind: "M11.5 6.5L5 12l6.5 5.5zM19 6.5L12.5 12l6.5 5.5z",
-  forward: "M5 6.5l6.5 5.5L5 17.5zM12.5 6.5L19 12l-6.5 5.5z",
   fullscreen: "M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15",
   fullscreenExit: "M9 4.5V9H4.5M15 4.5V9h4.5M19.5 15H15v4.5M4.5 15H9v4.5",
   restart: "M5.2 9.2A7.5 7.5 0 1 1 4.5 12M4.6 4.8v4.6h4.6",
@@ -366,10 +364,10 @@ const statusText = {
   504: "伺服器回應逾時，請稍後再試",
   507: "已達儲存上限；刪除不需要的記錄後再試",
 };
-async function request(path, body, method = body ? "POST" : "GET") {
+async function request(path, body, method = body ? "POST" : "GET", signal) {
   try {
     return await fetch(path, {
-      method,
+      method, signal,
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-PocketLog": "1" },
       body: body ? JSON.stringify(body) : undefined,
@@ -385,11 +383,11 @@ async function request(path, body, method = body ? "POST" : "GET") {
     );
   }
 }
-async function api(path, body, method, isCurrent) {
+async function api(path, body, method, isCurrent, signal) {
   const seq = renderSeq;
   const current = isCurrent || (() => seq === renderSeq);
   const read = (method || (body ? "POST" : "GET")) === "GET";
-  const r = await request(path, body, method);
+  const r = await request(path, body, method, signal);
   // Ordinary reads and errors belong to their dispatch page. Successful writes
   // retain completion bookkeeping (notably logout/deletion) across navigation;
   // dialog/draft callers can explicitly own every response more narrowly.
@@ -2743,6 +2741,7 @@ function activityList(parent, cards) {
         close.id = `replay-collapse-${c.id}`;
         const source = el("span", clip.replay_part ? cardTimes(clip) : "時段回放", "replay-source");
         const heading = add(el("div", null, "replay-heading"), close, source);
+        if (!clip.replay_part) heading.classList.add("replay-period-heading");
         replay = cardReplay(clip, () => seq === renderSeq && !host.hidden && host.isConnected && host.contains(replay), heading);
         host.hidden = false;
         item.classList.add("is-replaying");
@@ -2964,14 +2963,33 @@ function cardReplay(c, current, inlineHeading = null) {
   retry.onclick = () => load();
   retry.hidden = true;
   add(holder, summary, status, error, retry, results);
-  let reading = false, stop = () => {}, index = null, expires = 0, coverRevision = 0;
-  holder.stop = () => { stop(); results.replaceChildren(); };
+  let reading = null, stop = () => {}, index = null, expires = 0, coverRevision = 0;
+  let lookup = null;
+  holder.stop = () => {
+    reading = null;
+    lookup?.abort();
+    index = null;
+    stop();
+    results.replaceChildren();
+  };
   async function listImages() {
     const now = Date.now();
     const from = Math.max(c.start_ms, now - 24 * 3600000), to = Math.min(c.end_ms, now);
     if (to <= from) return [];
     const scope = c.replay_linked ? `&card_id=${encodeURIComponent(c.id)}` : "";
-    const list = await api(`/v1/replay?from_ms=${from}&to_ms=${to}${scope}`, null, undefined, current);
+    // A stalled list must not leave a card preparing forever or block
+    // the next reconnect check. Include reading the response body.
+    lookup?.abort();
+    const controller = lookup = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    let list;
+    try {
+      list = await api(`/v1/replay?from_ms=${from}&to_ms=${to}${scope}`, null, undefined,
+        () => !controller.signal.aborted && current(), controller.signal);
+    } finally {
+      clearTimeout(timer);
+      if (lookup === controller) lookup = null;
+    }
     const ranges = capturedIntervals(c);
     return (list.images || []).filter(i => c.replay_linked ||
       ((c.screen_derived || i.app === c.app) && ranges.some(r => i.at_ms >= r.start_ms && i.at_ms < r.end_ms)))
@@ -3031,9 +3049,11 @@ function cardReplay(c, current, inlineHeading = null) {
   });
   async function load() {
     if (reading || !current()) return;
-    reading = true;
+    const attempt = reading = {};
     clearCover();
-    holder.stop();
+    // A detail may already be loading this same list for its poster.
+    stop();
+    results.replaceChildren();
     retry.setAttribute("aria-disabled", "true");
     if (inlineHeading) holder.before(inlineHeading);
     for (const node of [status, error, retry]) holder.insertBefore(node, results);
@@ -3052,7 +3072,7 @@ function cardReplay(c, current, inlineHeading = null) {
       const pending = index && now < expires ? index : listImages();
       index = null;
       const images = (await pending).filter(item => item.at_ms > Date.now() - REPLAY_WINDOW_MS);
-      if (!current() || !holder.open) return;
+      if (reading !== attempt || !current() || !holder.open) return;
       results.replaceChildren();
       if (!images.length) {
         if (!inlineHeading) cover(images);
@@ -3083,15 +3103,18 @@ function cardReplay(c, current, inlineHeading = null) {
         hideRetry();
       }
     } catch {
-      if (current()) {
+      if (reading === attempt && current() && holder.open) {
+        status.hidden = true;
         status.textContent = "";
         error.textContent = "暫時無法讀取回放。請稍後重試。";
         error.hidden = false;
         retry.hidden = false;
       }
     } finally {
-      reading = false;
-      retry.removeAttribute("aria-disabled");
+      if (reading === attempt) {
+        reading = null;
+        retry.removeAttribute("aria-disabled");
+      }
     }
   }
   function hideRetry() {
@@ -3178,18 +3201,17 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     stamp.classList.toggle("is-expanded", expanded);
     stamp.setAttribute("aria-hidden", String(!expanded));
     readPicture.setAttribute("aria-expanded", String(expanded));
-    if (expanded) stamp.textContent = pictureInfo(item);
+    if (expanded) stamp.textContent = pictureInfo(item) +
+      (memoryKey === null ? "" : "。收合後可在本頁續播。重新整理或關閉網頁會清除位置。");
     else stamp.replaceChildren(...tokenText("span", `${sourceTime(item.at_ms).slice(0, 5)} · ${appName(item.app)}`).childNodes);
   };
   readPicture.onclick = () => {
     const item = images[shown];
     if (!item) return;
     const expand = !stamp.classList.contains("is-expanded");
-    if (expand) {
-      if (playing || waiting) pause(false);
-      say(pictureInfo(item));
-    }
+    if (expand && (playing || waiting)) pause(false);
     caption(item, expand);
+    if (expand) say(stamp.textContent);
   };
   const info = add(el("div", null, "replay-info"), stamp, readPicture, zoom);
   const directions = el("div", null, "replay-pan");
@@ -3265,12 +3287,13 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const slider = add(el("div", null, "replay-progress"), progress,
     add(el("div", null, "replay-ends"), elapsed, previousPicture, gapHint, chapters, nextPicture, total));
   // Short clips use one-second jumps so the controls don't skip the whole movie.
-  const back = iconBtn("rewind", "回放倒退 5 秒", () => jump(-timeline.jumpMs), "replay-step");
+  const back = btn("", () => jump(-timeline.jumpMs), "replay-step");
   const play = el("button", null, "replay-play");
   play.type = "button";
-  const ahead = iconBtn("forward", "回放快轉 5 秒", () => jump(timeline.jumpMs), "replay-step");
+  const ahead = btn("", () => jump(timeline.jumpMs), "replay-step");
   function labelSteps() {
     for (const [button, action] of [[back, "倒退"], [ahead, "快轉"]]) {
+      button.textContent = `${button === back ? "−" : "+"}${timeline.jumpMs / 1000} 秒`;
       button.title = `回放${action} ${timeline.jumpMs / 1000} 秒`;
       button.setAttribute("aria-label", button.title);
     }
@@ -3302,13 +3325,27 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   confirmDelete.type = cancelDelete.type = "button";
   add(ask, askText, confirmDelete, cancelDelete);
   const top = add(el("div", null, "replay-top"), closeFull, el("strong", heading, "replay-title"), remove, ask);
-  const placeRemoval = (fullScreen) => {
-    if (inlineHeading && !fullScreen) inlineHeading.append(remove, ask);
+  // Keep segment times visible. For an ordinary period the card already
+  // names the clip, so the caption and actions can share a single row.
+  const collapse = inlineHeading?.querySelector(".replay-period-heading > .replay-collapse");
+  const placeHeader = (fullScreen) => {
+    if (collapse) {
+      inlineHeading.hidden = !fullScreen;
+      info.classList.toggle("replay-toolbar", !fullScreen);
+      if (fullScreen) {
+        inlineHeading.prepend(collapse);
+        stageWrap.after(info);
+      } else {
+        stageWrap.before(info);
+        info.prepend(collapse);
+      }
+    }
+    if (inlineHeading && !fullScreen) (collapse ? info : inlineHeading).append(remove, ask);
     else top.append(remove, ask);
   };
-  placeRemoval(false);
   const actions = add(el("div", null, "replay-actions"), back, play, ahead, add(el("span", null, "replay-actions-end"), speedBtn, full));
   const player = add(el("div", null, "replay-player"), top, stageWrap, info, directions, slider, actions, announcer);
+  placeHeader(false);
   stage.setAttribute("aria-keyshortcuts", "Space K J L Z I");
 
   const ready = (i) => i < 0 || i >= images.length || decoded.has(images[i].id);
@@ -3668,6 +3705,10 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     onStage = null;
     pause(false);
     exitFilling(false);
+    if (collapse) {
+      inlineHeading.prepend(collapse);
+      inlineHeading.hidden = false;
+    }
     remove.remove();
     ask.remove();
     listeners.abort();
@@ -3883,7 +3924,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   }, { signal: listeners.signal });
   const fullscreenSupported = document.fullscreenEnabled && player.requestFullscreen;
   const showFull = (on) => {
-    placeRemoval(on);
+    placeHeader(on);
     full.replaceChildren(icon(on ? "fullscreenExit" : "fullscreen"));
     full.setAttribute("aria-label", on ? "結束全螢幕" : "全螢幕");
     full.title = on ? "結束全螢幕" : "全螢幕";

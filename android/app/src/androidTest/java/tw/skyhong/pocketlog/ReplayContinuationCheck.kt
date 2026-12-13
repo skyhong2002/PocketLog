@@ -819,6 +819,10 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 val controls = views(host).single { it.tag == ReplayPlayer.CONTROLS_TAG }
                 val buttons = views(controls).filter { it.isClickable }.toList()
                 check(buttons.size == 5)
+                for (label in listOf("−1 秒", "+1 秒")) {
+                    val control = buttons.filterIsInstance<android.widget.Button>().single { it.text == label }
+                    check(control.lineCount == 1 && control.layout.getLineWidth(0) <= control.width - control.paddingLeft - control.paddingRight)
+                }
                 val pictureActions = views(host).filter { it.contentDescription in listOf("查看畫面資訊", "放大畫面", "上一張", "下一張") }.toList()
                 check(pictureActions.size == 4)
                 for (button in pictureActions.filter { it.contentDescription in listOf("上一張", "下一張") }) {

@@ -221,8 +221,8 @@ internal class ReplayPlayer(
     private lateinit var total: TextView
     private lateinit var controls: LinearLayout
     private lateinit var play: ImageButton
-    private lateinit var rewind: ImageButton
-    private lateinit var forward: ImageButton
+    private lateinit var rewind: android.widget.Button
+    private lateinit var forward: android.widget.Button
     private lateinit var previousPicture: android.widget.Button
     private lateinit var nextPicture: android.widget.Button
     private lateinit var speedButton: android.widget.Button
@@ -408,7 +408,7 @@ internal class ReplayPlayer(
             if (dark) setPadding(ui.dp(8), 0, ui.dp(8), 0)
         }
         icon(bar, R.drawable.ic_close, if (dark) "關閉回放" else "收合時段回放", ink) { dismiss() }
-        val headingGroup = ui.horizontal(bar, 4).apply { layoutParams = ui.lp(0, weight = 1f) }
+        val headingGroup = ui.horizontal(bar, if (inline) 0 else 4).apply { layoutParams = ui.lp(0, weight = 1f) }
         val title = ui.text(headingGroup, if (dark) heading else "時段回放", 15f, ink, bold = true).apply {
             layoutParams = ui.lp(0, weight = 1f)
             maxLines = 1
@@ -527,6 +527,29 @@ internal class ReplayPlayer(
             contentDescription = "放大畫面"
             setTextColor(ink)
             setPadding(ui.dp(6), 0, ui.dp(6), 0)
+        }
+        if (inline) {
+            // Reserve room for a late retry and the largest pending count. At
+            // smaller widths the caption keeps its own row under the picture.
+            val actionWidth = maxOf(ui.dp(48).toFloat(), details.paint.measureText("資訊") + ui.dp(12))
+            val captionWidth = maxOf(stamp.paint.measureText("00:00 · Notes"), pending.paint.measureText("999 個尚未上傳"))
+            // Close and Delete flank three text actions and the caption.
+            val compactWidth = 2 * ui.dp(48) + 2 * ui.dp(4) + ui.dp(6) + 3 * actionWidth + captionWidth
+            bar.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+                val compact = right - left >= compactWidth
+                if (compact != (info.parent === headingGroup)) {
+                    (info.parent as ViewGroup).removeView(info)
+                    title.visibility = if (compact) View.GONE else View.VISIBLE
+                    refresh.text = if (compact) "更新" else "更新回放"
+                    if (compact) {
+                        info.setPadding(0, 0, 0, 0)
+                        headingGroup.addView(info, 0, ui.lp(0, weight = 1f))
+                    } else {
+                        info.setPadding(ui.dp(8), 0, ui.dp(4), 0)
+                        root.addView(info, root.indexOfChild(stage) + 1, ui.lp())
+                    }
+                }
+            }
         }
         info.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
             // Keep the time and the upload count legible even with a long
@@ -679,10 +702,21 @@ internal class ReplayPlayer(
         val transport = ui.horizontal(controls, 0).apply {
             layoutParams = ui.lp(-2)
         }
-        rewind = icon(transport, R.drawable.ic_rewind, "回放倒退 5 秒", ink) { jump(-timeline.jumpMs) }
+        fun jumpButton(sign: Int) = ui.button(transport, jumpLabel(sign * timeline.jumpMs / 1000), Ui.Tone.TEXT) {
+            jump(sign * timeline.jumpMs)
+        }.apply {
+            setTextColor(ink)
+            textSize = 14f
+            setPadding(ui.dp(3), 0, ui.dp(3), 0)
+            isSingleLine = true
+            val width = listOf(-5L, -1L, 1L, 5L).maxOf { paint.measureText(jumpLabel(it)) }
+            layoutParams = ui.lp(maxOf(ui.dp(48), width.toInt() + ui.dp(7)), ui.dp(48))
+            setOnKeyListener { _, code, event -> code != KeyEvent.KEYCODE_SPACE && key(code, event) }
+        }
+        rewind = jumpButton(-1)
         play = icon(transport, R.drawable.ic_play, "播放", if (dark) STAGE else Color.WHITE, size = 56,
             fill = if (dark) Color.WHITE else Palette.ACCENT_DARK) { toggle() }
-        forward = icon(transport, R.drawable.ic_forward, "回放快轉 5 秒", ink) { jump(timeline.jumpMs) }
+        forward = jumpButton(1)
         val options = ui.horizontal(controls, 0).apply {
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             layoutParams = ui.lp(-1)
@@ -704,7 +738,7 @@ internal class ReplayPlayer(
         controls.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
             val room = right - left - controls.paddingLeft - controls.paddingRight
             val fullWidth = if (inline || onExitFullscreen != null) ui.dp(48) else 0
-            val narrow = room < ui.dp(152) + fullWidth + speedWidth
+            val narrow = room < rewind.layoutParams.width + ui.dp(56) + forward.layoutParams.width + fullWidth + speedWidth
             controls.orientation = if (narrow) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             controls.gravity = Gravity.CENTER
             options.gravity = if (narrow) Gravity.CENTER else Gravity.END or Gravity.CENTER_VERTICAL
@@ -911,7 +945,7 @@ internal class ReplayPlayer(
                     updateControls()
                     if (!playing && index == shown) {
                         canvas.contentDescription = spoken(updated)
-                        pictureInfo?.setMessage(pictureText(updated))
+                        pictureInfo?.setMessage(pictureDetails(updated))
                     }
                 }
             }
@@ -1105,7 +1139,7 @@ internal class ReplayPlayer(
         stage.background = ui.shape(STAGE, 10f)
     }
 
-    private fun stageHeight() = ui.dp(minOf(560, activity.resources.configuration.screenHeightDp * 57 / 100))
+    private fun stageHeight() = ui.dp(minOf(560, activity.resources.configuration.screenHeightDp * 64 / 100))
 
     private fun scheduleExpiry() {
         main.removeCallbacks(expiry)
@@ -1286,12 +1320,16 @@ internal class ReplayPlayer(
         pump()
     }
 
+    private fun jumpLabel(seconds: Long) = if (seconds < 0) "−${-seconds} 秒" else "+$seconds 秒"
+
     /** Keep the platform step for other keys when AbsSeekBar changes its range. */
     private fun setRange() {
         scheduleExpiry()
         chapters.visibility = if (timeline.chapters.size > 1) View.VISIBLE else View.GONE
         gapHint.visibility = if (chapters.visibility == View.GONE) View.VISIBLE else View.GONE
         val step = timeline.jumpMs / 1000
+        rewind.text = jumpLabel(-step)
+        forward.text = jumpLabel(step)
         rewind.contentDescription = "回放倒退 $step 秒"
         forward.contentDescription = "回放快轉 $step 秒"
         rewind.tooltipText = rewind.contentDescription
@@ -1692,11 +1730,19 @@ internal class ReplayPlayer(
     // Report what is actually visible, even when the next picture is still buffering.
     private fun pictureText(frame: ReplayFrame) = listOfNotNull(spoken(frame), frame.activityDescription).joinToString("。")
 
+    private fun pictureDetails(frame: ReplayFrame): String {
+        val saved = frame.moment?.local?.let { it.archive && !it.pending } == true
+        val note = if (checkpoint != null && saved)
+            "停在這張離開時，手機可加密記住最後一個續播位置。移除副本時也會清除位置。"
+        else "收合後可在這次使用期間續播。重新開啟 App 可能會從頭播放。"
+        return pictureText(frame) + "\n\n" + note
+    }
+
     private fun showPictureInfo() {
         pause()
         val frame = frames.getOrNull(shown) ?: return
         if (frame.expiresAt <= System.currentTimeMillis()) return checkExpiry()
-        pictureInfo = AlertDialog.Builder(activity).setTitle("畫面資訊").setMessage(pictureText(frame))
+        pictureInfo = AlertDialog.Builder(activity).setTitle("畫面資訊").setMessage(pictureDetails(frame))
             .setPositiveButton("關閉", null).create().also { dialog ->
                 if (RecordingSettings(activity).protectAppScreen) dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 dialog.setOnDismissListener { if (pictureInfo === dialog) pictureInfo = null }
@@ -1928,7 +1974,7 @@ internal class ReplayPlayer(
         pause(announce = false)
         val snapshot = frames.toList()
         val view = ReplayPlayer(activity, heading, allowed, { _, _ -> snapshot }, emptyHint,
-            initialPosition = visiblePreview, startPlaying = resumeThere, initialSpeed = speed,
+            initialPosition = visiblePreview, startPlaying = resumeThere, initialSpeed = speed, checkpoint = checkpoint,
             remove = remove, onRemoved = onRemoved, cache = cache, readers = readers, afterUpload = afterUpload,
             onExitFullscreen = { at, wasPlaying, chosenSpeed, removed, viewport ->
                 val unplayed = fullscreen?.pendingBookmark

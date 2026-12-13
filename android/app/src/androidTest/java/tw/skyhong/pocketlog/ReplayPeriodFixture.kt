@@ -82,6 +82,34 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
         check(settings.localReplay == saved && settings.enabled == recording)
     }
 
+    private fun cancelEmptyDayShortcut(activity: MainActivity, snapshot: JSONObject) {
+        val settings = RecordingSettings(activity)
+        check(!settings.localReplay)
+        val recording = settings.enabled
+        val slot = main {
+            val page = MainActivity::class.java.getDeclaredField("page").apply { isAccessible = true }.get(activity) as LinearLayout
+            page.removeAllViews()
+            val slot = Ui(activity).column(page)
+            MainActivity::class.java.getDeclaredMethod("renderTimeline", LinearLayout::class.java, JSONObject::class.java,
+                java.lang.Boolean.TYPE).apply { isAccessible = true }.invoke(activity, slot, snapshot.put("offline", true), false)
+            slot
+        }
+        test.waitForIdleSync()
+        main {
+            check(views(slot).filterIsInstance<android.widget.Button>().single { it.text == "設定離線回放" && it.isShown }.performClick())
+        }
+        test.waitForIdleSync()
+        main {
+            val dialog = android.view.inspector.WindowInspector.getGlobalWindowViews().single { root ->
+                views(root).filterIsInstance<TextView>().any { it.text == "開啟離線回放？" }
+            }
+            check(views(dialog).filterIsInstance<TextView>().any { it.text.contains("只適用於之後擷取的截圖") })
+            check(views(dialog).filterIsInstance<android.widget.Button>().single { it.text == "取消" }.performClick())
+        }
+        test.waitForIdleSync()
+        check(!settings.localReplay && settings.enabled == recording)
+    }
+
     fun run(talkBack: Boolean): String {
         val ctx = test.targetContext
         check(android.os.Build.HARDWARE in setOf("ranchu", "goldfish") && ctx.packageName == "tw.skyhong.pocketlog.sandbox")
@@ -121,6 +149,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             val period = JSONObject().put("id", "garden").put("app", app).put("start_ms", start).put("end_ms", end)
                 .put("category", "learning").put("source", "user").put("title", "整理花園筆記").put("summary", "安排週末的播種工作")
             val snapshot = JSONObject().put("cards", org.json.JSONArray().put(period))
+            if (!talkBack) cancelEmptyDayShortcut(activity as MainActivity, JSONObject(snapshot.toString()))
             val date = TimelineMath.journalDay(java.time.Instant.ofEpochMilli(start).atZone(now.zone))
             val dayFrom = TimelineMath.dayStart(date, now.zone)
             val dayTo = minOf(TimelineMath.dayStart(date.plusDays(1), now.zone), System.currentTimeMillis())
@@ -211,6 +240,13 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 }) { "No on-demand picture announcement" }
                 check(views(card).any { it.contentDescription == "暫停" })
                 check(views(card).none { it.isShown && it.contentDescription in listOf("上一張", "下一張") })
+                check(views(card).filterIsInstance<TextView>().count { it.isShown && it.text in listOf("−5 秒", "+5 秒") } == 2)
+                val collapse = views(card).single { it.contentDescription == "收合時段回放" }
+                val caption = views(card).filterIsInstance<TextView>().single { it.text == "2 個尚未上傳" }
+                fun top(view: View) = IntArray(2).also { view.getLocationOnScreen(it) }[1]
+                check(top(caption) in top(collapse) until top(picture) && caption.lineCount == 1) {
+                    "Width=${picture.width}, density=${picture.resources.displayMetrics.density}, caption=${caption.paint.measureText("999 個尚未上傳")}, collapse=${top(collapse)}, stamp=${top(caption)}, stage=${top(picture)}, lines=${caption.lineCount}"
+                }
                 val output = Bitmap.createBitmap(card.width, card.height, Bitmap.Config.ARGB_8888)
                 card.draw(Canvas(output))
                 File(ctx.getExternalFilesDir(null), "synthetic-period.png").outputStream().use {
@@ -294,7 +330,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val dialog = android.view.inspector.WindowInspector.getGlobalWindowViews().single { view ->
                     views(view).filterIsInstance<TextView>().any { it.text == "畫面資訊" }
                 }
-                check(views(dialog).filterIsInstance<TextView>().any { it.text.startsWith("回放畫面，") && it.text.endsWith("Notes。活動說明，整理花園筆記，安排週末的播種工作") })
+                check(views(dialog).filterIsInstance<TextView>().any { it.text.startsWith("回放畫面，") && it.text.contains("Notes。活動說明，整理花園筆記，安排週末的播種工作") && it.text.contains("重新開啟 App") })
                 check(views(dialog).filterIsInstance<TextView>().single { it.text == "關閉" }.performClick())
             }
             test.waitForIdleSync()

@@ -2470,8 +2470,8 @@ the overlay was removed; the play control and a tap on the picture remain.
 The Android and web lists and schedules group visits across apps into the same
 balanced 15–30 minute periods. Long gaps, manual edits and long visits retain
 their boundaries. Opening a period preserves access to individual visits. Both
-players now use up to 57% of the viewport for the inline stage, label the time
-scale 「縮時」 and briefly mark jumps across gaps of a minute or more.
+players now use up to 64% of the viewport for the inline stage, label the time
+scale 「縮時播放」 and briefly mark jumps across gaps of a minute or more.
 
 - Pixel 7, Android 16 sandbox with the private sample above, loopback replay
   index deliberately delayed four seconds. With `galleryPinch`, `dayReplay`
@@ -3669,8 +3669,8 @@ online event retries a disconnected picture and keeps playback paused.
   activities can have a different scope. Terminating a process before
   the asynchronous write finishes can still lose a position.
 - When paused, both clients put one-picture controls next to the elapsed and total
-  clocks. They pause on the selected picture. The double arrows retain
-  the one- or five-second jumps. The clock row reads 縮時播放 or
+  clocks. They pause on the selected picture. The jump buttons now show
+  how many seconds they move. The clock row reads 縮時播放 or
   每張 2 秒 while the rate selector gives the multiplier. The inline
   Play button now has a solid dark background. Android offers 更新回放
   when local pictures are available but the additional lookup failed.
@@ -3741,7 +3741,7 @@ online event retries a disconnected picture and keeps playback paused.
   clocks on narrow panels. At 260 dp with 200% text the Android check
   required each label on one line without ellipsis and at least 48 dp
   of button width. Both clients size the inline picture around the
-  actual control rows, keeping the existing 57% ceiling and allowing
+  actual control rows, using a 57% ceiling in this earlier trial and allowing
   scrolling when there is too little room. The Android fixture checked
   the full visible height of collapse, picture and transport in the
   list. Chromium checked the panel inside a 320 × 568 CSS pixel window
@@ -3772,7 +3772,7 @@ online event retries a disconnected picture and keeps playback paused.
   now offers 設定離線回放 when retention is off. This opens the existing
   confirmation for future captures. If retention is already enabled,
   the summary explains the limits instead. The wording has unit tests.
-  The new shortcut itself was not tapped in the fixture.
+  The shortcut was tested in the next round below.
 - The two inline samples show playback. The paused Android full-screen
   and Web reading samples show the single-picture actions. During
   ordinary playback the clock strip contracts. Touch exploration on
@@ -3806,3 +3806,62 @@ online event retries a disconnected picture and keeps playback paused.
   was restored to off. Pixel 7 TalkBack stayed off. Human listening,
   mobile Safari, VoiceOver, cellular service, battery impact and cold
   starts on physical phones remain unverified.
+
+### A larger inline picture, visible skip times and bounded Web lookup
+
+- On a normal period card, the capture time, app, picture actions and
+  collapse button share a row above the picture. Android stacks a small
+  pending count under the time. It reserves room for 更新 when the server
+  lookup fails. Narrow or large-type Android panels keep the separate
+  caption, and Web segments keep their explicit time range. The stage
+  can use up to 64% of the viewport and still accounts for the measured
+  controls. Comparing the synthetic inline PNGs with 34ed409 at the same
+  widths, the Android stage grew from 1,017 to 1,143 pixels in a 1,942
+  pixel card. In Chromium it grew from 490 to 550 CSS pixels while the
+  card shortened from 854 to 838. These are measurements of the entire
+  rendered items. The surrounding list may still need to scroll.
+- Android exercised the new 設定離線回放 shortcut on a synthetic recent
+  day without playable pictures. It opened the prompt for future
+  captures. Cancelling preserved the recording and retention settings.
+  Both clients now explain the lifetime of a position on demand in
+  資訊. The emulator checked the session-only explanation. Chromium
+  checked the reload warning. No storage or consent rules changed.
+- The two jump buttons show the signed number of seconds. Both clients
+  checked short and long jumps, including 200% Android text in a 260 dp
+  host. Chromium checked the toolbar height at 320 and 390 CSS pixels,
+  button bounds of at least 44 × 44, cancellation of deletion, a round
+  trip through fallback full screen and focus return on collapse.
+- A controlled Chromium clock held the initial Web index request.
+  Retry stayed hidden at 9,999 ms and became available at 10 seconds.
+  Retrying opened a one-second replay. The next list stalled while
+  reading its body. After the same timeout, an online event extended
+  the replay to 1,750 ms. Collapsing during a new request cancelled it
+  immediately. The timeout applies to replay lists only. This exercise
+  used a synthetic fetch handler and did not disconnect a real network.
+
+### Earlier day preview for indexed phone captures
+
+- A day with at most one missing lookup file previously skipped the
+  early preview path. In the new unit test a 60-visit day produced no
+  preview before the fix. Now, when the range check needs a thirteenth
+  read, a separate snapshot recomputes play actions using only the
+  first twelve checked records. Eleven of the twelve matched in this
+  test. The record for another destination and the unchecked visits
+  stayed unavailable despite stale positive flags in the input.
+  Completing the day took 60 metadata reads in total. A four-visit day
+  needed just four reads and produced no extra snapshot.
+- This measures read order in an in-memory test. It does not establish
+  a startup time. If the first batch has no eligible picture, the day
+  can still need the entire pass. Multiple missing lookup files use
+  the existing observation and interval probes. Every picture is
+  rechecked at playback.
+- Passed 207 Android unit tests, debug and sandbox assembly and lint,
+  Web timeline checks, 26 Chromium cases including player-scoped axe,
+  Rust formatting, clippy with warnings denied, tests (115 passed,
+  one ignored) and audit (six allowed warnings). Reinstalling during
+  an earlier emulator check interrupted that run. The ownership and
+  period checks passed on separate reruns. The muted emulator passed
+  TalkBack actions and focus return and was restored to off. Pixel 7
+  TalkBack stayed off. Human listening, mobile Safari, VoiceOver,
+  physical cold starts, cellular performance and battery impact
+  remain unverified.

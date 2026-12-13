@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright-core");
 
 async function check(browser, action) {
-  const page = await browser.newPage({ hasTouch: action === "parts" || action === "scrub", viewport: { width: 390, height: 860 }, timezoneId: "UTC", reducedMotion: "reduce" });
+  const page = await browser.newPage({ hasTouch: ["parts", "scrub", "toolbar"].includes(action), viewport: { width: 390, height: 860 }, timezoneId: "UTC", reducedMotion: "reduce" });
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   page.setDefaultTimeout(5000);
@@ -53,7 +53,7 @@ async function check(browser, action) {
         { id: "cover", at_ms: Date.UTC(2026, 0, 1, 9), app: "org.example.notes" },
       ] } });
     }
-    if (action === "parts" && url.pathname === "/v1/replay") {
+    if ((action === "parts" || action === "toolbar") && url.pathname === "/v1/replay") {
       const from = Number(url.searchParams.get("from_ms")), to = Number(url.searchParams.get("to_ms"));
       requests.push([from, to, url.searchParams.get("card_id")]);
       return route.fulfill({ json: { images: [
@@ -75,13 +75,13 @@ async function check(browser, action) {
     }
     return route.abort();
   });
-  if (action === "stall" || action === "late" || action === "reconnect" || action === "deleteRefresh") {
+  if (action === "indexTimeout" || action === "stall" || action === "late" || action === "reconnect" || action === "deleteRefresh") {
     await page.clock.install({ time: new Date("2026-01-01T09:09:00Z") });
     await page.clock.pauseAt(new Date("2026-01-01T09:10:00Z"));
   } else if (action === "expiry" || action === "poster") {
     await page.clock.install({ time: new Date("2026-01-02T08:59:00Z") });
     await page.clock.pauseAt(new Date("2026-01-02T08:59:59Z"));
-  } else await page.clock.setFixedTime(new Date(action === "parts" ? "2026-01-01T10:00:00Z" : "2026-01-01T09:10:00Z"));
+  } else await page.clock.setFixedTime(new Date((action === "parts" || action === "toolbar") ? "2026-01-01T10:00:00Z" : "2026-01-01T09:10:00Z"));
   await page.goto("https://fixture.invalid/");
   await page.addStyleTag({ path: "server/web/app.css" });
   await page.addScriptTag({ content: fs.readFileSync("server/web/app.js", "utf8").split("if (inBrowser) {")[0] });
@@ -95,6 +95,98 @@ async function check(browser, action) {
     assert.equal(await page.locator(".replay-poster img").count(), 0);
     assert.match(await page.locator(".card-replay summary").textContent(), /預覽畫面已到期/);
     assert.equal(requests.length, 1);
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
+  if (action === "indexTimeout") {
+    await page.evaluate(() => {
+      const original = window.fetch;
+      window.indexCalls = 0;
+      window.aborted = [];
+      window.fetch = (path, options) => {
+        if (!path.startsWith("/v1/replay?")) return original(path, options);
+        const attempt = ++window.indexCalls;
+        const stall = () => new Promise((_, reject) => {
+          options.signal.addEventListener("abort", () => { aborted.push(attempt); reject(options.signal.reason); });
+        });
+        if (attempt === 1 || attempt === 5) return stall();
+        if (attempt === 3) return Promise.resolve({ ok: true, status: 200, json: stall });
+        const images = Array.from({ length: attempt === 2 ? 1 : 2 }, (_, i) => ({
+          id: "demo-" + i, app: "org.example.notes", at_ms: Date.UTC(2026, 0, 1, 9, 0, i * 10),
+        }));
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({ images }) });
+      };
+      prefs = { categories: [{ id: "learning", name: "學習", color: "#425545" }] };
+      activityList(document.body, [{ id: "wait", start_ms: Date.UTC(2026, 0, 1, 9), end_ms: Date.UTC(2026, 0, 1, 9, 5),
+        app: "org.example.notes", title: "合成資料", category: "learning", source: "user", has_replay: true }]);
+    });
+    const card = page.locator(".activity-replay-toggle");
+    const retry = page.getByRole("button", { name: "重新檢查回放" });
+    await card.click();
+    await page.getByText("正在準備回放…").waitFor();
+    await page.clock.fastForward(9999);
+    assert.equal(await retry.isVisible(), false);
+    await page.clock.fastForward(1);
+    await retry.click();
+    await page.locator(".replay-stage canvas").waitFor();
+    const track = page.locator(".replay-slider-input");
+    assert.equal(await track.getAttribute("max"), "1000");
+    await page.clock.fastForward(700);
+    await page.clock.fastForward(10000);
+    assert.deepEqual(await page.evaluate(() => aborted), [1, 3]);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    assert.equal(await track.getAttribute("max"), "1750");
+    const close = page.locator(".replay-collapse");
+    await close.click();
+    await card.click();
+    await page.getByText("正在準備回放…").waitFor();
+    await close.click();
+    assert.deepEqual(await page.evaluate(() => aborted), [1, 3, 5]);
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
+  if (action === "toolbar") {
+    await page.evaluate(() => {
+      Object.defineProperty(document, "fullscreenEnabled", { value: false });
+      prefs = { categories: [{ id: "learning", name: "學習", color: "#425545" }] };
+      activityList(document.body, [{ id: "clip", start_ms: Date.UTC(2026, 0, 1, 9, 20), end_ms: Date.UTC(2026, 0, 1, 9, 40),
+        app: "org.example.notes", title: "合成資料", category: "learning", source: "user", has_replay: true }]);
+    });
+    const card = page.locator(".activity-replay-toggle");
+    await card.tap();
+    await page.locator(".replay-stage canvas").waitFor();
+    const toolbar = page.locator(".replay-toolbar");
+    const collapse = toolbar.locator(".replay-collapse");
+    const stamp = toolbar.locator(".replay-stamp");
+    const detail = toolbar.locator(".replay-read-picture");
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 740 });
+      const box = await toolbar.boundingBox();
+      assert(box.height <= 48 && box.y + box.height <= (await page.locator(".replay-stage").boundingBox()).y);
+      for (const button of await toolbar.locator("button:visible").all()) {
+        const b = await button.boundingBox();
+        assert(b.width >= 44 && b.height >= 44 && b.x >= 0 && b.x + b.width <= width);
+      }
+      assert(await stamp.evaluate(node => node.offsetWidth >= 65));
+    }
+    await detail.tap();
+    assert.match(await stamp.innerText(), /重新整理或關閉網頁會清除位置/);
+    await auditPlayer();
+    await detail.tap();
+    await toolbar.locator(".replay-delete").tap();
+    await toolbar.getByRole("button", { name: "取消" }).click();
+    assert(await toolbar.locator(".replay-delete").evaluate(node => node === document.activeElement));
+    await page.locator(".replay-full").tap();
+    const dialog = page.getByRole("dialog", { name: "全螢幕回放" });
+    await dialog.locator(".replay-info").waitFor();
+    assert.equal(await dialog.locator(".replay-collapse").count(), 0);
+    await page.keyboard.press("Escape");
+    await collapse.tap();
+    assert(await card.evaluate(node => node === document.activeElement));
     assert.deepEqual(errors, []);
     await page.close();
     console.log("Passed", action);
@@ -413,6 +505,8 @@ async function check(browser, action) {
     const speed = page.locator(".replay-speed");
     const steps = page.locator(".replay-picture-step:visible");
     assert.equal(await steps.count(), 2);
+    const jumps = page.locator(".replay-step");
+    assert.deepEqual(await jumps.allTextContents(), ["−1 秒", "+1 秒"]);
     const pausedHeight = (await page.locator(".replay-progress").boundingBox()).height;
     await play.click();
     assert.equal(await steps.count(), 0);
@@ -454,6 +548,7 @@ async function check(browser, action) {
     assert.equal(await speed.inputValue(), "慢讀");
     assert.equal(await page.locator(".replay-gap").textContent(), "每張 2 秒");
     assert.equal(await track.inputValue(), "45600");
+    assert.deepEqual(await jumps.allTextContents(), ["−5 秒", "+5 秒"]);
     assert.equal(await track.evaluate(input => input.style.getPropertyValue("--played")), "95%");
     await speed.selectOption("1×");
     assert.equal(await page.locator(".replay-gap").textContent(), "縮時播放");
@@ -731,6 +826,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["deleteRefresh", "scrub", "poster", "parts", "late", "reconnect", "tail", "chapters", "resume", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen", "fallback"]) await check(browser, action);
+    for (const action of ["indexTimeout", "toolbar", "deleteRefresh", "scrub", "poster", "parts", "late", "reconnect", "tail", "chapters", "resume", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen", "fallback"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

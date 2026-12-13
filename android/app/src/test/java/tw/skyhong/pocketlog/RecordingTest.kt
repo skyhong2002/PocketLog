@@ -198,6 +198,46 @@ class RecordingTest {
         }
     }
 
+    @Test fun indexedDayPublishesVerifiedCardsBeforeFinishingALongRangeCheck() {
+        val now = System.currentTimeMillis()
+        val from = now - 1_200_000L
+        for (count in listOf(4, 60)) {
+            val files = MemoryFiles()
+            val replay = LocalReplay(files)
+            val visits = List(count) { i ->
+                val at = from + i * 10_000L
+                val body = JSONObject().put("at_ms", at).put("app", "notes").put("image_consent", true).put("jpeg_base64", "test")
+                val target = if (i == 1) "other" else "local"
+                replay.save("q_${at}_demo_${at}_ctx", JSONObject().put("destination", target).put("body", body))
+                JSONObject().put("id", "card-$i").put("app", "notes").put("start_ms", at).put("end_ms", at + 10_000)
+                    .put("phone_replay", true).put("phone_last_ms", at)
+            }
+            var reads = 0
+            val day = LocalTimeline(object : JournalFiles by files {
+                override fun read(name: String): ByteArray? {
+                    if (name.endsWith("_ctxmeta")) reads++
+                    return files.read(name)
+                }
+            })
+            val previews = mutableListOf<JSONObject>()
+            day.render(from, now, JSONObject().put("cards", JSONArray(visits))) {
+                assertEquals(12, reads)
+                previews.add(it)
+            }
+            assertEquals(count, reads)
+            if (count == 4) assertTrue(previews.isEmpty()) else {
+                val partial = previews.single().getJSONArray("cards")
+                assertEquals(from, partial.getJSONObject(0).getLong("phone_probe_ms"))
+                assertFalse(partial.getJSONObject(1).getBoolean("phone_replay"))
+                assertTrue(partial.getJSONObject(11).getBoolean("phone_replay"))
+                assertFalse(partial.getJSONObject(12).getBoolean("phone_replay"))
+                assertFalse(partial.getJSONObject(12).has("phone_last_ms"))
+            }
+            assertFalse(visits[1].getBoolean("phone_replay"))
+            assertEquals(from + (count - 1) * 10_000L, visits.last().getLong("phone_last_ms"))
+        }
+    }
+
     @Test fun earlyMatchDoesNotHideTheNextSparseVisitUntilTheCompleteScan() {
         val now = System.currentTimeMillis()
         val from = now - 2_400_000

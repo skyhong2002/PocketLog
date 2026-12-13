@@ -116,8 +116,10 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
             // Local observations can identify a promising instant anywhere in
             // an unindexed queue. They only affect read order. Every candidate
             // still needs an authenticated envelope and the usual card checks.
+            var previewIndexed = false
             if (onPlayable != null) {
                 val (indexed, legacy) = refs.partition(store::hasIndex)
+                previewIndexed = legacy.size <= 1
                 val timesWithFiles = legacy.mapTo(hashSetOf()) { it.at }
                 val observations = capturesByApp.mapValues { (_, rows) ->
                     rows.map { it.getLong("start_ms") }.filter { it in timesWithFiles }
@@ -175,7 +177,20 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
                     divisions *= 2
                 }
             }
-            checkCards(cards, refs, ::moment, ranges = true)
+            // An indexed day often needs just the two endpoints. Only build a
+            // provisional view when the full pass actually needs a 13th read.
+            // Recompute hints on a separate snapshot using only verified refs.
+            fun rangeMoment(ref: LocalReplay.Ref): ReplayMoment? {
+                if (previewIndexed && checked.size == 12 && ref.name !in checked) {
+                    val snapshot = JSONObject(result.toString())
+                    val rows = snapshot.getJSONArray("cards")
+                    val partial = List(rows.length(), rows::getJSONObject)
+                    checkCards(partial, refs.filter { it.name in checked }, { checked[it.name] }, ranges = false)
+                    if (partial.any { it.optBoolean("phone_replay") }) onPlayable?.invoke(snapshot)
+                }
+                return moment(ref)
+            }
+            checkCards(cards, refs, ::rangeMoment, ranges = true)
         }
         return result
     }
