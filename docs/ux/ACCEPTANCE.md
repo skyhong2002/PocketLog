@@ -2382,13 +2382,13 @@ next valid position displayed its image.
 
 | Question | Behavior and evidence |
 | --- | --- |
-| What plays offline? | Android plays eligible queued pictures and opted-in saved copies. [Offline labels](#offline-availability-on-a-period-card) explain which periods have pictures. Saved copies share 256 slots with reservations and expire within 24 hours. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
+| What plays offline? | Android plays [eligible queued pictures](#queued-picture-storage) and opted-in saved copies. [Offline labels](#offline-availability-on-a-period-card) explain which periods have pictures. Saved copies share 256 slots with reservations and expire within 24 hours. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
 | How soon can I see a picture? | In six [Pixel 7 trials](#offline-startup-from-touch-to-frame-submission), 181–218 ms from injected tap release to frame submission. The [emulator backlog trial](#sparse-local-days-and-queued-captures) used 2,169 queued pictures. |
 | How do I find a particular minute? | [Capture times above the track](#capture-times-above-the-track) show where to drag. Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. [Move up during a horizontal drag](#fine-seeking-on-the-picture) to make small adjustments. The ± buttons move by playback seconds. [Preview the target capture time](#previewing-a-jump-before-moving) while paused. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
 | What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
 | Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
 | What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
-| Where will a tap on a long visit start? | [One range picker](#one-range-picker-for-long-visits) keeps other ranges and the full activity available. The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. [Checking for a readable phone picture](#checking-for-a-readable-phone-picture) and [late continuations](#late-continuations-with-pan-or-chapter-controls) |
+| Where will a tap on a long visit start? | [One range picker](#one-range-picker-for-long-visits) keeps other ranges and the full activity available. Web can [skip an empty opening range](#empty-opening-ranges-on-web). The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. [Checking for a readable phone picture](#checking-for-a-readable-phone-picture) and [late continuations](#late-continuations-with-pan-or-chapter-controls) |
 | How much of a busy day appears in the first preview? | A [tap during the lookup](#opening-a-period-while-android-is-checking-the-day) starts a scoped search. Use 選擇時段 to [search another part](#searching-one-part-before-the-day-scan-finishes) even after a first hit. Android checks [up to twelve period starts](#previewing-several-periods-in-one-batch) and [additional periods and misses](#finding-more-periods-before-the-full-scan) within 48 candidate checks in total. |
 | What fits on a phone? | [Centered playback controls](#centered-playback-controls), [full-screen dimensions](#more-room-for-the-picture-in-full-screen), [landscape pan controls](#landscape-pan-controls-and-full-screen-titles) and the [current synthetic examples](#0451-period-player-validation-android-16-and-chromium). |
 | What happens after a fast scrub? | The [next tap uses native browser activation](#native-taps-after-a-fast-scrub). Vertical swipes on an unzoomed inline picture still scroll the page. |
@@ -5835,3 +5835,48 @@ alongside the Android build. All 221 unit tests, debug and sandbox
 builds and lint passed. These synthetic checks do not measure
 real-world selection speed, physical touch, human screen reader
 comprehension, battery use, cold storage or cellular performance.
+
+### Empty opening ranges on Web
+
+In Chromium a four-hour visit contained pictures at 05:01 and 05:35.
+At 05:15 the next day the first range still had 15 minutes left
+inside retention. Its only picture had expired. Before the fix,
+the test timed out waiting for a canvas. The card, main button,
+schedule button and schedule poster now reached 05:30–06:00.
+The list checked two scoped indexes and restored focus on close.
+The schedule poster alone did not start a search.
+
+Only a successful empty list on an automatic opening can trigger
+the next lookup. Network errors and explicit range choices stay
+in place. At 05:45 the test received three empty lists and stopped.
+There is no guarantee of automatic recovery beyond those three
+ranges or when a nonempty index points at unreadable images.
+
+### Queued picture storage
+
+A new encrypted observation holds a short versioned header and
+the original JPEG or WebP bytes. Local playback decodes from the
+decrypted buffer. Upload restores the Base64 field. The phone
+still accepts older JSON entries and imposes the same limits
+on the upload body and the stored queue. Older builds cannot
+read the new records. Downgrading with unsent data risks losing it.
+
+Unit tests used synthetic byte sequences of 200,000 and 300,000
+bytes. The queued record and lookup together added at most 1,024
+bytes before encryption. A 200,000-byte picture alone previously
+needed 266,668 Base64 characters. With a reservation the new
+200,000-byte case stayed under 201,000 bytes in total. The tests
+compared raw bytes during playback and the complete serialized
+upload body before and after quarantine and retry. They also
+checked the original destination, expiry and legacy JSON path.
+These are storage checks. They do not establish a latency or
+battery improvement.
+
+The Android 16 emulator played the pending pictures and exercised
+upload, rotation, secure dialog dismissal and recreation. All 222
+Android unit tests, both builds and lint passed. Chromium passed
+44 scenarios including 12 full-page axe checks. Rust formatting,
+clippy with warnings denied, tests (115 passed, one ignored) and
+audit (six allowed warnings) passed. Physical touch, listening
+with a screen reader, mobile Safari, battery impact, cellular
+performance and cold storage after reboot remain unverified.

@@ -24,7 +24,7 @@ class JournalQueue internal constructor(private val files: JournalFiles, private
             else -> "_text$CONTEXT_SUFFIX"
         }
         val name = "q_${now}_${UUID.randomUUID()}$suffix"
-        val clear = entry.toString().toByteArray()
+        val clear = QueueRecord.encode(entry)
         try { files.write(name, clear) } finally { clear.fill(0) }
         if (path == CONTEXT_PATH && LocalReplay.hasImage(body)) {
             val replay = LocalReplay(files)
@@ -66,8 +66,10 @@ class JournalQueue internal constructor(private val files: JournalFiles, private
             val bytes = runCatching { files.read(name) }.getOrNull()
             if (bytes == null) { discard(name); dropped(); return@mapNotNull null }
             try {
-                val data = JSONObject(String(bytes, Charsets.UTF_8))
-                if (matchesDestination(data, target) && (paths == null || data.optString("path") in paths)) Entry(name, data) else null
+                val (data, offset) = QueueRecord.read(bytes)
+                if (!matchesDestination(data, target) || (paths != null && data.optString("path") !in paths)) return@mapNotNull null
+                QueueRecord.restoreImage(data, bytes, offset)
+                Entry(name, data)
             } catch (_: Exception) { discard(name); dropped(); null } finally { bytes.fill(0) }
         }.take(limit).toList()
     }
@@ -102,7 +104,7 @@ class JournalQueue internal constructor(private val files: JournalFiles, private
         }
     }
     fun reject(entry: Entry) {
-        val bytes = entry.data.toString().toByteArray()
+        val bytes = QueueRecord.encode(entry.data)
         try { files.write(entry.name.replaceFirst("q_", "r_"), bytes) } finally { bytes.fill(0) }
         files.remove(entry.name)
     }
@@ -121,7 +123,7 @@ class JournalQueue internal constructor(private val files: JournalFiles, private
             val bytes = runCatching { files.read(name) }.getOrNull()
             if (bytes == null) { discard(name); dropped(); return@forEach }
             try {
-                val data = JSONObject(String(bytes, Charsets.UTF_8))
+                val data = QueueRecord.read(bytes).first
                 if (matchesDestination(data, destination(c))) {
                     files.write(name.replaceFirst("r_", "q_"), bytes); files.remove(name)
                 }
@@ -135,7 +137,7 @@ class JournalQueue internal constructor(private val files: JournalFiles, private
             if (CONTEXT_PATH in paths && name.endsWith(CONTEXT_SUFFIX)) { discard(name); return@forEach }
             val bytes = runCatching { files.read(name) }.getOrNull()
             if (bytes == null) { discard(name); dropped(); return@forEach }
-            try { if (JSONObject(String(bytes)).getString("path") in paths) discard(name) }
+            try { if (QueueRecord.read(bytes).first.getString("path") in paths) discard(name) }
             catch (_: Exception) { discard(name); dropped() }
             finally { bytes.fill(0) }
         }

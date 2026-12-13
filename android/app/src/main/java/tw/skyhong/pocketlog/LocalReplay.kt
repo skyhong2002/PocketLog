@@ -314,11 +314,14 @@ internal class LocalReplay @JvmOverloads constructor(private val files: JournalF
     fun picture(ref: Ref, destination: String?, from: Long, to: Long, card: JSONObject?, now: Long, edge: Int) =
         withFrame(ref, destination, from, to, card, now) { body, bytes, offset ->
             if (offset == 0) ContextImage.decodeReplay(body, edge)
-            else ContextImage.decodeReplay(bytes, offset, body.getString("format").takeUnless { it == "legacy" }, edge)
+            else {
+                val format = (body.optJSONObject("screenshot") ?: body).getString("format")
+                ContextImage.decodeReplay(bytes, offset, format.takeUnless { it == "legacy" }, edge)
+            }
         }
 
     // The compressed bytes stay in the decrypted buffer only for the duration of this call.
-    // Old archives and pending uploads use the original JSON envelope (offset zero).
+    // Old archives and old queue entries use the original JSON envelope (offset zero).
     internal fun <T> withFrame(ref: Ref, destination: String?, from: Long, to: Long, card: JSONObject?, now: Long,
                               consume: (JSONObject, ByteArray, Int) -> T): T? {
         val value = readFrame(ref, destination, from, to, card, now, consume)
@@ -336,12 +339,14 @@ internal class LocalReplay @JvmOverloads constructor(private val files: JournalF
         if (timestamp(ref.name) <= now - ttl) return null
         val bytes = files.read(ref.name) ?: return null
         return try {
-            val offset = if (ref.archive) bytes.indexOf(10) + 1 else 0
-            val entry = JSONObject(String(bytes, 0, if (offset > 0) offset - 1 else bytes.size, Charsets.UTF_8))
+            val (entry, offset) = if (ref.archive) {
+                val start = bytes.indexOf(10) + 1
+                JSONObject(String(bytes, 0, if (start > 0) start - 1 else bytes.size, Charsets.UTF_8)) to start
+            } else QueueRecord.read(bytes)
             val target = entry.getString("destination")
             if (target != "local" && target != destination) return null
             if (!ref.archive && entry.optString("path") != "/v1/observations") return null
-            val body = if (offset > 0) entry else entry.getJSONObject("body")
+            val body = if (ref.archive && offset > 0) entry else entry.getJSONObject("body")
             val at = body.getLong("at_ms")
             val app = body.getString("app")
             if (at !in from until to || at <= now - ttl || !allowed(card, app, at, body.optString("id"))) return null

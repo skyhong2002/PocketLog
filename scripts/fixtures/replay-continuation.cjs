@@ -70,6 +70,14 @@ async function check(browser, action) {
       if (data) return route.fulfill({ json: data });
     }
     if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" });
+    if (action === "emptyParts" && url.pathname === "/v1/replay") {
+      const from = Number(url.searchParams.get("from_ms")), to = Number(url.searchParams.get("to_ms"));
+      requests.push([from, to, url.searchParams.get("card_id")]);
+      if (disconnected) return route.abort();
+      const images = [1, 35].map(minute => ({ id: "part-" + minute, app: "org.example.notes",
+        at_ms: Date.UTC(2026, 0, 1, 5, minute) })).filter(item => item.at_ms >= from && item.at_ms < to);
+      return route.fulfill({ json: { images } });
+    }
     if (action === "poster" && url.pathname === "/v1/replay") {
       return route.fulfill({ json: { images: [
         { id: "cover", at_ms: Date.UTC(2026, 0, 1, 9), app: "org.example.notes" },
@@ -468,6 +476,76 @@ async function check(browser, action) {
     await page.keyboard.press("Escape");
     await collapse.tap();
     assert(await card.evaluate(node => node === document.activeElement));
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
+  if (action === "emptyParts") {
+    const start = Date.UTC(2026, 0, 1, 5);
+    const lists = () => requests.filter(Array.isArray);
+    const first = [start + 900000, start + 1800000, "four"];
+    const second = [start + 1800000, start + 3600000, "four"];
+    const primary = page.locator(".activity-replay-parts button");
+    const picker = page.getByRole("combobox", { name: "選擇時段" });
+    const canvas = page.locator(".replay-stage canvas");
+    const empty = page.getByText("這段時間沒有可回放的畫面。", { exact: true });
+    async function render(grid = false) {
+      requests.length = 0;
+      await page.evaluate(({ start, grid }) => {
+        replayMemory.clear();
+        prefs = { categories: [{ id: "learning", name: "學習", color: "#425545" }] };
+        const visit = { id: "four", start_ms: start, end_ms: start + 14400000, category: "learning",
+          app: "org.example.notes", title: "合成資料", source: "user", replay_linked: true, has_replay: true,
+          replay_parts: Array.from({ length: 8 }, (_, i) => i) };
+        view = grid ? "grid" : "list";
+        document.body.replaceChildren();
+        if (grid) document.body.append(detailReplay(visit, () => true));
+        else activityList(document.body, [visit]);
+      }, { start, grid });
+    }
+    // The first range still overlaps retention, but its only picture expired.
+    await page.clock.setFixedTime(new Date("2026-01-02T05:15:00Z"));
+    for (const trigger of [primary, page.locator(".activity-replay-toggle")]) {
+      await render();
+      await trigger.click();
+      await canvas.waitFor();
+      assert.deepEqual(lists(), [first, second]);
+      assert.equal(await picker.locator("option:checked").textContent(), "05:30–06:00");
+      await page.locator(".replay-collapse").click();
+      assert(await trigger.evaluate(node => node === document.activeElement));
+    }
+    await render();
+    await picker.selectOption({ label: "05:00–05:30" });
+    await empty.waitFor();
+    assert.deepEqual(lists(), [first]);
+    await page.locator(".replay-collapse").click();
+    await render();
+    disconnected = true;
+    await primary.click();
+    await page.locator(".replay-error").waitFor();
+    assert.deepEqual(lists(), [first]);
+    disconnected = false;
+    await page.locator(".replay-collapse").click();
+    await page.setViewportSize({ width: 960, height: 800 });
+    for (const trigger of [primary, page.locator(".card-replay summary")]) {
+      await render(true);
+      await page.getByText("這段時間沒有可回放的畫面", { exact: true }).waitFor();
+      assert.deepEqual(lists(), [first]); // A poster alone must not traverse the visit.
+      await trigger.click();
+      await canvas.waitFor();
+      assert.equal(await primary.textContent(), "05:30–06:00");
+      assert.deepEqual(lists().at(-1), second);
+      assert(await trigger.evaluate(node => node === document.activeElement));
+      await picker.selectOption({ label: "05:00–05:30" });
+      await empty.waitFor();
+      assert.equal(await primary.textContent(), "05:00–05:30");
+    }
+    await page.clock.setFixedTime(new Date("2026-01-02T05:45:00Z"));
+    await render();
+    await primary.click();
+    await empty.waitFor();
+    assert.deepEqual(lists().map(request => request[1]), [60, 90, 120].map(minute => start + minute * 60000));
     assert.deepEqual(errors, []);
     await page.close();
     console.log("Passed", action);
@@ -1888,6 +1966,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["panNotice", "chapterNotice", "gridParts", "dayAccessibility", "explicitPlay", "zoomPlayback", "viewport", "indexTimeout", "toolbar", "deleteRefresh", "scrub", "readiness", "fineScrub", "fling", "poster", "parts", "manyParts", "late", "reconnect", "manualRetry", "tail", "missingTail", "chapters", "resume", "regroup", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "blockedWindow", "stall", "pausedStall", "pausedFailure", "evict", "fullscreen", "fallback"]) await check(browser, action);
+    for (const action of ["panNotice", "emptyParts", "chapterNotice", "gridParts", "dayAccessibility", "explicitPlay", "zoomPlayback", "viewport", "indexTimeout", "toolbar", "deleteRefresh", "scrub", "readiness", "fineScrub", "fling", "poster", "parts", "manyParts", "late", "reconnect", "manualRetry", "tail", "missingTail", "chapters", "resume", "regroup", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "blockedWindow", "stall", "pausedStall", "pausedFailure", "evict", "fullscreen", "fallback"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

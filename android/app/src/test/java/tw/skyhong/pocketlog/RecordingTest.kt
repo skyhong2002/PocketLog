@@ -833,7 +833,7 @@ class RecordingTest {
         val body = JSONObject().put("id", "observation").put("app", "reader").put("at_ms", now)
             .put("image_consent", true).put("screenshot", JSONObject().put("format", "jpeg").put("base64", encoded))
         queue.enqueue(owner, "/v1/observations", body, now, true)
-        assertTrue(files.data.values.sumOf { it.size } < 268_000)
+        assertTrue(files.data.values.sumOf { it.size } < 201_000)
         val ref = replay.candidates(now, now + 1, now).single()
         fun read(at: Long) = replay.withFrame(ref, target, now, now + 1, null, at) { data, _, _ -> data.getString("id") }
         queue.reject(queue.entries(owner).single())
@@ -925,6 +925,54 @@ class RecordingTest {
         assertEquals(256, files.data.size)
         replay.prune(now + RecordingRules.RAW_TTL + 256)
         assertTrue(files.data.isEmpty())
+    }
+
+    @Test fun compactQueueReplaysRawPixelsAndRestoresTheUploadAfterRetry() {
+        val now = System.currentTimeMillis()
+        val owner = Credentials("https://example.com", "a".repeat(64))
+        val other = owner.copy(token = "b".repeat(64))
+        val files = MemoryFiles()
+        val queue = JournalQueue(files) { error("Unexpected drop") }
+        val replay = LocalReplay(files)
+        for ((format, length) in listOf("jpeg" to 200_000, "webp" to RecordingRules.MAX_IMAGE_BYTES)) {
+            val pixels = ByteArray(length) { it.toByte() }
+            val encoded = java.util.Base64.getEncoder().encodeToString(pixels)
+            val body = JSONObject().put("id", "sample").put("app", "notes").put("at_ms", now)
+                .put("text", "園藝\n筆記").put("image_consent", true).put("replay_consent", false)
+                .put("screenshot", JSONObject().put("format", format).put("base64", encoded))
+            val original = body.toString()
+            queue.enqueue(owner, "/v1/observations", body, now)
+            assertEquals(original, body.toString())
+            val ref = replay.candidates(now, now + 1, now).single()
+            assertTrue(files.data.values.sumOf { it.size } in length..length + 1024)
+            assertTrue(queue.entries(other).isEmpty())
+            val target = JournalQueue.destination(owner)
+            fun verifyImage() {
+                assertArrayEquals(pixels, replay.withFrame(ref, target, now, now + 1, null, now) { header, bytes, offset ->
+                    assertTrue(offset > 0)
+                    assertEquals("", header.getJSONObject("screenshot").getString("base64"))
+                    bytes.copyOfRange(offset, bytes.size)
+                })
+                assertNull(replay.withFrame(ref, "wrong", now, now + 1, null, now) { _, _, _ -> true })
+                assertNull(replay.withFrame(ref, target, now, now + 1, null, now + RecordingRules.CONTEXT_TTL) { _, _, _ -> true })
+            }
+            verifyImage()
+            val entry = queue.entries(owner).single()
+            assertEquals(original, entry.data.getJSONObject("body").toString())
+            queue.reject(entry)
+            queue.retryRejected(other)
+            assertEquals(0 to 1, queue.counts())
+            verifyImage()
+            queue.retryRejected(owner)
+            assertEquals(original, queue.entries(owner).single().data.getJSONObject("body").toString())
+            verifyImage()
+            // Existing JSON uploads still work without rewriting any files.
+            files.write(entry.name, entry.data.toString().toByteArray())
+            assertEquals(original, queue.entries(owner).single().data.getJSONObject("body").toString())
+            assertEquals(0, replay.withFrame(ref, target, now, now + 1, null, now) { _, _, offset -> offset })
+            queue.acknowledge(entry)
+            assertTrue(files.data.isEmpty())
+        }
     }
 
     @Test fun compactReplayKeepsExactImageAndQueuedIndexFollowsRetries() {

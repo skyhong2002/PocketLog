@@ -101,6 +101,14 @@ report suspected vulnerabilities privately through the repository owner.
   days or 48 MiB. No image is copied into that store or the timeline cache. An
   acknowledged upload removes the image-bearing queue entry. The owner can view
   image-consented captures still in the phone queue, including uploads awaiting retry.
+  New phone-generated JPEG and WebP observations keep the original compressed
+  bytes after a versioned JSON header inside **one** encrypted queue file.
+  This also applies in quarantine. The upload reader restores the original
+  Base64 field after checking the destination. The upload body limit still
+  applies before packing. The queue byte cap and unmetered backlog threshold
+  still use stored sizes, so more captures can fit before either threshold.
+  Existing JSON entries remain readable. Older Android builds cannot read
+  the new queue format and could discard those entries on downgrade.
   New queued images have an encrypted lookup record with the destination, app,
   time and observation ID. It counts toward the queue byte quota and follows the
   capture through quarantine and retry. Acknowledgement, clearing and expiry remove
