@@ -5631,16 +5631,30 @@ the range for the primary button on cards with a picker.
 
 Automatic recovery requires a known alternative on the phone, failure
 of every picture in the current phone list before any picture was
-shown, and no intervening pause or seek. It tries one other range
-through the normal lookup. That range can also fail. Choosing the
+shown, and no intervening pause or seek. Each alternative goes
+through the normal lookup. Choosing the
 first half explicitly in the same fixture kept the retry and 改播
 actions visible. Only tapping 改播 opened the second half.
+
+A second emulator case used a 90-minute visit with three ranges.
+The first two each had an authenticated header and an unreadable
+picture. Before the fix there was no picture after five seconds.
+Afterward one tap on the primary range reached the third half hour
+and collapsing offered resume. The card and its compact primary
+button share the same selection path. To limit server requests, each
+tap opens at most three ranges automatically, including the initial
+one. 改播 excludes ranges already tried in that sequence. If all three fail,
+reaching a playable fourth range requires a further action.
 
 On Web, a list with eight half-hour ranges stayed open as the first
 range expired. Before the fix the primary button produced no picture
 within five seconds. After the fix the same click requested
 05:30–06:00 instead of the expired 05:00–05:30. Collapsing the
-player returned focus to the primary button.
+player returned focus to the primary button. The same idle expiry
+also reproduced in the schedule detail after the list fix. Chromium
+now checks both the detail's primary button and its poster. Each
+opened 05:30–06:00 and retained keyboard focus on the corresponding
+control after replacement.
 
 On both platforms a one-picture replay reached its natural end while
 the rest of the list was held back. After the wait timed out, adding

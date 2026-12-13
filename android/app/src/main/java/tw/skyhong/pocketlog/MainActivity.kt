@@ -64,6 +64,9 @@ import javax.net.ssl.SSLException
  */
 /** Deadline for adding server moments to an already playable local index. */
 private const val SERVER_INDEX_WAIT_MS = 20_000L
+// A long visit may have up to 50 parts. Bound automatic player
+// openings (including their server lookups) to the first three.
+private const val MAX_AUTOMATIC_PARTS = 3
 
 class MainActivity : Activity() {
     private enum class Tab(val label: String, val icon: Int) {
@@ -2189,7 +2192,8 @@ class MainActivity : Activity() {
         }
         fun partRange(i: Int) = JSONObject(scope.toString()).put("start_ms", parts[i].start).put("end_ms", parts[i].end)
             .put("replay_part_index", i).put("replay_part_origin", scope.getLong("start_ms"))
-        fun open(range: JSONObject, trigger: View, restored: ReplayPlayer.Reopen? = null, alternatives: List<Int> = emptyList()) {
+        fun open(range: JSONObject, trigger: View, restored: ReplayPlayer.Reopen? = null,
+                 alternatives: List<Int> = emptyList(), tried: Set<Int> = emptySet()) {
             if (!host.isAttachedToWindow || busy) return
             val start = range.getLong("start_ms")
             val end = range.getLong("end_ms")
@@ -2206,6 +2210,12 @@ class MainActivity : Activity() {
             // The card's availability snapshot can outlive a queue acknowledgement
             // or archive eviction. Only an implicit choice may move to another part.
             val connection = credentials
+            val selected = range.optInt("replay_part_index", -1)
+            fun switchPart(next: Int, automatic: Boolean) {
+                val attempted = tried + selected
+                val remaining = if (automatic && attempted.size + 1 < MAX_AUTOMATIC_PARTS) alternatives - next else emptyList()
+                open(partRange(next), trigger, alternatives = remaining, tried = attempted)
+            }
             lateinit var browser: ReplayPlayer
             browser = replayPlayer(start, end, range, periodDay = periodDay,
                 onLocalMiss = if (alternatives.isEmpty()) null else { store, target, deleted ->
@@ -2215,20 +2225,20 @@ class MainActivity : Activity() {
                             visible && !busy && host.isAttachedToWindow && browser.awaitingFirstPlay()) {
                             phone.remove(range.getInt("replay_part_index"))
                             refreshParts?.invoke()
-                            if (next != null) open(partRange(next), trigger)
+                            if (next != null) switchPart(next, automatic = true)
                         }
                     }
                 })
-            // A readable header can outlive the pixels. Only an automatic
-            // selection may switch once. Explicit ranges require another tap.
-            val selected = range.optInt("replay_part_index", -1)
-            val other = if (alternatives.isNotEmpty()) alternatives.firstOrNull { it in phone }
-                else if (selected in parts.indices) parts.indices.firstOrNull { it != selected && it in phone }
-                else null
-            other?.let { i ->
-                browser.offerOtherPart("改播 ${clock(parts[i].start)}–${clock(parts[i].end)}", automatic = i in alternatives) {
-                    if (active === browser && token == generation && credentials == connection && visible)
-                        open(partRange(i), trigger)
+            // A readable header can outlive the pixels. Never send a
+            // failed opening back to a range already tried by this tap.
+            if (selected in parts.indices) {
+                val other = parts.indices.firstOrNull { it != selected && it !in tried && it in phone }
+                if (other != null) {
+                    val label = "改播 ${clock(parts[other].start)}–${clock(parts[other].end)}"
+                    browser.offerOtherPart(label, automatic = other in alternatives) { automatic ->
+                        if (active === browser && token == generation && credentials == connection && visible)
+                            switchPart(other, automatic)
+                    }
                 }
             }
             if (restored != null) browser.reopen(restored)

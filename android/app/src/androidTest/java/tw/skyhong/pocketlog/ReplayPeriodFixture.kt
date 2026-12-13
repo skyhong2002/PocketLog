@@ -719,13 +719,18 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             // loopback destination is unavailable. Only part one is local.
             long.put("has_replay", true).put("replay_parts", org.json.JSONArray().put(0))
             fun rebuild(previous: View, checking: Boolean = false, firstPartOnly: Boolean = false,
-                        extended: Boolean = false, many: Boolean = false) = main {
+                        extended: Boolean = false, many: Boolean = false, damaged: Boolean = false) = main {
                 val page = previous.parent as LinearLayout
                 page.removeView(previous)
                 val method = MainActivity::class.java.getDeclaredMethod("timelineBlock", List::class.java).apply { isAccessible = true }
                 val loaded = MainActivity::class.java.getDeclaredField("loaded").apply { isAccessible = true }
                 val before = loaded.get(activity)
-                val input = if (many) JSONObject(long.toString()).apply {
+                val input = if (damaged) JSONObject(long.toString()).apply {
+                    put("id", "damaged")
+                    put("start_ms", end - 5_400_000L)
+                    put("phone_parts", org.json.JSONArray(listOf(0, 1, 2)))
+                    remove("replay_parts")
+                } else if (many) JSONObject(long.toString()).apply {
                     put("id", "many")
                     put("start_ms", end - 14_400_000L)
                     put("phone_parts", org.json.JSONArray().put(7))
@@ -805,7 +810,36 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             main { check(many.performClick()) }
             test.waitForIdleSync()
             main { check((views(many).single { it.tag == "card:many:primary" } as TextView).text.startsWith("續播 ")) }
-            var longCard = rebuild(many)
+            // Both earlier half hours still have verified headers but
+            // neither has readable pixels. The last half hour is intact.
+            val damaged = listOf(end - 5_000_000L, end - 3_000_000L).mapIndexed { i, at ->
+                val name = "q_${at}_damaged_${at}_ctx"
+                val archive = name.replaceFirst("q_", "preview_")
+                saved.add(archive)
+                val body = JSONObject().put("id", "damaged-$i").put("app", app).put("at_ms", at)
+                    .put("image_consent", true).put("screenshot", notes[0])
+                replay.save(name, JSONObject().put("destination", destination).put("body", body))
+                files.write(archive, byteArrayOf(1, 2))
+                LocalReplay.Ref(archive, at, archive = true)
+            }
+            val triple = rebuild(many, damaged = true)
+            test.waitForIdleSync()
+            main {
+                val primary = views(triple).single { it.tag == "card:damaged:primary" } as TextView
+                check(primary.text.startsWith("播放 ") && primary.performClick())
+            }
+            val thirdBy = SystemClock.uptimeMillis() + 5000
+            while (!main { views(triple).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null } }) {
+                check(SystemClock.uptimeMillis() < thirdBy) { "No picture after two unreadable ranges" }
+                SystemClock.sleep(40)
+            }
+            main {
+                check(triple.performClick())
+                val primary = views(triple).single { it.tag == "card:damaged:primary" } as TextView
+                check(primary.text.startsWith("續播 "))
+            }
+            damaged.forEach(replay::delete)
+            var longCard = rebuild(triple)
             test.waitForIdleSync()
             fun resumePart(lastNeedsConnection: Boolean = false) = main {
                 val buttons = views(longCard).filterIsInstance<android.widget.Button>()

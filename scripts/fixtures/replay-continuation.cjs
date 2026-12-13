@@ -525,6 +525,23 @@ async function check(browser, action) {
     await picker.focus();
     assert(await picker.locator("option").nth(1).isDisabled());
     assert(await picker.locator("option").nth(2).isEnabled());
+    // The schedule detail has both a range button and a poster.
+    // The first part can expire while either control is idle.
+    for (const trigger of [primary, page.locator(".card-replay summary")]) {
+      await page.clock.setFixedTime(new Date("2026-01-02T05:29:59Z"));
+      await page.evaluate(() => {
+        replayMemory.clear();
+        document.body.replaceChildren(detailReplay(fourHours, () => true));
+      });
+      await page.locator(".replay-poster img").waitFor();
+      assert.equal(await primary.textContent(), "05:00–05:30");
+      await page.clock.setFixedTime(new Date("2026-01-02T05:30:00Z"));
+      await trigger.click();
+      await page.locator(".replay-stage canvas").waitFor();
+      assert.equal(await primary.textContent(), "05:30–06:00");
+      assert.deepEqual(latest(), [start + 1800000, start + 3600000, "four"]);
+      assert(await trigger.evaluate(node => node === document.activeElement));
+    }
     // An idle list can keep the first half hour on its main button
     // while that range expires. Never request that stale selection.
     await page.clock.setFixedTime(new Date("2026-01-02T05:29:59Z"));

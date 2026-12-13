@@ -316,9 +316,9 @@ internal class ReplayPlayer(
     fun isPlaying() = playing
     fun awaitingFirstPlay() = usable() && !backgrounded && !indexed && playWhenReady
 
-    private var otherPart: Pair<String, () -> Unit>? = null
+    private var otherPart: Pair<String, (Boolean) -> Unit>? = null
     private var automaticPart = false
-    fun offerOtherPart(label: String, automatic: Boolean, open: () -> Unit) {
+    fun offerOtherPart(label: String, automatic: Boolean, open: (Boolean) -> Unit) {
         otherPart = label to open
         automaticPart = automatic
     }
@@ -1783,7 +1783,7 @@ internal class ReplayPlayer(
             otherPart?.let { (label, open) ->
                 buffered.text = label
                 buffered.visibility = View.VISIBLE
-                buffered.setOnClickListener { if (usable() && !playing && !backgrounded) open() }
+                buffered.setOnClickListener { if (usable() && !playing && !backgrounded) open(false) }
             }
         }
         updateControls()
@@ -1998,7 +1998,7 @@ internal class ReplayPlayer(
                 frames.all { it.onPhone && it.key in failed }) otherPart?.second else null
             pause()
             renderClock()
-            switch?.invoke()
+            switch?.invoke(true)
             return
         }
         if (target != shown && !ready(target) && openingKey == null && bufferingSince != 0L &&

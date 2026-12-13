@@ -2935,8 +2935,25 @@ function detailReplay(c, current) {
     if (!movie.open) movie.playReplay();
     else movie.querySelector('.replay-play:not([data-state="pause"])')?.click();
   }
+  // A schedule can stay open past a range's expiry. Recheck both
+  // ways to start the current selection without changing an explicit
+  // choice that still has time left.
+  function currentClip() {
+    const now = Date.now();
+    if (replayAvailable(selected, now)) return selected;
+    const available = parts.filter(part => replayAvailable(part, now));
+    return rememberedReplayPart(available, now) ?? available[0] ?? c;
+  }
+  host.addEventListener("click", event => {
+    if (movie.open || !event.target.closest(".card-replay > summary")) return;
+    const target = currentClip();
+    if (target === selected) return;
+    event.preventDefault();
+    playClip(target);
+    movie.querySelector("summary").focus({ preventScroll: true });
+  });
   if (parts.length > 2) {
-    primary = btn("", () => playClip(selected));
+    primary = btn("", () => playClip(currentClip()));
     choices.append(primary, replayPartPicker(c, parts, playClip));
   } else for (const clip of clips) {
     const button = replayPartButton(c, clip);
