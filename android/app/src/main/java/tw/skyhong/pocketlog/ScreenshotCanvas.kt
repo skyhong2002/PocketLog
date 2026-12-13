@@ -28,6 +28,16 @@ internal class ScreenshotCanvas(
     private var left = 0f
     private var top = 0f
     val enlarged get() = zoom > 1f
+    var onPanBoundsChanged: (() -> Unit)? = null
+
+    fun canPan(action: Int) = enlarged && drawable != null && when (action) {
+        android.R.id.accessibilityActionScrollLeft -> left < -.5f
+        android.R.id.accessibilityActionScrollUp -> top < -.5f
+        android.R.id.accessibilityActionScrollRight -> left + scaledWidth > width + .5f
+        android.R.id.accessibilityActionScrollDown -> top + scaledHeight > height + .5f
+        else -> false
+    }
+
     private var scrubbing = false
     private var multiple = false
     private val pinch = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -92,10 +102,10 @@ internal class ScreenshotCanvas(
             info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.replay_zoom, if (enlarged) "縮回全圖" else "放大畫面"))
         }
         if (enlarged) {
-            if (left < 0) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT)
-            if (top < 0) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP)
-            if (left + scaledWidth > width) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT)
-            if (top + scaledHeight > height) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN)
+            if (canPan(android.R.id.accessibilityActionScrollLeft)) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT)
+            if (canPan(android.R.id.accessibilityActionScrollUp)) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP)
+            if (canPan(android.R.id.accessibilityActionScrollRight)) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT)
+            if (canPan(android.R.id.accessibilityActionScrollDown)) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN)
         }
     }
 
@@ -189,5 +199,6 @@ internal class ScreenshotCanvas(
         left = if (w <= width) (width - w) / 2 else left.coerceIn(width - w, 0f)
         top = if (h <= height) (height - h) / 2 else top.coerceIn(height - h, 0f)
         imageMatrix = Matrix().apply { setScale(scale, scale); postTranslate(left, top) }
+        if (enlarged) onPanBoundsChanged?.invoke()
     }
 }

@@ -227,7 +227,12 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             main {
                 val zoom = views(card).single { it.contentDescription == "放大畫面" }
                 check(zoom.performClick() && picture.enlarged && zoom.contentDescription == "縮回全圖")
-                check(zoom.performClick() && !picture.enlarged)
+                val pan = views(card).single { it.contentDescription == "向下查看" }
+                val center = checkNotNull(picture.viewport())
+                check(pan.isShown && pan.performClick() && checkNotNull(picture.viewport()).y > center.y)
+                check(pan.isEnabled && pan.performClick() && !pan.isEnabled)
+                check(views(card).single { it.contentDescription == "向上查看" }.isEnabled)
+                check(zoom.performClick() && !picture.enlarged && !pan.isShown)
             }
             val controls = GalleryInteractionCheck(test)
             val position = main { views(card).filterIsInstance<SeekBar>().single().progress }
@@ -236,6 +241,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             main {
                 val seek = views(card).filterIsInstance<SeekBar>().single()
                 check(views(card).filterIsInstance<TextView>().any { it.isShown && it.text == "每張 2 秒" })
+                check(views(card).filterIsInstance<TextView>().any { it.isShown && it.text == "慢讀 ▾" })
                 check(seek.max == 48000 && seek.progress == position * 2 && (picture.drawable as android.graphics.drawable.BitmapDrawable).bitmap === original)
             }
             controls.selectSpeed("1×")

@@ -8,7 +8,21 @@ import java.util.Base64
  * Each saved copy also gets a tiny encrypted sidecar (time, app, destination) so a replay can be
  * indexed without decrypting every picture.
  */
-internal class LocalReplay(private val files: JournalFiles) {
+internal class LocalReplay @JvmOverloads constructor(private val files: JournalFiles, private val legacy: LegacyIndex? = null) {
+    // The visible day and its player can scan the same immutable queue files
+    // concurrently. Share only authenticated metadata for files lacking a
+    // sidecar. Never hold a lock during decryption or cache failed lookups.
+    class LegacyIndex {
+        private val recent = LinkedHashMap<Pair<String?, Ref>, ReplayMoment>(16, .75f, true)
+
+        @Synchronized fun find(destination: String?, ref: Ref) = recent[destination to ref]
+
+        @Synchronized fun remember(destination: String?, ref: Ref, item: ReplayMoment) {
+            recent[destination to ref] = item
+            if (recent.size > 512) recent.remove(recent.keys.first())
+        }
+    }
+
     /** [pending]: the same capture still waits to upload, so its saved copy is not deletable on its own. */
     data class Ref(val name: String, val at: Long, val archive: Boolean, val pending: Boolean = false,
                    val exactTime: Boolean = true)
@@ -203,19 +217,26 @@ internal class LocalReplay(private val files: JournalFiles) {
     fun moment(ref: Ref, destination: String?, from: Long, to: Long, card: JSONObject?, now: Long): ReplayMoment? {
         fun index(at: Long, app: String, data: JSONObject) = ReplayMoment(at, app, ref, null,
             data.optString("id").takeIf(ReplayFrames.validId::matches))
+        val ttl = if (ref.archive) RecordingRules.RAW_TTL else RecordingRules.CONTEXT_TTL
+        if (timestamp(ref.name) <= now - ttl) return null
         val bytes = runCatching { files.read(indexName(ref)) }.getOrNull()
-            ?: return withFrame(ref, destination, from, to, card, now) { body, _, _ ->
-                index(body.getLong("at_ms"), body.getString("app"), body)
-            }
+        if (bytes == null) {
+            val item = legacy?.find(destination, ref)?.takeIf { files.size(ref.name) > 0 }
+                ?: withFrame(ref, destination, from, to, null, now) { body, _, _ ->
+                    index(body.getLong("at_ms"), body.getString("app"), body)
+                }?.also {
+                    // A moved queue entry may have resolved to an archive.
+                    if (legacy != null && files.size(ref.name) > 0) legacy.remember(destination, ref, it)
+                } ?: return null
+            return item.takeIf { it.at in from until to && it.at > now - ttl && allowed(card, it.app, it.at, it.captureId) }
+        }
         return try {
-            val ttl = if (ref.archive) RecordingRules.RAW_TTL else RecordingRules.CONTEXT_TTL
-            if (timestamp(ref.name) <= now - ttl) return null
             val meta = JSONObject(String(bytes, Charsets.UTF_8))
             val target = meta.getString("destination")
             if (target != "local" && target != destination) return null
             val at = meta.getLong("at_ms")
             val app = meta.getString("app")
-            if (at !in from until to || at <= now - ttl || !allowed(card, app, at, meta)) null else index(at, app, meta)
+            if (at !in from until to || at <= now - ttl || !allowed(card, app, at, meta.optString("id"))) null else index(at, app, meta)
         } finally { bytes.fill(0) }
     }
 
@@ -252,16 +273,16 @@ internal class LocalReplay(private val files: JournalFiles) {
             val body = if (offset > 0) entry else entry.getJSONObject("body")
             val at = body.getLong("at_ms")
             val app = body.getString("app")
-            if (at !in from until to || at <= now - ttl || !allowed(card, app, at, body)) return null
+            if (at !in from until to || at <= now - ttl || !allowed(card, app, at, body.optString("id"))) return null
             if (offset == 0 && !hasImage(body)) return null
             consume(body, bytes, offset)
         } finally { bytes.fill(0) }
     }
 
-    private fun allowed(card: JSONObject?, app: String, at: Long, record: JSONObject) = card == null ||
+    private fun allowed(card: JSONObject?, app: String, at: Long, id: String?) = card == null ||
         ((card.optBoolean("screen_derived") || app == card.optString("app")) &&
             CardCapture.intervals(card).any { at in it.start until it.end } &&
-            !CardCapture.excludes(card, record.optString("id")))
+            !CardCapture.excludes(card, id))
 
     companion object {
         const val QUEUE_META = "queuedmeta_"

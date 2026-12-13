@@ -3379,3 +3379,78 @@ online event retries a disconnected picture and keeps playback paused.
 ![Android landscape after restoring a zoomed period](screenshots/android-landscape-051.png)
 
 ![Web landscape playback with side controls](screenshots/web-landscape-051.png)
+
+### Sharing legacy lookups and moving around a magnified picture
+
+- The Android day reader and the player on that screen now share a
+  bounded in-memory index for up to 512 verified records missing their
+  encrypted lookup files. Cached metadata includes the destination scope,
+  file reference, time, app and capture ID. Another screen starts fresh.
+  Concurrent first reads can still overlap. Every pixel read authenticates
+  the source again. Tests cover destination changes, time windows,
+  expiration, missing files and changed consent. With zero to four
+  matches among 121 old records, indexing again after one complete
+  player scan needed zero further full envelope reads. This count
+  excludes image decoding and the search for lookup files.
+- Repeated the Pixel 7 middle-pair experiment with a fresh metadata
+  index for each run. Both modes shared verified lookups within that
+  run. A ran progressive first, B ran full scans first. As above, these
+  are cumulative milliseconds from the local day read with automatic
+  mounting. The captures were 121 encrypted copies of the same synthetic
+  249,633-byte JPEG, with matches at offsets 60 and 61. The phone run
+  preceded the final styling and edge states for the pan buttons.
+
+| Middle two eligible | Mount | Seek enabled | First draw | Second draw | Player index complete |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A1, progressive | 591 | 704 | 839 | 1,806 | 4,057 |
+| A2, full scans | 11,866 | 12,074 | 12,163 | 13,157 | 12,063 |
+| B1, full scans | 12,168 | 12,353 | 12,441 | 13,434 | 12,340 |
+| B2, progressive | 690 | 799 | 910 | 1,901 | 4,799 |
+
+- The progressive runs started drawing before the full player index
+  arrived. The two full-scan controls still waited for the day scan.
+  A first lookup with no observation hint can still require reading
+  every older file. These warm samples exclude app startup, physical
+  taps, display presentation, mobile networking and battery use.
+- The Android speed control now shows a menu arrow including in reading
+  mode. When zoomed, both clients show four named pan buttons. The
+  emulator moved down twice, verified the bottom edge disabled further
+  downward movement, checked the opposite direction and hid the row
+  on returning to fit. Chromium kept keyboard focus at the edge and
+  re-enabled movement after going back up. The muted TalkBack check
+  passed play, pause, progress, zoom, delete focus and focus return.
+  Pixel 7 TalkBack stayed off.
+- The earlier Chromium stall timeout recurred under load. The test now
+  advances a controlled clock into the interval between the 400 ms
+  spinner and the 900 ms skip. It checks that the visible picture
+  description names 09:00:00 while the playhead targets 09:00:10,
+  advances through the skip, then seeks back and releases the delayed
+  response. Three isolated runs passed. The production delays are
+  unchanged.
+- A second Android day preview can now expose more playable visits
+  before the final range pass. After the first preview the reader adds
+  up to 12 candidate files near the middle and edges of missing visits.
+  The list skips this intermediate redraw if a player is already open.
+  In a two-visit unit test, the first of 240 legacy records matched
+  the first visit and only record 181 matched the second. Both visits
+  were marked playable within six envelope reads. An isolated match
+  outside those probes can still wait for the final scan.
+- The emulator seeded a bookmark at 09:10 between two phone pictures
+  at 09:00 and 09:20. When a restored player received the phone index
+  followed by a connection failure, it showed the 09:20 picture zoomed
+  and paused in full screen. After leaving full screen, retry restored
+  09:10. This test injects recreation state and a connection failure.
+  The separate orientation test above recreates the Activity.
+- An interrupted lookup after upload can now use the remaining attempts
+  in the same five-check budget. In the emulator a simulated socket
+  timeout produced zero image reads. The second lookup returned a
+  matching validated picture, which appeared once, still paused.
+  The policy test excludes HTTP 401 and 429, TLS handshake errors and
+  malformed data from this retry path. This does not measure real worker
+  delays or connectivity.
+- A grouped cross-app period still covers the union of recorded times,
+  omitting gaps. An individual linked activity in Details still uses
+  its specific capture links. A picture inside a grouped time range may
+  therefore appear in the period but not in an individual activity.
+  Reopening after rotation is limited to periods and their shortcuts.
+  Standalone day and detail players still require reopening manually.

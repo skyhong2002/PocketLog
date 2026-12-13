@@ -140,6 +140,37 @@ class RecordingTest {
         }
     }
 
+    @Test fun earlyMatchDoesNotHideTheNextSparseVisitUntilTheCompleteScan() {
+        val now = System.currentTimeMillis()
+        val from = now - 2_400_000
+        val files = MemoryFiles()
+        for (i in 0 until 240) {
+            val at = from + i * 10_000L
+            val app = when (i) { 0 -> "first"; 180 -> "middle"; else -> "other" }
+            val body = JSONObject().put("app", app).put("at_ms", at).put("image_consent", true).put("jpeg_base64", "test")
+            val entry = JSONObject().put("destination", "local").put("path", "/v1/observations").put("body", body)
+            files.write("q_${at}_sample_${at}_ctx", entry.toString().toByteArray())
+        }
+        val visits = listOf("first", "middle").mapIndexed { i, app ->
+            JSONObject().put("app", app).put("start_ms", from + i * 1_200_000L).put("end_ms", from + (i + 1) * 1_200_000L)
+        }
+        var reads = 0
+        val day = LocalTimeline(object : JournalFiles by files {
+            override fun read(name: String): ByteArray? {
+                if (name.startsWith("q_")) reads++
+                return files.read(name)
+            }
+        })
+        val previews = mutableListOf<List<Boolean>>()
+        day.render(from, now, JSONObject().put("cards", JSONArray(visits))) { snapshot ->
+            assertTrue(reads <= 6)
+            val cards = snapshot.getJSONArray("cards")
+            previews.add(List(2) { cards.getJSONObject(it).getBoolean("phone_replay") })
+        }
+        assertEquals(listOf(listOf(true, false), listOf(true, true)), previews)
+        assertEquals(from + 1_800_000L, visits.last().getLong("phone_first_ms"))
+    }
+
     @Test fun sparseLegacyDayAndControlsDoNotWaitForUnrelatedEnvelopes() {
         val now = System.currentTimeMillis()
         val from = now - 1_200_000
@@ -162,7 +193,8 @@ class RecordingTest {
             }
             val card = JSONObject().put("id", "visit").put("app", "notes").put("start_ms", from).put("end_ms", now + 1)
             var early: JSONObject? = null
-            val day = LocalTimeline(counted)
+            val legacyIndex = LocalReplay.LegacyIndex()
+            val day = LocalTimeline(counted, legacyIndex)
             val suggested = skip in listOf(17, 77, 103)
             if (suggested || matches == 0) {
                 // A text-only observation comes first. Even a timestamp that
@@ -197,7 +229,37 @@ class RecordingTest {
             }, preview = null)
             assertEquals((1..matches).toList(), batches)
             assertEquals(121, reads)
+            // The same screen can reuse the day's envelope checks. After
+            // one complete index even rejected apps cost no further reads.
+            val player = LocalReplay(counted, legacyIndex)
+            reads = 0
+            assertEquals(matches, player.index(from, now + 1, now, null, card, emptyList(), null, preview = null).size)
+            assertTrue(reads <= matches)
+            reads = 0
+            assertEquals(matches, player.index(from, now + 1, now, null, card, emptyList(), null, preview = null).size)
+            assertEquals(0, reads)
         }
+    }
+
+    @Test fun sharedLegacyIndexCannotGrantAccessToAnotherDestinationOrMissingPixels() {
+        val files = MemoryFiles()
+        val now = System.currentTimeMillis()
+        val name = "q_${now}_old_ctx"
+        val body = JSONObject().put("id", "capture").put("app", "notes").put("at_ms", now)
+            .put("image_consent", true).put("jpeg_base64", "test")
+        val entry = JSONObject().put("destination", "first").put("path", "/v1/observations").put("body", body)
+        files.write(name, entry.toString().toByteArray())
+        val store = LocalReplay(files, LocalReplay.LegacyIndex())
+        val ref = store.candidates(now, now + 1, now).single()
+        assertNotNull(store.moment(ref, "first", now, now + 1, null, now))
+        assertNull(store.moment(ref, "second", now, now + 1, null, now))
+        assertNull(store.moment(ref, "first", now + 1, now + 2, null, now))
+        assertNull(store.moment(ref, "first", now, now + 1, null, now + RecordingRules.CONTEXT_TTL))
+        body.put("image_consent", false)
+        files.write(name, entry.toString().toByteArray())
+        assertNull(store.withFrame(ref, "first", now, now + 1, null, now) { _, _, _ -> true })
+        files.remove(name)
+        assertNull(store.moment(ref, "first", now, now + 1, null, now))
     }
 
     @Test fun offlineCardRechecksCollisionHintsBeforePreviewAndPixelRead() {

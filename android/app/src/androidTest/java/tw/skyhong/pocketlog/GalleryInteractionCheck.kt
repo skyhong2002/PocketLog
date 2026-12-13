@@ -330,7 +330,6 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             override fun read(name: String) = files.read(namespace + name)
             override fun remove(name: String) = files.remove(namespace + name)
         }
-        val replay = LocalReplay(sandbox)
         val now = System.currentTimeMillis()
         val from = now - 1_200_000
         val offset = when { middle -> 60; tail -> 119; else -> 0 }
@@ -340,10 +339,12 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         } }
         val card = org.json.JSONObject().put("id", "visit").put("app", "synthetic")
             .put("start_ms", from).put("end_ms", now + 1)
-        fun frame(moment: ReplayMoment) = ReplayFrame(moment.local!!.name, moment.at, "09:00", "Synthetic", onPhone = true) { edge ->
-            replay.picture(moment.local, null, from, now + 1, card, System.currentTimeMillis(), edge)
-        }
         fun run(progressive: Boolean): String {
+            val legacyIndex = LocalReplay.LegacyIndex()
+            val replay = LocalReplay(sandbox, legacyIndex)
+            fun frame(moment: ReplayMoment) = ReplayFrame(moment.local!!.name, moment.at, "09:00", "Synthetic", onPhone = true) { edge ->
+                replay.picture(moment.local, null, from, now + 1, card, System.currentTimeMillis(), edge)
+            }
             var first = 0L
             var controls = 0L
             var second = 0L
@@ -384,7 +385,7 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
                 start = mount(data.getJSONArray("cards").getJSONObject(0))
             }
             try {
-                val full = LocalTimeline(sandbox).render(from, now + 1, day, onPlayable = if (progressive) ::open else null)
+                val full = LocalTimeline(sandbox, legacyIndex).render(from, now + 1, day, onPlayable = if (progressive) ::open else null)
                 if (start == 0L) open(full)
                 val lastAt = if (sparse) from + (offset + 1) * 10_000L else now
                 check(full.getJSONArray("cards").getJSONObject(0).getLong("phone_last_ms") == lastAt)

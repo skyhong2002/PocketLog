@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** An encrypted, bounded timeline made from app sessions and captured text. It never stores images. */
-internal class LocalTimeline(private val files: JournalFiles) {
+internal class LocalTimeline(private val files: JournalFiles, private val legacyIndex: LocalReplay.LegacyIndex? = null) {
     constructor(context: Context) : this(PrivateFiles(context))
 
     fun recordObservation(body: JSONObject) {
@@ -102,7 +102,7 @@ internal class LocalTimeline(private val files: JournalFiles) {
         val result = (cached ?: JSONObject()).put("offline", offline).put("cards", JSONArray(cards))
         if (cards.isNotEmpty()) {
             val now = System.currentTimeMillis()
-            val store = LocalReplay(files)
+            val store = LocalReplay(files, legacyIndex)
             val refs = store.candidates(from, to, now)
             val deleted = destination?.let { store.deleted(it, now) }.orEmpty()
             val checked = mutableMapOf<String, ReplayMoment?>()
@@ -149,6 +149,27 @@ internal class LocalTimeline(private val files: JournalFiles) {
                     checkCards(cards, probes.toList(), ::moment, ranges = false)
                     if (cards.any { it.optBoolean("phone_replay") }) {
                         onPlayable(JSONObject(result.toString()))
+                        // One early match elsewhere on the day should not hide
+                        // a sparse visit until the full scan. Probe a bounded
+                        // set of additional centers and edges, then publish at
+                        // most one more preview if a new card became playable.
+                        val missing = cards.filterNot { it.optBoolean("phone_replay") }
+                        val before = probes.size
+                        val budget = before + 12
+                        fun insertion(at: Long) = legacy.binarySearchBy(at) { it.at }.let { if (it < 0) it.inv() else it }
+                        for (visit in missing) {
+                            if (probes.size >= budget) break
+                            val start = insertion(visit.getLong("start_ms"))
+                            val end = insertion(visit.getLong("end_ms"))
+                            if (start >= end) continue
+                            for (index in listOf((start + end) / 2, start, end - 1)) {
+                                if (probes.size < budget) probes.add(legacy[index])
+                            }
+                        }
+                        if (probes.size > before) {
+                            checkCards(missing, probes.toList(), ::moment, ranges = false)
+                            if (missing.any { it.optBoolean("phone_replay") }) onPlayable(JSONObject(result.toString()))
+                        }
                         break
                     }
                     divisions *= 2

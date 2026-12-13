@@ -62,7 +62,10 @@ async function check(browser, action) {
     }
     return route.abort();
   });
-  if (action === "expiry" || action === "poster") {
+  if (action === "stall") {
+    await page.clock.install({ time: new Date("2026-01-01T09:09:00Z") });
+    await page.clock.pauseAt(new Date("2026-01-01T09:10:00Z"));
+  } else if (action === "expiry" || action === "poster") {
     await page.clock.install({ time: new Date("2026-01-02T08:59:00Z") });
     await page.clock.pauseAt(new Date("2026-01-02T08:59:59Z"));
   } else await page.clock.setFixedTime(new Date(action === "parts" ? "2026-01-01T10:00:00Z" : "2026-01-01T09:10:00Z"));
@@ -419,13 +422,19 @@ async function check(browser, action) {
   if (action === "stall") {
     await play.click();
     const stage = page.locator(".replay-stage");
-    await page.locator(".replay-spinner:visible").waitFor();
+    // Inspect the gap between the 400 ms spinner and 900 ms skip without
+    // racing the test runner or a delayed announcement under load.
+    await page.clock.runFor(1600);
+    assert(await page.locator(".replay-spinner").isVisible());
+    assert(await first.isVisible());
     await stage.press("i");
+    await page.clock.runFor(80);
     await page.getByRole("status").filter({ hasText: "回放畫面，09:00:00，Notes" }).waitFor({ state: "attached" });
     assert.equal(await play.getAttribute("data-state"), "pause");
     await track.focus();
     assert.match(await track.getAttribute("aria-valuetext"), /09:00:10，Notes/);
     const third = page.locator('.replay-stage canvas[data-position="2"]');
+    await page.clock.runFor(500);
     await third.waitFor({ timeout: 3500 });
     await play.click();
     assert.equal(await play.getAttribute("data-state"), "play");
@@ -465,6 +474,13 @@ async function check(browser, action) {
     await page.getByRole("button", { name: "向上查看" }).click();
     await page.getByRole("button", { name: "向左查看" }).click();
     assert((await axes()).every(value => value <= 50.001));
+    const down = page.getByRole("button", { name: "向下查看" });
+    for (let i = 0; i < 3 && await down.isEnabled(); i++) await down.click();
+    assert(await down.isDisabled());
+    assert(await down.evaluate(node => node === document.activeElement));
+    const up = page.getByRole("button", { name: "向上查看" });
+    await up.click();
+    assert(await down.isEnabled());
     await zoom.click();
     assert(await page.locator(".replay-pan").isHidden());
     assert.equal(await track.inputValue(), "0");

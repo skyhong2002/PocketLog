@@ -36,6 +36,7 @@ internal enum class ReplaySpeed(val rate: Float) {
     READING(1f), HALF(.5f), NORMAL(1f), DOUBLE(2f), QUADRUPLE(4f);
 
     val label get() = if (this == READING) "慢讀" else ReplayTimeline.speedLabel(rate)
+    val menuLabel get() = "$label ▾"
     val description get() = if (this == READING) "慢讀 · 每個畫面 2 秒" else label
 }
 
@@ -185,6 +186,7 @@ internal class ReplayPlayer(
     private lateinit var scrubTime: TextView
     private lateinit var fade: ImageView
     private lateinit var info: LinearLayout
+    private lateinit var directions: LinearLayout
     private lateinit var details: android.widget.Button
     private var pictureInfo: AlertDialog? = null
     private lateinit var zoom: android.widget.Button
@@ -494,6 +496,30 @@ internal class ReplayPlayer(
                 actions.layoutParams = ui.lp(if (stacked) -1 else -2)
             }
         }
+        // Keep a single-tap alternative to dragging a magnified picture.
+        directions = ui.horizontal(root, 0).apply {
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }
+        fun panButton(rotation: Float, label: String, action: Int) {
+            icon(directions, R.drawable.ic_pan, label, ink) {
+                canvas.performAccessibilityAction(action, null)
+            }.apply {
+                this.rotation = rotation
+                tag = action
+            }
+        }
+        panButton(180f, "向左查看", android.R.id.accessibilityActionScrollLeft)
+        panButton(-90f, "向上查看", android.R.id.accessibilityActionScrollUp)
+        panButton(90f, "向下查看", android.R.id.accessibilityActionScrollDown)
+        panButton(0f, "向右查看", android.R.id.accessibilityActionScrollRight)
+        canvas.onPanBoundsChanged = {
+            for (i in 0 until directions.childCount) {
+                val button = directions.getChildAt(i)
+                button.isEnabled = canvas.canPan(button.tag as Int)
+                button.alpha = if (button.isEnabled) 1f else .35f
+            }
+        }
         // 3. Continuous progress with elapsed and total time under its ends.
         seek = SeekBar(activity).apply {
             contentDescription = "回放進度"
@@ -548,7 +574,7 @@ internal class ReplayPlayer(
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             layoutParams = ui.lp(-1)
         }
-        speedButton = ui.button(options, speed.label, Ui.Tone.TEXT) { chooseSpeed() }.apply {
+        speedButton = ui.button(options, speed.menuLabel, Ui.Tone.TEXT) { chooseSpeed() }.apply {
             layoutParams = LinearLayout.LayoutParams(-2, ui.dp(48)); setTextColor(ink)
             setPadding(ui.dp(4), 0, ui.dp(4), 0)
             isSingleLine = true
@@ -560,7 +586,7 @@ internal class ReplayPlayer(
         }
         else if (onExitFullscreen != null) icon(options, R.drawable.ic_fullscreen_exit, "結束全螢幕", ink) { dismiss() }
         // Reserve enough room for the widest speed before a change of speed can clip full screen.
-        val widest = ReplaySpeed.entries.maxOf { speedButton.paint.measureText(it.label) }
+        val widest = ReplaySpeed.entries.maxOf { speedButton.paint.measureText(it.menuLabel) }
         val speedWidth = maxOf(ui.dp(48), widest.toInt() + ui.dp(9))
         controls.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
             val room = right - left - controls.paddingLeft - controls.paddingRight
@@ -578,7 +604,7 @@ internal class ReplayPlayer(
             root.orientation = LinearLayout.HORIZONTAL
             stage.layoutParams = ui.lp(0, height = -1, weight = 1f)
             val panel = ui.column().apply { gravity = Gravity.CENTER_VERTICAL }
-            for (view in listOf(bar, info, seek, times, controls)) {
+            for (view in listOf(bar, info, directions, seek, times, controls)) {
                 root.removeView(view)
                 panel.addView(view)
             }
@@ -704,9 +730,10 @@ internal class ReplayPlayer(
             main.post {
                 checking = false
                 if (!usable() || backgrounded || loading) return@post
-                // Stop on transport, credential or index errors. Back off
-                // only when a successful lookup still lacks some uploads.
-                val listed = result.getOrNull() ?: return@post
+                val listed = result.getOrElse { failure ->
+                    if (ReplayUpload.interruptedLookup(failure)) scheduleVerification()
+                    return@post
+                }
                 val matches = takeVerifiedUploads(listed)
                 if (matches.isNotEmpty()) {
                     val current = deferredIndex?.frames ?: frames
@@ -855,6 +882,7 @@ internal class ReplayPlayer(
         // A full-screen dialog can receive the parent's index failure
         // before its posted show listener builds and labels the controls.
         if (!::gapHint.isInitialized) return
+        restoreReopenedView()
         clearGap.run()
         if (!playing) describe()
     }
@@ -1184,6 +1212,7 @@ internal class ReplayPlayer(
     }
 
     private fun labelZoom(enlarged: Boolean) {
+        directions.visibility = if (enlarged) View.VISIBLE else View.GONE
         zoom.text = if (enlarged) "縮回" else "放大"
         zoom.contentDescription = if (enlarged) "縮回全圖" else "放大畫面"
     }
@@ -1229,19 +1258,7 @@ internal class ReplayPlayer(
                 labelZoom(canvas.enlarged)
             }
         }
-        reopening?.let { state ->
-            if (indexed && index == wanted && !backgrounded && pendingBookmark == null) {
-                reopening = null
-                canvas.restore(state.viewport)
-                labelZoom(canvas.enlarged)
-                main.post {
-                    if (usable() && !backgrounded && !dragging && fullscreen == null && frames.getOrNull(shown)?.key == frame.key) {
-                        if (state.playing && !assisted() && android.animation.ValueAnimator.areAnimatorsEnabled()) resume()
-                        if (state.full) openFullscreen()
-                    }
-                }
-            }
-        }
+        restoreReopenedView()
         stamp.text = caption(frame)
         stamp.visibility = View.VISIBLE
         // Not refreshed every second while playing, so TalkBack does not keep re-reading the picture.
@@ -1249,6 +1266,24 @@ internal class ReplayPlayer(
         if (retryAction != null || overlay.visibility == View.VISIBLE) status()
         bufferingSince = 0L
         updateControls()
+    }
+
+    private fun restoreReopenedView() {
+        val state = reopening ?: return
+        val frame = frames.getOrNull(shown) ?: return
+        if (!indexed || shown != wanted || shownBitmap == null || backgrounded) return
+        if (pendingBookmark != null && awaitingIndex) return
+        // If the server failed, restore the window on the available phone
+        // picture but keep the original bookmark paused for a later retry.
+        reopening = null
+        canvas.restore(state.viewport)
+        labelZoom(canvas.enlarged)
+        main.post {
+            if (usable() && !backgrounded && !dragging && fullscreen == null && frames.getOrNull(shown)?.key == frame.key) {
+                if (state.playing && pendingBookmark == null && !assisted() && android.animation.ValueAnimator.areAnimatorsEnabled()) resume()
+                if (state.full) openFullscreen()
+            }
+        }
     }
 
     private fun unavailable(index: Int, keepLast: Boolean = false) {
@@ -1627,7 +1662,7 @@ internal class ReplayPlayer(
         speed = choice
         clearGap.run()
         localDelay = 0L
-        speedButton.text = speed.label
+        speedButton.text = speed.menuLabel
         speedButton.contentDescription = "播放速度 ${speed.description}"
         if (switchClock && frames.isNotEmpty()) {
             val next = clockFor(frames)

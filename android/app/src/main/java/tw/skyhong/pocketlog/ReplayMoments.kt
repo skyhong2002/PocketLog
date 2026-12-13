@@ -58,6 +58,11 @@ internal data class ReplayUpload(val suffix: String, val saved: Boolean, val rep
         private val delays = longArrayOf(750, 2_250, 6_000, 20_000, 36_000)
         fun verificationDelay(attempt: Int) = delays.getOrNull(attempt)
 
+        // Only a missing or interrupted connection uses the remaining
+        // attempts. HTTP responses, TLS and validation errors stop here.
+        fun interruptedLookup(error: Throwable) = error is ReplayOffline || error is java.net.SocketException ||
+            error is java.net.SocketTimeoutException || error is java.net.UnknownHostException
+
         private val listeners = java.util.concurrent.CopyOnWriteArraySet<(ReplayUpload) -> Unit>()
         fun observe(callback: (ReplayUpload) -> Unit) { listeners.add(callback) }
         fun forget(callback: (ReplayUpload) -> Unit) { listeners.remove(callback) }

@@ -3186,7 +3186,9 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     const move = el("button", arrow);
     move.type = "button";
     move.setAttribute("aria-label", label + "查看");
-    move.onclick = () => moveZoom(dx, dy);
+    move.onclick = () => {
+      if (move.getAttribute("aria-disabled") !== "true") moveZoom(dx, dy);
+    };
     directions.append(move);
   }
   const scrubTime = el("span", "", "replay-scrub-time");
@@ -3669,13 +3671,17 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     const width = stage.clientWidth, height = stage.clientHeight;
     if (!onStage || !width || !height) return;
     const fit = Math.min(width / onStage.width, height / onStage.height);
-    function limit(value, size, viewport) {
+    function limit(value, size, viewport, before, after) {
       if (scale <= 1) return 50;
       const room = Math.max(0, (size * fit * scale / viewport - 1) * 50 / (scale - 1));
+      // Keep keyboard focus on the button when reaching an edge.
+      before.setAttribute("aria-disabled", String(value <= 50 - room || room === 0));
+      after.setAttribute("aria-disabled", String(value >= 50 + room || room === 0));
       return Math.min(50 + room, Math.max(50 - room, value));
     }
-    stage.style.setProperty("--zoom-x", `${limit(x, onStage.width, width)}%`);
-    stage.style.setProperty("--zoom-y", `${limit(y, onStage.height, height)}%`);
+    const [left, up, down, right] = directions.children;
+    stage.style.setProperty("--zoom-x", `${limit(x, onStage.width, width, left, right)}%`);
+    stage.style.setProperty("--zoom-y", `${limit(y, onStage.height, height, up, down)}%`);
   }
   function moveZoom(dx, dy) {
     if (scale <= 1) return;

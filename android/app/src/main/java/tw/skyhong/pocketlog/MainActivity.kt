@@ -128,6 +128,7 @@ class MainActivity : Activity() {
     private var loaded: JSONObject? = null
     private var replayDialog: ReplayPlayer? = null
     private var inlineReplay: ReplayPlayer? = null
+    @Volatile private var legacyIndex = LocalReplay.LegacyIndex()
     private var reopenPeriod: ReplayPlayer.Reopen? = null
     private var afterReplay: (() -> Unit)? = null
     private var albumDialog: AlertDialog? = null
@@ -425,6 +426,7 @@ class MainActivity : Activity() {
         rememberReadingPosition()
         readingKey = positionKey
         readingReady = false
+        legacyIndex = LocalReplay.LegacyIndex()
         // A restored period can only belong to the first timeline after boot.
         if (restoreTab != Tab.TIMELINE) reopenPeriod = null
         generation++
@@ -643,7 +645,7 @@ class MainActivity : Activity() {
         val scope = TimelineCacheScope.forPath(path)
         val from = scope.from.takeIf { path.startsWith("/v1/timeline?") }
         val to = scope.to.takeIf { path.startsWith("/v1/timeline?") }
-        val local = if (from != null && to != null) LocalTimeline(this) else null
+        val local = if (from != null && to != null) LocalTimeline(PrivateFiles(this), legacyIndex) else null
         val overview = path.startsWith("/v1/overview?") && scope.from != null
         var unavailable: Exception? = null
         val remote = if (credentials == null && local != null) null else try {
@@ -1140,7 +1142,7 @@ class MainActivity : Activity() {
                     val refreshed = runCatching {
                         val server = JSONObject(previous.toString())
                             .put("cards", JSONArray(cardsOf(previous).filterNot { it.optBoolean("local_record") }))
-                        LocalTimeline(this).render(from, to, server, offline = previous.optBoolean("offline"), preview = usagePreview(to),
+                        LocalTimeline(PrivateFiles(this), legacyIndex).render(from, to, server, offline = previous.optBoolean("offline"), preview = usagePreview(to),
                             destination = connection?.let(JournalQueue::destination))
                             .also { data -> prepareApps(cardsOf(data).asSequence().map { it.getString("app") }) }
                     }
@@ -1169,14 +1171,19 @@ class MainActivity : Activity() {
                 val saved = connection?.let {
                     runCatching { SyncEngine.dayPreview(this, "/v1/timeline?from_ms=$from&to_ms=$to", it) }.getOrNull()
                 }
-                LocalTimeline(this).render(from, to, saved, offline = connection == null || saved != null, preview = usagePreview(to),
+                LocalTimeline(PrivateFiles(this), legacyIndex).render(from, to, saved, offline = connection == null || saved != null, preview = usagePreview(to),
                     destination = connection?.let(JournalQueue::destination)) { snapshot ->
                     prepareDay(snapshot)
                     handler.post {
                         if (token != generation || isDestroyed) return@post
-                        early = snapshot
-                        slot.removeAllViews()
-                        renderTimeline(slot, snapshot)
+                        if (early == null) {
+                            early = snapshot
+                            slot.removeAllViews()
+                            renderTimeline(slot, snapshot)
+                        } else if (loaded === early && inlineReplay == null) {
+                            early = snapshot
+                            replaceTimeline(slot, snapshot) {}
+                        }
                     }
                 }.also(::prepareDay)
             }
@@ -2595,7 +2602,7 @@ class MainActivity : Activity() {
     /** The one replay player for a range, whichever copies exist. */
     private fun replayPlayer(from: Long, to: Long, card: JSONObject?, prepared: List<ReplayMoment>? = null, onRemoved: () -> Unit = {}): ReplayPlayer {
         val connection = credentials
-        val store = LocalReplay(PrivateFiles(this))
+        val store = LocalReplay(PrivateFiles(this), legacyIndex)
         fun frame(moment: ReplayMoment, key: String = moment.local?.name ?: "s:${moment.serverId}"): ReplayFrame {
             return ReplayFrame(key, moment.at, sourceClock(moment.at), appNames.name(moment.app),
                 moment.removable, connection != null && moment.unsynced, onPhone = moment.local != null,
@@ -2667,7 +2674,7 @@ class MainActivity : Activity() {
      * moments are still waiting to upload. The same entry online and offline.
      */
     private fun replayEntry(parent: LinearLayout, from: Long, to: Long, card: JSONObject?) {
-        val store = LocalReplay(PrivateFiles(this))
+        val store = LocalReplay(PrivateFiles(this), legacyIndex)
         lateinit var load: () -> Unit
         val connection = credentials
         val key = replayKey(from, to, card)

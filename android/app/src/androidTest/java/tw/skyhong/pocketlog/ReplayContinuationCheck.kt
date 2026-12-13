@@ -48,6 +48,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkSimultaneousResume()
             checkMiddleBookmark(seekAway = false)
             checkMiddleBookmark(seekAway = true)
+            checkMiddleBookmark(seekAway = false, offlineRotation = true)
             checkQueuedRevalidation()
             checkExpiryAndRetry()
             checkMixedStart(quick = false)
@@ -61,6 +62,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkValidationHandoff(verified = true)
             checkValidationHandoff(verified = false, automatic = true)
             checkValidationHandoff(verified = false, automatic = true, background = true)
+            checkValidationHandoff(verified = false, automatic = true, interrupted = true)
             checkOfflineTail()
             checkStalledConnection(false)
             checkStalledConnection(true)
@@ -117,7 +119,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
-    private fun checkMiddleBookmark(seekAway: Boolean) {
+    private fun checkMiddleBookmark(seekAway: Boolean, offlineRotation: Boolean = false) {
         val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
         val gate = CountDownLatch(1)
         val key = RecordingRules.digest("middle-bookmark-$seekAway")
@@ -132,12 +134,17 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
         waitFor("Middle bookmark not ready") { seed.currentAt() == all[1].at }
         main { seed.dismiss() }
+        var fail = offlineRotation
         val player = main {
             ReplayPlayer(activity, "合成資料", { true }, { _, partial ->
                 partial(listOf(all.first(), all.last()))
                 check(gate.await(5, TimeUnit.SECONDS))
+                if (fail) { fail = false; throw ReplayOffline() }
                 all
-            }, "無回放", memoryKey = key).also { it.showIn(host) {} }
+            }, "無回放", memoryKey = key).also {
+                if (offlineRotation) it.reopen(ReplayPlayer.Reopen(key, true, ScreenshotCanvas.Viewport(2.5f, .5f, .5f), false))
+                it.showIn(host) {}
+            }
         }
         try {
             waitFor("Later phone picture not visible") {
@@ -145,6 +152,21 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             }
             if (seekAway) main { check(views(host).single { it.contentDescription == "回放倒退 1 秒" }.performClick()) }
             gate.countDown()
+            if (offlineRotation) {
+                fun window() = android.view.inspector.WindowInspector.getGlobalWindowViews().firstOrNull { root ->
+                    views(root).any { it.contentDescription == "結束全螢幕" }
+                }
+                waitFor("Disconnected rotation lost zoom or full screen") {
+                    window()?.let { root ->
+                        val picture = views(root).filterIsInstance<ScreenshotCanvas>().single()
+                        picture.enlarged && picture.contentDescription.contains(all.last().time) &&
+                            views(root).any { it.contentDescription == "播放" }
+                    } == true
+                }
+                main { check(views(checkNotNull(window())).single { it.contentDescription == "結束全螢幕" }.performClick()) }
+                waitFor("Reopened player lost retry") { window() == null }
+                main { check(views(host).single { it.isShown && it.contentDescription == "部分時段尚未載入，重試" }.performClick()) }
+            }
             val expected = all[if (seekAway) 0 else 1]
             waitFor("Late index did not respect bookmark or manual seek") {
                 views(host).filterIsInstance<SeekBar>().single().max == 3000 && player.currentAt() == expected.at &&
@@ -405,7 +427,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
-    private fun checkValidationHandoff(verified: Boolean, automatic: Boolean = false, background: Boolean = false) {
+    private fun checkValidationHandoff(verified: Boolean, automatic: Boolean = false, background: Boolean = false, interrupted: Boolean = false) {
         val key = RecordingRules.digest("validation-$verified-$automatic-$background")
         val lookups = java.util.concurrent.atomic.AtomicInteger()
         val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
@@ -435,8 +457,10 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             }, "無回放", memoryKey = key, verifiedUploads = if (!automatic) null else {
                 {
                     // Same time and app with a different ID cannot replace this capture.
-                    if (lookups.incrementAndGet() == 1) listOf(frame(ReplayMoment(at, "Synthetic", null, "other")))
-                    else listOf(frame(remote))
+                    if (lookups.incrementAndGet() == 1) {
+                        if (interrupted) throw java.net.SocketTimeoutException()
+                        listOf(frame(ReplayMoment(at, "Synthetic", null, "other")))
+                    } else listOf(frame(remote))
                 }
             }, afterUpload = { old, receipt ->
                 old.moment?.acknowledged(receipt)?.let { replacement ->

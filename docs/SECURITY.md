@@ -105,7 +105,13 @@ report suspected vulnerabilities privately through the repository owner.
   time and observation ID. It counts toward the queue byte quota and follows the
   capture through quarantine and retry. Acknowledgement, clearing and expiry remove
   it. Pruning also removes orphaned lookup records. Playback rechecks the full
-  record before decoding. An upload acknowledgement alone does not make a
+  record before decoding. For older images missing a lookup record, the
+  screen's day reader and player share up to 512 verified metadata entries
+  in memory. Keys include the destination scope and file reference. They
+  contain no pixels or captured text. Opening another screen starts a new
+  index. Matching a cached entry still requires a present file, valid age,
+  matching time range and applicable card checks.
+  An upload acknowledgement alone does not make a
   server replay readable. The phone uses only image IDs confirmed by the
   authenticated replay index for the current scope to request remote pixels.
   With the default-off offline replay switch enabled, an encrypted marker

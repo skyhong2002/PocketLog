@@ -45,6 +45,17 @@ class ReplayMomentsTest {
         assertEquals(phone.size + 1, ReplayMoments.merge(phone, listOf(server(20, "other")), linked = true).size)
     }
 
+    @Test fun onlyInterruptedConnectionsContinueTheVerificationBudget() {
+        assertTrue(ReplayUpload.interruptedLookup(ReplayOffline()))
+        assertTrue(ReplayUpload.interruptedLookup(java.net.SocketTimeoutException()))
+        assertTrue(ReplayUpload.interruptedLookup(java.net.ConnectException()))
+        assertTrue(ReplayUpload.interruptedLookup(java.net.UnknownHostException()))
+        assertFalse(ReplayUpload.interruptedLookup(javax.net.ssl.SSLHandshakeException("test")))
+        assertFalse(ReplayUpload.interruptedLookup(ApiFailure(401, 60_000)))
+        assertFalse(ReplayUpload.interruptedLookup(ApiFailure(429, 60_000)))
+        assertFalse(ReplayUpload.interruptedLookup(IllegalArgumentException()))
+    }
+
     @Test fun verificationHasAFastStartAndSpansOneMaintenanceInterval() {
         val delays = (0..4).map { checkNotNull(ReplayUpload.verificationDelay(it)) }
         assertTrue(delays.first() in 1..1000L)
