@@ -3758,6 +3758,7 @@ button.week-chart-day:hover {
 .replay-frame img { width: 100%; height: auto; max-height: min(32vh, 300px); object-fit: contain; }
 .replay-frame-error { display: grid; place-content: center; justify-items: center; gap: 8px; min-height: min(24vh, 160px); text-align: center; color: #8b3c35; }
 .replay-frame-error p { margin: 0; }
+.replay-frame-error p[role="status"] { color: var(--muted); }
 .replay-frame-error button { min-height: 44px; }
 .replay-position { margin: 0 0 2px; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; }
 .replay-progress { display: block; }
@@ -3955,8 +3956,8 @@ button.secondary:not(:disabled) {
 .replay-info:has(.replay-retry-list:not([hidden])) .replay-stamp { min-width: 5em; }
 .replay-info .replay-retry-list[hidden] { display: none; }
 .replay-info .replay-retry-list[aria-disabled="true"] { opacity: .6; }
-.replay-info :is(.replay-read-picture, .replay-zoom) { display: inline-grid; place-items: center; }
-.replay-info :is(.replay-read-picture, .replay-zoom) .icon { width: 22px; height: 22px; }
+.replay-info :is(.replay-read-picture, .replay-zoom, .replay-retry-list) { display: inline-grid; place-items: center; }
+.replay-info :is(.replay-read-picture, .replay-zoom, .replay-retry-list) .icon { width: 22px; height: 22px; }
 .replay-info .replay-stamp.is-expanded { order: 1; flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
 .replay-player .replay-info .replay-minutes { flex: none; width: 4.8em; font-size: 14px; }
 .replay-info .replay-minutes:not([hidden]) + .replay-stamp:not(.is-expanded) { min-width: 0; margin-inline-start: 0; }

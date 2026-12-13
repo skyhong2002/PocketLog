@@ -428,14 +428,15 @@ class RecordingTest {
         var previews = 0
         timeline.render(from, now, JSONObject().put("cards", JSONArray(visits))) { snapshot ->
             previews++
-            assertEquals(12, reads)
+            assertEquals(if (previews == 1) 12 else 14, reads)
             val cards = snapshot.getJSONArray("cards")
             val playable = visits.indices.filter { cards.getJSONObject(it).getBoolean("phone_replay") }
-            assertEquals((0 until 2160 step 180).toList() - setOf(180, 360), playable)
+            val starts = (0 until 2160 step 180).toList() - setOf(180, 360)
+            assertEquals(if (previews == 1) starts else (starts + listOf(181, 361)).sorted(), playable)
             assertEquals(now - 1_800_000L, cards.getJSONObject(1980).getLong("phone_probe_ms"))
             assertFalse(cards.getJSONObject(1980).has("phone_last_ms"))
         }
-        assertEquals(1, previews)
+        assertEquals(2, previews)
         assertEquals(2160, reads)
         assertEquals(listOf(180, 360), visits.indices.filterNot { visits[it].getBoolean("phone_replay") })
     }

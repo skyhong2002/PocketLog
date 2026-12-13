@@ -3342,12 +3342,16 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     caption(item, expand);
     if (expand) say(stamp.textContent);
   };
-  const retryList = el("button", "重試其他畫面", "replay-retry-list");
+  const retryList = add(el("button", null, "replay-retry-list"), icon("refresh"));
   retryList.type = "button";
   retryList.hidden = true;
-  retryList.setAttribute("aria-label", "重試載入其他回放畫面");
+  retryList.title = "重試載入其他回放畫面";
+  retryList.setAttribute("aria-label", retryList.title);
   retryList.onclick = () => {
-    if (!checking && failedCheck && refreshIndex && !disposed) refresh(true, true);
+    if (!checking && failedCheck && refreshIndex && !disposed) {
+      clearGap();
+      refresh(true, true);
+    }
   };
   const info = add(el("div", null, "replay-info"), stamp, readPicture, zoom, retryList);
   const directions = el("div", null, "replay-pan");
@@ -3588,6 +3592,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       if (loading.get(id) === controller) loading.delete(id);
       if (active) {
         if (images[wanted]?.id === id && decoded.has(id)) show(wanted);
+        else offerWhileWaiting();
         pump();
       }
     }
@@ -3603,14 +3608,27 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       if (render || !encoded.has(item.id)) preload(item, render);
     }
   };
+  let hintTimer, hintDue = false;
+  function cancelHint() {
+    clearTimeout(hintTimer);
+    hintDue = false;
+  }
   const hideError = () => {
+    cancelHint();
     if (frameError.contains(document.activeElement)) stage.focus({ preventScroll: true });
     frameError.hidden = true;
   };
   const want = (i) => {
     wanted = i;
     if (ready(i)) show(i);
-    else { remove.disabled = true; hideError(); if (!playing) spinner.hidden = false; }
+    else {
+      remove.disabled = true;
+      hideError();
+      if (!playing) {
+        spinner.hidden = false;
+        hintTimer = setTimeout(() => { hintDue = true; offerWhileWaiting(); }, 400);
+      }
+    }
     pump();
   };
   const place = (node) => {
@@ -3627,7 +3645,43 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       setTimeout(() => { if (old !== onStage) old.remove(); old.classList.remove("is-leaving"); }, 100 / speed);
     } else old.remove();
   };
-  const nextBuffered = i => images.findIndex((image, j) => j > i && (pictures.has(image.id) || encoded.has(image.id)));
+  const available = image => pictures.has(image.id) || encoded.has(image.id);
+  const nextBuffered = i => images.findIndex((image, j) => j > i && available(image));
+  // Prefer a route forward. A paused seek never advances unless the reader chooses it.
+  function offerBuffered(i, keep, pending) {
+    const next = nextBuffered(i);
+    const fallback = keep ? shown : next >= 0 ? next : images.slice(0, i).findLastIndex(available);
+    buffered.hidden = fallback < 0;
+    if (fallback < 0) return false;
+    const item = images[fallback];
+    buffered.textContent = `${pending ? "跳至" : "查看已載入的"} ${sourceTime(item.at_ms)}`;
+    buffered.onclick = () => {
+      expireImages();
+      const index = images.findIndex(image => image.id === item.id);
+      if (!current() || disposed || playing || frameError.hidden) return;
+      if (index >= 0 && available(item)) return seek(timeline.startOf(index), true);
+      // An expired or evicted choice must not silently jump to a different time.
+      if (!offerBuffered(wanted, false, pending)) {
+        stage.focus({ preventScroll: true });
+        if (pending) {
+          frameError.hidden = true;
+          spinner.hidden = false;
+        }
+      }
+    };
+    return true;
+  }
+  function offerWhileWaiting() {
+    if (!hintDue || disposed || !current() || !player.isConnected || playing || waiting || ready(wanted) ||
+        dragging || contacts.size || !frameError.hidden || !offerBuffered(wanted, false, true)) return;
+    frameMessage.setAttribute("role", "status");
+    frameMessage.textContent = `${sourceTime(images[wanted].at_ms)} 載入中`;
+    reload.hidden = true;
+    frameError.hidden = false;
+    spinner.hidden = true;
+    wake();
+    sync();
+  }
   let interruptedId = null;
   const show = (i) => {
     const item = images[i];
@@ -3643,23 +3697,15 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       if (playing) return; // dropped frame: keep the last picture while playing
       // Hold the last visible picture through a network interruption and retries.
       // Explicit seeks and removals must not display stale pixels at a new time.
-      const keep = interruptedId === item.id && state === "disconnected" && shown >= 0 && onStage;
+      const keep = interruptedId === item.id && shown >= 0 && shown !== i && onStage;
       if (!keep) {
         shown = -1;
         onStage?.remove(); onStage = null; stamp.hidden = true;
       }
-      const available = image => pictures.has(image.id) || encoded.has(image.id);
-      const previous = images.slice(0, i).findLastIndex(available);
-      const fallback = keep ? shown : previous >= 0 ? previous : images.findIndex(available);
-      buffered.hidden = fallback < 0;
-      if (fallback >= 0) {
-        buffered.textContent = `查看已載入的 ${sourceTime(images[fallback].at_ms)}`;
-        const id = images[fallback].id;
-        buffered.onclick = () => {
-          const index = images.findIndex(image => image.id === id);
-          if (index >= 0) seek(timeline.startOf(index), true);
-        };
-      }
+      cancelHint();
+      offerBuffered(i, keep, false);
+      reload.hidden = false;
+      frameMessage.setAttribute("role", "alert");
       frameMessage.textContent = state === "disconnected"
         ? "暫時連不上伺服器。請稍後重試。" : "這段畫面暫時無法載入";
       if (keep) frameMessage.textContent = `${sourceTime(item.at_ms)} 暫時無法載入，畫面停在 ${sourceTime(images[shown].at_ms)}`;
@@ -3780,6 +3826,15 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     let target = requested;
     while (target < images.length - 1 && decoded.get(images[target].id) === "failed" && target !== shown) target++;
     if (target !== requested) next = Math.max(next, timeline.startOf(target));
+    // A missing or undecodable final picture cannot be skipped. Pause at
+    // its start and keep the previous picture clearly labelled for retry.
+    if (target === images.length - 1 && target !== shown && decoded.get(images[target].id) === "failed") {
+      interruptedId = images[target].id;
+      position = timeline.startOf(target);
+      wanted = target;
+      pause();
+      return;
+    }
     // As on Android, a stalled response must not hold up decoded pictures.
     // A paused seek still waits for the exact frame the reader selected.
     const disconnected = decoded.get(images[target].id) === "disconnected";
@@ -3845,7 +3900,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     wake();
     screenLock?.release().catch(() => {}); screenLock = null;
     cancelAnimationFrame(frameId); frameId = 0;
-    if (was && decoded.get(images[wanted]?.id) === "failed") show(wanted);
+    if (was && !disposed && (!ready(wanted) || decoded.get(images[wanted]?.id) === "failed")) want(wanted);
     // Paused, the caption shows the real capture time of the picture on screen.
     const item = images[shown];
     if (item) stage.setAttribute("aria-label", `${sourceTime(item.at_ms)}，${appName(item.app)}，按下播放`);
@@ -3873,6 +3928,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     // Teardown clears the stage before pausing. Keep the last displayed
     // position rather than treating cleanup as an unreadable capture.
     disposed = true;
+    cancelHint();
     detach.disconnect();
     stageSize.disconnect();
     cancelAnimationFrame(resizePanel);
@@ -3968,6 +4024,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       zoom.setAttribute("aria-label", zoom.title);
     }
     stage.classList.toggle("is-zoomed", scale > 1);
+    wake();
     stage.style.setProperty("--zoom-scale", scale);
     placeZoom(x, y);
   };
@@ -4092,6 +4149,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   });
   const endPan = (event) => {
     contacts.delete(event.pointerId);
+    if (!pan?.resume) offerWhileWaiting();
     if (pinch) {
       stage.classList.remove("is-pinching");
       if (scale < 1.06) setZoom(false);
@@ -4124,10 +4182,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     const onControl = () => player.contains(document.activeElement) && document.activeElement !== stage &&
       document.activeElement.matches(":focus-visible");
     if ((playing || scale > 1) && filling()) idle = setTimeout(() => {
-      // A landscape side panel takes up much of an enlarged picture. Reclaim
-      // that width after the last contact, never in the middle of a gesture.
-      const landscape = matchMedia("(orientation: landscape) and (min-width: 560px) and (max-height: 500px)").matches;
-      const reading = landscape && scale > 1 && onStage && !waiting && frameError.hidden;
+      // Expand the reading area only after the last contact, in either orientation.
+      const reading = scale > 1 && onStage && shown === wanted && !waiting && frameError.hidden;
       if (filling() && (scale <= 1 ? playing : reading) && !contacts.size && !dragging && !onControl() &&
           !stamp.classList.contains("is-expanded")) player.classList.add("is-idle");
     }, 3000);
@@ -4338,7 +4394,10 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       failedCheck = true;
       if (current() && player.isConnected) {
         stopWaiting();
-        if (manual) say("暫時無法載入其他畫面，可繼續播放已載入的部分。");
+        if (manual) {
+          showGap("重試失敗");
+          say("暫時無法載入其他畫面，可繼續播放已載入的部分。");
+        }
       }
       return;
     } finally {
@@ -4434,7 +4493,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     const restart = resumeAfterDrag && position < timeline.duration;
     applyRefresh();
     sync();
-    if (restart) resume(); else describe();
+    if (restart) resume();
+    else { describe(); offerWhileWaiting(); }
   };
   progress.addEventListener("pointerup", release);
   progress.addEventListener("pointercancel", release);

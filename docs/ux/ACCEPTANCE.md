@@ -2385,12 +2385,12 @@ next valid position displayed its image.
 | What plays offline? | Android plays eligible queued pictures and opted-in saved copies. The latter share 256 slots with reservations and expire within 24 hours. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
 | How soon can I see a picture? | In six [Pixel 7 trials](#offline-startup-from-touch-to-frame-submission), 181–218 ms from injected tap release to frame submission. The [emulator backlog trial](#sparse-local-days-and-queued-captures) used 2,169 queued pictures. |
 | How do I find a particular minute? | Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. The ± buttons move by playback seconds. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
-| What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay). A paused seek stays at its selected time until the reader chooses a different one. |
+| What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay). After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
 | Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
 | What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
 | Where will a tap on a long visit start? | The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. |
-| How much of a busy day appears in the first preview? | Android checks [up to twelve period starts](#previewing-several-periods-in-one-batch) across a long indexed day. |
-| What fits on a phone? | [Full-screen dimensions](#more-room-for-the-picture-in-full-screen) and the [current synthetic examples](#0451-period-player-validation-android-16-and-chromium). |
+| How much of a busy day appears in the first preview? | Android checks [up to twelve period starts](#previewing-several-periods-in-one-batch) and [a second candidate for misses](#a-second-candidate-for-an-unavailable-period). |
+| What fits on a phone? | [Full-screen dimensions](#more-room-for-the-picture-in-full-screen), [enlarged reading](#reading-and-seeking-while-paused) and the [current synthetic examples](#0451-period-player-validation-android-16-and-chromium). |
 | What has been tested? | [Keyboard and accessibility checks](#retrying-a-list-without-interrupting-playback) and [landscape reading](#reading-a-paused-picture-in-landscape). Human listening and mobile Safari with VoiceOver remain unverified. |
 
 The sections below record successive builds. Earlier timings and layouts
@@ -2413,7 +2413,7 @@ phone's saved or pending captures with the server's copies by ID, app and captur
 time. It prefers the phone when both copies match, reads the server list in
 parallel and starts playback as soon as the phone index is ready. Late arrivals
 extend the playing index at its current capture and offset. A failed request leaves
-local playback available. Pause to use 重試載入. The entry and the caption row show a quiet
+local playback available. Pause to retry with the circular arrow (重試載入其他回放畫面). The entry and the caption row show a quiet
 「N 個尚未上傳」 when uploads are pending, including during playback. Deleting an identified
 moment removes its matching copies. For an old phone copy without a capture
 ID the confirmation specifies that deletion applies only to the phone. The phone setting that keeps copies for offline
@@ -4662,7 +4662,7 @@ A programmatic click also left keyboard focus on the new menu, keeping
 the side panel visible. The test verified that keyboard focus stayed
 on the visible time menu after 3.6 seconds. It then injected a touch on
 Play and verified the zoomed picture regained at least 90% of the width.
-The six synthetic examples use the same 11:00–11:20 garden visit.
+That build used an 11:00–11:20 garden visit. The current examples use 11:30–11:50.
 
 Android passed 214 unit tests, debug and sandbox builds and lint.
 The emulator passed ownership, period and muted TalkBack checks.
@@ -4680,8 +4680,7 @@ zoom now fit on one row when there is space. The Android pane title
 still names the period. The circled i opens picture information and
 the magnifying glass switches between zoom and fit. Both players give
 these controls accessible names and tooltips. An interrupted list
-request now says 重試其他畫面 to clarify that the picture on screen
-remains available.
+request in this build used the text 重試其他畫面. The [current control](#reading-and-seeking-while-paused) uses a circular arrow.
 
 - The Android 16 emulator reported a 136 px camera cutout inset and
   zero visible system bar inset on a 1080 × 2400 display. The close
@@ -4825,3 +4824,90 @@ The emulator ended with accessibility off. Web timeline checks and
 all 33 Chromium scenarios passed, including the twelve full-page axe
 scans. Rust formatting, clippy with warnings denied, tests (115 passed,
 one ignored) and audit (six allowed warnings) passed.
+
+### Reading and seeking while paused
+
+A circular arrow retries a failed list request on both platforms.
+The tooltip and accessible name are 重試載入其他回放畫面. The retry
+target measured at least 48 dp on Android at 260 dp width and 200%
+text size, and at least 44 CSS pixels on Web. The Android inline and
+portrait examples show two pending uploads. Both were acknowledged
+before the landscape capture, so it has no pending count. A failed
+manual list retry briefly shows 重試失敗 and announces that the loaded
+part can still play. Background checks stay quiet. Both tests exercised
+another manual retry that extended the paused timeline in place.
+
+In full screen, zooming and pausing now lets the controls retract in
+portrait as well as landscape. The first tap brings them back without
+playing. Keyboard focus on a control keeps it visible. Android also
+keeps controls visible under touch exploration. In the emulator test,
+a programmatic click initially held focus and prevented hiding. With
+an injected tap on the up arrow, the enlarged portrait stage grew from
+1,571 to 2,263 pixels high on a 2,400-pixel display. After another tap
+the pan arrows returned. The test checked the paused position, zoom
+and pan across the return to the card. Chromium checked the paused
+320 × 740 fallback window, where the stage occupied at least 90% of the
+height after the controls retracted.
+
+When a paused seek takes 400 ms, Web offers another picture already
+in memory if one is available. It prefers a later picture and checks
+expiry and availability on activation. In the virtual clock case there
+was no option at 399 ms. At 400 ms the player still requested 09:00:10
+and offered 跳至 09:00:20. Pressing Enter returned focus to the picture.
+The late response left the selection paused at 09:00:20. Stepping
+back used the original 09:00:10 response without another request. A
+second case failed the request after the hint appeared and used 重試
+to recover the original picture.
+
+The Android emulator held the phone reader at 09:00:20 while the
+network reader decoded 09:00:30. Playback advanced with a one-picture
+skip notice. A paused step stayed at 09:00:20 until the test chose
+查看已載入的 09:00:30. Releasing the phone read kept the selected
+picture paused. While that reader is busy the player offers only
+decoded alternatives. Automatic skips for a slow phone read search
+within the playback prefetch distance (one to twelve pictures depending
+on speed). There is still one phone reader. With no decoded alternative
+a slow local read can still delay playback.
+
+A separate Chromium case returned HTTP 404 for the final picture.
+The clock paused at 1,750 ms, with the current page's bookmark on that
+missing 09:00:20 picture. The error identified the prior picture still
+on screen as 09:00:10. Retry kept that picture labelled. An explicit
+seek to the missing picture cleared the old pixels. This also covers
+the distinction between an unavailable ending and a completed clip.
+If all three network requests are blocked with no alternative in
+memory, the Web player can still wait for a request to time out.
+
+### A second candidate for an unavailable period
+
+On a long, fully indexed Android day the player still offers the first
+set of verified periods immediately. In any of the sampled periods
+whose first candidate did not match, it checks one more candidate if
+present. It can publish one further preview before the full pass.
+The second preview does not replace an open player.
+
+In the six-hour unit fixture with 2,160 visits, ten half-hour periods
+were available after twelve metadata reads. The other two had a
+destination mismatch and an app mismatch at their respective starts.
+After fourteen reads all twelve periods had a playable picture. Visits
+181 and 361 were offered in place of 180 and 360 (zero-based).
+Neither rejected visit became playable. The full scan still made
+2,160 metadata reads in total and read no image bodies. Two consecutive
+misses or a period outside the sample can still require the full pass.
+These are read counts from a memory-backed test. The earlier emulator
+timings covered twelve successful starts with no second pass.
+
+The Android checks passed 215 unit tests, debug and sandbox builds,
+lint and the emulator ownership suite. The emulator period and muted
+TalkBack checks ran before the second-candidate and manual retry
+changes. One TalkBack run timed out waiting for window focus during
+a concurrent build. The isolated rerun passed, including selection
+of a minute and reading speed, full-screen focus return and zoom.
+The emulator ended with accessibility off. Pixel 7 was untouched.
+
+Web timeline tests and 36 Chromium scenarios passed, including twelve
+full-page axe checks. Rust formatting, clippy with warnings denied,
+tests (115 passed, one ignored) and audit (six allowed warnings)
+passed. These runs do not establish speech quality, mobile Safari
+with VoiceOver support, battery cost, cellular performance or latency
+after a reboot.

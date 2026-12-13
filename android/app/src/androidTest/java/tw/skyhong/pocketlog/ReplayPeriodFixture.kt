@@ -295,9 +295,9 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(running == playBounds()) { "Pause moved the transport from $running to ${playBounds()}" }
                 val seek = views(card).filterIsInstance<SeekBar>().single()
                 check(seek.progress == 12000)
-                check(views(card).filterIsInstance<android.widget.Button>().any {
-                    it.isShown && it.text == "重試其他畫面" && it.lineCount == 1 &&
-                        it.contentDescription == "重試載入其他回放畫面"
+                check(views(card).filterIsInstance<android.widget.ImageButton>().any {
+                    it.isShown && it.contentDescription == "重試載入其他回放畫面" && it.tooltipText == it.contentDescription &&
+                        it.width >= Ui(activity).dp(48) && it.height >= Ui(activity).dp(48)
                 })
                 val transport = views(card).single { it.tag == ReplayPlayer.CONTROLS_TAG }
                 val collapse = views(card).single { it.contentDescription == "收合時段回放" }
@@ -452,7 +452,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 windows().filterIsInstance<ScreenshotCanvas>().any { it !== picture && it.width > 0 && it.enlarged }
             }) SystemClock.sleep(50)
             test.waitForIdleSync()
-            fun tapPlay(bounds: android.graphics.Rect) {
+            fun tapControl(bounds: android.graphics.Rect) {
                 val down = SystemClock.uptimeMillis()
                 for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
                     val tap = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, bounds.exactCenterX(), bounds.exactCenterY(), 0)
@@ -464,14 +464,43 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(expected.scale == actual.scale && kotlin.math.abs(expected.y - actual.y) < .02f &&
                     kotlin.math.abs(expected.x - actual.x) < .02f) { "Viewport changed: $expected to $actual" }
             }
-            val changed = main {
+            val panUp = main {
                 val large = windows().filterIsInstance<ScreenshotCanvas>().single { it !== picture && it.enlarged }
                 check(large.stateDescription == "放大至 250%")
                 verify(initial, checkNotNull(large.viewport()))
-                check(large.performAccessibilityAction(android.R.id.accessibilityActionScrollUp, null))
+                val up = views(large.rootView).single { it.contentDescription == "向上查看" }
+                android.graphics.Rect().also { check(up.getGlobalVisibleRect(it)) }
+            }
+            // Use touch, since a keyboard-focused control should stay visible.
+            tapControl(panUp)
+            val changed = main {
+                val large = windows().filterIsInstance<ScreenshotCanvas>().single { it !== picture && it.enlarged }
+                check(large.isInTouchMode)
                 checkNotNull(large.viewport()).also { check(it.y < initial.y) }
             }
-            main { check(windows().single { it.contentDescription == "結束全螢幕" }.performClick()) }
+            val enlargedBounds = main {
+                val large = windows().filterIsInstance<ScreenshotCanvas>().single { it !== picture && it.enlarged }
+                android.graphics.Rect().also { check(large.getGlobalVisibleRect(it)) }
+            }
+            SystemClock.sleep(3800)
+            main {
+                val large = windows().filterIsInstance<ScreenshotCanvas>().single { it !== picture && it.enlarged }
+                check(large.height > enlargedBounds.height() && large.height >= large.rootView.height * .9f) {
+                    "Paused portrait did not expand from ${enlargedBounds.height()} to full height: ${large.height}"
+                }
+                check(views(large.rootView).none { it.isShown && it.contentDescription == "向下查看" })
+                test.sendStatus(1, android.os.Bundle().apply {
+                    putString("stream", "Paused enlarged portrait: ${enlargedBounds.height()} to ${large.height} px\n")
+                })
+            }
+            tapControl(enlargedBounds)
+            main {
+                val root = windows().single { it.contentDescription == "結束全螢幕" }.rootView
+                check(views(root).single { it.contentDescription == "向下查看" }.isShown)
+                check(views(root).single { it.contentDescription == "播放" }.isShown)
+                check(views(root).filterIsInstance<SeekBar>().single().progress == position)
+                check(windows().single { it.contentDescription == "結束全螢幕" }.performClick())
+            }
             test.waitForIdleSync()
             main {
                 verify(changed, checkNotNull(picture.viewport()))
@@ -521,7 +550,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val play = views(root).single { it.contentDescription == "播放" }
                 large.height to android.graphics.Rect().also { check(play.getGlobalVisibleRect(it)) }
             }.let { (before, bounds) ->
-                tapPlay(bounds)
+                tapControl(bounds)
                 SystemClock.sleep(3800)
                 main {
                     val large = windows().filterIsInstance<ScreenshotCanvas>().single { it !== picture }
@@ -813,7 +842,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val play = views(window).single { it.contentDescription == "播放" }
                 android.graphics.Rect().also { check(play.getGlobalVisibleRect(it)) }
             }
-            tapPlay(landscapePlay)
+            tapControl(landscapePlay)
             main { check(landscape.isInTouchMode && views(landscape.rootView).any { it.contentDescription == "暫停" }) }
             val expandedBy = SystemClock.uptimeMillis() + 6500
             while (!main { landscape.width >= landscape.rootView.width * .9f }) {

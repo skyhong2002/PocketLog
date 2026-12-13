@@ -125,13 +125,23 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
                 // period, including both ends, within the same read budget.
                 if (legacy.isEmpty() && indexed.size > PREVIEW_BATCH &&
                     indexed.last().at - indexed.first().at > 30 * 60_000L) {
-                    val starts = periodStarts(cards, indexed)
-                    if (starts.size > 1) {
-                        checkCards(cards, starts, ::moment, ranges = false)
-                        if (cards.any { it.optBoolean("phone_replay") }) {
-                            onPlayable(JSONObject(result.toString()))
-                            previewIndexed = false
+                    val periods = periodStarts(cards, indexed)
+                    if (periods.size > 1) {
+                        val verified = mutableSetOf<Long>()
+                        fun preview(candidates: List<LocalReplay.Ref>) {
+                            val before = verified.size
+                            checkCards(cards, candidates, ::moment, ranges = false) { verified.add(it) }
+                            if (verified.size > before) {
+                                onPlayable(JSONObject(result.toString()))
+                                previewIndexed = false
+                            }
                         }
+                        val starts = periods.map { it.first }
+                        preview(starts)
+                        // Publish successful starts immediately. Before the full scan,
+                        // try one more candidate in each still-unavailable period.
+                        val retries = periods.mapNotNull { (first, second) -> second?.takeUnless { first.at in verified } }
+                        if (retries.isNotEmpty()) preview(starts + retries)
                     }
                 }
                 val timesWithFiles = legacy.mapTo(hashSetOf()) { it.at }
@@ -226,7 +236,7 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
         return result
     }
 
-    private fun periodStarts(cards: List<JSONObject>, refs: List<LocalReplay.Ref>): List<LocalReplay.Ref> {
+    private fun periodStarts(cards: List<JSONObject>, refs: List<LocalReplay.Ref>): List<Pair<LocalReplay.Ref, LocalReplay.Ref?>> {
         val entries = cards.map(CardCapture::timelineEntry)
         val candidates = TimelineMath.displayGroups(entries).flatMap { group ->
             val parts = if (group.size == 1) CardCapture.replayParts(cards[group.first()]) else emptyList()
@@ -235,7 +245,9 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
             }
             windows.mapNotNull { span ->
                 val start = refs.binarySearchBy(span.start) { it.at }.let { if (it < 0) it.inv() else it }
-                refs.getOrNull(start)?.takeIf { it.at < span.end }
+                refs.getOrNull(start)?.takeIf { it.at < span.end }?.let { first ->
+                    first to refs.getOrNull(start + 1)?.takeIf { it.at < span.end }
+                }
             }
         }.distinct()
         if (candidates.size <= PREVIEW_BATCH) return candidates
@@ -243,7 +255,7 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
     }
 
     private fun checkCards(cards: List<JSONObject>, refs: List<LocalReplay.Ref>,
-                           moment: (LocalReplay.Ref) -> ReplayMoment?, ranges: Boolean, onMatch: (() -> Unit)? = null) {
+                           moment: (LocalReplay.Ref) -> ReplayMoment?, ranges: Boolean, onMatch: ((Long) -> Unit)? = null) {
         val candidates = refs.mapNotNull { ref ->
             (if (ref.exactTime) ref.at else moment(ref)?.at)?.let { it to ref }
         }.sortedBy { it.first }
@@ -271,10 +283,8 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
                         (crossApp || it.app == app) && it.at in start until end && !CardCapture.excludes(card, it.captureId)
                     }?.at
                     val at = range.firstNotNullOfOrNull(::matching) ?: return
-                    if (first == null) {
-                        first = at
-                        onMatch?.invoke()
-                    }
+                    if (first == null) first = at
+                    onMatch?.invoke(at)
                     if (ranges) last = range.reversed().firstNotNullOfOrNull(::matching)
                     if (index != null) available.add(index)
                 }

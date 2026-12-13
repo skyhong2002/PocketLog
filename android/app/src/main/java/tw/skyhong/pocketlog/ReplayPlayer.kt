@@ -216,8 +216,8 @@ internal class ReplayPlayer(
     private fun canHideChrome(): Boolean {
         if (touching || dragging || backgrounded || assisted()) return false
         if (!canvas.enlarged) return playing
-        // Let a paused reader use the landscape width without advancing the clock.
-        return sidePanel != null && !resumeAfterIndex && shownBitmap != null &&
+        // An enlarged picture can use the full window even while paused.
+        return !resumeAfterIndex && shownBitmap != null &&
             pictureInfo?.isShowing != true && confirmation?.isShowing != true && overlay.visibility != View.VISIBLE
     }
     private val hideChrome = Runnable { if (canHideChrome()) setChrome(false) }
@@ -240,8 +240,8 @@ internal class ReplayPlayer(
     private lateinit var nextPicture: android.widget.Button
     private lateinit var speedButton: android.widget.Button
     private var fullButton: ImageButton? = null
-    private lateinit var refresh: android.widget.Button
-    private var retryIndex: (() -> Unit)? = null
+    private lateinit var refresh: ImageButton
+    private var retryIndex: ((Boolean) -> Unit)? = null
     private var retryOnReturn: (() -> Unit)? = null
     private var nextReturnCheck = 0L
     private var retryAction: (() -> Unit)? = null
@@ -436,18 +436,15 @@ internal class ReplayPlayer(
             ellipsize = android.text.TextUtils.TruncateAt.END
             isAccessibilityHeading = true
         }
-        refresh = ui.button(headingGroup, "重試其他畫面", Ui.Tone.TEXT) { retryIndex?.invoke() }.apply {
-            contentDescription = "重試載入其他回放畫面"
+        refresh = icon(headingGroup, R.drawable.ic_replay_refresh, "重試載入其他回放畫面", muted) {
+            clearGap.run()
+            retryIndex?.invoke(true)
+        }.apply {
             tooltipText = contentDescription
-            setTextColor(ink)
-            setPadding(ui.dp(4), 0, ui.dp(4), 0)
-            textSize = 14f
-            layoutParams = ui.lp(-2)
-            setOnKeyListener { _, code, event -> code != KeyEvent.KEYCODE_SPACE && key(code, event) }
             visibility = View.GONE
         }
         // Allow a late retry action to move below the heading at large font sizes.
-        val retryWidth = maxOf(ui.dp(48).toFloat(), refresh.paint.measureText("重試其他畫面") + ui.dp(8))
+        val retryWidth = ui.dp(48)
         val headingWidth = title.paint.measureText("時段回放") + ui.dp(6) + retryWidth
         headingGroup.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
             val stack = right - left < headingWidth
@@ -465,7 +462,7 @@ internal class ReplayPlayer(
             hasActivityDescription = { frames.getOrNull(shown)?.activityDescription != null },
             tapLabel = { if (resumeAfterIndex) "取消續播" else if (playing) "暫停" else if (position >= timeline.duration && frames.isNotEmpty()) "重新播放" else "播放" }) { enlarged ->
             if (::zoom.isInitialized) labelZoom(enlarged)
-            if (!inline && (playing || sidePanel != null)) setChrome(true)
+            if (!inline) setChrome(true)
         }
         canvas.contentDescription = "正在載入回放"
         canvas.setOnKeyListener { _, code, event -> key(code, event) }
@@ -987,7 +984,7 @@ internal class ReplayPlayer(
         }
     }
 
-    private fun start() {
+    private fun start(manualRetry: Boolean = false) {
         if (afterUpload != null) ReplayUpload.observe(uploadListener)
         main.removeCallbacks(verify)
         loading = true
@@ -1028,7 +1025,7 @@ internal class ReplayPlayer(
                     else loaded(list.filterNot { it.key in removedKeys })
                     applyDeferredIndex()
                     if (validating.isNotEmpty()) {
-                        offerRetry { offerRetry(null); restoreStage(); start() }
+                        offerRetry { manual -> offerRetry(null); restoreStage(); start(manual) }
                         scheduleVerification()
                     } else if (verifiedUploads != null && list.isNotEmpty()) {
                         // A different device may upload more pictures after a successful read.
@@ -1039,7 +1036,7 @@ internal class ReplayPlayer(
                     }
                 }.onFailure {
                     if (indexed && frames.isNotEmpty()) {
-                        finishLocalPlayback()
+                        finishLocalPlayback(manualRetry)
                         val failure = if (it is java.util.concurrent.ExecutionException) it.cause ?: it else it
                         if (ReplayUpload.interruptedLookup(failure)) {
                             retryOnReturn = ::refreshOnReturn
@@ -1065,10 +1062,10 @@ internal class ReplayPlayer(
             confirmation?.isShowing == true || fullscreen?.confirmation?.isShowing == true ||
             SyncEngine.networkStatus(SyncEngine.activeNetwork(activity), false) != null) return
         nextReturnCheck = now + 15_000L
-        retryIndex?.invoke() ?: start()
+        retryIndex?.invoke(false) ?: start()
     }
 
-    private fun offerRetry(action: (() -> Unit)?) {
+    private fun offerRetry(action: ((Boolean) -> Unit)?) {
         retryOnReturn = null
         retryIndex = action
         if (::refresh.isInitialized) updateRetry()
@@ -1083,11 +1080,11 @@ internal class ReplayPlayer(
         refresh.visibility = if (show) View.VISIBLE else View.GONE
     }
 
-    private fun finishLocalPlayback() {
-        fullscreen?.finishLocalPlayback()
-        offerRetry {
+    private fun finishLocalPlayback(manualRetry: Boolean) {
+        fullscreen?.finishLocalPlayback(manualRetry)
+        offerRetry { manual ->
             offerRetry(null)
-            start()
+            start(manual)
         }
         // A failed fetch says nothing about a server-only bookmark. Retry or reopen
         // can still resolve it unless the user explicitly changes position.
@@ -1099,6 +1096,10 @@ internal class ReplayPlayer(
         if (!::gapHint.isInitialized) return
         restoreReopenedView()
         clearGap.run()
+        if (manualRetry) {
+            showGap("重試失敗")
+            announce("暫時無法載入其他畫面，可繼續播放已載入的部分。")
+        }
         if (!playing) describe()
     }
 
@@ -1463,18 +1464,20 @@ internal class ReplayPlayer(
         val handled = super.dispatchTouchEvent(event)
         if (event.actionMasked == android.view.MotionEvent.ACTION_UP || event.actionMasked == android.view.MotionEvent.ACTION_CANCEL) {
             touching = false
-            if (!closed && !chromeHidden && ::canvas.isInitialized && (playing || sidePanel != null && canvas.enlarged))
+            if (!closed && !chromeHidden && ::canvas.isInitialized && (playing || canvas.enlarged))
                 scheduleHide()
         }
         return handled
     }
 
-    /** Full screen only: controls fade during playback or enlarged landscape reading. */
+    /** Full screen only: controls fade during playback or enlarged reading. */
     private fun setChrome(visible: Boolean) {
         main.removeCallbacks(hideChrome)
         if (inline || !::bar.isInitialized) return
         chromeHidden = !visible
-        val chrome = sidePanel?.let { listOf<View>(it) } ?: listOf(bar, seek, times, controls, info)
+        val chrome = sidePanel?.let { listOf<View>(it) } ?: listOfNotNull(
+            bar, seek, times, controls, info, directions.takeIf { canvas.enlarged }
+        )
         for (view in chrome) {
             view.animate().cancel()
             if (visible) { view.visibility = View.VISIBLE; view.animate().alpha(1f).setDuration(150).start() }
@@ -1485,7 +1488,7 @@ internal class ReplayPlayer(
 
     private fun scheduleHide() {
         main.removeCallbacks(hideChrome)
-        if (!playing && (sidePanel == null || !canvas.enlarged)) return
+        if (!playing && !canvas.enlarged) return
         // Never hide controls from TalkBack users: hidden views leave the accessibility tree.
         // The system "time to take action" setting (and Switch/Voice Access) can lengthen the delay.
         val delay = activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
@@ -1494,7 +1497,11 @@ internal class ReplayPlayer(
     }
 
     private fun labelZoom(enlarged: Boolean) {
-        directions.visibility = if (enlarged) View.VISIBLE else View.GONE
+        directions.visibility = if (enlarged && !chromeHidden) View.VISIBLE else View.GONE
+        if (!enlarged) {
+            directions.animate().cancel()
+            directions.alpha = 1f
+        }
         zoom.setImageResource(if (enlarged) R.drawable.ic_replay_zoom_out else R.drawable.ic_replay_zoom_in)
         zoom.contentDescription = if (enlarged) "縮回全圖" else "放大畫面"
         zoom.tooltipText = zoom.contentDescription
@@ -1539,7 +1546,7 @@ internal class ReplayPlayer(
                 tapUndo = null
                 canvas.restore(view)
                 labelZoom(canvas.enlarged)
-                if (sidePanel != null && canvas.enlarged) setChrome(true)
+                if (!inline && canvas.enlarged) setChrome(true)
             }
         }
         restoreReopenedView()
@@ -1597,16 +1604,16 @@ internal class ReplayPlayer(
 
     private fun offerWhileWaiting(index: Int) {
         val frame = frames.getOrNull(index) ?: return
-        if (openingKey != null || local(frame)) return
+        if (openingKey != null) return
         status("${frame.time} 載入中", loading = true)
-        offerPicture(index)
+        offerPicture(index, decodedOnly = local(frame))
     }
 
     // A paused seek never moves on its own. Offer a way past a missing
     // picture even when the next phone copy is outside the decode window.
-    private fun offerPicture(index: Int, visible: ReplayFrame? = null) {
+    private fun offerPicture(index: Int, visible: ReplayFrame? = null, decodedOnly: Boolean = false) {
         fun available(i: Int): ReplayFrame? = frames[i].takeIf {
-            it.key !in failed && (local(it) || cache.get(it.key) != null)
+            it.key !in failed && ((!decodedOnly && local(it)) || cache.get(it.key) != null)
         }
         val choice = visible ?: (index + 1..frames.lastIndex).firstNotNullOfOrNull(::available)
             ?: (index - 1 downTo 0).firstNotNullOfOrNull(::available) ?: return
@@ -1719,6 +1726,9 @@ internal class ReplayPlayer(
                 if (index == wanted) {
                     if (bitmap != null) display(index, bitmap)
                     else if (!playing && openingKey == null) unavailable(index, keepLast = retryingTail == frame.key)
+                } else if (bitmap != null && !playing && !dragging && spinner.isShown &&
+                    !buffered.isShown && !ready(wanted)) {
+                    offerWhileWaiting(wanted)
                 }
                 pump()
             }
@@ -1750,13 +1760,17 @@ internal class ReplayPlayer(
             renderClock()
             return
         }
-        if (target != shown && !ready(target) && !local(frames[target]) && bufferingSince != 0L &&
+        if (target != shown && !ready(target) && openingKey == null && bufferingSince != 0L &&
             SystemClock.uptimeMillis() - bufferingSince >= timeline.stallMs(target, speed.rate)) {
-            // If a connection stalls mid-clip, continue on the first reachable picture.
-            // Do not invalidate the pending reads: scrubbing back can still show them.
-            val following = (target + 1..frames.lastIndex).firstOrNull {
+            // The phone has one decoder. While it is busy, only jump to a
+            // decoded picture. Keep pending reads for later scrubbing.
+            val phoneBusy = local(frames[target])
+            // Limit repeated cache probes to the prefetch window when a phone
+            // read stalls. A distant frame left by an old seek can be hours away.
+            val last = if (phoneBusy) minOf(frames.lastIndex, target + (PREFETCH * speed.rate).toInt()) else frames.lastIndex
+            val following = (target + 1..last).firstOrNull {
                 val frame = frames[it]
-                frame.key !in failed && (local(frame) || cache.get(frame.key) != null)
+                frame.key !in failed && ((!phoneBusy && local(frame)) || cache.get(frame.key) != null)
             }
             if (following != null) {
                 val frame = frames[following]

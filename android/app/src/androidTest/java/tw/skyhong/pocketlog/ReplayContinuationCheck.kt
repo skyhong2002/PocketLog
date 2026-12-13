@@ -74,6 +74,8 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkStalledConnection(false)
             checkStalledConnection(true)
             checkStalledConnection(false, paused = true)
+            checkStalledConnection(false, slowPhone = true)
+            checkStalledConnection(false, paused = true, slowPhone = true)
             main { resources.updateConfiguration(Configuration(original).apply { fontScale = 2f }, null) }
             checkIndex(append = true, paused = false)
             checkIndex(append = false, paused = false)
@@ -642,7 +644,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 partial(listOf(first))
                 val attempt = reads.incrementAndGet()
                 if (fullScreen && attempt == 1) throw ReplayOffline()
-                if (!fullScreen && attempt < 3) throw java.util.concurrent.ExecutionException(java.net.SocketTimeoutException())
+                if (!fullScreen && attempt < 4) throw java.util.concurrent.ExecutionException(java.net.SocketTimeoutException())
                 listOf(first, frame(30_000L))
             }, "無回放").also { it.showIn(host) {} }
         }
@@ -683,8 +685,15 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 check(retry().isShown && reads.get() == 2)
                 check(retry().performClick())
             }
+            waitFor("Missing feedback after an unsuccessful manual retry") {
+                retry().isShown && views(host).filterIsInstance<android.widget.TextView>().any { it.isShown && it.text == "重試失敗" }
+            }
+            main {
+                check(seek.max == 1000 && !player.isPlaying() && player.currentAt() == first.at && reads.get() == 3)
+                check(retry().performClick())
+            }
             waitFor("Explicit retry blocked by automatic cooldown") { seek.max == 1750 && !retry().isShown }
-            main { check(!player.isPlaying() && player.currentAt() == first.at && reads.get() == 3) }
+            main { check(!player.isPlaying() && player.currentAt() == first.at && reads.get() == 4) }
         } finally {
             main { player.dismiss(); (host.parent as ViewGroup).removeView(host) }
         }
@@ -888,26 +897,29 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
-    private fun checkStalledConnection(lostLocal: Boolean, paused: Boolean = false) {
+    private fun checkStalledConnection(lostLocal: Boolean, paused: Boolean = false, slowPhone: Boolean = false) {
         val gate = CountDownLatch(1)
-        val blocked = CountDownLatch(2)
-        fun remote(): Bitmap {
+        val blocked = CountDownLatch(if (slowPhone) 1 else 2)
+        val destination = if (slowPhone) 30_000L else 40_000L
+        fun stalled(): Bitmap {
             blocked.countDown()
             check(gate.await(8, TimeUnit.SECONDS))
             return Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
         }
         fun frame(i: Int, phone: Boolean) = ReplayFrame("stall-$i", i * 10_000L, "09:00:${i * 10}", "Synthetic",
-            onPhone = phone || lostLocal, remoteFallback = if (!phone && lostLocal) { _ -> remote() } else null) {
+            onPhone = phone || lostLocal, remoteFallback = if (!phone && lostLocal) { _ -> stalled() } else null) {
             when {
-                phone -> Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
+                slowPhone && i == 2 -> stalled()
+                phone || slowPhone -> Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
                 lostLocal -> null
-                else -> remote()
+                else -> stalled()
             }
         }
         val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
         val player = main {
             ReplayPlayer(activity, "合成資料", { true }, { _, _ ->
-                listOf(frame(1, true), frame(2, false), frame(3, false), frame(4, true))
+                if (slowPhone) listOf(frame(1, true), frame(2, true), frame(3, false))
+                else listOf(frame(1, true), frame(2, false), frame(3, false), frame(4, true))
             }, "無回放", startPlaying = !paused, readers = 2).also { it.showIn(host) {} }
         }
         try {
@@ -916,8 +928,9 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                     views(host).filterIsInstance<ScreenshotCanvas>().single().drawable != null
                 }
                 main { check(views(host).single { it.contentDescription == "下一張" }.performClick()) }
+                val label = if (slowPhone) "查看已載入的 09:00:30" else "跳至 09:00:40"
                 fun skip() = views(host).filterIsInstance<android.widget.Button>()
-                    .singleOrNull { it.isShown && it.text == "跳至 09:00:40" }
+                    .singleOrNull { it.isShown && it.text == label }
                 waitFor("No way past a stalled paused seek") { skip() != null }
                 main {
                     check(!player.isPlaying() && player.currentAt() == 20_000L)
@@ -926,15 +939,15 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             }
             check(blocked.await(3, TimeUnit.SECONDS))
             val start = SystemClock.uptimeMillis()
-            waitFor("Stalled requests blocked the next phone picture") {
-                player.currentAt() == 40_000L && views(host).filterIsInstance<ScreenshotCanvas>().single().drawable != null
+            waitFor("Stalled reads blocked the next available picture") {
+                player.currentAt() == destination && views(host).filterIsInstance<ScreenshotCanvas>().single().drawable != null
             }
             check(SystemClock.uptimeMillis() - start < 3000 && gate.count == 1L)
             if (paused) {
                 gate.countDown()
                 SystemClock.sleep(200)
-                check(main { !player.isPlaying() && player.currentAt() == 40_000L })
-            } else check(main { views(host).filterIsInstance<android.widget.TextView>().any { it.isShown && it.text == "略過 2 張" } })
+                check(main { !player.isPlaying() && player.currentAt() == destination })
+            } else check(main { views(host).filterIsInstance<android.widget.TextView>().any { it.isShown && it.text == (if (slowPhone) "略過 1 張" else "略過 2 張") } })
         } finally {
             gate.countDown()
             main {
@@ -1075,8 +1088,8 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 }
                 main {
                     checkRestart()
-                    val retryLoad = views(host).filterIsInstance<android.widget.Button>().single { it.contentDescription == "重試載入其他回放畫面" }
-                    check(retryLoad.text == "重試其他畫面" && retryLoad.width >= Ui(activity).dp(48) &&
+                    val retryLoad = views(host).filterIsInstance<android.widget.ImageButton>().single { it.contentDescription == "重試載入其他回放畫面" }
+                    check(retryLoad.tooltipText == retryLoad.contentDescription && retryLoad.width >= Ui(activity).dp(48) &&
                         retryLoad.height >= Ui(activity).dp(48))
                     val title = views(host).filterIsInstance<android.widget.TextView>().single { it.text == "時段回放" }
                     fun requireSingleLine(text: android.widget.TextView) {
@@ -1090,7 +1103,6 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                                 "width=${text.width}, text=${text.paint.measureText(text.text.toString())}"
                         }
                     }
-                    requireSingleLine(retryLoad)
                     requireSingleLine(title)
                     requireSingleLine(views(host).filterIsInstance<android.widget.TextView>().single {
                         it.isShown && it.text == "1 個尚未上傳"

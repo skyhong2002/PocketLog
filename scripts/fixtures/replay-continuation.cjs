@@ -90,14 +90,18 @@ async function check(browser, action) {
         await gate;
         return route.fulfill({ contentType: "image/png", body: blue });
       }
-      if (action === "stall" && url.pathname.endsWith("/demo-1/image")) await gate;
+      if (["stall", "pausedStall", "pausedFailure"].includes(action) && url.pathname.endsWith("/demo-1/image")) {
+        await gate;
+        if (action === "pausedFailure" && requests.filter(path => path === url.pathname).length === 1) return route.abort();
+      }
       if (action === "tail" && url.pathname.endsWith("/demo-2/image")) return route.abort();
+      if (action === "missingTail" && url.pathname.endsWith("/demo-2/image")) return route.fulfill({ status: 404 });
       if (disconnected) return route.abort();
       return route.fulfill({ contentType: "image/png", body });
     }
     return route.abort();
   });
-  if (action === "indexTimeout" || action === "stall" || action === "late" || action === "reconnect" || action === "manualRetry" || action === "deleteRefresh") {
+  if (action === "indexTimeout" || action === "stall" || action === "pausedStall" || action === "pausedFailure" || action === "late" || action === "reconnect" || action === "manualRetry" || action === "deleteRefresh") {
     await page.clock.install({ time: new Date("2026-01-01T09:09:00Z") });
     await page.clock.pauseAt(new Date("2026-01-01T09:10:00Z"));
   } else if (action === "expiry" || action === "poster") {
@@ -590,7 +594,7 @@ async function check(browser, action) {
     return;
   }
   await page.evaluate(action => {
-    const total = { zoomPlayback: 24, scrub: 3, tail: 3, chapters: 91, offline: 32, capacity: 90, gap: 12, resume: 24, expiry: 2, stall: 3, fullscreen: 24, fallback: 24 }[action];
+    const total = { zoomPlayback: 24, scrub: 3, tail: 3, missingTail: 3, chapters: 91, offline: 32, capacity: 90, gap: 12, resume: 24, expiry: 2, stall: 3, pausedStall: 3, pausedFailure: 3, fullscreen: 24, fallback: 24 }[action];
     const images = Array.from({length: total || 4}, (_, i) => i).map(i => ({ id: "demo-" + i, at_ms: Date.UTC(2026, 0, 1, 9, 0, i * (action === "chapters" ? 30 : 10)), app: "org.example.notes" }));
     const replace = action === "replace" || action === "evict";
     const gate = new Promise(resolve => { window.releaseIndex = () => resolve(replace ? images.slice(1) : images.slice(0, 3)); });
@@ -615,7 +619,8 @@ async function check(browser, action) {
         refreshIndex: async () => {
           window.checks++;
           if (["reconnect", "manualRetry"].includes(action) && window.checks === 1) throw new TypeError("offline");
-          return images.slice(0, window.checks + 1);
+          if (action === "manualRetry" && window.checks === 2) throw new TypeError("offline");
+          return images.slice(0, action === "manualRetry" ? 3 : window.checks + 1);
         },
       }));
       return;
@@ -636,6 +641,7 @@ async function check(browser, action) {
       document.body.append(el("button", "背景活動"));
     }
     document.body.append(...replayPlayer(images.slice(0, total || (replace ? 3 : 1)), {
+      memoryKey: action === "missingTail" ? "missing-tail" : null,
       current: () => true, setStop: stop => { window.stopPlayer = stop; }, refreshIndex: total ? null : () => gate,
       onEmpty: () => { window.stopPlayer(); document.body.replaceChildren(); },
     }));
@@ -802,17 +808,25 @@ async function check(browser, action) {
     assert(await retry.isHidden());
     await play.press("Enter");
     assert(await retry.isVisible());
+    assert.equal(await retry.getAttribute("title"), "重試載入其他回放畫面");
+    assert.equal(await retry.locator(".icon").getAttribute("data-icon"), "refresh");
     assert(await retry.evaluate(node => node.offsetHeight >= 44 && node.offsetWidth >= 44 &&
       node.getBoundingClientRect().right <= innerWidth && document.documentElement.scrollWidth <= innerWidth));
     const paused = await track.inputValue();
+    await retry.press("Enter");
+    assert.equal(await page.locator(".replay-gap").textContent(), "重試失敗");
+    assert(await retry.isVisible());
+    assert.equal(await track.inputValue(), paused);
+    assert.equal(await play.getAttribute("data-state"), "play");
     await retry.press("Enter");
     assert.equal(await track.getAttribute("max"), "2300");
     assert.equal(await track.inputValue(), paused);
     assert.equal(await play.getAttribute("data-state"), "play");
     assert(await play.evaluate(node => node === document.activeElement));
     assert(await retry.isHidden());
+    assert.equal(await page.locator(".replay-gap").textContent(), "縮時播放");
     await page.clock.fastForward(60000);
-    assert.equal(await page.evaluate(() => window.checks), 2);
+    assert.equal(await page.evaluate(() => window.checks), 3);
     assert.deepEqual(errors, []);
     await page.close();
     console.log("Passed", action);
@@ -862,11 +876,16 @@ async function check(browser, action) {
     console.log("Passed", action);
     return;
   }
-  if (action === "tail") {
+  if (action === "tail" || action === "missingTail") {
     const held = page.locator('.replay-stage canvas[data-position="1"]');
     await play.click();
     await page.locator(".replay-frame-error:visible").waitFor();
     assert(await held.isVisible());
+    if (action === "missingTail") {
+      assert.equal(await track.inputValue(), "1750");
+      assert.equal(await page.evaluate(() => replayMemory.get("missing-tail")?.id), "demo-2");
+      assert.match(await page.locator(".replay-frame-error p").textContent(), /09:00:20 暫時無法載入，畫面停在 09:00:10/);
+    }
     await auditPlayer();
     assert.equal(await play.getAttribute("data-state"), "play");
     assert.match(await track.getAttribute("aria-valuetext"), /09:00:20/);
@@ -1155,6 +1174,20 @@ async function check(browser, action) {
     assert(await close.evaluate(node => node === document.activeElement));
     await auditPlayer();
     assert((await page.locator(".replay-stage").boundingBox()).height > 400);
+    await page.locator(".replay-zoom").tap();
+    const portrait = page.locator(".replay-stage.is-zoomed");
+    const pausedPortrait = await track.inputValue();
+    const visibleHeight = (await portrait.boundingBox()).height;
+    await page.locator(".replay-player.is-idle").waitFor();
+    const readingHeight = (await portrait.boundingBox()).height;
+    assert(readingHeight > visibleHeight && readingHeight >= 740 * .9);
+    assert(await page.locator(".replay-pan").evaluate(node => getComputedStyle(node).pointerEvents === "none"));
+    await page.touchscreen.tap(150, 350);
+    await page.locator(".replay-player.is-idle").waitFor({ state: "detached" });
+    assert.equal(await play.getAttribute("data-state"), "play");
+    assert.equal(await track.inputValue(), pausedPortrait);
+    assert.equal((await portrait.boundingBox()).height, visibleHeight);
+    await page.locator(".replay-zoom").tap();
     await page.setViewportSize({ width: 844, height: 390 });
     const landscape = await page.locator(".replay-stage").boundingBox();
     const transport = await page.locator(".replay-actions").boundingBox();
@@ -1220,6 +1253,55 @@ async function check(browser, action) {
     await stage.press("k");
     assert.equal(await play.getAttribute("data-state"), "play");
     assert(await play.isVisible());
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
+  if (action === "pausedStall" || action === "pausedFailure") {
+    const go = page.getByRole("button", { name: "跳至 09:00:20" });
+    const loaded = page.waitForResponse(response => response.url().endsWith("/demo-2/image"));
+    await track.press("ArrowRight");
+    await (await loaded).finished();
+    await page.clock.runFor(399);
+    assert(await go.isHidden());
+    await page.clock.runFor(1);
+    await go.waitFor();
+    assert.equal(await track.inputValue(), "1000");
+    assert.equal(await play.getAttribute("data-state"), "play");
+    assert.equal(await page.locator(".replay-frame-error p").textContent(), "09:00:10 載入中");
+    assert(await page.locator(".replay-frame-error button").last().isHidden());
+    assert((await go.boundingBox()).height >= 44);
+    if (action === "pausedFailure") {
+      release();
+      const retry = page.locator(".replay-frame-error").getByRole("button", { name: "重試" });
+      await retry.waitFor();
+      assert.match(await page.locator(".replay-frame-error [role=alert]").textContent(), /暫時連不上/);
+      assert.equal(await track.inputValue(), "1000");
+      await retry.press("Enter");
+      await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
+      assert(await retry.isHidden());
+      assert.equal(await play.getAttribute("data-state"), "play");
+      assert.deepEqual(errors, []);
+      await page.close();
+      console.log("Passed", action);
+      return;
+    }
+    await go.press("Enter");
+    const third = page.locator('.replay-stage canvas[data-position="2"]');
+    await third.waitFor();
+    assert(await page.locator(".replay-stage").evaluate(node => node === document.activeElement));
+    const delivered = page.waitForResponse(response => response.url().endsWith("/demo-1/image"));
+    release();
+    await delivered;
+    await page.clock.runFor(1000);
+    assert(await third.isVisible());
+    assert.equal(await track.inputValue(), "1750");
+    assert.equal(await play.getAttribute("data-state"), "play");
+    assert(await go.isHidden());
+    await track.press("ArrowLeft");
+    await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
+    assert.equal(requests.filter(path => path.endsWith("/demo-1/image")).length, 1);
     assert.deepEqual(errors, []);
     await page.close();
     console.log("Passed", action);
@@ -1345,6 +1427,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["gridParts", "dayAccessibility", "explicitPlay", "zoomPlayback", "viewport", "indexTimeout", "toolbar", "deleteRefresh", "scrub", "poster", "parts", "late", "reconnect", "manualRetry", "tail", "chapters", "resume", "regroup", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen", "fallback"]) await check(browser, action);
+    for (const action of ["gridParts", "dayAccessibility", "explicitPlay", "zoomPlayback", "viewport", "indexTimeout", "toolbar", "deleteRefresh", "scrub", "poster", "parts", "late", "reconnect", "manualRetry", "tail", "missingTail", "chapters", "resume", "regroup", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "pausedStall", "pausedFailure", "evict", "fullscreen", "fallback"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
