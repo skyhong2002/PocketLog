@@ -2314,8 +2314,14 @@ class MainActivity : Activity() {
                 val last = remembered(available)
                 for ((i, button) in buttons) {
                     val label = "${clock(parts[i].start)}–${clock(parts[i].end)}"
-                    button.text = if (i == last) "續播 $label" else label
-                    button.contentDescription = if (i == last) "續播 $label 時段回放" else "播放 $label 時段回放"
+                    val needsConnection = i == last && i !in phone
+                    button.text = when {
+                        needsConnection -> "續播 $label · 需連線"
+                        i == last -> "續播 $label"
+                        else -> label
+                    }
+                    val action = if (i == last) "續播" else "播放"
+                    button.contentDescription = "$action $label 時段回放" + if (needsConnection) "，需連線" else ""
                 }
             }
             refreshParts()
@@ -2695,7 +2701,7 @@ class MainActivity : Activity() {
         val store = LocalReplay(PrivateFiles(this), legacyIndex)
         fun frame(moment: ReplayMoment, key: String = moment.playerKey()): ReplayFrame {
             return ReplayFrame(key, moment.at, sourceClock(moment.at), appNames.name(moment.app),
-                moment.removable, connection != null && moment.unsynced, onPhone = moment.local != null,
+                moment.removable, moment.unsynced, onPhone = moment.local != null,
                 expiresAt = moment.expiresAt, moment = moment, activityDescription = {
                     card?.let { CardCapture.replayDescription(it, moment.at, moment.app, appNames.name(moment.app)) }
                 },
@@ -2827,7 +2833,7 @@ class MainActivity : Activity() {
                 entry.unavailable(emptyReplayHint(card))
                 return
             }
-            entry.summaryWithResume(key, displayed, if (connection == null) 0 else displayed.count { it.unsynced })
+            entry.summaryWithResume(key, displayed, displayed.count { it.unsynced })
             entry.expireSummaryAt(displayed.minOf { it.expiresAt }) {
                 if (entry.isAttachedToWindow && !isFinishing && credentials == connection) summarize(displayed)
             }

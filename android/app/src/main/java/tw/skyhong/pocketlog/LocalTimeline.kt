@@ -157,7 +157,7 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
                         // most one more preview if a new card became playable.
                         val missing = cards.filterNot { it.optBoolean("phone_replay") }
                         val before = probes.size
-                        val budget = before + 12
+                        val budget = before + PREVIEW_BATCH
                         fun insertion(at: Long) = legacy.binarySearchBy(at) { it.at }.let { if (it < 0) it.inv() else it }
                         for (visit in missing) {
                             if (probes.size >= budget) break
@@ -181,14 +181,20 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
             // out of scope, publish after the first real match instead. Never
             // infer availability from a sidecar or a stale card flag alone.
             var matched = false
+            // After a dozen misses, pair each forward read with one from
+            // the recent end. Limit extra work to two batches, even if the
+            // day has a large queue outside the displayed card ranges.
+            var recent = refs.lastIndex
             fun rangeMoment(ref: LocalReplay.Ref): ReplayMoment? {
-                if (previewIndexed && checked.size >= 12 && ref.name !in checked &&
-                    (matched || checked.size == 12)) {
-                    // When the first dozen miss, try both the next candidate and
-                    // the newest one. A sparse day may retain only its tail.
+                if (previewIndexed && checked.size >= PREVIEW_BATCH && ref.name !in checked &&
+                    (matched || recent >= maxOf(0, refs.size - 2 * PREVIEW_BATCH))) {
                     if (!matched) {
-                        moment(ref)
-                        moment(refs.last())
+                        val next = moment(ref)
+                        val tail = moment(refs[recent--])
+                        if (next == null && tail == null) return null
+                        // Only try an early snapshot once. If this candidate
+                        // fails the card checks, wait for a confirmed match.
+                        recent = -1
                     }
                     val snapshot = JSONObject(result.toString())
                     val rows = snapshot.getJSONArray("cards")
@@ -271,6 +277,7 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
     private fun bucketTime(name: String) = (name.removePrefix(PREFIX).toLongOrNull() ?: 0) * BUCKET_MS
 
     private companion object {
+        const val PREVIEW_BATCH = 12
         const val PREFIX = "local_timeline_"
         const val BUCKET_MS = 5 * 60_000L
         const val MAX_BYTES = 48 * 1024 * 1024L

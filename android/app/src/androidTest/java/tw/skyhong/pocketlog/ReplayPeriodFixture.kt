@@ -309,6 +309,18 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 }
                 check(views(card).count { it.isShown && it.contentDescription in listOf("上一張", "下一張") } == 2)
             }
+            // Five playback seconds here span five pictures, or 250 seconds of capture time.
+            main {
+                fun jump(label: String, index: Int) {
+                    check(views(card).single { it.contentDescription == label }.performClick())
+                    val time = java.time.Instant.ofEpochMilli(start + index * 50_000L).atZone(now.zone)
+                        .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
+                    check(views(card).filterIsInstance<TextView>().single { it.text == "目標 $time" }.isShown)
+                    check(views(card).filterIsInstance<SeekBar>().single().progress == index * 1000)
+                }
+                jump("回放快轉 5 秒", 17)
+                jump("回放倒退 5 秒", 12)
+            }
             // A vertical drag that curves sideways should still scroll the surrounding list.
             // Exercise the real parent, including its opportunity to intercept the first move.
             main {
@@ -538,6 +550,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val restored = views(card).filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
                 check(restored.any { it.startsWith("離線畫面首末") } && "安排週末的播種工作" in restored)
             }
+            check(pending().isEmpty()) // Both uploads were acknowledged before the landscape example.
             val long = JSONObject(period.toString()).put("id", "long").put("start_ms", end - 2_700_000L)
             val longerDay = JSONObject().put("cards", org.json.JSONArray().put(long))
             LocalTimeline(files).render(end - 2_700_000L, end, longerDay, destination = destination)
@@ -558,10 +571,12 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             }
             var longCard = rebuild(card)
             test.waitForIdleSync()
-            fun resumePart() = main {
+            fun resumePart(needsConnection: Boolean = false) = main {
                 views(longCard).filterIsInstance<android.widget.Button>()
                     .filter { it.text.startsWith("續播 ") }.map {
-                        check(it.contentDescription == "${it.text} 時段回放")
+                        check(it.text.endsWith(" · 需連線") == needsConnection)
+                        val label = it.text.removeSuffix(" · 需連線")
+                        check(it.contentDescription == "$label 時段回放" + if (needsConnection) "，需連線" else "")
                         it.tag
                     }.toList()
             }
@@ -616,7 +631,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             check(long.getJSONArray("phone_parts").toString() == "[1]")
             longCard = rebuild(longCard)
             test.waitForIdleSync()
-            check(resumePart() == listOf("card:long:part:0"))
+            check(resumePart(needsConnection = true) == listOf("card:long:part:0"))
             openLong("card:long", end - 1_350_000L)
             check(resumePart() == listOf("card:long:part:1"))
             main {
@@ -683,6 +698,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val window = windows().single { it.contentDescription == "結束全螢幕" }.rootView
                 val stage = views(window).filterIsInstance<ScreenshotCanvas>().single()
                 check(window.width > window.height && stage.height >= window.height * .8f)
+                check(views(window).filterIsInstance<TextView>().none { it.isShown && it.text.contains("尚未上傳") })
                 val transport = views(window).single { it.tag == ReplayPlayer.CONTROLS_TAG }
                 val panel = android.graphics.Rect()
                 val pictureBounds = android.graphics.Rect()

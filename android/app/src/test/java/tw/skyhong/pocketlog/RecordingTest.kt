@@ -310,16 +310,38 @@ class RecordingTest {
         }
     }
 
+    @Test fun replayListingPrefersTheQueueAndSkipsUnrelatedRecordsInOnePass() {
+        val files = MemoryFiles()
+        val now = System.currentTimeMillis()
+        val suffix = "${now}_capture_${now}_ctx"
+        val rejected = "r_${now}_second_${now}_ctx"
+        val saved = "preview_${now}_third_${now}_ctx"
+        for (name in listOf("preview_$suffix", "q_$suffix", "r_$suffix", rejected, saved,
+                "queuedmeta_$suffix", "preview_${suffix}meta", "q_${now}_other_text_ctx", "misc_$suffix")) {
+            files.write(name, byteArrayOf(1))
+        }
+        var passes = 0
+        val replay = LocalReplay(object : JournalFiles by files {
+            override fun names(prefix: String): List<String> = error("Unexpected additional directory listing")
+            override fun matchingNames(accept: (String) -> Boolean): List<String> {
+                passes++
+                return files.matchingNames(accept)
+            }
+        })
+        assertEquals(listOf("q_$suffix", rejected, saved), replay.candidates(now, now + 1, now).map { it.name })
+        assertEquals(1, passes)
+    }
+
     @Test fun indexedDayPublishesVerifiedCardsBeforeFinishingALongRangeCheck() {
         val now = System.currentTimeMillis()
         val from = now - 1_200_000L
-        for ((count, skipped) in listOf(4 to 0, 60 to 0, 60 to 12, 60 to 47, 60 to 59)) {
+        for ((count, skipped) in listOf(4 to 0, 60 to 0, 60 to 12, 60 to 13, 60 to 47, 60 to 58, 60 to 59)) {
             val files = MemoryFiles()
             val replay = LocalReplay(files)
             val visits = List(count) { i ->
                 val at = from + i * 10_000L
                 val body = JSONObject().put("at_ms", at).put("app", "notes").put("image_consent", true).put("jpeg_base64", "test")
-                val target = if (i == 1 || i < skipped || skipped == 47 && i > skipped) "other" else "local"
+                val target = if (i == 1 || i < skipped || skipped > 12 && i > skipped) "other" else "local"
                 replay.save("q_${at}_demo_${at}_ctx", JSONObject().put("destination", target).put("body", body))
                 JSONObject().put("id", "card-$i").put("app", "notes").put("start_ms", at).put("end_ms", at + 10_000)
                     .put("phone_replay", true).put("phone_last_ms", at)
@@ -333,7 +355,7 @@ class RecordingTest {
             })
             val previews = mutableListOf<JSONObject>()
             day.render(from, now, JSONObject().put("cards", JSONArray(visits))) {
-                assertEquals(when (skipped) { 0 -> 12; 47 -> 49; else -> 14 }, reads)
+                assertEquals(when (skipped) { 0 -> 12; 13, 58 -> 16; 47 -> 38; else -> 14 }, reads)
                 previews.add(it)
             }
             assertEquals(count, reads)
@@ -352,8 +374,38 @@ class RecordingTest {
                 }
             }
             assertFalse(visits[1].getBoolean("phone_replay"))
-            val last = if (skipped == 47) 47 else count - 1
+            val last = if (skipped > 12) skipped else count - 1
             assertEquals(from + last * 10_000L, visits[last].getLong("phone_last_ms"))
+        }
+    }
+
+    @Test fun indexedTailProbesStayBoundedAndCannotEnableAnUnrelatedVisit() {
+        val now = System.currentTimeMillis()
+        val from = now - 1_200_000L
+        for (readableTail in listOf(false, true)) {
+            val files = MemoryFiles()
+            val replay = LocalReplay(files)
+            repeat(100) { i ->
+                val at = from + i * 10_000L
+                val body = JSONObject().put("at_ms", at).put("app", "notes").put("image_consent", true).put("jpeg_base64", "test")
+                val target = if (readableTail && i == 99) "local" else "other"
+                replay.save("q_${at}_demo_${at}_ctx", JSONObject().put("destination", target).put("body", body))
+            }
+            var reads = 0
+            val day = LocalTimeline(object : JournalFiles by files {
+                override fun read(name: String): ByteArray? {
+                    if (name.endsWith("_ctxmeta")) reads++
+                    return files.read(name)
+                }
+            })
+            val visit = JSONObject().put("app", "notes").put("start_ms", from).put("end_ms", from + 400_000L)
+                .put("phone_replay", true).put("phone_last_ms", now)
+            day.render(from, now, JSONObject().put("cards", JSONArray().put(visit))) {
+                fail("An out-of-range picture cannot make a visit playable")
+            }
+            assertFalse(visit.getBoolean("phone_replay"))
+            assertFalse(visit.has("phone_last_ms"))
+            assertEquals(40 + if (readableTail) 1 else 24, reads)
         }
     }
 

@@ -3344,6 +3344,11 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     };
     directions.append(move);
   }
+  let jumpTimer;
+  const clearJump = () => {
+    clearTimeout(jumpTimer);
+    jumpTimer = undefined;
+  };
   const scrubTime = el("span", "", "replay-scrub-time");
   scrubTime.setAttribute("aria-hidden", "true");
   scrubTime.hidden = true;
@@ -3655,7 +3660,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       slider.classList.toggle("is-playing", playing);
       updateListRetry();
     }
-    scrubTime.hidden = !seeking || !frameError.hidden;
+    if (jumpTimer !== undefined && (seeking || !frameError.hidden)) clearJump();
+    scrubTime.hidden = (!seeking && jumpTimer === undefined) || !frameError.hidden;
     stamp.hidden = shown < 0;
     readPicture.disabled = shown < 0;
     if (shown < 0 && stamp.classList.contains("is-expanded")) {
@@ -3666,7 +3672,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       readPicture.setAttribute("aria-expanded", "false");
     }
     zoom.disabled = shown < 0 || shown !== wanted;
-    if (!scrubTime.hidden) {
+    if (seeking && !scrubTime.hidden) {
       const target = timeline.frameAt(position);
       const time = sourceTime(images[target].at_ms);
       const label = shown === target && onStage ? time : `尋找 ${time}…`;
@@ -3841,6 +3847,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     listeners.abort();
     clearTimeout(idle);
     clearTimeout(gapTimer);
+    clearTimeout(jumpTimer);
     clearTimeout(refreshTimer);
     clearTimeout(expiryTimer);
   };
@@ -3874,6 +3881,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     checkOnReturn();
   };
   const seek = (to, announce) => {
+    clearJump();
     interruptedId = null;
     if (waiting) pause(false);
     bufferingSince = 0;
@@ -3882,7 +3890,22 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     sync();
     if (announce) describe();
   };
-  const jump = (delta) => { seek(position + delta, !playing); last = 0; };
+  const jump = (delta) => {
+    if (!images.length) return;
+    seek(position + delta, !playing);
+    last = 0;
+    if (dragging || pan?.moved || !frameError.hidden) return;
+    // A playback second can span many capture seconds. Keep the requested
+    // instant distinct from the caption of the picture currently on screen.
+    const time = sourceTime(images[timeline.frameAt(position)].at_ms);
+    scrubTime.textContent = `目標 ${time}`;
+    scrubTime.hidden = false;
+    say(`目標擷取時間 ${time}`);
+    jumpTimer = setTimeout(() => {
+      jumpTimer = undefined;
+      scrubTime.hidden = true;
+    }, 1300);
+  };
   // Double-click zooms into the clicked point, like the Android pinch/double-tap.
   let scale = 1;
   const setZoom = (on, x = 50, y = 50, amount = 2.5) => {
@@ -4146,6 +4169,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     else scheduleExpiry();
   }
   function resetRange() {
+    clearJump();
     scheduleExpiry();
     timeline = replayTimeline(images.map(i => i.at_ms), speedBtn.value === "慢讀");
     labelSteps();

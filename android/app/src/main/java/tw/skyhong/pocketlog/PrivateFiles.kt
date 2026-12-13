@@ -14,6 +14,7 @@ import javax.crypto.spec.GCMParameterSpec
 /** Platform AES-GCM; only ciphertext is written, including checkpoints and cached timelines. */
 interface JournalFiles {
     fun names(prefix: String): List<String>
+    fun matchingNames(accept: (String) -> Boolean): List<String> = names("").filter(accept)
     fun size(name: String): Long
     fun write(name: String, clear: ByteArray)
     fun read(name: String): ByteArray?
@@ -33,8 +34,13 @@ class PrivateFiles(context: Context) : JournalFiles {
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
         }.generateKey()
     }
-    override fun names(prefix: String): List<String> = directory.listFiles()?.filter { it.name.startsWith(prefix) && it.name.endsWith(".enc") && it.isFile }
-        ?.map { it.name.removeSuffix(".enc") }?.sorted().orEmpty()
+    override fun names(prefix: String) = matchingNames { it.startsWith(prefix) }
+
+    override fun matchingNames(accept: (String) -> Boolean): List<String> =
+        directory.list().orEmpty().asSequence().filter { it.endsWith(".enc") }
+            .map { it.removeSuffix(".enc") }
+            .filter { accept(it) && File(directory, "$it.enc").isFile }
+            .sorted().toList()
     fun modifiedAt(name: String): Long = File(directory, "$name.enc").lastModified()
     override fun size(name: String): Long = File(directory, "$name.enc").length()
     override fun write(name: String, clear: ByteArray) {

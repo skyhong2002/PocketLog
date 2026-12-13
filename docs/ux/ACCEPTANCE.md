@@ -4471,3 +4471,102 @@ tests, Web timeline tests, all 33 Chromium cases, Rust fmt, clippy
 with warnings denied, tests (115 passed, one ignored) and audit (six
 allowed warnings) passed. Human listening, Safari and VoiceOver on
 a phone, cellular service and battery impact remain unverified.
+
+### Jumping on the playback clock
+
+Both players now show the requested capture time for 1.3 seconds
+after a jump and announce it as 目標擷取時間. The time is a target.
+The ordinary caption still describes the picture on screen. A drag
+replaces the temporary label, and failed loads clear it. The control
+still advances one playback second on short clips and five otherwise.
+
+- On Android, the paused 20-minute example jumped from 12 to 17
+  seconds and back. The requested capture changed by 250 seconds in
+  each direction. The 24 example pictures were 50 seconds apart.
+- Chromium checked the short jump to 09:00:10 and the J shortcut
+  back to 09:00:00. In reading mode a five-second step back from
+  45.6 seconds showed 09:03:20. The reverse step showed 09:03:40.
+  When a touch drag followed a jump and the image response was held,
+  尋找 09:00:20… remained visible past the first timer. The decoded
+  blue picture replaced it before the finger lifted.
+
+### Connection hints and pending pictures
+
+The Android time button for a bookmarked segment with no known phone
+picture now reads 續播 followed by its time range and 需連線. Its
+accessible name also mentions the connection. The 45-minute fixture
+checked the marker with both parts saved, then evicted the first
+part's only phone picture. Only that part's resume button gained the
+connection hint. A tap on the main card still played the second part
+immediately and moved the marker there without the hint.
+
+An unpaired phone now counts queued pictures in the preview and player.
+The emulator displayed 1 個尚未上傳 with a synthetic queued picture at
+position 58 of 121. After acknowledgement, a new process restored the
+saved picture without a pending count. The landscape example likewise
+comes after both simulated acknowledgements. The fixture checked the
+empty queue and absence of a pending label on screen. Pairing, consent,
+upload and retention rules are unchanged.
+
+### Sparse local days and queued captures
+
+After twelve indexed misses the day lookup now pairs each forward
+probe with one from the recent end, for at most 24 additional probes.
+It reuses the verified results in the range pass. The existing
+destination, deletion, app, exclusion and interval checks still apply
+before a card becomes playable.
+
+In the 60-visit unit fixture, a single eligible picture at visit 48
+took 38 metadata reads to preview, down from 49. Visits 14 and 59
+each took 16 reads. The complete pass still read all 60 once. In a
+100-picture example with only the first 40 in scope, a readable final
+picture did not enable the card. With no readable pictures the lookup
+stopped after 40 in-range and 24 additional checks. Middle matches can
+still require a linear scan, and extra probes can delay some matches.
+
+Three unpaired Pixel 7 processes with only visit 48 eligible reached
+the card at 876, 883 and 885 ms. Programmatic click to first draw was
+206, 195 and 195 ms. The fixture polled readiness every 75 ms. This
+does not establish a latency improvement. These runs preceded the
+directory change below. TalkBack stayed off on the phone. The two
+dedicated test packages and synthetic records were removed.
+
+Android now lists queue, retry and saved replay candidates in one
+directory pass. It filters out unrelated names before checking file
+types, preferring queued and retry records over saved duplicates.
+The unit fixture checks the pass count, duplicate precedence, equal
+timestamps and exclusion of text-only records and metadata.
+
+The unpaired emulator startup package held 2,169 encrypted queue
+records with individual encrypted indexes. The 2,048 older records
+reused one synthetic image. The selected 20-minute visit used 121
+varied samples. Each row used a new app process on the same emulator
+with warm filesystem caches, touch events sent through instrumentation
+and TalkBack off. The change between builds was the directory lookup
+and a test assertion for a programmatic click outside these trials.
+
+| Candidate lookup | Process to card (ms) | Release to picture commit (ms) | Release to full slider (ms) |
+| --- | ---: | ---: | ---: |
+| Three listings | 1556 | 454 | 359 |
+| Three listings | 1301 | 400 | 261 |
+| Three listings | 1603 | 456 | 296 |
+| One listing | 1581 | 429 | 253 |
+| One listing | 1495 | 429 | 272 |
+| One listing | 1530 | 436 | 268 |
+
+A separate programmatic click confirmed the player reported exactly
+121 pending pictures. These small overlapping samples do not prove a
+speedup. The test covers an accumulated queue with a single displayed
+visit. It does not measure thousands of distinct visible visits, the
+storage quota at capacity or a reboot. Both temporary packages were
+uninstalled after removing the synthetic records.
+
+The final Android run passed 213 unit tests, debug and sandbox builds,
+lint, unpaired position handoff, player ownership and period fixtures.
+Muted TalkBack on the emulator passed playback, progress, single-step,
+reading speed, full-screen return, zoom and picture information checks.
+Accessibility was restored to off. Web timeline tests, all 33 Chromium
+cases, Rust fmt, clippy with warnings denied, tests (115 passed, one
+ignored) and audit (six allowed warnings) passed. Human listening,
+mobile Safari with VoiceOver, cellular performance and battery impact
+remain unverified.

@@ -292,8 +292,9 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         val id = "synthetic-startup"
         val marker = "synthetic_startup_fixture"
         val sparse = action == "seedSparse" || action == "sparse"
-        if (sparse) check(dedicated)
-        if (action == "seed" || action == "seedPending" || action == "seedSparse") {
+        val backlog = action == "seedBacklog"
+        if (sparse || backlog) check(dedicated)
+        if (action == "seed" || action == "seedPending" || action == "seedSparse" || backlog) {
             check(!RecordingSettings(context).localReplay && files.size(marker) == 0L)
             check(listOf("local_timeline_", "preview_", "q_", "r_", "replayposition_").all { files.names(it).isEmpty() })
             val from = System.currentTimeMillis() - 1_210_000L
@@ -306,9 +307,13 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
                     .put("start_ms", at).put("end_ms", if (sparse) at + 10_000L else from + 1_200_001L))
             }
             timeline.recordActivities(visits)
-            repeat(count) { i ->
+            // The backlog precedes the displayed visit. Reuse one compressed
+            // sample for its older records, with distinct encrypted envelopes.
+            val repeated = if (backlog) sample(0) else null
+            val older = if (backlog) 2048 else 0
+            for (i in -older until count) {
                 val at = from + i * 10_000L
-                val (format, bytes) = sample(i)
+                val (format, bytes) = if (i < 0) checkNotNull(repeated) else sample(i)
                 val image = org.json.JSONObject().put("format", format)
                     .put("base64", java.util.Base64.getEncoder().encodeToString(bytes))
                 val body = org.json.JSONObject().put("id", "$id-$i").put("app", app).put("at_ms", at)
@@ -316,13 +321,14 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
                 val name = "q_${at}_startup_${at}_ctx"
                 val target = if (sparse && i != 47) "other" else "local"
                 val entry = org.json.JSONObject().put("destination", target).put("body", body)
-                if (action == "seedPending" && i == 57) {
+                if (backlog || action == "seedPending" && i == 57) {
+                    entry.put("created", at).put("path", "/v1/observations")
                     files.write(name, entry.toString().toByteArray())
                     store.indexQueued(name, entry)
-                    store.reserve(name)
+                    if (!backlog) store.reserve(name)
                 } else store.save(name, entry)
             }
-            return "Prepared $count encrypted synthetic pictures for the next process."
+            return "Prepared ${count + older} encrypted synthetic pictures for the next process."
         }
         val from = files.read(marker)?.let { String(it).toLong() }
         if (action == "clean" && from == null) return "No synthetic startup records."
@@ -335,6 +341,12 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
                 val at = from + i * 10_000L
                 val preview = "preview_${at}_startup_${at}_ctx"
                 store.delete(LocalReplay.Ref(preview, at, archive = true))
+            }
+            if (dedicated) {
+                files.names("q_").filter { it.contains("_startup_") }.forEach {
+                    files.remove(it)
+                    files.remove(LocalReplay.queueIndex(it))
+                }
             }
             files.remove(pending)
             files.remove(LocalReplay.queueIndex(pending))
@@ -399,7 +411,18 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
                 return "Only 48/60 eligible. Process to launch=${launch-began}ms card=${click-began}ms first=${first-began}ms clickToFirst=${first-click}ms."
             }
             waitFor { (second > 0 && descendants(card).filterIsInstance<SeekBar>().any { it.max == 32_000 }).takeIf { it } }
-            onMain { card.viewTreeObserver.removeOnDrawListener(draw) }
+            // Queued captures count before pairing as well. Once acknowledged,
+            // a new process should see only the saved copy.
+            val queued = (0..120).count { i ->
+                val at = from + i * 10_000L
+                files.size("q_${at}_startup_${at}_ctx") > 0
+            }
+            onMain {
+                card.viewTreeObserver.removeOnDrawListener(draw)
+                val labels = descendants(card).filterIsInstance<TextView>()
+                    .filter { it.isShown && it.text.contains("尚未上傳") }.map { it.text.toString() }.toList()
+                check(labels == if (queued > 0) listOf("$queued 個尚未上傳") else emptyList())
+            }
             if (action == "bookmark") {
                 onMain {
                     val player = playerField.get(activity) as ReplayPlayer

@@ -141,11 +141,15 @@ internal class LocalReplay @JvmOverloads constructor(private val files: JournalF
 
     fun candidates(from: Long, to: Long, now: Long): List<Ref> {
         val seen = mutableSetOf<String>()
-        val pending = files.names("q_") + files.names("r_")
+        // Take one directory listing, excluding sidecars and text-only entries
+        // before checking file types. A queue entry can move during upload.
+        val (saved, pending) = files.matchingNames { name ->
+            name.endsWith("_ctx") && !name.endsWith("_text_ctx") &&
+                (name.startsWith("q_") || name.startsWith("r_") || name.startsWith(PREFIX))
+        }.partition { it.startsWith(PREFIX) }
         // Prefer the queue even for legacy captures with a second saved copy. Its
         // independent 72-hour lifetime survives expiry or eviction of that copy.
-        return (pending + files.names(PREFIX)).mapNotNull { name ->
-            if (!name.endsWith("_ctx") || name.endsWith("_text_ctx")) return@mapNotNull null
+        return (pending + saved).mapNotNull { name ->
             val archive = name.startsWith(PREFIX)
             val created = timestamp(name)
             val ttl = if (archive) RecordingRules.RAW_TTL else RecordingRules.CONTEXT_TTL

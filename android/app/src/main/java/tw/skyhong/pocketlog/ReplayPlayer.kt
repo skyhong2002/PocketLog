@@ -186,6 +186,7 @@ internal class ReplayPlayer(
     private var restoreView: Pair<String, ScreenshotCanvas.Viewport?>? = null
     private lateinit var stamp: TextView
     private lateinit var scrubTime: TextView
+    private val clearJump = Runnable { if (!dragging) scrubTime.visibility = View.GONE }
     private lateinit var fade: ImageView
     private lateinit var info: LinearLayout
     private lateinit var directions: LinearLayout
@@ -794,6 +795,7 @@ internal class ReplayPlayer(
     }
 
     private fun startDrag() {
+        main.removeCallbacks(clearJump)
         dragging = true
         scrubOrigin = position
         resumeAfterDrag = playing
@@ -1361,6 +1363,7 @@ internal class ReplayPlayer(
 
     /** Keep the platform step for other keys when AbsSeekBar changes its range. */
     private fun setRange() {
+        clearJump.run()
         scheduleExpiry()
         chapters.visibility = if (timeline.chapters.size > 1) View.VISIBLE else View.GONE
         gapHint.visibility = if (chapters.visibility == View.GONE) View.VISIBLE else View.GONE
@@ -1529,6 +1532,7 @@ internal class ReplayPlayer(
     }
 
     private fun unavailable(index: Int, keepLast: Boolean = false) {
+        clearJump.run()
         val frame = frames[index]
         // An explicit seek must never present another capture as its result.
         val visible = frames.getOrNull(shown)?.takeIf { keepLast && shown != index && shownBitmap != null }
@@ -1739,6 +1743,7 @@ internal class ReplayPlayer(
     }
 
     private fun seekTo(to: Long, announce: Boolean) {
+        clearJump.run()
         reopening = null
         openingKey = null
         retryingTail = null
@@ -1763,6 +1768,16 @@ internal class ReplayPlayer(
         if (frames.isEmpty() || !indexed) return
         if (playing) setChrome(true)
         seekTo(position + delta, announce = !playing)
+        // Playback seconds can span minutes of captures. Name the target
+        // even if its pixels are still loading or playback has moved on.
+        val frame = frames[timeline.frameAt(position)]
+        if (!dragging && frame.key !in failed) {
+            scrubTime.text = "目標 ${frame.time}"
+            scrubTime.visibility = View.VISIBLE
+            main.removeCallbacks(clearJump)
+            main.postDelayed(clearJump, 1_300)
+            announce("目標擷取時間 ${frame.time}")
+        }
         if (playing) lastTick = SystemClock.uptimeMillis()
     }
 
@@ -2171,6 +2186,7 @@ internal class ReplayPlayer(
             val wasPlaying = playing
             main.removeCallbacks(hideChrome)
             main.removeCallbacks(clearGap)
+            main.removeCallbacks(clearJump)
             main.removeCallbacks(expiry)
             main.removeCallbacks(stopWaiting)
             main.removeCallbacks(verify)

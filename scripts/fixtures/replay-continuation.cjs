@@ -691,11 +691,16 @@ async function check(browser, action) {
     const move = (type, dx, dy) => touch.send("Input.dispatchTouchEvent", {
       type, touchPoints: type === "touchEnd" ? [] : [{ x: x + dx, y: y + dy }],
     });
+    // A drag takes over from the jump label, even after the old timeout.
+    const time = page.locator(".replay-scrub-time");
+    await track.press("j");
+    assert.equal(await time.innerText(), "目標 09:00:00");
     await move("touchStart", 0, 0);
     await move("touchMove", box.width * .3, 10);
     await move("touchMove", box.width * .8, 40);
-    const time = page.locator(".replay-scrub-time");
     await time.filter({ hasText: "尋找 09:00:20…" }).waitFor();
+    await page.waitForTimeout(1400);
+    assert(await time.isVisible());
     assert(await first.isVisible());
     release();
     await time.filter({ hasText: /^09:00:20$/ }).waitFor();
@@ -898,6 +903,15 @@ async function check(browser, action) {
     assert.equal(await steps.count(), 2);
     const jumps = page.locator(".replay-step");
     assert.deepEqual(await jumps.allTextContents(), ["−1 秒", "+1 秒"]);
+    const destination = page.locator(".replay-scrub-time");
+    await jumps.last().click();
+    assert.equal(await track.inputValue(), "1000");
+    assert.equal(await destination.innerText(), "目標 09:00:10");
+    await page.getByRole("status").filter({ hasText: "目標擷取時間 09:00:10" }).waitFor({ state: "attached" });
+    await track.press("j");
+    assert.equal(await track.inputValue(), "0");
+    assert.equal(await destination.innerText(), "目標 09:00:00");
+    await destination.waitFor({ state: "hidden" });
     const pausedBounds = await play.boundingBox();
     await play.click();
     assert.equal(await steps.count(), 0);
@@ -950,6 +964,11 @@ async function check(browser, action) {
     assert.equal(await track.inputValue(), "45600");
     assert.deepEqual(await jumps.allTextContents(), ["−5 秒", "+5 秒"]);
     assert.equal(await track.evaluate(input => input.style.getPropertyValue("--played")), "95%");
+    await jumps.first().click();
+    assert.equal(await track.inputValue(), "40600");
+    assert.equal(await destination.innerText(), "目標 09:03:20");
+    await jumps.last().click();
+    assert.equal(await destination.innerText(), "目標 09:03:40");
     await speed.selectOption("1×");
     assert.equal(await page.locator(".replay-gap").textContent(), "縮時播放");
     assert.equal(await track.inputValue(), "7450");
