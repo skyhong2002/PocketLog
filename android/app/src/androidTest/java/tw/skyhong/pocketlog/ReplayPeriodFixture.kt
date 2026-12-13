@@ -630,6 +630,17 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 windows().filterIsInstance<ScreenshotCanvas>().any { it !== picture && it.width > 0 && it.enlarged }
             }) SystemClock.sleep(50)
             test.waitForIdleSync()
+            fun retryFromInfo() {
+                test.waitForIdleSync()
+                main {
+                    // The inline player behind both dialogs retains its own retry.
+                    val retry = windows().filterIsInstance<android.widget.Button>().singleOrNull {
+                        it.id == android.R.id.button2 && it.isShown && it.contentDescription == "重試載入其他回放畫面"
+                    }
+                    checkNotNull(retry) { "Missing picture information retry" }
+                    check(retry.text == "重試載入" && retry.performClick())
+                }
+            }
             fun tapControl(bounds: android.graphics.Rect) {
                 val down = SystemClock.uptimeMillis()
                 for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
@@ -739,15 +750,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     check(views(root).single { it.contentDescription == "查看畫面資訊" }.performClick())
                     views(root).filterIsInstance<SeekBar>().single().progress
                 }
-                test.waitForIdleSync()
-                main {
-                    // The inline player behind both dialogs retains its own retry.
-                    val retry = windows().filterIsInstance<android.widget.Button>().singleOrNull {
-                        it.id == android.R.id.button2 && it.isShown && it.contentDescription == "重試載入其他回放畫面"
-                    }
-                    checkNotNull(retry) { "Missing picture information retry" }
-                    check(retry.text == "重試載入" && retry.performClick())
-                }
+                retryFromInfo()
                 val retryDeadline = SystemClock.uptimeMillis() + 5000
                 while (!main {
                     val root = windows().single { it.contentDescription == "結束全螢幕" }.rootView
@@ -1352,6 +1355,9 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(SystemClock.uptimeMillis() < preparedBy) { "Full-screen state not ready" }
                 SystemClock.sleep(40)
             }
+            // Earlier menu checks use keyboard focus. Rotate as a touch
+            // reader first, then check keyboard navigation separately.
+            test.setInTouchMode(true)
             val monitor = test.addMonitor(MainActivity::class.java.name, null, false)
             main { activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
             val next = try { checkNotNull(test.waitForMonitorWithTimeout(monitor, 10_000)) }
@@ -1381,6 +1387,10 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val window = windows().single { it.contentDescription == "結束全螢幕" }.rootView
                 val stage = views(window).filterIsInstance<ScreenshotCanvas>().single()
                 check(window.width > window.height && stage.height >= window.height * .8f)
+                val info = views(window).single { it.contentDescription == "查看畫面資訊" }
+                check(window.isInTouchMode && views(window).none { it.isShown && it.contentDescription == "重試載入其他回放畫面" }) {
+                    "Landscape retry, touch=${window.isInTouchMode}, focus=${window.findFocus()?.javaClass?.simpleName}, info=${info.tooltipText}"
+                }
                 val pendingLabel = views(window).filterIsInstance<TextView>().single { it.isShown && it.text == "2 個尚未上傳" }
                 val bounds = android.graphics.Rect()
                 check(pendingLabel.getGlobalVisibleRect(bounds) && bounds.height() == pendingLabel.height &&
@@ -1417,10 +1427,16 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 checkNotNull(views(root).filterIsInstance<ScreenshotCanvas>().single().viewport())
             }
             // The failed loopback retry must not rename the pan action.
-            tapControl(panControl("重試載入其他回放畫面"))
+            val landscapeRetryPosition = main {
+                val root = windows().single { it.contentDescription == "結束全螢幕" }.rootView
+                views(root).filterIsInstance<SeekBar>().single().progress
+            }
+            tapControl(panControl("查看畫面資訊"))
+            retryFromInfo()
             val retryBy = SystemClock.uptimeMillis() + 5000
             while (!main {
                 val window = windows().single { it.contentDescription == "結束全螢幕" }.rootView
+                check(views(window).filterIsInstance<SeekBar>().single().progress == landscapeRetryPosition)
                 val labels = views(window).filterIsInstance<TextView>()
                 labels.any { it.isShown && !it.isClickable && it.text == "重試失敗" } &&
                     labels.any { it.isShown && it.text == "平移 ▾" && it.contentDescription == "展開平移按鈕" }
@@ -1449,12 +1465,14 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             val landscapePlay = main {
                 val window = landscape.rootView
                 check(!window.isInTouchMode && window.findFocus()?.contentDescription == "跳至時間")
+                check(views(window).any { it.isShown && it.contentDescription == "重試載入其他回放畫面" })
                 val play = views(window).single { it.contentDescription == "播放" }
                 android.graphics.Rect().also { check(play.getGlobalVisibleRect(it)) }
             }
             tapControl(landscapePlay)
             main {
                 check(landscape.isInTouchMode && views(landscape.rootView).any { it.contentDescription == "暫停" })
+                check(views(landscape.rootView).none { it.isShown && it.contentDescription == "重試載入其他回放畫面" })
                 check(views(landscape.rootView).filterIsInstance<TextView>().any { it.isShown && it.text == "2 個尚未上傳" })
             }
             for ((index, item) in pending().withIndex()) {

@@ -310,6 +310,13 @@ internal class ReplayPlayer(
             if (closed) return@setOnShowListener
             build(dark = true)
             setContentView(root)
+            if (onExitFullscreen != null) {
+                // A paused picture may never redraw after switching from touch
+                // to keyboard. Keep retry reachable as focus enters the controls.
+                root.viewTreeObserver.addOnGlobalFocusChangeListener { _, _ ->
+                    if (!closed && retryIndex != null) updateRetry()
+                }
+            }
             // Full screen hides the system bars like a video player; a swipe brings them back briefly.
             window?.insetsController?.let {
                 it.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -1266,10 +1273,9 @@ internal class ReplayPlayer(
         retry(true)
     }
 
-    // A portrait period shares one row between the heading, caption,
-    // pending count and actions. Keep a direct retry for blocked playback
-    // and assistive input. A readable picture also offers it under Info.
-    private fun retryInInfo() = onExitFullscreen != null && sidePanel == null &&
+    // A failed list refresh need not interrupt reading in either orientation.
+    // Keep a direct retry for blocked playback and assistive input.
+    private fun retryInInfo() = onExitFullscreen != null &&
         shownBitmap != null && shown in frames.indices && shown == wanted
 
     private fun updateRetry() {
@@ -2346,7 +2352,7 @@ internal class ReplayPlayer(
         if (frame.expiresAt <= System.currentTimeMillis()) return checkExpiry()
         val builder = AlertDialog.Builder(activity).setTitle("畫面資訊").setMessage(pictureDetails(frame))
             .setPositiveButton("關閉", null)
-        if (onExitFullscreen != null && sidePanel == null) builder.setNegativeButton("重試載入") { _, _ ->
+        if (onExitFullscreen != null) builder.setNegativeButton("重試載入") { _, _ ->
             if (usable() && retryInInfo() && frames[shown].key == frame.key) retryLoading()
         }
         if (remove != null) builder.setNeutralButton("刪除這張") { _, _ ->

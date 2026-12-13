@@ -2415,7 +2415,7 @@ time. It prefers the phone when both copies match, reads the server
 list in parallel and starts playback as soon as the phone index is
 ready. Late arrivals extend the playing index at its current capture
 and offset. A failed request leaves local playback available. Pause
-and tap 重試載入 to check for more pictures. In portrait full screen,
+and tap 重試載入 to check for more pictures. In Android period full screen,
 open 畫面資訊 for this action when a picture is visible.
 The entry and the caption row show a quiet
 「N 個尚未上傳」 when uploads are pending, including during playback. Deleting an identified
@@ -3410,7 +3410,7 @@ online event retries a disconnected picture and keeps playback paused.
 
 The Android example shows a paused, enlarged picture after rotation.
 The simulated server could not answer the index request, so 重試載入
-appears above the controls. It checks for other pictures. The two
+is available under 畫面資訊 to check for other pictures. The two
 pending uploads have a separate count.
 
 ![Android landscape after restoring a zoomed period with two queued pictures](screenshots/android-landscape-051.png)
@@ -4675,7 +4675,7 @@ A programmatic click also left keyboard focus on the new menu, keeping
 the side panel visible. The test verified that keyboard focus stayed
 on the visible time menu after 3.6 seconds. It then injected a touch on
 Play and verified the zoomed picture regained at least 90% of the width.
-That build used an 11:00–11:20 garden visit. The current examples use 19:00–19:20.
+That build used an 11:00–11:20 garden visit. The current examples use 19:30–19:50.
 
 Android passed 214 unit tests, debug and sandbox builds and lint.
 The emulator passed ownership, period and muted TalkBack checks.
@@ -4841,7 +4841,7 @@ one ignored) and audit (six allowed warnings) passed.
 ### Reading and seeking while paused
 
 Tap 重試載入 to retry a failed list request on either platform.
-In Android portrait full screen with a readable period picture,
+In Android full screen with a readable period picture,
 the action is under 畫面資訊. Touch exploration keeps a direct action.
 The direct button's tooltip and accessible name are 重試載入其他回放畫面. The retry
 target measured at least 48 dp on Android at 260 dp width and 200%
@@ -5021,7 +5021,7 @@ the row. The other four controls were at least 44 × 44 CSS pixels.
 The regression test allows one pixel of rounding. When the row has
 room, extra space separates each clock from the adjacent step label.
 The chapter test measures the outer touch target including its border.
-The six synthetic screenshots use the same 19:00–19:20 garden visit.
+The six synthetic screenshots use the same 19:30–19:50 garden visit.
 
 Android passed 216 unit tests, debug and sandbox assembly, lint, the
 emulator ownership and period scenarios, and muted TalkBack actions
@@ -5227,7 +5227,7 @@ the emulator both 整理花園筆記 and 2 個尚未上傳 fit without truncatio
 with the list retry under 畫面資訊. The stage still started at pixel 262 and
 measured 1,697 pixels high below the 136-pixel camera cutout. Longer
 titles can truncate. The pane name keeps the full title. The six
-player examples use the same synthetic 19:00–19:20 period.
+player examples use the same synthetic 19:30–19:50 period.
 
 Web also displays the period title with the app in portrait full
 screen. Chromium at 320 and 390 CSS pixels wide showed the complete
@@ -5346,7 +5346,7 @@ The first ordinary Android period test found TalkBack enabled on the
 muted emulator and failed because the retry action remained available.
 The ordinary and touch exploration cases passed separately with their
 intended settings. Accessibility was off before shutdown. The paused
-synthetic examples show 19:05, 19:10 and 19:15 above the track.
+synthetic examples show 19:35, 19:40 and 19:45 above the track.
 
 Android passed 218 unit tests, debug and sandbox builds and lint.
 Chromium passed 39 scenarios including 12 full-page axe scans.
@@ -5944,8 +5944,8 @@ destination. 重試載入 checks the list of available pictures. The
 two pending uploads have their own count. A working connection
 does not require a manual refresh. In ordinary playback the button
 stays hidden while pictures advance. Pausing after a failure makes
-it available in one tap in the card and landscape side panel. In
-portrait full screen it is under 畫面資訊. The tooltip and spoken name
+it available in one tap in the card. In either full-screen
+orientation it is under 畫面資訊. The tooltip and spoken name
 remain 重試載入其他回放畫面. 上一張 and 下一張 have a filled
 background to distinguish the two actions from the adjacent clocks.
 
@@ -5954,7 +5954,7 @@ The Android 16 emulator checked the retry label on one line at
 The portrait stage still measured 1,697 pixels high. In landscape,
 a failed retry left 平移 available. Chromium checked the text and
 44-pixel target at 320 CSS pixels, focus after success and the tap
-after a fast scrub. All six player examples use synthetic 19:00–19:20
+after a fast scrub. All six player examples use synthetic 19:30–19:50
 activity. This round passed both emulator suites, 222 unit tests,
 debug and sandbox builds and lint, 44 Chromium scenarios including
 12 full-page axe scans, Rust formatting, clippy, tests (115 passed,
@@ -5991,21 +5991,21 @@ on both platforms to distinguish it from retrying an upload.
 
 ![Collapsed synthetic period with offline availability and progress near the end](screenshots/android-offline-card.png)
 
-The Android 16 test captured this 19:00–19:20 card after both uploads
+The Android 16 test captured this 19:30–19:50 card after both uploads
 and a completed day refresh. Pictures were available in the first and
 last minutes of the period, so the card showed 有離線畫面. The accessible
 name kept both times to the second. The previous viewing position at
-19:19 appeared once with a nearly full line. In another case the first
+19:49 appeared once with a nearly full line. In another case the first
 picture started two minutes late. The card showed 離線畫面 with the
 range. A single capture keeps its time. There may be gaps between
 pictures in any of these periods. Retention is unchanged.
 
-In portrait full screen, open 畫面資訊 then tap 重試載入 to check
+In full screen, open 畫面資訊 then tap 重試載入 to check
 for other pictures when a period already displays the requested
 picture. This takes one extra tap and frees space for the title
 and pending count. A blocked opening, touch exploration and keyboard
-focus on a control retain the direct action. Inline playback and
-the landscape side panel keep the paused retry in the header.
+focus on a control retain the direct action. Inline playback
+keeps the paused retry in the header.
 Playing again can still check for more pictures automatically.
 
 The first test searched every window for the retry and failed during
@@ -6072,9 +6072,9 @@ test verified that the fourth still needs manual selection.
 ### Jump destinations during playback
 
 The [Web landscape example](screenshots/web-landscape-051.png)
-is paused on 19:10. A five-second jump reaches 19:05 or 19:14.
+is paused on 19:40. A five-second jump reaches 19:35 or 19:44.
 In the [reading example](screenshots/web-reading-051.png) the same
-picture has destinations of 19:07 and 19:11. Both players show 倒退 and
+picture has destinations of 19:37 and 19:41. Both players show 倒退 and
 快轉 with their destination minutes when those targets are at least
 one minute apart and the labels fit. The times update during
 playback. The track stays in place when the marks appear. For nearby
@@ -6089,8 +6089,8 @@ The caption shows the minute. The picture information includes seconds.
 
 | Playback | Capture | −5 playback seconds | +5 playback seconds |
 | --- | --- | --- | --- |
-| 0:12 | 19:10:00 | 19:05:50 | 19:14:10 |
-| 0:13 | 19:10:50 | 19:06:40 | 19:15:00 |
+| 0:12 | 19:40:00 | 19:35:50 | 19:44:10 |
+| 0:13 | 19:40:50 | 19:36:40 | 19:45:00 |
 
 At 320 CSS pixels Chromium checked both minutes at normal and reading
 speed, the horizontal center of Play across pause and the 44-pixel
@@ -6223,7 +6223,7 @@ checked the two visible directions and minutes during playback,
 the stable accessible name and the absence of a changing description.
 It also checked the exact paused destinations and unchanged center
 of Play. See [the jump examples](#jump-destinations-during-playback)
-for the 19:00–19:20 garden activity.
+for the 19:30–19:50 garden activity.
 
 Both emulator suites, 231 Android unit tests, builds and lint passed.
 The Web checks and all 44 Chromium scenarios passed, including 16
@@ -6427,3 +6427,31 @@ another application test. No assertion or deadline was relaxed.
 The Web and Rust results in the preceding section still apply.
 This build did not add physical-device, voice, battery, mobile
 network or cold-start measurements.
+
+### Retrying from a landscape period
+
+A failed list refresh can leave the current picture fully readable.
+In Android period full screen, touch users can open 畫面資訊 and tap
+重試載入 in either orientation. This adds a tap in landscape and
+keeps the header clear while reading. The paused inline player still
+has a direct action. A blocked opening, touch exploration or keyboard
+focus on a control also keeps retry available directly.
+
+An initial landscape check saw a direct retry after earlier keyboard
+interaction. The fixture now enters touch mode before rotation and
+checks keyboard focus separately. On Android 16 it rotated a paused
+enlarged picture at 2,350 ms, verified the touch header had no retry
+and opened the information dialog. Retrying against an unreachable
+loopback address left the position and viewport unchanged. The failure
+notice appeared separately from 平移. Focusing 跳至時間 with keyboard
+navigation exposed the direct action. Resuming by touch hid it again.
+The header now responds to focus even when a paused picture never
+changes. The current seven synthetic screenshots use 19:30–19:50.
+
+Both Android 16 suites passed. All 234 unit tests passed. The first
+Gradle process exited during lint. Repeating the same tasks with
+one worker and a 1,200 MiB heap completed both builds and lint.
+The Web screenshots were regenerated with the synthetic fixture.
+Web and Rust code were unchanged and their full suites were not
+repeated in this round. No physical device or speech output was
+tested.
