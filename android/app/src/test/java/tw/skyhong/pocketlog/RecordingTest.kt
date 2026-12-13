@@ -441,6 +441,45 @@ class RecordingTest {
         assertEquals(listOf(180, 360), visits.indices.filterNot { visits[it].getBoolean("phone_replay") })
     }
 
+    @Test fun additionalPeriodsAndLaterMatchesDoNotWaitForTheFullPass() {
+        val files = MemoryFiles()
+        val store = LocalReplay(files)
+        val now = System.currentTimeMillis()
+        val from = now - 13 * 1_800_000L
+        val visits = List(13) { i ->
+            val start = from + i * 1_800_000L
+            repeat(10) { j ->
+                val at = start + j * 10_000L
+                val name = "q_${at}_demo_${at}_ctx"
+                val eligible = when (i) { 0 -> j == 2; 1 -> j == 9; 2 -> false; else -> true }
+                val body = JSONObject().put("at_ms", at).put("app", "notes").put("image_consent", true).put("jpeg_base64", "test")
+                val entry = JSONObject().put("destination", if (eligible) "local" else "other").put("body", body)
+                files.write(name, entry.toString().toByteArray())
+                store.indexQueued(name, entry)
+            }
+            JSONObject().put("id", "card-$i").put("app", "notes").put("start_ms", start).put("end_ms", start + 1_800_000L)
+        }
+        val reads = mutableSetOf<String>()
+        val day = LocalTimeline(object : JournalFiles by files {
+            override fun read(name: String): ByteArray? {
+                if (name.startsWith("queuedmeta_")) check(reads.add(name))
+                check(!name.startsWith("q_"))
+                return files.read(name)
+            }
+        })
+        val previews = mutableListOf<JSONArray>()
+        day.render(from, now, JSONObject().put("cards", JSONArray(visits))) { snapshot ->
+            assertTrue(reads.size <= 48)
+            previews.add(snapshot.getJSONArray("cards"))
+        }
+        assertEquals(2, previews.size)
+        assertFalse(previews.first().getJSONObject(0).getBoolean("phone_replay"))
+        val second = previews.last()
+        assertEquals(from + 20_000L, second.getJSONObject(0).getLong("phone_probe_ms"))
+        assertEquals(from + 1_890_000L, second.getJSONObject(1).getLong("phone_probe_ms"))
+        assertEquals(listOf(2), visits.indices.filterNot { second.getJSONObject(it).getBoolean("phone_replay") })
+    }
+
     @Test fun indexedTailProbesStayBoundedAndCannotEnableAnUnrelatedVisit() {
         val now = System.currentTimeMillis()
         val from = now - 1_200_000L

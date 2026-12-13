@@ -2385,12 +2385,12 @@ next valid position displayed its image.
 | What plays offline? | Android plays eligible queued pictures and opted-in saved copies. The latter share 256 slots with reservations and expire within 24 hours. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
 | How soon can I see a picture? | In six [Pixel 7 trials](#offline-startup-from-touch-to-frame-submission), 181–218 ms from injected tap release to frame submission. The [emulator backlog trial](#sparse-local-days-and-queued-captures) used 2,169 queued pictures. |
 | How do I find a particular minute? | Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. The ± buttons move by playback seconds. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
-| What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay). After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
+| What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
 | Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
 | What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
 | Where will a tap on a long visit start? | The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. |
-| How much of a busy day appears in the first preview? | Android checks [up to twelve period starts](#previewing-several-periods-in-one-batch) and [a second candidate for misses](#a-second-candidate-for-an-unavailable-period). |
-| What fits on a phone? | [Full-screen dimensions](#more-room-for-the-picture-in-full-screen), [enlarged reading](#reading-and-seeking-while-paused) and the [current synthetic examples](#0451-period-player-validation-android-16-and-chromium). |
+| How much of a busy day appears in the first preview? | Android checks [up to twelve period starts](#previewing-several-periods-in-one-batch) and [additional periods and misses](#finding-more-periods-before-the-full-scan) within 48 candidate checks in total. |
+| What fits on a phone? | [Centered playback controls](#centered-playback-controls), [full-screen dimensions](#more-room-for-the-picture-in-full-screen), [enlarged reading](#reading-and-seeking-while-paused) and the [current synthetic examples](#0451-period-player-validation-android-16-and-chromium). |
 | What has been tested? | [Keyboard and accessibility checks](#retrying-a-list-without-interrupting-playback) and [landscape reading](#reading-a-paused-picture-in-landscape). Human listening and mobile Safari with VoiceOver remain unverified. |
 
 The sections below record successive builds. Earlier timings and layouts
@@ -4662,7 +4662,7 @@ A programmatic click also left keyboard focus on the new menu, keeping
 the side panel visible. The test verified that keyboard focus stayed
 on the visible time menu after 3.6 seconds. It then injected a touch on
 Play and verified the zoomed picture regained at least 90% of the width.
-That build used an 11:00–11:20 garden visit. The current examples use 11:30–11:50.
+That build used an 11:00–11:20 garden visit. The current examples use 12:00–12:20.
 
 Android passed 214 unit tests, debug and sandbox builds and lint.
 The emulator passed ownership, period and muted TalkBack checks.
@@ -4875,8 +4875,9 @@ missing 09:00:20 picture. The error identified the prior picture still
 on screen as 09:00:10. Retry kept that picture labelled. An explicit
 seek to the missing picture cleared the old pixels. This also covers
 the distinction between an unavailable ending and a completed clip.
-If all three network requests are blocked with no alternative in
-memory, the Web player can still wait for a request to time out.
+This build could wait for a request timeout if all three network
+requests were blocked. The [later test](#a-delayed-first-picture-and-three-blocked-requests)
+covers a fourth request in that situation.
 
 ### A second candidate for an unavailable period
 
@@ -4911,3 +4912,68 @@ tests (115 passed, one ignored) and audit (six allowed warnings)
 passed. These runs do not establish speech quality, mobile Safari
 with VoiceOver support, battery cost, cellular performance or latency
 after a reboot.
+
+### Finding more periods before the full scan
+
+On a long day with indexes for every candidate, Android still checks
+up to twelve starts distributed over the day first. It can then check
+starts outside that sample, followed by the second, third and last
+candidates of periods still missing a match. These early passes
+together consider at most 48 distinct references and publish at most
+two previews. Earlier checks are reused during the full scan. The
+time of a file alone never enables playback.
+
+The six-hour fixture still offered ten periods at twelve reads and
+all twelve at fourteen. A separate test used thirteen half-hour
+periods with ten candidates each. One had only its third capture
+available, one had only its last, and one had no match. The second
+preview offered all twelve valid periods, including the one outside
+the initial sample. It rejected every mismatched destination and read
+each metadata record at most once across the previews and full pass.
+These in-memory tests count reads. They do not measure display latency.
+An isolated match deeper in a period or outside the budget may still
+require the full scan.
+
+### A delayed first picture and three blocked requests
+
+- The Android 16 emulator held the first phone read at 09:00:00. A
+  separate reader decoded 09:00:10. At the opening deadline (900 ms)
+  the paused player could use that picture. The test verified the
+  visible bitmap, capture time and slider at 1,000 ms, then released
+  the first read and checked that it did not displace the picture.
+  An explicit seek cancels opening recovery. Without a decoded
+  neighbour a busy phone reader can still delay the start.
+- A Chromium test blocked requests two through four in a five-picture
+  clip. At virtual time 1,600 ms the first picture was visible with
+  no request for the fifth. After the stall threshold, Web cancelled
+  one speculative fetch and requested the fifth picture. It retained
+  the current request and allowed at most three simultaneous reads.
+  The fixture paused on the fifth picture and stepped back to the
+  fourth after releasing the gate. The player tries this once per
+  stalled target. If that additional request also stalls it can
+  still wait for the network timeout.
+
+### Centered playback controls
+
+Speed sits to the left of the transport and full screen to the right.
+The Android period test checked the play button within one pixel of
+center and the same bounds after pausing. At 260 dp width and 200%
+text size the separate rows kept every main action at least 48 dp
+wide. The top-left button in an expanded period now announces
+結束全螢幕，返回卡片. Standalone playback retains 關閉回放.
+
+At 320 and 390 CSS pixels Chromium checked all five targets at
+44 × 44 CSS pixels or larger and Play within one pixel of center.
+The chapter test measures the outer touch target including its border.
+The six synthetic screenshots use the same 12:00–12:20 garden visit.
+
+Android passed 216 unit tests, debug and sandbox assembly, lint, the
+emulator ownership and period scenarios, and muted TalkBack actions
+including minute and speed selection, zoom and full-screen return.
+Accessibility was restored to off before shutdown. Web timeline
+checks and all 37 Chromium scenarios passed, including twelve full-page
+axe scans. Rust formatting, clippy with warnings denied, tests (115
+passed, one ignored) and audit (six allowed warnings) passed. No
+physical phone was used in this round. Human listening, Safari with
+VoiceOver, cellular service, cold caches after reboot and battery
+impact remain unverified.

@@ -282,6 +282,9 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 }
                 output.recycle()
                 val before = playBounds()
+                val row = views(card).single { it.tag == ReplayPlayer.CONTROLS_TAG }
+                val bounds = android.graphics.Rect().also { check(row.getGlobalVisibleRect(it)) }
+                check(kotlin.math.abs(before.centerX() - bounds.centerX()) <= 1)
                 picture.performClick()
                 val seek = views(card).filterIsInstance<SeekBar>().single()
                 check(seek.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, android.os.Bundle().apply {
@@ -529,7 +532,8 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val insets = root.rootWindowInsets
                 val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
                 val cutout = insets.getInsets(android.view.WindowInsets.Type.displayCutout())
-                val close = views(root).single { it.contentDescription == "關閉回放" }
+                val close = views(root).single { it.contentDescription == "結束全螢幕，返回卡片" }
+                check(close.tooltipText == close.contentDescription && views(root).none { it.contentDescription == "關閉回放" })
                 val closeTop = IntArray(2).also(close::getLocationOnScreen)[1]
                 check(closeTop == maxOf(bars.top, cutout.top))
                 check(top[1] - closeTop == close.height && fullZoom.height == close.height) {

@@ -3511,7 +3511,9 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       else info.prepend(collapse);
     }
   };
-  const actions = add(el("div", null, "replay-actions"), back, play, ahead, add(el("span", null, "replay-actions-end"), speedBtn, full));
+  const actions = add(el("div", null, "replay-actions"),
+    add(el("span", null, "replay-actions-start"), speedBtn), back, play, ahead,
+    add(el("span", null, "replay-actions-end"), full));
   const header = add(el("div", null, "replay-header"), top, info);
   header.classList.toggle("period-header", !!inlineHeading);
   const player = add(el("div", null, "replay-player"), header, stageWrap, directions, slider, actions, announcer);
@@ -3608,6 +3610,21 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       if (render || !encoded.has(item.id)) preload(item, render);
     }
   };
+  // A blocked preload must not take the last slot for the whole fetch
+  // timeout. Trade one speculative request for one later picture per stall.
+  let probed = null;
+  function probeBeyondStall(i) {
+    const id = images[i].id;
+    if (probed === id || loading.size !== 3 || !loading.has(id)) return;
+    const later = images.slice(i + 1, i + 4);
+    const probe = later.find(item => !decoded.has(item.id) && !loading.has(item.id));
+    const victim = later.findLast(item => loading.has(item.id) && !encoded.has(item.id));
+    if (!probe || !victim || probe.at_ms <= Date.now() - REPLAY_WINDOW_MS) return;
+    probed = id;
+    loading.get(victim.id).abort();
+    loading.delete(victim.id);
+    preload(probe, true);
+  }
   let hintTimer, hintDue = false;
   function cancelHint() {
     clearTimeout(hintTimer);
@@ -3619,6 +3636,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     frameError.hidden = true;
   };
   const want = (i) => {
+    if (wanted !== i) probed = null;
     wanted = i;
     if (ready(i)) show(i);
     else {
@@ -3844,7 +3862,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
         target = following;
         next = timeline.startOf(target);
         bufferingSince = 0;
-      }
+      } else if (!disconnected) probeBeyondStall(target);
     }
     if (target > requested) {
       showGap(`略過 ${target - requested} 張`);

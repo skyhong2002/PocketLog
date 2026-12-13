@@ -55,6 +55,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkExpiryAndRetry()
             checkMixedStart(quick = false)
             checkMixedStart(quick = true)
+            checkSlowPhoneOpening()
             checkMixedStart(quick = false, lostLocal = true)
             checkMixedStart(quick = false, full = true)
             checkMixedResolutionZoom()
@@ -843,6 +844,35 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 player.dismiss()
                 (host.parent as ViewGroup).removeView(host)
             }
+        }
+    }
+
+    private fun checkSlowPhoneOpening() {
+        val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
+        val gate = CountDownLatch(1)
+        val decoded = Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
+        val player = main {
+            ReplayPlayer(activity, "合成資料", { true }, { _, _ ->
+                listOf(ReplayFrame("phone", 1000L, "09:00:00", "Synthetic", onPhone = true) {
+                    check(gate.await(5, TimeUnit.SECONDS))
+                    Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
+                }, ReplayFrame("remote", 11000L, "09:00:10", "Synthetic") { decoded })
+            }, "無回放").also { it.showIn(host) {} }
+        }
+        try {
+            fun reached(): Boolean {
+                val canvas = views(host).filterIsInstance<ScreenshotCanvas>().single()
+                return (canvas.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap === decoded &&
+                    player.currentAt() == 11000L && !player.isPlaying() && views(host).filterIsInstance<SeekBar>().single().progress == 1000
+            }
+            waitFor("Opening phone read blocked a decoded picture") { reached() }
+            check(gate.count == 1L)
+            gate.countDown()
+            SystemClock.sleep(200)
+            check(main { reached() })
+        } finally {
+            gate.countDown()
+            main { player.dismiss(); (host.parent as ViewGroup).removeView(host) }
         }
     }
 

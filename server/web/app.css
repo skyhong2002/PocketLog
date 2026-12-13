@@ -4047,7 +4047,8 @@ button.secondary:not(:disabled) {
   .replay-ends > :is(.replay-gap, .replay-chapters) { grid-area: 1 / 2 / 2 / 4; }
 }
 .replay-player .replay-actions { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start; gap: 4px; margin: 4px 0 2px; }
-.replay-player .replay-actions .replay-actions-end { display: inline-flex; gap: 4px; margin-inline-start: auto; }
+.replay-player .replay-actions > span { display: inline-flex; flex: 1 0 0; min-width: min-content; }
+.replay-player .replay-actions .replay-actions-end { justify-content: flex-end; }
 .replay-player .replay-actions button { min-width: 44px; min-height: 44px; justify-content: center; padding-inline: 0.6em; }
 .replay-player .replay-actions .replay-play { width: 52px; height: 52px; border-radius: 50%; border: 0; background: var(--accent-deep); color: white; }
 .replay-player .replay-actions .replay-play .icon { width: 22px; height: 22px; }

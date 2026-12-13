@@ -428,7 +428,12 @@ internal class ReplayPlayer(
             gravity = Gravity.CENTER_VERTICAL
             if (dark) setPadding(ui.dp(8), 0, ui.dp(8), 0)
         }
-        icon(bar, R.drawable.ic_close, if (dark) "關閉回放" else "收合時段回放", ink) { dismiss() }
+        val closeLabel = when {
+            !dark -> "收合時段回放"
+            onExitFullscreen != null -> "結束全螢幕，返回卡片"
+            else -> "關閉回放"
+        }
+        icon(bar, R.drawable.ic_close, closeLabel, ink) { dismiss() }.apply { tooltipText = closeLabel }
         val headingGroup = ui.horizontal(bar, if (inline) 0 else 4).apply { layoutParams = ui.lp(0, weight = 1f) }
         val title = ui.text(headingGroup, if (dark) heading else "時段回放", 15f, ink, bold = true).apply {
             layoutParams = ui.lp(0, weight = 1f)
@@ -715,12 +720,16 @@ internal class ReplayPlayer(
                 updatePictureSteps()
             }
         }
-        // 4. Video controls: rewind, play/pause, forward, then speed and full screen.
+        // 4. Keep Play over the middle of the track. Preserve the two-row
+        // layout if large text leaves too little space on either side.
         controls = ui.horizontal(root, 0).apply {
             gravity = Gravity.CENTER_VERTICAL
             tag = CONTROLS_TAG
             val inset = if (dark) ui.dp(8) else 0
             setPadding(inset, ui.dp(2), inset, ui.dp(if (dark) 12 else 2))
+        }
+        val speedSlot = ui.horizontal(controls, 0).apply {
+            layoutParams = ui.lp(0, weight = 1f)
         }
         val transport = ui.horizontal(controls, 0).apply {
             layoutParams = ui.lp(-2)
@@ -742,9 +751,9 @@ internal class ReplayPlayer(
         forward = jumpButton(1)
         val options = ui.horizontal(controls, 0).apply {
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            layoutParams = ui.lp(-1)
+            layoutParams = ui.lp(0, weight = 1f)
         }
-        speedButton = ui.button(options, speed.menuLabel, Ui.Tone.TEXT) { chooseSpeed() }.apply {
+        speedButton = ui.button(speedSlot, speed.menuLabel, Ui.Tone.TEXT) { chooseSpeed() }.apply {
             layoutParams = LinearLayout.LayoutParams(-2, ui.dp(48)); setTextColor(ink)
             setPadding(ui.dp(4), 0, ui.dp(4), 0)
             isSingleLine = true
@@ -766,8 +775,13 @@ internal class ReplayPlayer(
         val speedWidth = maxOf(ui.dp(48), widest.toInt() + ui.dp(9))
         controls.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
             val room = right - left - controls.paddingLeft - controls.paddingRight
-            val fullWidth = if (inline || onExitFullscreen != null) ui.dp(48) else 0
-            val narrow = room < rewind.layoutParams.width + ui.dp(56) + forward.layoutParams.width + fullWidth + speedWidth
+            val narrow = room < rewind.layoutParams.width + ui.dp(56) + forward.layoutParams.width + 2 * speedWidth
+            if (narrow != (speedButton.parent === options)) {
+                (speedButton.parent as ViewGroup).removeView(speedButton)
+                speedSlot.visibility = if (narrow) View.GONE else View.VISIBLE
+                options.layoutParams = if (narrow) ui.lp() else ui.lp(0, weight = 1f)
+                (if (narrow) options else speedSlot).addView(speedButton, 0)
+            }
             controls.orientation = if (narrow) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             controls.gravity = Gravity.CENTER
             options.gravity = if (narrow) Gravity.CENTER else Gravity.END or Gravity.CENTER_VERTICAL
@@ -1638,10 +1652,18 @@ internal class ReplayPlayer(
     private fun openingPreview() {
         val key = openingKey ?: return
         if (frames[wanted].key != key) return
-        // A local first read can turn into a slow network fallback after an upload.
-        if (local(frames[wanted]) && key !in failed) return
-        val index = (wanted + 1..frames.lastIndex).firstOrNull { local(frames[it]) && frames[it].key !in failed }
-            ?: (wanted - 1 downTo 0).firstOrNull { local(frames[it]) && frames[it].key !in failed }
+        // A busy phone reader cannot fetch a second local preview. Keep the
+        // requested start during the grace period, then use a decoded neighbour.
+        val phoneBusy = local(frames[wanted]) && key !in failed
+        val index = if (phoneBusy) {
+            if (SystemClock.uptimeMillis() < openingDeadline) return
+            (wanted + 1..minOf(frames.lastIndex, wanted + PREFETCH)).firstOrNull {
+                cache.get(frames[it].key) != null
+            } ?: return
+        } else {
+            (wanted + 1..frames.lastIndex).firstOrNull { local(frames[it]) && frames[it].key !in failed }
+                ?: (wanted - 1 downTo 0).firstOrNull { local(frames[it]) && frames[it].key !in failed }
+        }
         if (index == null) {
             openingKey = null
             if (key in failed && !playing) unavailable(wanted)
@@ -1658,6 +1680,7 @@ internal class ReplayPlayer(
             position = timeline.startOf(index)
             wanted = index
             display(index, bitmap)
+            renderClock()
             describe()
             showGap("跳至 ${preview.time}")
             announce("原畫面尚未載入，跳至 ${preview.time}")
