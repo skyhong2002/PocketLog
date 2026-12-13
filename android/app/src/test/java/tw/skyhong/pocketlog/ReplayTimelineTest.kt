@@ -25,6 +25,22 @@ class ReplayTimelineTest {
         assertEquals(listOf(30, 60, 90), ReplayTimeline(dense, reading = true).captureQuarters)
     }
 
+    @Test fun gapMarkersUseTheNextCaptureAndAlwaysIncludeTheLongestInterval() {
+        val times = listOf(0L, 59_999L, 119_999L, 119_999L, 419_999L)
+        val clip = ReplayTimeline(times)
+        assertEquals(listOf(2, 4), clip.gapMarkers)
+        assertEquals(4, clip.longestGap)
+        assertEquals(2, clip.gapCount)
+        assertEquals(2000L, clip.startOf(clip.gapMarkers.first()))
+        assertEquals(4000L, ReplayTimeline(times, reading = true).startOf(2))
+        val dense = ReplayTimeline(List(101) { it * 60_000L + if (it >= 37) 5000L else 0L })
+        assertEquals(100, dense.gapCount)
+        assertEquals(20, dense.gapMarkers.size)
+        assertEquals(37, dense.longestGap)
+        assertEquals(true, 37 in dense.gapMarkers)
+        assertEquals(emptyList<Int>(), ReplayTimeline(emptyList()).gapMarkers)
+    }
+
     @Test fun jumpsDistinguishTwoPicturesInTheSameCaptureMinute() {
         val captures = List(24) { it * 50_000L }
         val clip = ReplayTimeline(captures)

@@ -74,6 +74,12 @@ internal object CardCapture {
         if (start < end) add(TimelineMath.Interval(start, end))
     }
 
+    // A different app may cover the gap in one visit. Check the merged
+    // playback scope, and leave clipped starts and ends to the range label.
+    fun hasReplayGap(scope: JSONObject, first: Long, last: Long) = gaps(scope).any {
+        first < it.start && it.end <= last && it.end - it.start >= 60_000L
+    }
+
     // A group can include other apps and overlapping intervals. Counting
     // every candidate, even twice, can only make this hint more conservative.
     fun sparsePeriod(cards: List<JSONObject>, first: Long, last: Long): Boolean {

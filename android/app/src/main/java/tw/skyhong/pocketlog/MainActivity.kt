@@ -2096,6 +2096,7 @@ class MainActivity : Activity() {
         // Only a completed local lookup has both bounds. A provisional first hit
         // is enough to play, but cannot establish the extent of the replay.
         var bounds: String? = null
+        val scope = if (single) first else CardCapture.periodScope(cards, "時段 ${clock(start)}–${clock(end)}")
         val replayRange = when {
             checking -> "確認回放中"
             loaded?.optBoolean("offline") != true -> null
@@ -2104,7 +2105,8 @@ class MainActivity : Activity() {
                 val firstTime = sourceClock(firstPicture)
                 val lastTime = sourceClock(lastPicture)
                 val sparse = CardCapture.sparsePeriod(cards, firstPicture, lastPicture)
-                val gap = cards.any { it.optBoolean("phone_time_gap") } || (single && first.optBoolean("phone_gap"))
+                val gap = cards.any { it.optBoolean("phone_time_gap") } || (single && first.optBoolean("phone_gap")) ||
+                    (scope != null && CardCapture.hasReplayGap(scope, firstPicture, lastPicture))
                 val label = when {
                     sparse -> "離線畫面較少"
                     gap -> "離線有空檔"
@@ -2150,7 +2152,6 @@ class MainActivity : Activity() {
                 ellipsize = TextUtils.TruncateAt.END
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
-            val scope = if (single) first else CardCapture.periodScope(cards, "時段 ${clock(start)}–${clock(end)}")
             // Retain the period, category and any warnings while the player replaces the preview.
             val preview = mutableListOf<View>()
             ui.flow(this, 6).apply {

@@ -12,7 +12,7 @@ class ReplayOpeningTest {
     @Test fun recoveryChecksNearbyPicturesAndSamplesBeforeFillingHoles() {
         for (count in 0..256) {
             val result = ReplayOpening.alternatives(20, 20 + count) { true }
-            assertEquals(minOf(count, 24), result.size)
+            assertEquals(minOf(count, 48), result.size)
             assertEquals(result.distinct(), result)
             assertTrue(result.all { it in 21..20 + count })
             if (count > 0) assertEquals(20 + count, result.take(12).last())
@@ -24,8 +24,19 @@ class ReplayOpeningTest {
 
     @Test fun fillingHolesSkipsServerOnlyPictures() {
         val mixed = ReplayOpening.alternatives(10, 200) { it > 150 }
-        assertEquals((151..162).toList(), mixed.drop(12))
+        assertEquals((151..186).toList(), mixed.drop(12))
         assertEquals(12, ReplayOpening.alternatives(10, 200) { false }.size)
+    }
+
+    @Test fun extraSearchTimeDoesNotRestartOnFullscreenOrAfterTimeout() {
+        val card = ReplayOpening()
+        val start = card.begin("first", 900)
+        assertTrue(start.canExtend(950))
+        val dialog = ReplayOpening().apply { follow(start, reading = true) }
+        assertTrue(requireNotNull(dialog.target).canExtend(1349))
+        assertFalse(start.canExtend(1350))
+        assertFalse(start.canExtend(2300))
+        assertTrue(card.begin("first", 2500).canExtend(2600))
     }
 
     @Test fun repeatingTheSameBookmarkInvalidatesTheEarlierTimer() {

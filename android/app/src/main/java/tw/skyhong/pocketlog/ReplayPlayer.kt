@@ -146,6 +146,7 @@ internal class ReplayPlayer(
             resumeAfterIndex -> "確認後續"
             continuationKey != null -> "可續播"
             awaitingIndex -> "目前可播"
+            timeline.gapCount > 0 -> "${timeline.gapCount} 處空檔"
             speed == ReplaySpeed.READING -> "每張 2 秒"
             else -> "縮時播放"
         }
@@ -733,12 +734,28 @@ internal class ReplayPlayer(
             }
             private val baseline = ui.dp(2) - mark.ascent()
             private val spacing = mark.measureText("00:00") + ui.dp(8)
+            private val gapMark = android.graphics.Path().apply {
+                moveTo(0f, 0f)
+                lineTo(ui.dp(4).toFloat(), ui.dp(6).toFloat())
+                lineTo(-ui.dp(4).toFloat(), ui.dp(6).toFloat())
+                close()
+            }
             override fun onDraw(canvas: Canvas) {
                 super.onDraw(canvas)
+                if (!isEnabled) return
+                val rail = width - paddingLeft - paddingRight
+                for (index in timeline.gapMarkers) {
+                    val fraction = timeline.startOf(index).toFloat() / timeline.duration
+                    val x = if (layoutDirection == View.LAYOUT_DIRECTION_RTL) 1 - fraction else fraction
+                    canvas.save()
+                    canvas.translate(paddingLeft + rail * x, height - ui.dp(9).toFloat())
+                    canvas.drawPath(gapMark, mark)
+                    canvas.restore()
+                }
                 // Keep the track fixed. Pause and drag reveal the capture scale.
                 if (playing && !isFocused) return
-                val step = (width - paddingLeft - paddingRight) / 4f
-                if (!isEnabled || step < spacing || baseline + mark.descent() > ui.dp(18)) return
+                val step = rail / 4f
+                if (step < spacing || baseline + mark.descent() > ui.dp(18)) return
                 captureMarks.forEachIndexed { i, label ->
                     val quarter = if (layoutDirection == View.LAYOUT_DIRECTION_RTL) 3 - i else i + 1
                     canvas.drawText(label, paddingLeft + quarter * step, baseline, mark)
@@ -1160,10 +1177,7 @@ internal class ReplayPlayer(
                     setRange()
                     if (index == wanted && index != shown) want(index)
                     updateControls()
-                    if (!playing && index == shown) {
-                        canvas.contentDescription = spoken(updated)
-                        pictureInfo?.setMessage(pictureDetails(updated))
-                    }
+                    if (!playing && index == shown) canvas.contentDescription = spoken(updated)
                 }
             }
             if (!loading) receipts.clear()
@@ -1626,7 +1640,7 @@ internal class ReplayPlayer(
         }
         scheduleExpiry()
         chapters.visibility = if (timeline.chapters.size > 1) View.VISIBLE else View.GONE
-        updatePanControls()
+        if (transientNotice == null) clearGap.run() else updatePanControls()
         // A late index can add a minute or introduce chapters without changing the visible picture.
         val minutes = frames.isNotEmpty() && timeline.chapters.size < 2 &&
             frames.first().at / 60_000 != frames.last().at / 60_000
@@ -1641,7 +1655,10 @@ internal class ReplayPlayer(
             contentDescription = if (minutes) "跳至時間" else null
             tooltipText = contentDescription
         }
-        frames.getOrNull(shown)?.let { updateCaption(it) }
+        frames.getOrNull(shown)?.let {
+            updateCaption(it)
+            pictureInfo?.setMessage(pictureDetails(it))
+        }
         val step = timeline.jumpMs / 1000
         jumpBackIndex = -1
         rewind.contentDescription = "回放倒退 $step 秒"
@@ -1972,11 +1989,16 @@ internal class ReplayPlayer(
                 // stalled read can still borrow a third worker if available.
                 if (canLendWorker() && slowPhoneRead == key &&
                     inflight.size < parallelReads + 1) {
-                    val next = nearby.firstOrNull { i ->
+                    val next = nearby.indexOfFirst { i ->
                         local(frames[i]) && !ready(i) && frames[i].key !in inflight
                     }
-                    if (next != null) read(frames[next])
-                    else if (localReads.size == 1 && !buffered.isShown && frames.lastIndex - wanted > nearby.size) {
+                    // Keep completed reads eligible even after the budget
+                    // expires. Only starting a new local read costs a slot.
+                    val extend = next >= ReplayOpening.INITIAL && localReads.size == 1 &&
+                        (fullscreen ?: this).playing && start.canExtend(SystemClock.uptimeMillis())
+                    if (next in 0 until ReplayOpening.INITIAL || extend) read(frames[nearby[next]])
+                    else if (localReads.size == 1 && !buffered.isShown &&
+                        (next >= 0 || frames.lastIndex - wanted > nearby.size)) {
                         // Leave a way to reach an unsampled phone picture without
                         // another automatic search through the journal.
                         status("${frames[wanted].time} 載入中", loading = true)
@@ -2343,6 +2365,11 @@ internal class ReplayPlayer(
     // Report what is actually visible, even when the next picture is still buffering.
     private fun pictureText(frame: ReplayFrame) = listOfNotNull(spoken(frame), frame.activityDescription).joinToString("。")
 
+    private fun gapSummary() = timeline.longestGap?.let { i ->
+        val length = TimelineMath.duration(frames[i].at - frames[i - 1].at)
+        "${timeline.gapCount} 處空檔，最長約 $length"
+    }
+
     private fun pictureDetails(frame: ReplayFrame): String {
         val saved = frame.moment?.local?.let { it.archive && !it.pending } == true
         val note = if (checkpoint != null && saved)
@@ -2351,7 +2378,10 @@ internal class ReplayPlayer(
         val pace = if (speed == ReplaySpeed.READING) "慢讀時每張停留 2 秒。" else
             "縮時播放會跳過空檔。點倍速選「慢讀」，每張可看 2 秒。"
         val notice = if (retryIndex != null && retryInInfo()) "尚未確認是否有其他畫面，可點「重試載入」。\n\n" else ""
-        return pictureText(frame) + "\n\n" + notice + pace + "快轉和倒退以播放時間計算，暫停時長按可查看目標擷取時間。" +
+        val gaps = timeline.longestGap?.let { i ->
+            "進度條下的三角形標示相隔至少一分鐘的畫面。共${gapSummary()}（${frames[i - 1].time}–${frames[i].time}）。\n\n"
+        }.orEmpty()
+        return pictureText(frame) + "\n\n" + notice + gaps + pace + "快轉和倒退以播放時間計算，暫停時長按可查看目標擷取時間。" +
             "在畫面上橫拖可找時間，手指往上移再橫拖可微調。" + note
     }
 
@@ -2397,7 +2427,8 @@ internal class ReplayPlayer(
         val length = if (awaitingIndex) "目前可播共" else "共"
         val target = "${frame.time}，${frame.app}"
         val capture = if (showingPreview()) "目標 $target，目前預覽 ${frames[shown].time}，${frames[shown].app}" else target
-        return "${ReplayTimeline.spoken(position)}，$length ${ReplayTimeline.spoken(timeline.duration)}，$capture"
+        val gaps = if (playing) "" else gapSummary()?.let { "，$it" }.orEmpty()
+        return "${ReplayTimeline.spoken(position)}，$length ${ReplayTimeline.spoken(timeline.duration)}，$capture$gaps"
     }
 
     private fun describe() {

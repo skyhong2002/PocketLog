@@ -75,7 +75,8 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkOpeningPastBrokenPictures()
             checkOpeningPastBrokenPictures(count = 14)
             checkOpeningPastBrokenPictures(count = 25, readable = 11)
-            checkOpeningPastBrokenPictures(count = 40, readable = 23, manual = true)
+            checkOpeningPastBrokenPictures(count = 40, readable = 23)
+            checkOpeningPastBrokenPictures(count = 64, readable = 48, manual = true)
             checkCancelledPartSearch()
             checkMixedStart(quick = false, lostLocal = true)
             checkMixedStart(quick = false, full = true)
@@ -194,6 +195,20 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             waitFor("Later phone picture not visible") {
                 player.currentAt() == all[2].at && views(host).filterIsInstance<ScreenshotCanvas>().single().drawable != null
             }
+            fun checkGap(count: Int, minutes: Int) {
+                val seek = views(host).filterIsInstance<SeekBar>().single()
+                val summary = seek.createAccessibilityNodeInfo().stateDescription.toString()
+                check(summary.contains("$count 處空檔，最長約 $minutes 分")) { "Gap summary missing at ${seek.max}" }
+                check(seek.width > 0 && seek.height > 0)
+                // Check the actual triangle under the rail, away from the thumb.
+                val image = Bitmap.createBitmap(seek.width, seek.height, Bitmap.Config.ARGB_8888)
+                try {
+                    seek.draw(android.graphics.Canvas(image))
+                    val x = seek.paddingLeft + (seek.width - seek.paddingLeft - seek.paddingRight) / (count + 1)
+                    check(image.getPixel(x, seek.height - Ui(activity).dp(5)) ushr 24 != 0)
+                } finally { image.recycle() }
+            }
+            if (!offlineRotation) main { checkGap(1, 20) }
             if (seekAway) main { check(views(host).single { it.contentDescription == "回放倒退 1 秒" }.performClick()) }
             gate.countDown()
             if (offlineRotation) {
@@ -215,6 +230,10 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             waitFor("Late index did not respect bookmark or manual seek") {
                 views(host).filterIsInstance<SeekBar>().single().max == 3000 && player.currentAt() == expected.at &&
                     !player.isPlaying() && views(host).filterIsInstance<ScreenshotCanvas>().single().contentDescription.contains(expected.time)
+            }
+            main {
+                checkGap(2, 10)
+                check(views(host).filterIsInstance<android.widget.TextView>().any { it.isShown && it.text == "2 處空檔" })
             }
         } finally {
             gate.countDown()
@@ -1086,6 +1105,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         val gate = CountDownLatch(1)
         val reached = CountDownLatch(1)
         val reads = java.util.concurrent.atomic.AtomicIntegerArray(count)
+        val target = java.util.concurrent.atomic.AtomicInteger(readable)
         val last = Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
         val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
         val frames = List(reads.length()) { i ->
@@ -1096,7 +1116,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                         check(gate.await(6, TimeUnit.SECONDS))
                         Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
                     }
-                    readable -> { reached.countDown(); last }
+                    target.get() -> { reached.countDown(); last }
                     else -> null
                 }
             }
@@ -1107,18 +1127,22 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
         try {
             if (manual) {
-                waitFor("Missing action after 24 alternatives") {
+                waitFor("Missing action after bounded recovery") {
                     val action = views(host).filterIsInstance<android.widget.TextView>().firstOrNull {
-                        it.isShown && it.text == "跳至 ${frames[readable].time}"
+                        it.isShown && it.text.startsWith("跳至 ")
                     } ?: return@waitFor false
-                    check(reads.get(readable) == 0 && frames.indices.sumOf { reads.get(it) } == 25)
+                    val attempts = frames.indices.sumOf { reads.get(it) } - 1
+                    check(reads.get(readable) == 0 && attempts in 24..48)
+                    val firstUntried = frames.indices.first { reads.get(it) == 0 }
+                    check(action.text == "跳至 ${frames[firstUntried].time}")
+                    target.set(firstUntried)
                     check(action.performClick())
                     true
                 }
             }
             check(reached.await(3, TimeUnit.SECONDS)) { "Opening stopped before a readable picture: $reads" }
             fun visible() = (views(host).filterIsInstance<ScreenshotCanvas>().single().drawable
-                as? android.graphics.drawable.BitmapDrawable)?.bitmap === last && player.currentAt() == frames[readable].at
+                as? android.graphics.drawable.BitmapDrawable)?.bitmap === last && player.currentAt() == frames[target.get()].at
             waitFor("No picture after broken neighbours") { visible() }
             main { player.pauseForDetails() }
             check(gate.count == 1L && frames.indices.all { reads.get(it) <= 1 })

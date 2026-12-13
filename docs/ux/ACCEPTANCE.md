@@ -2385,7 +2385,8 @@ next valid position displayed its image.
 | What plays offline? | Android plays [eligible queued pictures](#queued-picture-storage) and opted-in saved copies. [Offline labels](#offline-availability-on-a-period-card) identify periods with pictures. A [sparse period](#sparse-pictures-on-an-offline-card) has its own label. [Collapsed card example](screenshots/android-offline-card.png) Saved copies share 256 slots with reservations and expire within 24 hours. At ten-second intervals those slots cover about 43 minutes. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
 | How soon can I see a picture? | In six [Pixel 7 trials](#offline-startup-from-touch-to-frame-submission), 181–218 ms from injected tap release to frame submission. The [emulator backlog trial](#sparse-local-days-and-queued-captures) used 2,169 queued pictures. |
 | How do I find a particular minute? | Pause, drag or focus the slider with the keyboard to see [capture times above the track](#capture-times-above-the-track). Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. [Move up during a horizontal drag](#fine-seeking-on-the-picture) to make small adjustments. [Check the destination minute](#jump-destinations-during-playback) under 倒退 and 快轉 during playback or while paused. Nearby jumps show playback seconds. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
-| What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [unreadable neighbours at startup](#offline-gaps-and-full-screen-retry-status), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). Entering full screen before or during a [phone preview](#previewing-before-the-opening-deadline) keeps the original read and deadline. After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
+| Where does the recording skip time? | [Triangles below the track](#gaps-on-the-playback-track) show intervals of a minute or more between listed captures. Open 畫面資訊 for the longest interval. |
+| What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [unreadable neighbours at startup](#recovering-after-a-run-of-unreadable-phone-pictures), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). Entering full screen before or during a [phone preview](#previewing-before-the-opening-deadline) keeps the original read and deadline. After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
 | Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
 | What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. [Resume labels on short cards](#resume-labels-on-short-cards) [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
 | Where will a tap on a long visit start? | [One range picker](#one-range-picker-for-long-visits) keeps other ranges and the full activity available. Web can [skip empty or unreadable opening ranges](#empty-opening-ranges-on-web). The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. [Checking for a readable phone picture](#checking-for-a-readable-phone-picture) and [late continuations](#late-continuations-with-pan-or-chapter-controls) |
@@ -6514,3 +6515,78 @@ with warnings denied, tests (115 passed and one ignored) and audit
 (six allowed warnings) passed. The replay fixtures used synthetic data. Physical touch, human
 listening, Safari with VoiceOver, cellular latency, battery use and
 physical-device cold reads after reboot remain untested.
+
+### Gaps on the playback track
+
+![Two gaps in a synthetic 20-minute visit](screenshots/web-replay-gaps.png)
+
+The 19 pictures above play in 19 seconds. Two triangles mark the first
+picture after each gap. The longer gap runs from 20:03:20 to 20:06:40.
+The second lasts 150 seconds. Both Android and Web use the capture times
+in the current list. A gap means adjacent pictures are at least one
+minute apart. It cannot tell us why, whether a listed picture will
+decode or whether additional pictures will arrive. The indicators use
+the existing slider area and add no reads, pauses or tap targets.
+
+The usual clock row shows the total when there is space and no
+higher-priority message. While paused, the slider description includes
+the count and the approximate length of the longest gap. 畫面資訊 gives
+its start and end down to the second. To limit crowding, each twentieth
+of the playback track shows only its longest gap. Marks near the edge of
+two adjacent sections can still overlap. A fixture with 100 gaps kept
+20 markers including the longest, and counted all 100. Both timeline
+tests also checked the boundary at 59,999 and 60,000 ms, a repeated
+timestamp, an empty list and the shift when selecting 慢讀.
+
+On Android 16 a paused replay initially had phone pictures at 09:00
+and 09:20. The test checked the painted marker and accessible value.
+When the server list added 09:10, the marker at halfway became two at
+one third and two thirds. The test sampled the first and checked that
+the summary changed from one 20-minute gap to two 10-minute gaps.
+The bookmark and explicit seek cases kept their intended destinations.
+Chromium checked the marker position, pointer transparency, slider
+description and expanded information for two- and 45-minute gaps.
+It repeated the position checks in zoomed landscape full screen.
+
+One Chromium run failed the existing zoom position comparison after
+returning to portrait. Fifteen isolated diagnostic runs matched the
+original reading point. The test now prints both positions on failure.
+All 44 scenarios subsequently passed, including 16 full-page axe
+scans. The cause of the first failure remains unknown. The comparison
+tolerance and two-frame wait are unchanged.
+
+Android offline cards now check gaps of at least one minute in the
+same combined scope used to play the period. Only gaps between
+verified pictures count. This needs no extra file lookups. In the
+unit fixture two six-minute visits are eight minutes apart in one
+20-minute card. A third overlapping visit can bridge that gap. The
+test checks complete coverage, 59,999 ms and 60,000 ms remaining, and
+pictures on just one side. Unrelated candidates inside a recorded
+visit can still mask shortages before playback.
+
+### Recovering after a run of unreadable phone pictures
+
+The 40-picture case in the earlier test now reaches picture 24
+automatically. The first read remained blocked. All the other
+alternatives returned no picture. After the initial 24 positions,
+active playback with a free worker can try up to 24 more phone
+pictures in capture order. The additional search has 400 ms to
+start these reads. A read already in progress can take longer.
+The card and full screen share the same deadline. A pause or an
+explicit seek prevents new extended searches. This adds no network
+prefetch or new threads.
+
+A separate 64-picture Android 16 case checked that the automatic
+search stopped after 24–48 alternatives, that 跳至 identified the
+first untried picture and that tapping it displayed that picture.
+Releasing the original read did not displace the result. The tests
+used synthetic images and immediate failures. A busy worker pool,
+slow failures or a longer run of broken files can still require
+manual intervention. The tests do not measure cold storage latency.
+
+Both Android 16 suites, 239 unit tests, debug and sandbox builds and
+lint passed. Web timeline checks passed. Rust formatting, clippy with
+warnings denied, tests (115 passed, one ignored) and audit (six allowed
+warnings) passed. This round used synthetic data. Human listening,
+physical touch, mobile Safari with VoiceOver, cellular performance,
+battery use and cold reads on a physical phone remain unverified.

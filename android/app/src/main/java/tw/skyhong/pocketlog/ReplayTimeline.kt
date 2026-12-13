@@ -10,6 +10,11 @@ internal class ReplayTimeline(ats: List<Long>, reading: Boolean = false) {
     val duration: Long
     /** Frame under each quarter of the rail. A time-lapse can skip entire minutes. */
     val captureQuarters: List<Int>
+    // One marker per 5% of the rail at most. Count every interval for
+    // the spoken summary even when several markers would overlap.
+    val gapMarkers: List<Int>
+    val gapCount: Int
+    val longestGap: Int?
     val size = ats.size
     val chapters = chapterStarts(ats)
     val jumpMs get() = if (duration < 15_000L) 1_000L else 5_000L
@@ -33,6 +38,21 @@ internal class ReplayTimeline(ats: List<Long>, reading: Boolean = false) {
             }
         }
         duration = clock
+        val markers = mutableMapOf<Int, Int>()
+        var count = 0
+        var longest: Int? = null
+        fun gap(i: Int) = ats[i] - ats[i - 1]
+        for (i in 1 until size) {
+            if (gap(i) < 60_000L) continue
+            count++
+            if (longest == null || gap(i) > gap(longest)) longest = i
+            val bucket = (20 * starts[i] / duration).toInt()
+            val prior = markers[bucket]
+            if (prior == null || gap(i) > gap(prior)) markers[bucket] = i
+        }
+        gapCount = count
+        longestGap = longest
+        gapMarkers = markers.values.toList()
         captureQuarters = if (size < 3) emptyList() else (1..3).map { frameAt(duration * it / 4) }
             .takeIf { indices -> indices.distinctBy { ats[it] / 60_000 }.size == 3 }.orEmpty()
     }

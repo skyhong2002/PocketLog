@@ -14,6 +14,20 @@ import java.time.ZonedDateTime
 class TimelineMathTest {
     private val taipei = ZoneId.of("Asia/Taipei")
 
+    @Test fun offlineGapUsesTheUnionOfVisitsBetweenVerifiedPictures() {
+        fun visit(start: Long, end: Long) = JSONObject().put("start_ms", start).put("end_ms", end)
+        val visits = listOf(visit(0, 360_000), visit(840_000, 1_200_000))
+        assertEquals(1, TimelineMath.displayGroups(visits.map(CardCapture::timelineEntry)).size)
+        fun scope(extra: JSONObject) = requireNotNull(CardCapture.periodScope(visits + extra, "test"))
+        val withGap = scope(visit(10_000, 60_000))
+        assertTrue(CardCapture.hasReplayGap(withGap, 0, 840_000))
+        assertFalse(CardCapture.hasReplayGap(withGap, 0, 359_999))
+        assertFalse(CardCapture.hasReplayGap(withGap, 840_000, 1_199_999))
+        assertFalse(CardCapture.hasReplayGap(scope(visit(350_000, 850_000)), 0, 1_199_999))
+        assertTrue(CardCapture.hasReplayGap(scope(visit(360_000, 780_000)), 0, 1_199_999))
+        assertFalse(CardCapture.hasReplayGap(scope(visit(360_000, 780_001)), 0, 1_199_999))
+    }
+
     @Test fun categoryIntervalsPreferScreenEvidenceAndManualCorrections() {
         val intervals = listOf(
             TimelineMath.CategoryInterval(0, 50, "unsorted", 0, "usage"),

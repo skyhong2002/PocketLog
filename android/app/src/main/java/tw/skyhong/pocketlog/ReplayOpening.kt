@@ -3,18 +3,30 @@ package tw.skyhong.pocketlog
 /** Main-thread state. A card and its dialog share a deadline, but can seek independently. */
 internal class ReplayOpening {
     // Identity distinguishes two attempts at the same bookmark, even in the same millisecond.
-    class Target(val key: String, val deadline: Long)
+    class Target(val key: String, val deadline: Long) {
+        // A fast run of missing files can leave the next readable picture
+        // just outside the initial search. Share one extra time budget
+        // across the card and full screen, including repeated pump calls.
+        private var extendedUntil: Long? = null
+        fun canExtend(now: Long): Boolean {
+            val until = extendedUntil ?: (now + 400L).also { extendedUntil = it }
+            return now < until
+        }
+    }
 
     companion object {
-        // First try nearby pictures plus two samples beyond the gap. Only
-        // after those fail, fill in up to twelve skipped phone pictures.
+        const val INITIAL = 24
+        const val LIMIT = 48
+
+        // First try nearby pictures plus two samples beyond the gap.
+        // Additional positions are always local and in capture order.
         fun alternatives(first: Int, last: Int, onPhone: (Int) -> Boolean): List<Int> {
             val count = last - first
             if (count <= 12) return (first + 1..last).toList()
             val middle = first + 10 + (count - 10) / 2
             val initial = (first + 1..first + 10).toList() + listOf(middle, last)
             val skipped = (first + 11 until last).asSequence().filter { it != middle && onPhone(it) }
-            return initial + skipped.take(12)
+            return initial + skipped.take(LIMIT - initial.size)
         }
     }
 

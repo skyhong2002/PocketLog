@@ -1230,10 +1230,28 @@ async function check(browser, action) {
   }
   await first.waitFor();
   if (action === "panNotice" || action === "chapterNotice") {
+    const minutes = action === "panNotice" ? 2 : 45;
+    const marker = page.locator(".replay-gap-marks span");
+    const checkGap = async () => {
+      const rail = await track.boundingBox();
+      const tick = await marker.boundingBox();
+      assert.equal(await marker.count(), 1);
+      assert(Math.abs(tick.x + tick.width / 2 - rail.x - rail.width / 2) < 1);
+      assert(tick.y > rail.y + rail.height / 2 && tick.y + tick.height <= rail.y + rail.height);
+      assert.equal(await marker.evaluate(node => getComputedStyle(node).pointerEvents), "none");
+      assert((await track.getAttribute("aria-valuetext")).includes(`1 處空檔，最長約 ${minutes} 分`));
+    };
+    await checkGap();
+    if (minutes === 2) assert.equal(await page.locator(".replay-gap:visible").textContent(), "1 處空檔");
+    const details = page.locator(".replay-read-picture");
+    await details.press("Enter");
+    assert((await page.locator(".replay-stamp").textContent()).includes(`1 處空檔，最長約 ${minutes} 分`));
+    await details.press("Enter");
     await page.setViewportSize({ width: 844, height: 390 });
     await page.locator(".replay-full").press("Enter");
     await page.locator(".replay-zoom").press("Enter");
     const notice = page.locator(".replay-notice");
+    await checkGap();
     const pan = action === "panNotice";
     const control = pan ? page.getByRole("button", { name: "展開平移按鈕" }) :
       page.getByRole("combobox", { name: "跳至時段" });
@@ -2230,7 +2248,9 @@ async function check(browser, action) {
     await page.waitForFunction(() => document.querySelector(".replay-stage").style.getPropertyValue("--zoom-x") === "50%");
     await page.setViewportSize({ width: 390, height: 860 });
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    assert((await axes()).every((value, i) => Math.abs(value - center[i]) < .001));
+    const restored = await axes();
+    assert(restored.every((value, i) => Math.abs(value - center[i]) < .001),
+      `Reading point changed from ${center} to ${restored} after portrait return`);
     await page.getByRole("button", { name: "向上查看" }).click();
     await page.getByRole("button", { name: "向左查看" }).click();
     assert((await axes()).every(value => value <= 50.001));

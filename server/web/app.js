@@ -3451,13 +3451,23 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   readPicture.setAttribute("aria-keyshortcuts", "I");
   readPicture.setAttribute("aria-expanded", "false");
   let announcedReady = false;
+  const gapSummary = () => {
+    const i = timeline.longestGap;
+    if (i == null) return "";
+    return `${timeline.gapCount} 處空檔，最長約 ${duration(images[i].at_ms - images[i - 1].at_ms)}`;
+  };
+  const gapDetails = () => {
+    const i = timeline.longestGap;
+    if (i == null) return "";
+    return `。進度條下的三角形標示相隔至少一分鐘的畫面。共${gapSummary()}（${sourceTime(images[i - 1].at_ms)}–${sourceTime(images[i].at_ms)}）`;
+  };
   const pictureInfo = item => [`回放畫面，${sourceTime(item.at_ms)}，${appName(item.app)}`, activityDescription(item)].filter(Boolean).join("。");
   const caption = (item, expanded = false) => {
     stamp.classList.toggle("is-expanded", expanded);
     stamp.setAttribute("aria-hidden", String(!expanded));
     readPicture.setAttribute("aria-expanded", String(expanded));
     remove.hidden = !expanded || !onDelete || !ask.hidden;
-    if (expanded) stamp.textContent = pictureInfo(item) +
+    if (expanded) stamp.textContent = pictureInfo(item) + gapDetails() +
       (replaySpeed === "慢讀" ? "。慢讀時每張停留 2 秒。" : "。縮時播放會跳過空檔。點倍速選「慢讀」，每張可看 2 秒。") +
       "快轉和倒退以播放時間計算。在畫面上橫拖可找時間，手指往上移再橫拖可微調。" +
       (memoryKey === null ? "" : "收合後可在本頁續播。重新整理或關閉網頁會清除位置。");
@@ -3586,7 +3596,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   };
   const clearGap = () => {
     gapHint.textContent = waiting ? "確認後續" : hasContinuation ? "可續播"
-      : speedBtn.value === "慢讀" ? "每張 2 秒" : "縮時播放";
+      : timeline.gapCount ? `${timeline.gapCount} 處空檔` : speedBtn.value === "慢讀" ? "每張 2 秒" : "縮時播放";
     stageNotice.toggleAttribute("data-continuation", hasContinuation && !waiting);
     stageNotice.textContent = waiting || hasContinuation ? gapHint.textContent : "";
   };
@@ -3612,11 +3622,18 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   const nextPicture = pictureStep("下一張", 1);
   const marks = el("div", null, "replay-capture-marks");
   marks.setAttribute("aria-hidden", "true");
+  const gapMarks = el("div", null, "replay-gap-marks");
+  gapMarks.setAttribute("aria-hidden", "true");
   function labelCaptures() {
+    gapMarks.replaceChildren(...timeline.gapMarkers.map(i => {
+      const mark = el("span");
+      mark.style.left = (100 * timeline.startOf(i) / timeline.duration) + "%";
+      return mark;
+    }));
     marks.replaceChildren(...timeline.captureQuarters.map(i => el("span", time(images[i].at_ms))));
   }
   labelCaptures();
-  const slider = add(el("div", null, "replay-progress"), progress, marks,
+  const slider = add(el("div", null, "replay-progress"), progress, marks, gapMarks,
     add(el("div", null, "replay-ends"), elapsed, previousPicture, gapHint, panToggle, chapters, nextPicture, total));
   // Short clips use one-second jumps so the controls don't skip the whole movie.
   const back = btn("", () => jump(-timeline.jumpMs), "replay-step");
@@ -3958,7 +3975,8 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   const describe = () => {
     const item = images[timeline.frameAt(position)];
     if (!item) return;
-    progress.setAttribute("aria-valuetext", `${replaySpoken(position)}，共 ${replaySpoken(timeline.duration)}，${sourceTime(item.at_ms)}，${appName(item.app)}`);
+    const gaps = !playing && timeline.gapCount ? "，" + gapSummary() : "";
+    progress.setAttribute("aria-valuetext", `${replaySpoken(position)}，共 ${replaySpoken(timeline.duration)}，${sourceTime(item.at_ms)}，${appName(item.app)}${gaps}`);
   };
   let waiting = false, waitTimer, timedOutTail = null, hasContinuation = false, disposed = false;
   clearGap();
@@ -4609,6 +4627,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
     labelSteps();
     labelChapters();
     labelCaptures();
+    clearGap();
     progress.max = String(timeline.duration);
     progress.replayStarts = images.map((_, i) => timeline.startOf(i));
     total.textContent = replayClock(timeline.duration);
@@ -4670,6 +4689,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
 
     resetRange();
     shown = images.findIndex(item => item.id === shownId);
+    if (images[shown] && stamp.classList.contains("is-expanded")) caption(images[shown], true);
     // Dragging to the old end or cancelling the wait must preserve that picture.
     const offset = fraction >= 1 && target < next.length - 1 && !continuing
       ? timeline.holdAt(target) - 1 : Math.floor(fraction * timeline.holdAt(target));
@@ -4905,9 +4925,21 @@ function replayTimeline(ats, reading = false) {
       first = end;
     }
   }
+  // Keep the largest gap in each 5% of the playback rail. Count all
+  // intervals in the description, even when markers share a bucket.
+  const markers = new Map();
+  const gapAt = i => ats[i] - ats[i - 1];
+  let gapCount = 0, longestGap = null;
+  for (let i = 1; i < ats.length; i++) {
+    if (gapAt(i) < 60000) continue;
+    gapCount++;
+    if (longestGap == null || gapAt(i) > gapAt(longestGap)) longestGap = i;
+    const bucket = Math.floor(20 * starts[i] / clock);
+    if (!markers.has(bucket) || gapAt(i) > gapAt(markers.get(bucket))) markers.set(bucket, i);
+  }
   const holdAt = i => (starts[i + 1] ?? clock) - starts[i];
   return {
-    chapters,
+    chapters, gapCount, longestGap, gapMarkers: [...markers.values()],
     // Label actual captures, even when a long idle gap was compressed.
     get captureQuarters() {
       if (ats.length < 3) return [];
