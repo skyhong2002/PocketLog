@@ -2801,11 +2801,13 @@ function activityList(parent, cards) {
           const point = replayMemory.get(replayBookmarkKey(c));
           if (point && point.at > now - REPLAY_WINDOW_MS && point.at >= c.start_ms && point.at < c.end_ms) {
             const minute = time(point.at);
-            const cue = el("span", `本頁續播 · 上次 ${minute}`, "replay-resume");
-            description = `本頁續播時段回放，上次停在 ${minute}`;
-            if (point.playedPercent != null) {
+            const played = point.playedPercent != null;
+            const cue = el("span", played ? `本頁續播 · 上次 ${minute}` : `本頁從 ${minute} 續播`, "replay-resume");
+            description = played ? `本頁續播時段回放，上次停在 ${minute}，已播 ${point.playedPercent}%`
+              : `本頁從 ${minute} 續播時段回放`;
+            if (played) {
+              cue.classList.add("has-progress");
               cue.style.setProperty("--played", point.playedPercent + "%");
-              description += `，已播 ${point.playedPercent}%`;
             }
             toggle.append(cue);
           }
@@ -4026,9 +4028,10 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
           if (replayMemory.size > 32) replayMemory.delete(replayMemory.keys().next().value);
         }
         point.fraction = fraction;
-        // Describe the previous timeline on the card. Resume still finds
-        // the capture by ID and time when the next index arrives.
-        point.playedPercent = Math.min(99, Math.floor(position * 100 / timeline.duration));
+        // A seek can outlive its request. Keep the target, but only show
+        // progress on the card after its picture has reached the stage.
+        point.playedPercent = shown === index && onStage
+          ? Math.min(99, Math.floor(position * 100 / timeline.duration)) : null;
         if (periodDay) {
           if (shown !== index || !onStage || !id || !images[index].app) lastPeriod = null;
           else if (lastPeriod?.point !== point) lastPeriod = { day: periodDay, key: memoryKey, app: images[index].app, point };

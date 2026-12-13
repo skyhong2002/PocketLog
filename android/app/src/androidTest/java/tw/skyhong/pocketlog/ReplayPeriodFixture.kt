@@ -160,7 +160,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
         val at = period.getLong("start_ms")
         val single = JSONObject(period.toString()).put("id", "unreadable").put("end_ms", at + 49_000L)
             .put("phone_last_ms", at)
-        val card = main {
+        fun buildCard() = main {
             val render = MainActivity::class.java.getDeclaredMethod("timelineBlock", List::class.java).apply { isAccessible = true }
             val loaded = MainActivity::class.java.getDeclaredField("loaded").apply { isAccessible = true }
             val before = loaded.get(activity)
@@ -168,6 +168,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             try { (render.invoke(activity, listOf(single)) as View).also { parent.addView(it, 0, Ui(activity).lp()) } }
             finally { loaded.set(activity, before) }
         }
+        var card = buildCard()
         fun labels() = views(card).filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
         fun open(repaired: Boolean) {
             main { check(card.performClick()) }
@@ -190,6 +191,12 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             open(repaired = false)
             main {
                 check("上次無法讀取，點按重試" in labels())
+                parent.removeView(card)
+            }
+            card = buildCard()
+            test.waitForIdleSync()
+            main {
+                check("上次無法讀取，點按重試" in labels())
                 check(card.contentDescription.contains("上次無法讀取") && card.contentDescription.endsWith("重試播放時段回放"))
                 check(labels().none { it.contains("續播") || it.startsWith("離線畫面 ") })
             }
@@ -200,6 +207,13 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
         main {
             check(labels().any { it.startsWith("離線畫面 ") })
             check(labels().none { it.contains("上次無法讀取") })
+            check(!card.contentDescription.contains("重試播放"))
+            parent.removeView(card)
+        }
+        card = buildCard()
+        test.waitForIdleSync()
+        main {
+            check(labels().any { it.startsWith("離線畫面 ") })
             check(!card.contentDescription.contains("重試播放"))
             parent.removeView(card)
         }
@@ -691,10 +705,10 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(info.createAccessibilityNodeInfo().stateDescription == notice)
                 check((info.drawable is android.graphics.drawable.LayerDrawable) == expected)
                 val paused = views(root).any { it.isShown && it.contentDescription == "播放" }
-                val caption = views(root).filterIsInstance<TextView>().singleOrNull { it.isShown && it.text == "可重試" }
+                val caption = views(root).filterIsInstance<TextView>().singleOrNull { it.isShown && it.text == "重載清單" }
                 check((caption != null) == (expected && paused))
                 if (caption != null) {
-                    check(caption.lineCount == 1 && !caption.isClickable)
+                    check(caption.lineCount == 1 && !caption.isClickable && caption.layout.getEllipsisCount(0) == 0)
                     check(caption.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO)
                     check(caption.parent === info.parent && caption.bottom <= info.height)
                 }
@@ -708,7 +722,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     }
                     checkNotNull(retry) { "Missing picture information retry" }
                     val message = retry.rootView.findViewById<TextView>(android.R.id.message)
-                    check(message.text.contains("尚未確認是否有其他畫面，可點「重試載入」。"))
+                    check(message.text.contains("回放清單未更新。點「重試載入」可查詢其他畫面，不會重新上傳截圖。"))
                     check(retry.text == "重試載入" && retry.performClick())
                 }
             }
@@ -939,6 +953,31 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 result
             }
             check(pending().isEmpty())
+            // The old day still has both endpoints, but picture 22 was
+            // removed during upload. Only playback knows about the gap.
+            main { check(completeCard.performClick()) }
+            val settled = SystemClock.uptimeMillis() + 5000
+            while (!main {
+                views(completeCard).filterIsInstance<SeekBar>().any { it.max == 23_000 } &&
+                    views(completeCard).filterIsInstance<TextView>().any { it.text == "1 處空檔" }
+            }) {
+                check(SystemClock.uptimeMillis() < settled) { "Missing offline gap after upload" }
+                SystemClock.sleep(30)
+            }
+            main {
+                // Seek away from the tail and close before the main thread
+                // can install the new bitmap.
+                val seek = views(completeCard).filterIsInstance<SeekBar>().single()
+                check(seek.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id,
+                    android.os.Bundle().apply { putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 5000f) }))
+                check(completeCard.performClick())
+                val labels = views(completeCard).filterIsInstance<TextView>().map { it.text.toString() }.toList()
+                check("離線有空檔" in labels && "有離線畫面" !in labels)
+                check(completeCard.contentDescription.contains("離線有空檔，最早 "))
+                val resume = labels.single { it.startsWith("從 ") && it.endsWith(" 續播") }
+                check(completeCard.contentDescription.endsWith("${resume}時段回放"))
+                check(views(completeCard).none { it is android.widget.ProgressBar })
+            }
             checkUnreadableCard(activity, slot, period, files, saved.first())
             val long = JSONObject(period.toString()).put("id", "long").put("start_ms", end - 2_700_000L)
             val longerDay = JSONObject().put("cards", org.json.JSONArray().put(long))

@@ -343,10 +343,17 @@ internal class ReplayPlayer(
 
     /** Capture time on screen now, handed to the other source when switching. */
     fun currentAt(): Long? = frames.getOrNull(timeline.frameAt(position))?.at?.takeIf { indexed }
-    // Only report a complete failure for a settled, entirely local list.
-    // A slow read, a speculative miss or a failed server request is inconclusive.
-    fun phonePlaybackFailed() = indexed && !loading && !awaitingIndex && frames.isNotEmpty() &&
-        frames.all { it.onPhone && it.key in failed && it.key !in missingLocal && it.key !in inflight }
+    // Refine the current card only after a settled phone-only lookup.
+    // A single slow read or speculative miss cannot establish a failure.
+    enum class PhoneResult { UNREADABLE, GAP, CONTINUOUS }
+    fun phoneResult(): PhoneResult? {
+        if (!indexed || loading || awaitingIndex || frames.isEmpty() || frames.any { !it.onPhone }) return null
+        return when {
+            frames.all { it.key in failed && it.key !in missingLocal && it.key !in inflight } -> PhoneResult.UNREADABLE
+            timeline.gapCount > 0 -> PhoneResult.GAP
+            else -> PhoneResult.CONTINUOUS
+        }
+    }
 
     fun isPlaying() = playing
     fun awaitingFirstPlay() = usable() && !backgrounded && !indexed && playWhenReady
@@ -456,7 +463,10 @@ internal class ReplayPlayer(
             val index = source.timeline.frameAt(source.position)
             val frame = source.frames[index]
             val tied = source.frames.getOrNull(index - 1)?.at == frame.at || source.frames.getOrNull(index + 1)?.at == frame.at
-            val percent = (100 * source.position / source.timeline.duration).toInt().coerceIn(0, 99)
+            // Preserve the requested position through a slow seek, but only
+            // credit progress for the actual picture on the stage.
+            val percent = if (source.shown == index && source.shownBitmap != null && !source.showingPreview())
+                (100 * source.position / source.timeline.duration).toInt().coerceIn(0, 99) else null
             Bookmark(frame.at, if (tied) frame.moment?.bookmarkDigest() else null,
                 source.timeline.fractionAt(source.position), percent)
         }
@@ -466,7 +476,7 @@ internal class ReplayPlayer(
         if (source.pendingBookmark == null && !source.dragging) {
             val index = source.timeline.frameAt(source.position)
             val frame = source.frames[index]
-            periodDay?.remember(frame.moment?.takeIf { source.shown == index && source.shownBitmap != null }, point.fraction)
+            periodDay?.remember(frame.moment?.takeIf { point.playedPercent != null }, point.fraction)
             checkpoint?.invoke(ReplayCheckpoint.Point(memoryKey, offset, point.fraction, point.digest), frame.moment)
         }
     }
@@ -664,14 +674,10 @@ internal class ReplayPlayer(
             tooltipText = contentDescription
         }
         if (onExitFullscreen != null) {
-            // Keep one touch target and one accessibility node. Reserve the
-            // existing 48 dp square so a failed refresh never moves Zoom.
-            actions.removeView(details)
-            val slot = FrameLayout(activity)
-            actions.addView(slot, ui.lp(ui.dp(48), ui.dp(48)))
-            slot.addView(details, FrameLayout.LayoutParams(-1, -1))
+            // Name the list so this cannot be mistaken for an upload retry.
+            // Keep the same touch target and Zoom position on refresh.
             val hint = TextView(activity).apply {
-                text = "可重試"
+                text = "重載清單"
                 textSize = 12f
                 setTextColor(ink)
                 includeFontPadding = false
@@ -679,7 +685,11 @@ internal class ReplayPlayer(
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 visibility = View.GONE
             }
-            if (hint.paint.measureText(hint.text.toString()) <= ui.dp(46) && hint.lineHeight <= ui.dp(20)) {
+            if (hint.paint.measureText(hint.text.toString()) <= ui.dp(52) && hint.lineHeight <= ui.dp(20)) {
+                actions.removeView(details)
+                val slot = FrameLayout(activity)
+                actions.addView(slot, ui.lp(ui.dp(56), ui.dp(48)))
+                slot.addView(details, FrameLayout.LayoutParams(-1, -1))
                 slot.addView(hint, FrameLayout.LayoutParams(-1, ui.dp(20), Gravity.BOTTOM))
                 retryCaption = hint
             }
@@ -688,14 +698,14 @@ internal class ReplayPlayer(
             tapUndo = null
             canvas.toggleZoom()
         }.apply { tooltipText = contentDescription }
+        val actionWidth = ui.dp(48) + ui.dp(if (retryCaption == null) 48 else 56)
         val config = activity.resources.configuration
         val landscape = dark && config.screenWidthDp >= 560 && config.screenHeightDp <= 500 && config.screenWidthDp > config.screenHeightDp
         if (inline || (onExitFullscreen != null && !landscape)) {
             // The card already has a heading. In portrait full screen, put
             // it above the capture time within the same 48 dp touch target.
-            val actionWidth = ui.dp(48)
             val captionWidth = maxOf(stamp.paint.measureText("00:00 ▾ · Notes"), pending.paint.measureText("999 個尚未上傳"))
-            val compactWidth = ui.dp(48) + ui.dp(4) + ui.dp(6) + 2 * actionWidth + retryWidth + captionWidth
+            val compactWidth = ui.dp(48) + ui.dp(4) + ui.dp(6) + actionWidth + retryWidth + captionWidth
             bar.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
                 val compact = right - left - bar.paddingLeft - bar.paddingRight >= compactWidth
                 if (compact != (info.parent === headingGroup)) {
@@ -716,11 +726,10 @@ internal class ReplayPlayer(
             // Keep the time and the upload count legible even with a long
             // app name. At large font sizes move the actions below both.
             val available = right - left - info.paddingLeft - info.paddingRight
-            val actionWidth = ui.dp(48).toFloat() * 2
             val countWidth = pending.paint.measureText("999 個尚未上傳")
             val lineWidth = stamp.paint.measureText("00:00 ▾ · Notes") + ui.dp(4) + countWidth
             val stackActions = available < maxOf(countWidth, stamp.paint.measureText("00:00 ▾ · App")) + ui.dp(6) + actionWidth
-            val stackLabels = (if (stackActions) available.toFloat() else available - ui.dp(6) - actionWidth) < lineWidth
+            val stackLabels = (if (stackActions) available else available - ui.dp(6) - actionWidth) < lineWidth
             if (stackActions != (info.orientation == LinearLayout.VERTICAL)) {
                 info.orientation = if (stackActions) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
                 labels.layoutParams = if (stackActions) ui.lp() else ui.lp(0, weight = 1f)
@@ -2434,7 +2443,7 @@ internal class ReplayPlayer(
         else "收合後可在這次使用期間續播。重新開啟 App 可能會從頭播放。"
         val pace = if (speed == ReplaySpeed.READING) "慢讀時每張停留 2 秒。" else
             "縮時播放會跳過空檔。點倍速選「慢讀」，每張可看 2 秒。"
-        val notice = if (retryIndex != null && retryInInfo()) "尚未確認是否有其他畫面，可點「重試載入」。\n\n" else ""
+        val notice = if (retryIndex != null && retryInInfo()) "回放清單未更新。點「重試載入」可查詢其他畫面，不會重新上傳截圖。\n\n" else ""
         val gaps = timeline.longestGap?.let { i ->
             "進度條下的三角形標示相隔至少一分鐘的畫面。共${gapSummary()}（${frames[i - 1].time}–${frames[i].time}）。\n\n"
         }.orEmpty()

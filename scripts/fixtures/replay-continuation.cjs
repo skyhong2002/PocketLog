@@ -101,6 +101,7 @@ async function check(browser, action) {
         if (frameIssue === "broken") return route.fulfill({ contentType: "image/png", body: "invalid" });
         return route.fulfill({ status: 404 });
       }
+      if (action === "dayAccessibility" && url.pathname.endsWith("/garden-16/image")) await gate;
       if (action === "readiness") await gate;
       if (action === "blockedWindow" && /demo-[123]\/image$/.test(url.pathname)) await gate;
       if (action === "scrub" && url.pathname.endsWith("/demo-2/image")) {
@@ -234,6 +235,7 @@ async function check(browser, action) {
     await page.locator(".replay-play").press("Space");
     await page.locator(".replay-slider-input").press("ArrowRight");
     await page.locator(".replay-slider-input").press("ArrowRight");
+    await page.locator('.replay-stage canvas[data-position="2"]').waitFor();
     await page.keyboard.press("Escape");
     removedPicture = "garden-2"; // Another device removed the bookmarked picture.
     assert.equal(await cue.textContent(), "本頁續播 · 上次 09:01");
@@ -245,7 +247,25 @@ async function check(browser, action) {
     await page.locator(".replay-stage canvas").waitFor();
     await page.locator(".replay-play").press("Space");
     assert.match(await page.locator(".replay-slider-input").getAttribute("aria-valuetext"), /09:02:30/);
-    await page.locator(".replay-slider-input").press("End");
+    // A slow seek is a valid destination, but isn't watched progress.
+    // With picture 2 removed, picture 16 now occupies slot 15.
+    await track.evaluate(node => { node.value = 30000; node.dispatchEvent(new Event("input")); });
+    await page.waitForFunction(() => document.querySelector(".replay-slider-input").valueAsNumber === 30000);
+    await page.keyboard.press("Escape");
+    assert.equal(await cue.textContent(), "本頁從 09:13 續播");
+    assert((await card.getAttribute("aria-label")).endsWith("本頁從 09:13 續播時段回放"));
+    assert.equal(await cue.evaluate(node => getComputedStyle(node, "::after").content), "none");
+    assert(requests.some(path => path.endsWith("/garden-16/image")));
+    release();
+    await card.press("Enter");
+    await page.locator('.replay-stage canvas[data-position="15"]').waitFor();
+    await page.locator('.replay-play[data-state="pause"]').press("Space");
+    await page.keyboard.press("Escape");
+    assert.equal(await cue.textContent(), "本頁續播 · 上次 09:13");
+    assert.match(await card.getAttribute("aria-label"), /上次停在 09:13，已播 \d+%$/);
+    await card.press("Enter");
+    await page.locator('.replay-stage canvas[data-position="15"]').waitFor();
+    await track.press("End");
     await page.keyboard.press("Escape");
     assert.equal(await cue.count(), 0);
     assert((await card.getAttribute("aria-label")).endsWith("播放時段回放"));

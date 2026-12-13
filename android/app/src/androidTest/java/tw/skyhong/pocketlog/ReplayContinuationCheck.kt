@@ -382,6 +382,8 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 check(player.currentAt() == frames.last().at)
                 firstRead.countDown()
                 player.dismiss()
+                val cue = checkNotNull(ReplayPlayer.cardResume(from, from + 1_200_000, 0) { key })
+                check(cue.at == frames.last().at && cue.playedPercent == null)
                 val state = android.os.Bundle()
                 ReplayPlayer.saveNavigation(state)
                 check(state.getBundle("replay_offsets")?.getLong(key) == 1_150_000L)
@@ -427,8 +429,16 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 main { check(views(checkNotNull(window())).single { it.contentDescription == "結束全螢幕" }.performClick()) }
                 check(main { visible() === prior && !ready() && previewLabel() &&
                     views(host).filterIsInstance<SeekBar>().single().progress == 23_700 })
+                main {
+                    player.pauseForDetails()
+                    check(checkNotNull(ReplayPlayer.cardResume(from, from + 1_200_000, 0) { key }).playedPercent == null)
+                }
                 lastRead.countDown()
                 waitFor("Readiness did not follow the restored picture") { visible() === last && ready() && !previewLabel() }
+                main {
+                    player.pauseForDetails()
+                    check(ReplayPlayer.cardResume(from, from + 1_200_000, 0) { key }?.playedPercent == 98)
+                }
             }
             main { views(host).single { it.contentDescription == "播放" }.performClick() }
             waitFor("Natural end missing") { views(host).any { it.contentDescription == "重新播放" } }
