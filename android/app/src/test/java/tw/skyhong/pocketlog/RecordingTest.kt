@@ -428,7 +428,7 @@ class RecordingTest {
         var previews = 0
         val cached = JSONObject().put("cards", JSONArray(visits)).put("phone_scan_complete", true)
         val day = timeline.render(from, now, cached) { snapshot ->
-            assertFalse(snapshot.has("phone_scan_complete"))
+            assertFalse(snapshot.getBoolean("phone_scan_complete"))
             previews++
             assertEquals(if (previews == 1) 12 else 14, reads)
             val cards = snapshot.getJSONArray("cards")

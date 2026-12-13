@@ -433,6 +433,10 @@ async function check(browser, action) {
     await page.locator(".replay-full").tap();
     const dialog = page.getByRole("dialog", { name: "全螢幕回放" });
     await dialog.locator(".replay-info").waitFor();
+    const title = await dialog.locator(".replay-stamp").evaluate(node => ({
+      text: getComputedStyle(node, "::before").content, height: node.offsetHeight, width: node.offsetWidth,
+    }));
+    assert(title.text.includes("合成資料") && title.height <= 44 && title.width >= 56, JSON.stringify(title));
     const fullInfo = await dialog.locator(".replay-info").boundingBox();
     assert(fullInfo.y + fullInfo.height <= (await dialog.locator(".replay-stage").boundingBox()).y);
     const closeBox = await dialog.locator(".replay-close").boundingBox();
@@ -1278,6 +1282,26 @@ async function check(browser, action) {
     assert.equal(await track.inputValue(), pausedAt);
     assert.equal((await enlarged.boundingBox()).width, landscape.width);
     await page.locator(".replay-zoom").tap();
+    await track.press("Home");
+    await play.tap();
+    await page.locator(".replay-player.is-idle").waitFor();
+    const beforeDrag = Number(await track.inputValue());
+    const drag = (type, x) => session.send("Input.dispatchTouchEvent", {
+      type, touchPoints: type === "touchEnd" ? [] : [{ x, y: 150 }],
+    });
+    await drag("touchStart", 110);
+    await drag("touchMove", 310);
+    await page.locator(".replay-scrub-time").waitFor({ timeout: 1500 });
+    assert(Number(await track.inputValue()) > beforeDrag + 8000);
+    // Settle at the chosen time before lifting. With an instantaneous
+    // fling Chromium can suppress the click on a subsequent touch.
+    await page.waitForTimeout(180);
+    await drag("touchMove", 311);
+    await drag("touchEnd");
+    await page.locator(".replay-scrub-time").waitFor({ state: "hidden" });
+    assert.equal(await play.getAttribute("data-state"), "pause");
+    await play.tap();
+    assert.equal(await play.getAttribute("data-state"), "play");
     await track.press("Home");
     await first.waitFor();
     await page.setViewportSize({ width: 320, height: 740 });

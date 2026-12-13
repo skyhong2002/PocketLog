@@ -2065,11 +2065,17 @@ class MainActivity : Activity() {
             else "${clock(start)}–${clock(end)} · 已記錄 ${CardCapture.duration(TimelineMath.covered(intervals(cards)))} · ${cards.size} 筆"
         val chip = category?.takeUnless { it == "unsorted" }
         val phoneReplay = cards.any { it.optBoolean("phone_replay") }
+        // Only an in-progress phone pass can offer this action. A tap runs
+        // the normal scoped lookup immediately, without claiming a match or
+        // disclosing any unverified queue filename or destination.
+        val checking = !phoneReplay && loaded?.opt("phone_scan_complete") == false &&
+            end > System.currentTimeMillis() - RecordingRules.CONTEXT_TTL && cards.any { !it.optBoolean("protected_screen") }
         val firstPicture = cards.minOf { it.optLong("phone_first_ms", Long.MAX_VALUE) }
         val lastPicture = cards.maxOf { it.optLong("phone_last_ms", Long.MIN_VALUE) }
         // Only a completed local lookup has both bounds. A provisional first hit
         // is enough to play, but cannot establish the extent of the replay.
         val replayRange = when {
+            checking -> "確認回放中"
             loaded?.optBoolean("offline") != true -> null
             firstPicture <= lastPicture -> {
                 val span = TimelineReading.phoneReplaySpan(sourceClock(firstPicture), sourceClock(lastPicture))
@@ -2130,9 +2136,10 @@ class MainActivity : Activity() {
             }
             val remoteReplay = loaded?.optBoolean("offline") != true && loaded?.optBoolean("local_preview") != true &&
                 cards.any { it.optBoolean("has_replay", !it.optBoolean("local_record")) }
-            if (scope != null && (phoneReplay || (remoteReplay && ReplayFrames.window(scope, System.currentTimeMillis()) != null))) {
-                contentDescription = TimelineReading.cardDescription(title, appName, meta, summary, listOf("播放時段回放"))
-                row.addView(ImageView(this@MainActivity).apply {
+            if (scope != null && (checking || phoneReplay || (remoteReplay && ReplayFrames.window(scope, System.currentTimeMillis()) != null))) {
+                val action = if (checking) "查找並播放這個時段的回放" else "播放時段回放"
+                contentDescription = TimelineReading.cardDescription(title, appName, meta, summary, listOf(action))
+                if (!checking) row.addView(ImageView(this@MainActivity).apply {
                     preview += this
                     setImageDrawable(scaled(R.drawable.ic_play, 18, Palette.ACCENT_DARK))
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO

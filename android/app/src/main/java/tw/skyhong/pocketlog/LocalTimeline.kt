@@ -102,7 +102,7 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
         val result = (cached ?: JSONObject()).put("offline", offline).put("cards", JSONArray(cards))
         // A reused day can carry the previous scan's result. Partial previews
         // can prove presence, but only the final pass can report absence.
-        result.remove("phone_scan_complete")
+        result.put("phone_scan_complete", false)
         if (cards.isNotEmpty()) {
             val now = System.currentTimeMillis()
             val store = LocalReplay(files, legacyIndex)

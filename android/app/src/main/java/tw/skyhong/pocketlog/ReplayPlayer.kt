@@ -124,14 +124,20 @@ internal class ReplayPlayer(
     private var deferredIndex: IndexUpdate? = null
     private lateinit var gapHint: TextView
     private lateinit var chapters: android.widget.Button
+    private fun showingPreview() = openingKey != null && shownBitmap != null && shown in frames.indices && shown != wanted
     private val clearGap = Runnable {
         gapHint.text = when {
+            showingPreview() -> "預覽"
             resumeAfterIndex -> "確認後續"
             awaitingIndex -> "目前可播"
             speed == ReplaySpeed.READING -> "每張 2 秒"
             else -> "縮時播放"
         }
-        chapters.text = if (resumeAfterIndex) "確認後續" else "跳至時段 ▾"
+        chapters.text = when {
+            showingPreview() -> "預覽 ▾"
+            resumeAfterIndex -> "確認後續"
+            else -> "跳至時段 ▾"
+        }
     }
     private lateinit var pending: TextView
     private var awaitingIndex = false
@@ -297,7 +303,7 @@ internal class ReplayPlayer(
     }
 
     private fun spoken(frame: ReplayFrame) =
-        "回放畫面，${frame.time}，${frame.app}" + if (frame.unsynced) "，${TimelineReading.UNSYNCED}" else ""
+        (if (showingPreview()) "預覽畫面，" else "回放畫面，") + "${frame.time}，${frame.app}" + if (frame.unsynced) "，${TimelineReading.UNSYNCED}" else ""
 
     /** Capture time on screen now, handed to the other source when switching. */
     fun currentAt(): Long? = frames.getOrNull(timeline.frameAt(position))?.at?.takeIf { indexed }
@@ -539,8 +545,17 @@ internal class ReplayPlayer(
                 }
             }
         }
-        stamp = ui.text(labels, "", 13f, muted).apply {
-            layoutParams = ui.lp(0, weight = 1f)
+        val caption = ui.column(labels).apply { layoutParams = ui.lp(0, weight = 1f) }
+        val compactTitle = if (onExitFullscreen != null) ui.text(caption, heading, 14f, ink, bold = true).apply {
+            visibility = View.GONE
+            maxLines = 1
+            includeFontPadding = false
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            // The dialog already supplies the full title as its pane name.
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        } else null
+        stamp = ui.text(caption, "", 13f, muted).apply {
+            includeFontPadding = false
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             gravity = Gravity.CENTER_VERTICAL
@@ -564,8 +579,8 @@ internal class ReplayPlayer(
         val config = activity.resources.configuration
         val landscape = dark && config.screenWidthDp >= 560 && config.screenHeightDp <= 500 && config.screenWidthDp > config.screenHeightDp
         if (inline || (onExitFullscreen != null && !landscape)) {
-            // A period already has a heading on its card and a pane title in
-            // full screen. Keep one row whenever a late retry will also fit.
+            // The card already has a heading. In portrait full screen, put
+            // it above the capture time within the same 48 dp touch target.
             val actionWidth = ui.dp(48)
             val captionWidth = maxOf(stamp.paint.measureText("00:00 ▾ · Notes"), pending.paint.measureText("999 個尚未上傳"))
             val compactWidth = ui.dp(48) + ui.dp(4) + ui.dp(6) + 2 * actionWidth + retryWidth + captionWidth
@@ -574,6 +589,7 @@ internal class ReplayPlayer(
                 if (compact != (info.parent === headingGroup)) {
                     (info.parent as ViewGroup).removeView(info)
                     title.visibility = if (compact) View.GONE else View.VISIBLE
+                    compactTitle?.visibility = if (compact) View.VISIBLE else View.GONE
                     if (compact) {
                         info.setPadding(0, 0, 0, 0)
                         headingGroup.addView(info, 0, ui.lp(0, weight = 1f))
@@ -600,7 +616,7 @@ internal class ReplayPlayer(
             }
             if (stackLabels != (labels.orientation == LinearLayout.VERTICAL)) {
                 labels.orientation = if (stackLabels) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-                stamp.layoutParams = if (stackLabels) ui.lp() else ui.lp(0, weight = 1f)
+                caption.layoutParams = if (stackLabels) ui.lp() else ui.lp(0, weight = 1f)
             }
         }
         // Keep a single-tap alternative to dragging a magnified picture.
@@ -1555,7 +1571,9 @@ internal class ReplayPlayer(
     private fun display(index: Int, bitmap: Bitmap) {
         // ImageView reuses its BitmapDrawable, so keep the outgoing Bitmap itself for the fade.
         if (index == wanted) {
+            val replacingPreview = showingPreview()
             openingKey = null
+            if (replacingPreview) clearGap.run()
             retryingTail = null
         }
         val previous = shownBitmap
@@ -1705,7 +1723,7 @@ internal class ReplayPlayer(
                 val prior = priorPhonePicture(decoded = true) ?: return
                 if (shown != prior) cache.get(frames[prior].key)?.let {
                     display(prior, it)
-                    showGap("預覽")
+                    clearGap.run()
                 }
                 return
             }
@@ -1740,7 +1758,7 @@ internal class ReplayPlayer(
             lastTick = SystemClock.uptimeMillis()
         } else if (shown != index) {
             display(index, bitmap)
-            showGap("預覽")
+            clearGap.run()
         }
     }
 
@@ -1907,7 +1925,9 @@ internal class ReplayPlayer(
     private fun seekTo(to: Long, announce: Boolean) {
         clearJump.run()
         reopening = null
+        val leavingPreview = showingPreview()
         openingKey = null
+        if (leavingPreview) clearGap.run()
         retryingTail = null
         localDelay = 0L
         pendingBookmark = null
@@ -2031,7 +2051,9 @@ internal class ReplayPlayer(
     private fun progressDescription(): String? {
         val frame = frames.getOrNull(timeline.frameAt(position)) ?: return null
         val length = if (awaitingIndex) "目前可播共" else "共"
-        return "${ReplayTimeline.spoken(position)}，$length ${ReplayTimeline.spoken(timeline.duration)}，${frame.time}，${frame.app}"
+        val target = "${frame.time}，${frame.app}"
+        val capture = if (showingPreview()) "目標 $target，目前預覽 ${frames[shown].time}，${frames[shown].app}" else target
+        return "${ReplayTimeline.spoken(position)}，$length ${ReplayTimeline.spoken(timeline.duration)}，$capture"
     }
 
     private fun describe() {
@@ -2261,7 +2283,8 @@ internal class ReplayPlayer(
                     if (removed.isNotEmpty()) dropFrames(removed)
                     if (frames.isNotEmpty()) {
                         restoreView = lastKey?.let { it to viewport }
-                        seekTo(at, announce = false)
+                        if (heldTail && at == position && showingPreview() && removed.isEmpty()) render()
+                        else seekTo(at, announce = false)
                         pendingBookmark = unplayed
                         if (awaitingIndex) waitUntil = waitingUntil
                         if (wasPlaying) resume() else describe()

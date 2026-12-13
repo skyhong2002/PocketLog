@@ -4114,6 +4114,15 @@ html.replay-filling { overflow: hidden; }
 @media (orientation: portrait) and (min-width: 320px) {
   .replay-player:is(:fullscreen, .is-filling):not(.is-idle) .period-header { display: flex; align-items: flex-start; }
   .replay-player:is(:fullscreen, .is-filling) .period-header .replay-title { display: none; }
+  .replay-player:is(:fullscreen, .is-filling) .replay-stamp[data-heading]:not(.is-expanded)::before {
+    content: attr(data-heading);
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.3;
+  }
   .replay-player:is(:fullscreen, .is-filling) .period-header .replay-info { flex: 1; min-width: 0; flex-wrap: wrap; gap: 0; padding: 0; }
 }
 .replay-player .replay-top { display: none; }

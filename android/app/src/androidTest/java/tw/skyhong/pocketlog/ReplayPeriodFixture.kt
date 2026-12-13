@@ -214,6 +214,17 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val offline = JSONObject().put("offline", true)
                 field("loaded").set(activity, offline)
                 verifyDetailsOnly()
+                offline.put("phone_scan_complete", false)
+                empty.put("protected_screen", true)
+                verifyDetailsOnly()
+                empty.remove("protected_screen")
+                empty.remove("has_replay")
+                val checking = method.invoke(activity, listOf(JSONObject(empty.toString()))) as View
+                check(checking.contentDescription.contains("查找並播放這個時段的回放"))
+                check(!checking.contentDescription.contains("離線無畫面"))
+                check(views(checking).filterIsInstance<TextView>().any { it.text == "確認回放中" })
+                check(views(checking).any { it.contentDescription?.startsWith("活動詳情，") == true })
+                empty.put("has_replay", true)
                 offline.put("phone_scan_complete", true)
                 verifyDetailsOnly(showOfflineHint = true)
                 empty.remove("has_replay")
@@ -223,10 +234,13 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 empty.put("has_replay", true).put("end_ms", start - 2 * RecordingRules.RAW_TTL)
                     .put("start_ms", start - 3 * RecordingRules.RAW_TTL)
                 verifyDetailsOnly()
-                val card = method.invoke(activity, listOf(period)) as View
-                check(card.contentDescription.contains("離線畫面首末"))
+                val verified = method.invoke(activity, listOf(period)) as View
+                check(verified.contentDescription.contains("離線畫面首末"))
+                // Open the actual encrypted period through the unverified path
+                // with no stale probe, time bounds or server availability flags.
+                val card = if (talkBack) verified else checking
                 field("loaded").set(activity, initial)
-                page.addView(card, Ui(activity).lp())
+                Ui(activity).column(page).addView(card, Ui(activity).lp())
                 card
             }
             test.waitForIdleSync()
@@ -553,6 +567,10 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val large = windows().filterIsInstance<ScreenshotCanvas>().single { it !== picture && it.drawable != null }
                 check(!large.enlarged)
                 val root = large.rootView
+                val title = views(root).filterIsInstance<TextView>().single { it.isShown && it.text == "整理花園筆記" }
+                check(title.layout.getEllipsisCount(0) == 0)
+                val count = views(root).filterIsInstance<TextView>().single { it.isShown && it.text == "2 個尚未上傳" }
+                check(count.lineCount == 1 && count.layout.getEllipsisCount(0) == 0)
                 val fullZoom = views(root).single { it.isShown && it.contentDescription == "放大畫面" }
                 val top = IntArray(2)
                 fullZoom.getLocationOnScreen(top)
@@ -661,10 +679,25 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(views(card).filterIsInstance<TextView>().none { it.isShown && it.text.contains("尚未上傳") })
                 check(views(card).filterIsInstance<SeekBar>().single().max == 23_000)
             }
-            main {
+            // A completed day lookup must leave the active player alone,
+            // then replace the provisional card as soon as it collapses.
+            val slot = main {
+                val slot = card.parent as LinearLayout
+                MainActivity::class.java.getDeclaredMethod("replaceTimeline", LinearLayout::class.java,
+                    JSONObject::class.java, Function0::class.java).apply { isAccessible = true }
+                    .invoke(activity, slot, snapshot, {})
+                check(card.isAttachedToWindow && views(card).filterIsInstance<SeekBar>().single().max == 23_000)
                 check(card.performClick())
-                val restored = views(card).filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
+                slot
+            }
+            test.waitForIdleSync()
+            val completeCard = main {
+                val result = views(slot).single { it.tag == "card:garden" }
+                check(result !== card && !card.isAttachedToWindow)
+                val restored = views(result).filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
                 check(restored.any { it.startsWith("離線畫面首末") } && "安排週末的播種工作" in restored)
+                check("確認回放中" !in restored && result.contentDescription.contains("播放時段回放"))
+                result
             }
             check(pending().isEmpty())
             val long = JSONObject(period.toString()).put("id", "long").put("start_ms", end - 2_700_000L)
@@ -685,7 +718,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 page.addView(fresh, Ui(activity).lp())
                 fresh
             }
-            var longCard = rebuild(card)
+            var longCard = rebuild(completeCard)
             test.waitForIdleSync()
             fun resumePart(lastNeedsConnection: Boolean = false) = main {
                 val buttons = views(longCard).filterIsInstance<android.widget.Button>()

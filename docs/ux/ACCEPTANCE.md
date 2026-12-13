@@ -2389,7 +2389,7 @@ next valid position displayed its image.
 | Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
 | What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
 | Where will a tap on a long visit start? | The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. |
-| How much of a busy day appears in the first preview? | Android checks [up to twelve period starts](#previewing-several-periods-in-one-batch) and [additional periods and misses](#finding-more-periods-before-the-full-scan) within 48 candidate checks in total. |
+| How much of a busy day appears in the first preview? | A [tap during the lookup](#opening-a-period-while-android-is-checking-the-day) starts a scoped search. Android checks [up to twelve period starts](#previewing-several-periods-in-one-batch) and [additional periods and misses](#finding-more-periods-before-the-full-scan) within 48 candidate checks in total. |
 | What fits on a phone? | [Centered playback controls](#centered-playback-controls), [full-screen dimensions](#more-room-for-the-picture-in-full-screen), [enlarged reading](#reading-and-seeking-while-paused) and the [current synthetic examples](#0451-period-player-validation-android-16-and-chromium). |
 | What has been tested? | [Keyboard and accessibility checks](#retrying-a-list-without-interrupting-playback) and [landscape reading](#reading-a-paused-picture-in-landscape). Human listening and mobile Safari with VoiceOver remain unverified. |
 
@@ -4662,7 +4662,7 @@ A programmatic click also left keyboard focus on the new menu, keeping
 the side panel visible. The test verified that keyboard focus stayed
 on the visible time menu after 3.6 seconds. It then injected a touch on
 Play and verified the zoomed picture regained at least 90% of the width.
-That build used an 11:00–11:20 garden visit. The current examples use 12:30–12:50.
+That build used an 11:00–11:20 garden visit. The current examples use 13:00–13:20.
 
 Android passed 214 unit tests, debug and sandbox builds and lint.
 The emulator passed ownership, period and muted TalkBack checks.
@@ -4677,7 +4677,7 @@ cellular performance, or cold caches after a reboot.
 
 In a portrait period, Close, the capture time, picture information and
 zoom now fit on one row when there is space. The Android pane title
-still names the period. The circled i opens picture information and
+still names the period. The [current portrait view](#the-period-title-in-portrait) also shows it above the capture time. The circled i opens picture information and
 the magnifying glass switches between zoom and fit. Both players give
 these controls accessible names and tooltips. An interrupted list
 request in this build used the text 重試其他畫面. The [current control](#reading-and-seeking-while-paused) shows a list with a refresh arrow.
@@ -4999,7 +4999,7 @@ the row. The other four controls were at least 44 × 44 CSS pixels.
 The regression test allows one pixel of rounding. When the row has
 room, extra space separates each clock from the adjacent step label.
 The chapter test measures the outer touch target including its border.
-The six synthetic screenshots use the same 12:30–12:50 garden visit.
+The six synthetic screenshots use the same 13:00–13:20 garden visit.
 
 Android passed 216 unit tests, debug and sandbox assembly, lint, the
 emulator ownership and period scenarios, and muted TalkBack actions
@@ -5117,8 +5117,9 @@ does not require an extra read or a network request. The emulator
 checked both the visible label and the accessible name with an
 explicit match, a partial lookup, an absent or false server flag
 and an expired visit. The label appeared only for the completed
-match. An unverified card can still open details until the lookup
-finishes, and list replacement waits for an open player to close.
+match. In this build an unverified card still opened details until
+the lookup finished. [The current handling of a tap during a scan](#opening-a-period-while-android-is-checking-the-day)
+keeps details separate.
 
 ### Discovering fine seeking
 
@@ -5170,3 +5171,82 @@ clippy with warnings denied, tests (115 passed, one ignored) and audit
 (six allowed warnings) passed. The physical phone was untouched.
 Human listening, mobile Safari with VoiceOver, battery consumption,
 cellular service and cold caches after reboot remain unverified.
+
+### Opening a period while Android is checking the day
+
+An early day snapshot explicitly marks its phone lookup as incomplete.
+A recent period without a verified picture shows 確認回放中 and keeps a
+separate 詳情 button. Tapping the card opens the inline player and
+looks up that range immediately. The player can display the first
+eligible picture without waiting for the day scan. A card with only
+protected activities or entirely outside the 72-hour queue window
+does not get this provisional action. An absent scan flag, including
+a cached server hint by itself, cannot enable it either.
+
+The action is a search. It does not assert that the phone has any
+pictures. It uses the regular checks for destination, time, eligibility
+and deletion before showing a picture. A search can come up empty
+or take time on a sparse day. A server-only result still requires a
+connection. The completed day replaces the list after the player closes.
+
+The Android 16 emulator opened a 20-minute period without any starting
+picture hint, local time bounds or server replay flag. One tap started
+playback of 22 saved and two queued synthetic captures. The completed
+day arrived while the player was open. It left the player in place
+and replaced the checking label with the offline time range on collapse.
+The original fixture supplied only the provisional card and failed
+its assertion about the final range. It now delivers both snapshots.
+
+### The period title in portrait
+
+[Android full screen](screenshots/android-replay-player-051.png) puts
+the period title above the capture time in the same touch target. In
+the emulator both 整理花園筆記 and 2 個尚未上傳 fit without truncation
+alongside the retry icon. The stage still started at pixel 262 and
+measured 1,697 pixels high below the 136-pixel camera cutout. Longer
+titles can truncate. The pane name keeps the full title. The six
+examples use the same synthetic 13:00–13:20 period.
+
+Web also displays the period title with the app in portrait full
+screen. Chromium at 320 and 390 CSS pixels wide showed the complete
+synthetic title alongside the minute selector. The toolbar test
+checks the title and the alignment of Close and Zoom. The expanded
+information view uses the available width for its description.
+
+### Distinguishing a preview from a blocked target
+
+Android now keeps 預覽 visible while a previous picture stands in
+for a blocked bookmark. Progress queries distinguish the target time
+and app from the visible time and app. The test holds a preview for
+another 1,300 ms, beyond the 1,100 ms duration of ordinary gap
+messages, then opens full screen and returns. The preview must
+still be labelled at 23,700 ms. Once the requested picture appears,
+the preview label must disappear and readiness must be announced.
+
+### Touching a full-screen picture with hidden controls
+
+Web passes the first contact through to the picture so a horizontal
+drag can seek immediately. A tap still wakes controls without
+pausing. The Chromium test uses a 200 CSS pixel drag in landscape
+during slow reading and checks for more than eight playback seconds
+of movement before release. After release, playback resumes.
+
+In an additional trial the drag covered 200 CSS pixels in one move
+and ended roughly 50 ms after touch-down. Chromium delivered a new
+pointer-down and pointer-up on Pause about 65 ms later without
+dispatching a click. Removing the player's call to preventDefault
+did not change the result. The regression test holds the contact
+at the selected position for 180 ms and moves one more pixel before
+release. This allows a subsequent tap to generate a click. A quick
+tap immediately after a fling can still be missed. No application
+delay or synthetic click was added.
+
+Android passed 217 unit tests, debug and sandbox builds, lint, both
+emulator fixtures and muted TalkBack actions. The progress node
+distinguished the two synthetic app names at a held bookmark.
+Accessibility was restored to off before shutdown. Chromium passed
+39 scenarios including 12 full-page axe scans. Rust formatting,
+clippy with warnings denied, tests (115 passed, one ignored) and
+audit (six allowed warnings) passed. No physical phone was used in
+this round. Human listening, mobile Safari with VoiceOver, cellular
+service, battery use and cold caches after reboot remain unverified.

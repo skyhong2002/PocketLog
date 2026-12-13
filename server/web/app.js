@@ -3295,6 +3295,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   stage.setAttribute("aria-label", "正在載入回放");
   stage.tabIndex = 0;
   const stamp = el("span", "", "replay-stamp");
+  if (inlineHeading && heading) stamp.dataset.heading = heading;
   stamp.setAttribute("aria-hidden", "true");
   const frameError = el("div", null, "replay-frame-error");
   frameError.hidden = true;
@@ -4238,11 +4239,14 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     }, 3000);
   };
   player.addEventListener("pointermove", (event) => { if (event.pointerType === "mouse") wake(); });
-  // While controls are hidden, the first touch only brings them back; any touch resets the timer.
+  // A tap only wakes hidden controls. Let the picture capture the
+  // original contact so the same gesture can still scrub, pinch or pan.
   let swallow = false;
   player.addEventListener("pointerdown", (event) => {
+    if (event.isPrimary) swallow = false;
     if (!player.classList.contains("is-idle")) { wake(); return; }
-    event.preventDefault(); event.stopPropagation();
+    event.preventDefault();
+    if (!stage.contains(event.target)) event.stopPropagation();
     swallow = true;
     wake();
   }, true);
@@ -4251,7 +4255,6 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     swallow = false;
     event.stopPropagation(); event.preventDefault();
   }, true);
-  player.addEventListener("pointerup", () => { setTimeout(() => { swallow = false; }, 400); }, true);
   player.addEventListener("pointerup", wake);
   player.addEventListener("pointercancel", wake);
   player.addEventListener("focusin", wake);

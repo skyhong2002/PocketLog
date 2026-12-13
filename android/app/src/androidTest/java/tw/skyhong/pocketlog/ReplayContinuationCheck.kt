@@ -289,7 +289,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         val key = RecordingRules.digest("synthetic-tail")
         val from = 1_800_000_000_000L
         val frames = List(24) { i ->
-            ReplayFrame("tail-$i", from + i * 50_000, "09:00", "Synthetic", onPhone = slow) {
+            ReplayFrame("tail-$i", from + i * 50_000, "09:00", if (i == 23) "Target" else "Preview", onPhone = slow) {
                 if (i == 0) check(firstRead.await(8, TimeUnit.SECONDS))
                 when (i) {
                     21 -> if (brokenPrior) prior else error("Unnecessary earlier read")
@@ -331,7 +331,14 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 fun ready() = views(host).filterIsInstance<android.widget.TextView>().any {
                     it.accessibilityLiveRegion == View.ACCESSIBILITY_LIVE_REGION_POLITE && it.text.startsWith("回放已就緒")
                 }
+                fun previewLabel() = views(host).filterIsInstance<android.widget.TextView>().any { it.isShown && it.text == "預覽" }
                 waitFor("No offline preview before the blocked tail") { visible() === prior }
+                SystemClock.sleep(1_300)
+                check(main {
+                    val seek = views(host).filterIsInstance<SeekBar>().single()
+                    previewLabel() && seek.createAccessibilityNodeInfo().stateDescription.toString()
+                        .contains("目標 09:00，Target，目前預覽 09:00，Preview")
+                })
                 check(main { !ready() && player.currentAt() == frames.last().at &&
                     views(host).filterIsInstance<SeekBar>().single().progress == 23_700 })
                 main { check(views(host).single { it.contentDescription == "全螢幕" }.performClick()) }
@@ -345,10 +352,10 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                         views(full).filterIsInstance<SeekBar>().single().progress == 23_700
                 }
                 main { check(views(checkNotNull(window())).single { it.contentDescription == "結束全螢幕" }.performClick()) }
-                check(main { visible() === prior && !ready() &&
+                check(main { visible() === prior && !ready() && previewLabel() &&
                     views(host).filterIsInstance<SeekBar>().single().progress == 23_700 })
                 lastRead.countDown()
-                waitFor("Readiness did not follow the restored picture") { visible() === last && ready() }
+                waitFor("Readiness did not follow the restored picture") { visible() === last && ready() && !previewLabel() }
             }
             main { views(host).single { it.contentDescription == "播放" }.performClick() }
             waitFor("Natural end missing") { views(host).any { it.contentDescription == "重新播放" } }
