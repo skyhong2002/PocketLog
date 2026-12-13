@@ -5865,7 +5865,18 @@ test stopped before the fourth range despite a picture at 06:35.
 A disconnected fetch, an explicit range choice, a pause followed
 by play, a keyboard seek and closing during a delayed 404 did not
 start another range. Displaying any image ends opening recovery.
-An untested picture before a bookmark can still prevent recovery.
+
+A second test resumed at 05:02 with one earlier picture at 05:01.
+The saved picture returned 404. The player originally stopped there.
+It now tries the same list from the start once if all pictures from
+the bookmark onward are missing or unreadable. It signals 從頭播放.
+A delayed response exposed a stale 1,000 ms slider value during
+development. The test held the earlier response across two animation
+frames and verified zero progress, then paused on 05:01 and checked
+the saved ID. With both pictures missing, it reached 05:35. Neither
+case fetched a failed picture twice. A schedule preview displayed
+0:02 · 本頁續播 0:01 to identify the current page as the scope of the
+saved position. Refreshing or closing the page still clears it.
 
 ### Queued picture storage
 

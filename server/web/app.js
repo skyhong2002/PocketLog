@@ -3171,7 +3171,7 @@ function cardReplay(c, current, inlineHeading = null) {
     setRecheck(false);
     const timeline = replayTimeline(images.map(item => item.at_ms), replaySpeed === "慢讀");
     const { index: start, position: resume } = replayResume(images, timeline, replayMemory.get(memoryKey));
-    length.textContent = replayClock(timeline.duration) + (resume >= 1000 ? ` · 從 ${replayClock(resume)} 繼續` : "");
+    length.textContent = replayClock(timeline.duration) + (resume >= 1000 ? ` · 本頁續播 ${replayClock(resume)}` : "");
     const img = new Image();
     img.alt = "";
     const until = images[start].at_ms + REPLAY_WINDOW_MS;
@@ -3238,7 +3238,7 @@ function cardReplay(c, current, inlineHeading = null) {
         status.hidden = true;
         add(results, ...replayPlayer(images, {
           current: () => current() && holder.open, inlineHeading, refreshIndex: listImages,
-          recoverOpening: startPlaying ? holder.recoverOpening : null,
+          recoverOpening: holder.recoverOpening,
           onReady: () => holder.onready?.(), setStop: (fn) => {
             stop = () => {
               fn();
@@ -3350,6 +3350,9 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   }
   let position = startId ? timeline.startOf(Math.max(0, images.findIndex(item => item.id === startId)))
     : replayResume(images, timeline, prior ?? regroupedBookmark(images, periodDay)).position;
+  // Only an uninterrupted automatic start may revisit pictures before
+  // the bookmark. Explicit navigation always owns the new position.
+  let openingStart = startPlaying && !startId ? timeline.frameAt(position) : null;
   let playing = false, speed = replaySpeed === "慢讀" ? 1 : parseFloat(replaySpeed), shown = -1, wanted = -1, onStage = null;
   let last = 0, frameId = 0, bufferingSince = 0, readyOnce = false, resumeAfterDrag = false, dragging = false, screenLock = null;
   // 1. Stage: the picture and the capture moment as a quiet caption. No play mark over the
@@ -3849,7 +3852,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
       return;
     }
     if (state !== "ok") return;
-    recoverOpening = null;
+    openingStart = null;
     interruptedId = null;
     const gap = item.at_ms - images[i - 1]?.at_ms;
     if (i !== shown) {
@@ -3974,18 +3977,27 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
     let target = requested;
     while (target < images.length - 1 && decoded.get(images[target].id) === "failed" && target !== shown) target++;
     if (target !== requested) next = Math.max(next, timeline.startOf(target));
-    // A missing or undecodable final picture cannot be skipped. Pause at
-    // its start and keep the previous picture clearly labelled for retry.
     if (target === images.length - 1 && target !== shown && decoded.get(images[target].id) === "failed") {
-      // Only leave an untouched opening when every picture is known
-      // missing or unreadable. A pending fetch or network error can recover.
-      if (recoverOpening && !document.hidden && images.every(item => decoded.get(item.id) === "failed") &&
-          recoverOpening()) return;
-      interruptedId = images[target].id;
-      position = timeline.startOf(target);
-      wanted = target;
-      pause();
-      return;
+      const exhausted = openingStart !== null && !document.hidden &&
+        images.slice(openingStart).every(item => decoded.get(item.id) === "failed");
+      if (exhausted && openingStart > 0) {
+        // The bookmarked suffix is unreadable. Try the same scoped list
+        // from the beginning once, without retrying failed image requests.
+        openingStart = 0;
+        target = 0;
+        position = next = 0;
+        bufferingSince = 0;
+        showGap("從頭播放");
+        say("續播位置無法讀取，從頭播放");
+      } else {
+        if (exhausted && recoverOpening?.()) return;
+        // Keep the previous picture labelled for retry after playback began.
+        interruptedId = images[target].id;
+        position = timeline.startOf(target);
+        wanted = target;
+        pause();
+        return;
+      }
     }
     // As on Android, a stalled response must not hold up decoded pictures.
     // A paused seek still waits for the exact frame the reader selected.
@@ -4046,7 +4058,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
     sync();
   };
   const pause = (announce = true) => {
-    recoverOpening = null;
+    openingStart = null;
     const was = playing || waiting;
     timedOutTail = null;
     if (waiting) {
@@ -4144,7 +4156,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
     checkOnReturn();
   };
   const seek = (to, announce, keepContinuation = false) => {
-    recoverOpening = null;
+    openingStart = null;
     clearJump();
     const changed = hasContinuation !== keepContinuation;
     hasContinuation = keepContinuation;
@@ -4425,7 +4437,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
     full.title = on ? "結束全螢幕" : "全螢幕";
   };
   const toggleFullscreen = () => {
-    recoverOpening = null;
+    openingStart = null;
     if (player.classList.contains("is-filling")) return exitFilling();
     if (fullscreenSupported) {
       if (document.fullscreenElement === player) document.exitFullscreen?.();

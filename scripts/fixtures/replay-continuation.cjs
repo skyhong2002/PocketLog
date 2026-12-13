@@ -22,7 +22,7 @@ async function check(browser, action) {
     await page.setViewportSize({ width: 320, height: 740 });
   }
   let disconnected = false, frameIssue = null;
-  let minutes = [1, 35], holdPicture;
+  let minutes = [1, 35], failedMinutes = [1], holdPicture;
   let release;
   const gate = new Promise(resolve => { release = resolve; });
   const requests = [];
@@ -95,10 +95,10 @@ async function check(browser, action) {
     }
     if (url.pathname.endsWith("/image")) {
       requests.push(url.pathname);
-      if (action === "emptyParts" && frameIssue && url.pathname.endsWith("/part-1/image")) {
+      if (action === "emptyParts" && holdPicture && url.pathname.endsWith("/part-1/image")) await holdPicture;
+      if (action === "emptyParts" && frameIssue && failedMinutes.some(minute => url.pathname.endsWith(`/part-${minute}/image`))) {
         if (frameIssue === "offline") return route.abort();
         if (frameIssue === "broken") return route.fulfill({ contentType: "image/png", body: "invalid" });
-        if (frameIssue === "held") await holdPicture;
         return route.fulfill({ status: 404 });
       }
       if (action === "readiness") await gate;
@@ -497,9 +497,9 @@ async function check(browser, action) {
     const picker = page.getByRole("combobox", { name: "選擇時段" });
     const canvas = page.locator(".replay-stage canvas");
     const empty = page.getByText("這段時間沒有可回放的畫面。", { exact: true });
-    async function render(grid = false) {
+    async function render(grid = false, bookmark = false) {
       requests.length = 0;
-      await page.evaluate(({ start, grid }) => {
+      await page.evaluate(({ start, grid, bookmark }) => {
         replayMemory.clear();
         prefs = { categories: [{ id: "learning", name: "學習", color: "#425545" }] };
         const visit = { id: "four", start_ms: start, end_ms: start + 14400000, category: "learning",
@@ -507,9 +507,11 @@ async function check(browser, action) {
           replay_parts: Array.from({ length: 8 }, (_, i) => i) };
         view = grid ? "grid" : "list";
         document.body.replaceChildren();
+        if (bookmark) replayMemory.set(replayBookmarkKey(replayParts(visit)[0]),
+          { id: "part-2", at: start + 120000, fraction: 0 });
         if (grid) document.body.append(detailReplay(visit, () => true));
         else activityList(document.body, [visit]);
-      }, { start, grid });
+      }, { start, grid, bookmark });
     }
     // A nonempty index can outlive its image. Only an untouched automatic
     // start may recover. A missing picture must not hide a good sibling.
@@ -541,6 +543,38 @@ async function check(browser, action) {
     assert.equal(await canvas.getAttribute("data-position"), "1");
     assert.deepEqual(lists(), [initial]);
     await close.click();
+    // The final picture at the saved position has disappeared. Give
+    // earlier frames in this same range a chance before leaving it.
+    frameIssue = "missing";
+    for (const allMissing of [false, true]) {
+      failedMinutes = allMissing ? [1, 2] : [2];
+      await render(false, true);
+      assert.equal(await primary.textContent(), "續播 05:00–05:30");
+      let finish;
+      holdPicture = new Promise(resolve => { finish = resolve; });
+      const earlier = page.waitForRequest("**/part-1/image");
+      await primary.click();
+      await earlier;
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.equal(await page.locator(".replay-slider-input").inputValue(), "0");
+      finish();
+      holdPicture = null;
+      await canvas.waitFor();
+      if (!allMissing) {
+        await page.locator(".replay-play[data-state=pause]").click();
+        assert(Number(await page.locator(".replay-slider-input").inputValue()) < 1000);
+        assert.equal(await page.evaluate(() => [...replayMemory.values()].at(-1).id), "part-1");
+      }
+      assert.deepEqual(lists(), allMissing ? [initial, second] : [initial]);
+      assert.deepEqual(requests.filter(path => typeof path === "string"),
+        (allMissing ? [2, 1, 35] : [2, 1]).map(minute => `/v1/replay/part-${minute}/image`));
+      await close.click();
+    }
+    await page.setViewportSize({ width: 960, height: 800 });
+    await render(true, true);
+    await page.getByText("0:02 · 本頁續播 0:01", { exact: true }).waitFor();
+    await page.setViewportSize({ width: 390, height: 860 });
+    failedMinutes = [1];
     minutes = [1, 35];
     await render();
     await picker.selectOption({ label: "05:00–05:30" });
