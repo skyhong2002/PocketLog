@@ -514,6 +514,39 @@ class RecordingTest {
         assertFalse(card.optBoolean("phone_sparse"))
     }
 
+    @Test fun offCentreOfflineGapUsesOnlyExistingCandidateTimes() {
+        val now = System.currentTimeMillis()
+        val from = now - 1_200_000L
+        val files = MemoryFiles()
+        val replay = LocalReplay(files)
+        val card = JSONObject().put("app", "notes").put("start_ms", from).put("end_ms", now)
+            .put("screen_derived", true)
+        val data = JSONObject().put("cards", JSONArray().put(card))
+        var reads = 0
+        val day = LocalTimeline(object : JournalFiles by files {
+            override fun read(name: String): ByteArray? {
+                if (name.startsWith("preview_")) reads++
+                return files.read(name)
+            }
+        })
+        fun save(i: Int) {
+            val at = from + i * 30_000L
+            val body = JSONObject().put("at_ms", at).put("app", "notes").put("image_consent", true).put("jpeg_base64", "test")
+            replay.save("q_${at}_gap_${at}_ctx", JSONObject().put("destination", "local").put("body", body))
+        }
+        for (i in 0..39) if (i !in 4..8) save(i)
+        day.render(from, now, data)
+        assertEquals(2, reads)
+        assertTrue(card.optBoolean("phone_time_gap"))
+        assertFalse(card.optBoolean("phone_sparse"))
+        // No gap over a minute remains. Do not reuse the previous flag.
+        save(5)
+        save(7)
+        day.render(from, now, data)
+        assertFalse(card.has("phone_time_gap"))
+        assertEquals(4, reads)
+    }
+
     @Test fun offlineMiddleGapRequiresEvidenceWithinTheSharedDailyBudget() {
         val now = System.currentTimeMillis()
         val from = now - 1_200_000L

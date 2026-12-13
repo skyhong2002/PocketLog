@@ -2065,6 +2065,23 @@ async function check(browser, action) {
     await stage.evaluate(node => node.click());
     assert.equal(await play.getAttribute("data-state"), "play");
     assert.equal(await page.locator(".replay-player.is-idle").count(), 0);
+    // Direct activation can leave focus on the picture. The other
+    // controls must remain available beyond the normal hide delay.
+    await track.press("Home");
+    await stage.focus();
+    await stage.evaluate(node => node.click());
+    await page.waitForTimeout(3300);
+    assert.equal(await play.getAttribute("data-state"), "pause");
+    assert.equal(await page.locator(".replay-player.is-idle").count(), 0);
+    assert.equal(await play.evaluate(node => {
+      const rect = node.getBoundingClientRect();
+      return node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    }), true);
+    await play.click();
+    await track.press("Home");
+    await play.click();
+    await page.locator(".replay-player.is-idle").waitFor();
+    await stage.evaluate(node => node.click());
     await stage.press("k");
     assert.equal(await play.getAttribute("data-state"), "pause");
     await stage.press("k");
@@ -2272,6 +2289,12 @@ async function check(browser, action) {
       await page.locator(".replay-full").press("Enter");
       await page.locator(".replay-zoom").press("Enter");
       await page.locator(".replay-stage").focus();
+      await page.waitForTimeout(3300);
+      assert.equal(await page.locator(".replay-player.is-idle").count(), 0);
+      assert.equal(await page.locator(".replay-notice:visible").textContent(), "可續播");
+      // A physical press restores normal pointer hiding without
+      // activating a control or changing the paused continuation.
+      await page.locator(".replay-top").click({ position: { x: 1, y: 1 } });
       await page.locator(".replay-player.is-idle").waitFor();
       assert(await page.locator(".replay-notice").isHidden());
       await page.waitForTimeout(1200); // Outlast the former four-second timeout.

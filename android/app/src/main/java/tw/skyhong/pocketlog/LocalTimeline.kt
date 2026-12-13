@@ -131,6 +131,7 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
                             remove("phone_last_ms")
                             remove("phone_sparse")
                             remove("phone_gap")
+                            remove("phone_time_gap")
                             remove("phone_candidate_limit")
                         }
                         publish(snapshot)
@@ -355,6 +356,11 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
             }
             return low
         }
+        // An empty interval in the whole phone index is also empty for
+        // every app in a group. Find it once, without opening any files.
+        val breaks = if (ranges && densityProbe != null) (1 until candidates.size).filter { i ->
+            candidates[i].first - candidates[i - 1].first > 60_000L
+        } else emptyList()
         for (card in cards) {
             var first: Long? = null
             var last: Long? = null
@@ -413,10 +419,18 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
                     possiblePictures--
                 }
             }
+            // Both sides must fall between verified captures. A leading
+            // or trailing absence already has a clipped range on the card.
+            val timeGap = if (breaks.isNotEmpty() && spanMs > 60_000L && parts.isEmpty()) {
+                val startIndex = lowerBound(checkNotNull(first))
+                val i = breaks.binarySearch(startIndex + 1).let { if (it < 0) -it - 1 else it }
+                i < breaks.size && candidates[breaks[i]].first <= checkNotNull(last)
+            } else false
+            if (timeGap) card.put("phone_time_gap", true) else card.remove("phone_time_gap")
             // When a full density estimate would cost too many reads,
             // check just the central minute. Every candidate in that minute
             // must be ruled out. Never infer a gap from a sample or an error.
-            val gap = if (densityProbe != null && !crossApp && spanMs >= 180_000 &&
+            val gap = if (!timeGap && densityProbe != null && !crossApp && spanMs >= 180_000 &&
                 parts.isEmpty() && possiblePictures - limit > PREVIEW_BATCH) {
                 val middle = checkNotNull(first) + spanMs / 2
                 val begin = lowerBound(middle - 30_000)

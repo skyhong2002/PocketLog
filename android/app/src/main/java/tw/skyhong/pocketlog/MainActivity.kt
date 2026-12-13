@@ -2104,7 +2104,7 @@ class MainActivity : Activity() {
                 val firstTime = sourceClock(firstPicture)
                 val lastTime = sourceClock(lastPicture)
                 val sparse = CardCapture.sparsePeriod(cards, firstPicture, lastPicture)
-                val gap = single && first.optBoolean("phone_gap")
+                val gap = cards.any { it.optBoolean("phone_time_gap") } || (single && first.optBoolean("phone_gap"))
                 val label = when {
                     sparse -> "離線畫面較少"
                     gap -> "離線有空檔"

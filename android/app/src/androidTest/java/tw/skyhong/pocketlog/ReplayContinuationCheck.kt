@@ -74,7 +74,8 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkPhoneReadLimit(readers = 2)
             checkOpeningPastBrokenPictures()
             checkOpeningPastBrokenPictures(count = 14)
-            checkOpeningPastBrokenPictures(count = 25, manual = true)
+            checkOpeningPastBrokenPictures(count = 25, readable = 11)
+            checkOpeningPastBrokenPictures(count = 40, readable = 23, manual = true)
             checkCancelledPartSearch()
             checkMixedStart(quick = false, lostLocal = true)
             checkMixedStart(quick = false, full = true)
@@ -871,7 +872,10 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 }
                 main {
                     check(reads.get() == 2)
-                    check(views(checkNotNull(window())).single { it.contentDescription == "結束全螢幕" }.performClick())
+                    val root = checkNotNull(window())
+                    val info = views(root).single { it.contentDescription == "查看畫面資訊" }
+                    check(!retry(root).isShown && info.stateDescription == null && info.tooltipText == info.contentDescription)
+                    check(views(root).single { it.contentDescription == "結束全螢幕" }.performClick())
                     check(views(host).filterIsInstance<SeekBar>().single().max == 1750)
                 }
                 return
@@ -1078,11 +1082,10 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
-    private fun checkOpeningPastBrokenPictures(count: Int = 5, manual: Boolean = false) {
+    private fun checkOpeningPastBrokenPictures(count: Int = 5, readable: Int = count - 1, manual: Boolean = false) {
         val gate = CountDownLatch(1)
         val reached = CountDownLatch(1)
         val reads = java.util.concurrent.atomic.AtomicIntegerArray(count)
-        val readable = if (manual) 11 else count - 1
         val last = Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
         val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
         val frames = List(reads.length()) { i ->
@@ -1104,11 +1107,11 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
         try {
             if (manual) {
-                waitFor("Missing action after twelve alternatives") {
+                waitFor("Missing action after 24 alternatives") {
                     val action = views(host).filterIsInstance<android.widget.TextView>().firstOrNull {
                         it.isShown && it.text == "跳至 ${frames[readable].time}"
                     } ?: return@waitFor false
-                    check(reads.get(readable) == 0 && frames.indices.sumOf { reads.get(it) } == 13)
+                    check(reads.get(readable) == 0 && frames.indices.sumOf { reads.get(it) } == 25)
                     check(action.performClick())
                     true
                 }
@@ -1119,7 +1122,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             waitFor("No picture after broken neighbours") { visible() }
             main { player.pauseForDetails() }
             check(gate.count == 1L && frames.indices.all { reads.get(it) <= 1 })
-            if (!manual) check(frames.indices.sumOf { reads.get(it) } == minOf(count, 13))
+            if (readable == count - 1) check(frames.indices.sumOf { reads.get(it) } == minOf(count, 13))
             gate.countDown()
             test.waitForIdleSync()
             check(main { visible() })

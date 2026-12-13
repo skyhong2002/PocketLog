@@ -9,15 +9,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReplayOpeningTest {
-    @Test fun alternativesCoverShortClipsAndSpreadTheSameBudgetOverLongOnes() {
+    @Test fun recoveryChecksNearbyPicturesAndSamplesBeforeFillingHoles() {
         for (count in 0..256) {
-            val result = ReplayOpening.alternatives(20, 20 + count)
-            assertEquals(minOf(count, 12), result.size)
-            assertEquals(result.distinct().sorted(), result)
+            val result = ReplayOpening.alternatives(20, 20 + count) { true }
+            assertEquals(minOf(count, 24), result.size)
+            assertEquals(result.distinct(), result)
             assertTrue(result.all { it in 21..20 + count })
-            if (count > 0) assertEquals(20 + count, result.last())
+            if (count > 0) assertEquals(20 + count, result.take(12).last())
         }
-        assertEquals((21..30).toList() + listOf(37, 44), ReplayOpening.alternatives(20, 44))
+        val result = ReplayOpening.alternatives(20, 44) { true }
+        assertEquals((21..30).toList() + listOf(37, 44), result.take(12))
+        assertEquals((31..43).toList() - 37, result.drop(12))
+    }
+
+    @Test fun fillingHolesSkipsServerOnlyPictures() {
+        val mixed = ReplayOpening.alternatives(10, 200) { it > 150 }
+        assertEquals((151..162).toList(), mixed.drop(12))
+        assertEquals(12, ReplayOpening.alternatives(10, 200) { false }.size)
     }
 
     @Test fun repeatingTheSameBookmarkInvalidatesTheEarlierTimer() {

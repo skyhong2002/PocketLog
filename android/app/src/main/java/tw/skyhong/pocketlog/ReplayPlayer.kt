@@ -1279,13 +1279,21 @@ internal class ReplayPlayer(
         shownBitmap != null && shown in frames.indices && shown == wanted
 
     private fun updateRetry() {
-        val direct = retryIndex != null && (assisted() || (!retryInInfo() && (!playing || shownBitmap == null)))
-        refresh.visibility = if (direct) View.VISIBLE else View.GONE
         val inInfo = retryIndex != null && retryInInfo()
+        val direct = retryIndex != null && (assisted() || (!inInfo && (!playing || shownBitmap == null)))
+        refresh.visibility = if (direct) View.VISIBLE else View.GONE
         pictureInfo?.getButton(AlertDialog.BUTTON_NEGATIVE)?.visibility = if (inInfo) View.VISIBLE else View.GONE
         if (::details.isInitialized) {
             val hint = if (inInfo) "查看畫面資訊或重試載入其他回放畫面" else details.contentDescription
-            if (details.tooltipText != hint) details.tooltipText = hint
+            if (details.tooltipText != hint) {
+                details.tooltipText = hint
+                pictureInfo?.let { dialog -> frames.getOrNull(shown)?.let { dialog.setMessage(pictureDetails(it)) } }
+            }
+            val notice = if (inInfo && !direct) "尚未確認是否有其他畫面，可重試載入" else null
+            if (details.stateDescription != notice) {
+                details.stateDescription = notice
+                details.setImageResource(if (notice == null) R.drawable.ic_replay_info else R.drawable.ic_replay_info_notice)
+            }
         }
     }
 
@@ -1955,7 +1963,7 @@ internal class ReplayPlayer(
             // Keep the usual preview window until the deadline. After it,
             // broken neighbours must not hide a readable phone picture.
             val nearby = if (waiting) (wanted + 1..minOf(frames.lastIndex, wanted + PREFETCH)).toList()
-                else ReplayOpening.alternatives(wanted, frames.lastIndex)
+                else ReplayOpening.alternatives(wanted, frames.lastIndex) { frames[it].onPhone }
             nearby.firstOrNull {
                 (local(frames[it]) || (!waiting && it <= wanted + PREFETCH)) && cache.get(frames[it].key) != null
             } ?: run {
@@ -2342,7 +2350,8 @@ internal class ReplayPlayer(
         else "收合後可在這次使用期間續播。重新開啟 App 可能會從頭播放。"
         val pace = if (speed == ReplaySpeed.READING) "慢讀時每張停留 2 秒。" else
             "縮時播放會跳過空檔。點倍速選「慢讀」，每張可看 2 秒。"
-        return pictureText(frame) + "\n\n" + pace + "快轉和倒退以播放時間計算，暫停時長按可查看目標擷取時間。" +
+        val notice = if (retryIndex != null && retryInInfo()) "尚未確認是否有其他畫面，可點「重試載入」。\n\n" else ""
+        return pictureText(frame) + "\n\n" + notice + pace + "快轉和倒退以播放時間計算，暫停時長按可查看目標擷取時間。" +
             "在畫面上橫拖可找時間，手指往上移再橫拖可微調。" + note
     }
 

@@ -6,12 +6,15 @@ internal class ReplayOpening {
     class Target(val key: String, val deadline: Long)
 
     companion object {
-        // Prefer nearby captures. If there are too many, also try the
-        // middle and end of the remaining range within the same budget.
-        fun alternatives(first: Int, last: Int): List<Int> {
+        // First try nearby pictures plus two samples beyond the gap. Only
+        // after those fail, fill in up to twelve skipped phone pictures.
+        fun alternatives(first: Int, last: Int, onPhone: (Int) -> Boolean): List<Int> {
             val count = last - first
             if (count <= 12) return (first + 1..last).toList()
-            return (first + 1..first + 10).toList() + listOf(first + 10 + (count - 10) / 2, last)
+            val middle = first + 10 + (count - 10) / 2
+            val initial = (first + 1..first + 10).toList() + listOf(middle, last)
+            val skipped = (first + 11 until last).asSequence().filter { it != middle && onPhone(it) }
+            return initial + skipped.take(12)
         }
     }
 

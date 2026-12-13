@@ -321,6 +321,9 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val grouped = method.invoke(activity, pair) as View
                 check(views(grouped).filterIsInstance<TextView>().any { it.text == "離線畫面較少" })
                 check(grouped.contentDescription.contains("離線畫面較少，最早 "))
+                pair.first().put("phone_candidate_limit", 30).put("phone_time_gap", true)
+                val interrupted = method.invoke(activity, pair) as View
+                check(views(interrupted).filterIsInstance<TextView>().any { it.text == "離線有空檔" })
                 val clipped = JSONObject(period.toString()).put("phone_first_ms", start + 120_000)
                 val partial = method.invoke(activity, listOf(clipped)) as View
                 check(views(partial).filterIsInstance<TextView>().single { it.text.startsWith("離線畫面 ") }.text.contains("–"))
@@ -630,6 +633,12 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 windows().filterIsInstance<ScreenshotCanvas>().any { it !== picture && it.width > 0 && it.enlarged }
             }) SystemClock.sleep(50)
             test.waitForIdleSync()
+            fun checkRetryNotice(root: View, expected: Boolean) {
+                val info = views(root).single { it.contentDescription == "查看畫面資訊" } as android.widget.ImageButton
+                val notice = if (expected) "尚未確認是否有其他畫面，可重試載入" else null
+                check(info.createAccessibilityNodeInfo().stateDescription == notice)
+                check((info.drawable is android.graphics.drawable.LayerDrawable) == expected)
+            }
             fun retryFromInfo() {
                 test.waitForIdleSync()
                 main {
@@ -638,6 +647,8 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                         it.id == android.R.id.button2 && it.isShown && it.contentDescription == "重試載入其他回放畫面"
                     }
                     checkNotNull(retry) { "Missing picture information retry" }
+                    val message = retry.rootView.findViewById<TextView>(android.R.id.message)
+                    check(message.text.contains("尚未確認是否有其他畫面，可點「重試載入」。"))
                     check(retry.text == "重試載入" && retry.performClick())
                 }
             }
@@ -736,6 +747,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 })
                 check(views(root).none { it.contentDescription == "刪除這張回放畫面" })
                 check(views(root).none { it.isShown && it.contentDescription == "重試載入其他回放畫面" })
+                checkRetryNotice(root, true)
                 val output = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
                 root.draw(Canvas(output))
                 File(ctx.getExternalFilesDir(null), "synthetic-full.png").outputStream().use {
@@ -940,7 +952,12 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val nextLabel = idleMenu.getItemAtPosition(1)
                 check(idleMenu.performItemClick(idleMenu.getChildAt(0), 0, idleMenu.getItemIdAtPosition(0)))
                 check(views(expiring).none { it is ScreenshotCanvas }) { "Expired part opened a player" }
-                check(expiringPrimary().isShown && expiringPrimary().text == "播放 $nextLabel")
+                val primary = expiringPrimary()
+                check(primary.isShown && primary.text == "播放 $nextLabel") {
+                    "Expiry primary shown=${primary.isShown}, attached=${primary.isAttachedToWindow}, " +
+                        "window=${primary.windowVisibility}, focus=${primary.hasWindowFocus()}, " +
+                        "labelMatches=${primary.text == "播放 $nextLabel"}"
+                }
                 check(windows().filterIsInstance<TextView>().any { it.isShown && it.text == "這個時段已超過回放保存期限。" })
             }
             test.waitForIdleSync()
@@ -1391,6 +1408,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(window.isInTouchMode && views(window).none { it.isShown && it.contentDescription == "重試載入其他回放畫面" }) {
                     "Landscape retry, touch=${window.isInTouchMode}, focus=${window.findFocus()?.javaClass?.simpleName}, info=${info.tooltipText}"
                 }
+                checkRetryNotice(window, true)
                 val pendingLabel = views(window).filterIsInstance<TextView>().single { it.isShown && it.text == "2 個尚未上傳" }
                 val bounds = android.graphics.Rect()
                 check(pendingLabel.getGlobalVisibleRect(bounds) && bounds.height() == pendingLabel.height &&
@@ -1465,6 +1483,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             val landscapePlay = main {
                 val window = landscape.rootView
                 check(!window.isInTouchMode && window.findFocus()?.contentDescription == "跳至時間")
+                checkRetryNotice(window, false)
                 check(views(window).any { it.isShown && it.contentDescription == "重試載入其他回放畫面" })
                 val play = views(window).single { it.contentDescription == "播放" }
                 android.graphics.Rect().also { check(play.getGlobalVisibleRect(it)) }
@@ -1472,6 +1491,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             tapControl(landscapePlay)
             main {
                 check(landscape.isInTouchMode && views(landscape.rootView).any { it.contentDescription == "暫停" })
+                checkRetryNotice(landscape.rootView, true)
                 check(views(landscape.rootView).none { it.isShown && it.contentDescription == "重試載入其他回放畫面" })
                 check(views(landscape.rootView).filterIsInstance<TextView>().any { it.isShown && it.text == "2 個尚未上傳" })
             }

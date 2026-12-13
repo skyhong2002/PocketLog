@@ -4452,6 +4452,9 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   stage.addEventListener("pointercancel", endPan);
   // Full screen: controls fade after three seconds of playback and come back on any touch or key.
   let idle = 0;
+  // A direct activation can come from a screen reader without moving
+  // DOM focus. Keep controls reachable until the next physical press.
+  let directActivation = false;
   const filling = () => document.fullscreenElement === player || player.classList.contains("is-filling");
   const wake = () => {
     player.classList.remove("is-idle");
@@ -4459,7 +4462,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
     // Never while a keyboard user is on a control: hiding it would drop their focus.
     const onControl = () => player.contains(document.activeElement) && document.activeElement !== stage &&
       document.activeElement.matches(":focus-visible");
-    if ((playing || scale > 1) && filling()) idle = setTimeout(() => {
+    if (!directActivation && (playing || scale > 1) && filling()) idle = setTimeout(() => {
       // Expand the reading area only after the last contact, in either orientation.
       const reading = scale > 1 && onStage && shown === wanted && !waiting && frameError.hidden;
       if (filling() && (scale <= 1 ? playing : reading) && !contacts.size && !dragging && !onControl() &&
@@ -4471,7 +4474,10 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   // original contact so the same gesture can still scrub, pinch or pan.
   let swallow = false;
   player.addEventListener("pointerdown", (event) => {
-    if (event.isPrimary) swallow = false;
+    if (event.isPrimary) {
+      swallow = false;
+      directActivation = false;
+    }
     if (!player.classList.contains("is-idle")) { wake(); return; }
     event.preventDefault();
     if (!stage.contains(event.target)) event.stopPropagation();
@@ -4479,7 +4485,12 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
     wake();
   }, true);
   player.addEventListener("click", (event) => {
-    if (!swallow || !event.detail) return;
+    if (event.detail === 0) {
+      directActivation = true;
+      wake();
+      return;
+    }
+    if (!swallow) return;
     swallow = false;
     event.stopPropagation(); event.preventDefault();
   }, true);
