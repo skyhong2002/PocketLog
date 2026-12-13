@@ -2658,7 +2658,7 @@ class MainActivity : Activity() {
     private fun replayPlayer(from: Long, to: Long, card: JSONObject?, prepared: List<ReplayMoment>? = null, onRemoved: () -> Unit = {}): ReplayPlayer {
         val connection = credentials
         val store = LocalReplay(PrivateFiles(this), legacyIndex)
-        fun frame(moment: ReplayMoment, key: String = moment.local?.name ?: "s:${moment.serverId}"): ReplayFrame {
+        fun frame(moment: ReplayMoment, key: String = moment.playerKey()): ReplayFrame {
             return ReplayFrame(key, moment.at, sourceClock(moment.at), appNames.name(moment.app),
                 moment.removable, connection != null && moment.unsynced, onPhone = moment.local != null,
                 expiresAt = moment.expiresAt, moment = moment, activityDescription = {

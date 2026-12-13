@@ -206,7 +206,8 @@ internal class ReplayPlayer(
         }
     private var backgrounded = false
     private var suppressAutoplay = false
-    private var tapUndo: Pair<Long, Long>? = null // tap time, position before it
+    private data class Tap(val time: Long, val position: Long, val playing: Boolean)
+    private var tapUndo: Tap? = null
     // Rechecked when it fires: TalkBack or keyboard focus may have arrived during the delay.
     private val hideChrome = Runnable { if (playing && !canvas.enlarged && !assisted()) setChrome(false) }
     private lateinit var announcer: TextView
@@ -227,7 +228,6 @@ internal class ReplayPlayer(
     private lateinit var nextPicture: android.widget.Button
     private lateinit var speedButton: android.widget.Button
     private var fullButton: ImageButton? = null
-    private var deleteButton: ImageButton? = null
     private lateinit var refresh: android.widget.Button
     private var retryIndex: (() -> Unit)? = null
     private var retryOnReturn: (() -> Unit)? = null
@@ -435,24 +435,16 @@ internal class ReplayPlayer(
                 title.layoutParams = if (stack) ui.lp() else ui.lp(0, weight = 1f)
             }
         }
-        if (remove != null) deleteButton = icon(bar, R.drawable.ic_delete_frame, "刪除這張回放畫面", muted) { confirmRemoval() }
         // 2. The picture: a dark video stage, with the capture moment as a quiet caption.
         stage = FrameLayout(activity).apply {
             background = ui.shape(STAGE, if (dark) 0f else 10f); clipToOutline = true
         }
-        canvas = ScreenshotCanvas(activity, onTap = { tapped() }, onScrub = ::scrub,
+        canvas = ScreenshotCanvas(activity, onTap = { tapped() }, onScrub = ::scrub, undoFirstTap = ::undoFirstTap,
             describePicture = ::describePicture,
             hasActivityDescription = { frames.getOrNull(shown)?.activityDescription != null },
             tapLabel = { if (resumeAfterIndex) "取消續播" else if (playing) "暫停" else if (position >= timeline.duration && frames.isNotEmpty()) "重新播放" else "播放" }) { enlarged ->
             if (::zoom.isInitialized) labelZoom(enlarged)
-            if (enlarged) {
-                // The first tap of a double tap already toggled playback: undo it, then zoom.
-                tapUndo?.takeIf { SystemClock.uptimeMillis() - it.first < DOUBLE_TAP_MS }?.let { (_, at) ->
-                    pause(announce = false); seekTo(at, announce = false)
-                }
-                tapUndo = null
-                pause()
-            }
+            if (!inline && playing) setChrome(true)
         }
         canvas.contentDescription = "正在載入回放"
         canvas.setOnKeyListener { _, code, event -> key(code, event) }
@@ -497,7 +489,8 @@ internal class ReplayPlayer(
         stage.addView(overlay, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { setMargins(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12)) })
         root.addView(stage, if (dark) ui.lp(height = 0, weight = 1f) else ui.lp(height = stageHeight(), top = ui.dp(2)))
         // Captions and actions get their own space, leaving every corner readable.
-        info = ui.horizontal(root, 6).apply { setPadding(ui.dp(8), 0, ui.dp(4), 0) }
+        info = ui.horizontal(null, 6).apply { setPadding(ui.dp(8), 0, ui.dp(4), 0) }
+        root.addView(info, root.indexOfChild(stage), ui.lp())
         val labels = ui.horizontal(info, 4).apply { layoutParams = ui.lp(0, weight = 1f) }
         stamp = ui.text(labels, "", 13f, muted).apply {
             layoutParams = ui.lp(0, weight = 1f)
@@ -530,23 +523,21 @@ internal class ReplayPlayer(
         }
         if (inline) {
             // Reserve room for a late retry and the largest pending count. At
-            // smaller widths the caption keeps its own row under the picture.
+            // smaller widths the caption keeps its own row above the picture.
             val actionWidth = maxOf(ui.dp(48).toFloat(), details.paint.measureText("資訊") + ui.dp(12))
             val captionWidth = maxOf(stamp.paint.measureText("00:00 · Notes"), pending.paint.measureText("999 個尚未上傳"))
-            // Close and Delete flank three text actions and the caption.
-            val compactWidth = 2 * ui.dp(48) + 2 * ui.dp(4) + ui.dp(6) + 3 * actionWidth + captionWidth
+            val compactWidth = ui.dp(48) + ui.dp(4) + ui.dp(6) + 2 * actionWidth + retryWidth + captionWidth
             bar.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
                 val compact = right - left >= compactWidth
                 if (compact != (info.parent === headingGroup)) {
                     (info.parent as ViewGroup).removeView(info)
                     title.visibility = if (compact) View.GONE else View.VISIBLE
-                    refresh.text = if (compact) "更新" else "更新回放"
                     if (compact) {
                         info.setPadding(0, 0, 0, 0)
                         headingGroup.addView(info, 0, ui.lp(0, weight = 1f))
                     } else {
                         info.setPadding(ui.dp(8), 0, ui.dp(4), 0)
-                        root.addView(info, root.indexOfChild(stage) + 1, ui.lp())
+                        root.addView(info, root.indexOfChild(stage), ui.lp())
                     }
                 }
             }
@@ -1312,7 +1303,7 @@ internal class ReplayPlayer(
             bitmap != null -> display(index, bitmap)
             frame.key in failed && !playing -> unavailable(index)
             else -> {
-                deleteButton?.isEnabled = false
+                pictureInfo?.getButton(AlertDialog.BUTTON_NEUTRAL)?.isEnabled = false
                 zoom.isEnabled = false
                 if (!playing) {
                     status()
@@ -1359,8 +1350,18 @@ internal class ReplayPlayer(
         if (frames.isEmpty()) return
         // Full screen first brings back hidden controls, like a video player.
         if (chromeHidden) { setChrome(true); return }
-        tapUndo = SystemClock.uptimeMillis() to position
+        tapUndo = Tap(SystemClock.uptimeMillis(), position, playing)
         toggle()
+    }
+
+    // A single tap responds immediately. Only an actual double tap undoes it.
+    private fun undoFirstTap() {
+        val tap = tapUndo ?: return
+        tapUndo = null
+        if (SystemClock.uptimeMillis() - tap.time >= DOUBLE_TAP_MS || backgrounded || frames.isEmpty()) return
+        pause(announce = false)
+        seekTo(tap.position, announce = false)
+        if (tap.playing) resume()
     }
 
     /** TalkBack is exploring, or a keyboard user is on a control: controls must stay put. */
@@ -1740,19 +1741,32 @@ internal class ReplayPlayer(
         val note = if (checkpoint != null && saved)
             "停在這張離開時，手機可加密記住最後一個續播位置。移除副本時也會清除位置。"
         else "收合後可在這次使用期間續播。重新開啟 App 可能會從頭播放。"
-        return pictureText(frame) + "\n\n" + note
+        return pictureText(frame) + "\n\n快轉和倒退以播放時間計算。" + note
     }
 
     private fun showPictureInfo() {
         pause()
         val frame = frames.getOrNull(shown) ?: return
         if (frame.expiresAt <= System.currentTimeMillis()) return checkExpiry()
-        pictureInfo = AlertDialog.Builder(activity).setTitle("畫面資訊").setMessage(pictureDetails(frame))
-            .setPositiveButton("關閉", null).create().also { dialog ->
-                if (RecordingSettings(activity).protectAppScreen) dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                dialog.setOnDismissListener { if (pictureInfo === dialog) pictureInfo = null }
-                dialog.show()
-            }
+        val builder = AlertDialog.Builder(activity).setTitle("畫面資訊").setMessage(pictureDetails(frame))
+            .setPositiveButton("關閉", null)
+        if (remove != null) builder.setNeutralButton("刪除這張") { _, _ ->
+            if (usable() && shown == wanted && frames.getOrNull(shown)?.key == frame.key) confirmRemoval()
+        }
+        val dialog = builder.create()
+        pictureInfo = dialog
+        if (RecordingSettings(activity).protectAppScreen) dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        dialog.setOnDismissListener { if (pictureInfo === dialog) pictureInfo = null }
+        dialog.show()
+        updatePictureRemoval()
+    }
+
+    private fun updatePictureRemoval() {
+        if (remove == null) return
+        val button = pictureInfo?.getButton(AlertDialog.BUTTON_NEUTRAL) ?: return
+        val frame = frames.getOrNull(shown)
+        button.isEnabled = shown == wanted && frame?.removable == true
+        button.contentDescription = if (frame?.removable == false) "上傳完成後才能刪除這張回放畫面" else "刪除這張回放畫面"
     }
 
     private fun describePicture(): Boolean {
@@ -1928,15 +1942,7 @@ internal class ReplayPlayer(
             button.isEnabled = ready
             button.alpha = if (ready) 1f else .45f
         }
-        // The action stays in place for every moment; a capture still waiting to upload cannot be deleted yet.
-        deleteButton?.visibility = if (ready) View.VISIBLE else View.GONE
-        deleteButton?.isEnabled = shown == wanted && frames.getOrNull(shown)?.removable == true
-        deleteButton?.let { button ->
-            val waiting = frames.getOrNull(shown)?.removable == false
-            button.contentDescription = if (waiting) "上傳完成後才能刪除這張回放畫面" else "刪除這張回放畫面"
-            button.tooltipText = button.contentDescription
-        }
-        deleteButton?.alpha = if (deleteButton?.isEnabled == true) 1f else .45f
+        updatePictureRemoval()
         if (ready) renderClock()
         if (!ready) {
             scrubTime.visibility = View.GONE
@@ -2040,7 +2046,7 @@ internal class ReplayPlayer(
 
     private fun confirmRemoval() {
         val action = remove ?: return
-        val frame = frames.getOrNull(shown)?.takeIf { it.removable } ?: return
+        val frame = frames.getOrNull(shown)?.takeIf { it.removable && it.expiresAt > System.currentTimeMillis() } ?: return
         pause()
         val localOnly = frame.moment?.let { it.local != null && it.deletionId == null } == true
         val warning = if (localOnly) "這張舊畫面沒有識別碼。只會刪除手機上 ${frame.time} 的副本，無法復原。"

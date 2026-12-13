@@ -19,6 +19,7 @@ internal class ScreenshotCanvas(
     private val describePicture: () -> Boolean,
     private val hasActivityDescription: () -> Boolean,
     private val onScrub: (Float?) -> Unit,
+    private val undoFirstTap: () -> Unit,
     private val onZoom: (Boolean) -> Unit,
 ) : ImageView(context) {
     // The image point at the middle of the viewport survives a change in stage size.
@@ -53,10 +54,12 @@ internal class ScreenshotCanvas(
     })
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent) = true
-        override fun onDoubleTap(e: MotionEvent): Boolean { toggleZoom(e.x, e.y); return true }
-        // Play/pause answers the first tap at once, like a video; a double tap then zooms (and pauses).
-        // While enlarged a single tap does nothing, so a double tap reliably returns to the whole picture.
-        override fun onSingleTapUp(e: MotionEvent): Boolean = if (zoom > 1f) true else performClick()
+        override fun onDoubleTap(e: MotionEvent): Boolean {
+            undoFirstTap()
+            toggleZoom(e.x, e.y)
+            return true
+        }
+        override fun onSingleTapUp(e: MotionEvent): Boolean = if (multiple) true else performClick()
         override fun onScroll(a: MotionEvent?, b: MotionEvent, dx: Float, dy: Float): Boolean {
             if (zoom > 1 && !pinch.isInProgress) {
                 left -= dx; top -= dy; position()

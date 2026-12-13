@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright-core");
 
 async function check(browser, action) {
-  const page = await browser.newPage({ hasTouch: ["parts", "scrub", "toolbar", "viewport"].includes(action), viewport: { width: 390, height: 860 }, timezoneId: "UTC", reducedMotion: "reduce" });
+  const page = await browser.newPage({ hasTouch: ["parts", "scrub", "toolbar", "viewport", "zoomPlayback"].includes(action), viewport: { width: 390, height: 860 }, timezoneId: "UTC", reducedMotion: "reduce" });
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   page.setDefaultTimeout(5000);
@@ -213,24 +213,36 @@ async function check(browser, action) {
     const detail = toolbar.locator(".replay-read-picture");
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 740 });
-      const box = await toolbar.boundingBox();
-      assert(box.height <= 48 && box.y + box.height <= (await page.locator(".replay-stage").boundingBox()).y);
+      // Inspect both rectangles in the same layout, even during scroll alignment.
+      const row = await toolbar.evaluate(node => {
+        const box = node.getBoundingClientRect();
+        return { height: box.height, bottom: box.bottom, stage: document.querySelector(".replay-stage").getBoundingClientRect().top };
+      });
+      assert(row.height <= 48 && row.bottom <= row.stage, JSON.stringify(row));
       for (const button of await toolbar.locator("button:visible").all()) {
         const b = await button.boundingBox();
         assert(b.width >= 44 && b.height >= 44 && b.x >= 0 && b.x + b.width <= width);
       }
       assert(await stamp.evaluate(node => node.offsetWidth >= 65));
     }
+    assert(await toolbar.locator(".replay-delete").isHidden());
     await detail.tap();
     assert.match(await stamp.innerText(), /重新整理或關閉網頁會清除位置/);
     await auditPlayer();
-    await detail.tap();
     await toolbar.locator(".replay-delete").tap();
     await toolbar.getByRole("button", { name: "取消" }).click();
     assert(await toolbar.locator(".replay-delete").evaluate(node => node === document.activeElement));
+    await detail.tap();
+    assert(await toolbar.locator(".replay-delete").isHidden());
     await page.locator(".replay-full").tap();
     const dialog = page.getByRole("dialog", { name: "全螢幕回放" });
     await dialog.locator(".replay-info").waitFor();
+    const fullInfo = await dialog.locator(".replay-info").boundingBox();
+    assert(fullInfo.y + fullInfo.height <= (await dialog.locator(".replay-stage").boundingBox()).y);
+    await dialog.locator(".replay-read-picture").tap();
+    await dialog.locator(".replay-delete").tap();
+    await dialog.getByRole("button", { name: "取消" }).click();
+    await dialog.locator(".replay-read-picture").tap();
     assert.equal(await dialog.locator(".replay-collapse").count(), 0);
     await page.keyboard.press("Escape");
     await collapse.tap();
@@ -270,13 +282,14 @@ async function check(browser, action) {
     assert.deepEqual(requests[0], [from + 1350000, from + 2700000, "long"]);
     assert.equal(await parts.nth(1).getAttribute("aria-expanded"), "true");
     const remove = page.getByRole("button", { name: "刪除這張回放畫面" });
-    const collapse = await page.locator(".replay-collapse").boundingBox();
-    const deletion = await remove.boundingBox();
-    assert(deletion.x - collapse.x - collapse.width > 44);
+    assert.equal(await remove.count(), 0);
+    const read = page.getByRole("button", { name: "朗讀畫面資訊" });
+    await read.tap();
+    assert((await remove.boundingBox()).height >= 44);
     await remove.tap();
     await page.locator(".replay-confirm").getByRole("button", { name: "取消" }).click();
     assert(await remove.evaluate(node => node === document.activeElement && node.offsetWidth >= 44));
-    const read = page.getByRole("button", { name: "朗讀畫面資訊" });
+    await read.tap();
     assert(await read.evaluate(node => {
       const box = node.getBoundingClientRect();
       return box.width >= 44 && box.height >= 44 && getComputedStyle(node).clipPath === "none";
@@ -333,7 +346,7 @@ async function check(browser, action) {
     return;
   }
   await page.evaluate(action => {
-    const total = { scrub: 3, tail: 3, chapters: 91, offline: 32, capacity: 90, gap: 12, resume: 24, expiry: 2, stall: 3, fullscreen: 24, fallback: 24 }[action];
+    const total = { zoomPlayback: 24, scrub: 3, tail: 3, chapters: 91, offline: 32, capacity: 90, gap: 12, resume: 24, expiry: 2, stall: 3, fullscreen: 24, fallback: 24 }[action];
     const images = Array.from({length: total || 4}, (_, i) => i).map(i => ({ id: "demo-" + i, at_ms: Date.UTC(2026, 0, 1, 9, 0, i * (action === "chapters" ? 30 : 10)), app: "org.example.notes" }));
     const replace = action === "replace" || action === "evict";
     const gate = new Promise(resolve => { window.releaseIndex = () => resolve(replace ? images.slice(1) : images.slice(0, 3)); });
@@ -381,6 +394,45 @@ async function check(browser, action) {
   const play = page.locator(".replay-play");
   const first = page.locator('.replay-stage canvas[data-position="0"]');
   await first.waitFor();
+  if (action === "zoomPlayback") {
+    const stage = page.locator(".replay-stage");
+    const zoom = page.locator(".replay-zoom");
+    await stage.dblclick();
+    assert.equal(await play.getAttribute("data-state"), "play");
+    assert.equal(await track.inputValue(), "0");
+    await stage.dblclick();
+    assert(await page.locator(".replay-pan").isHidden());
+    await play.click();
+    await zoom.click();
+    assert.equal(await play.getAttribute("data-state"), "pause");
+    await stage.tap({ position: { x: 80, y: 120 } });
+    assert.equal(await play.getAttribute("data-state"), "play");
+    await stage.tap({ position: { x: 200, y: 260 } });
+    assert.equal(await play.getAttribute("data-state"), "pause");
+    assert(await page.locator(".replay-pan").isVisible());
+    await zoom.click();
+    await stage.dblclick();
+    assert.equal(await play.getAttribute("data-state"), "pause");
+    assert(await page.locator(".replay-pan").isVisible());
+    await zoom.click();
+    const before = Number(await track.inputValue());
+    const touch = await page.context().newCDPSession(page);
+    const box = await stage.boundingBox();
+    const pinch = (type, span) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: span ?
+      [-1, 1].map((side, id) => ({ id, x: box.x + box.width / 2 + span * side, y: box.y + box.height / 2 })) : [] });
+    await pinch("touchStart", 30);
+    await pinch("touchMove", 60);
+    await pinch("touchMove", 80);
+    await pinch("touchEnd");
+    await page.locator(".replay-pan").waitFor();
+    await page.waitForFunction(at => +document.querySelector(".replay-slider-input").value > at + 250, before);
+    assert.equal(await play.getAttribute("data-state"), "pause");
+    await play.click();
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
   if (action === "scrub") {
     const stage = page.locator(".replay-stage");
     const box = await stage.boundingBox();
@@ -424,6 +476,7 @@ async function check(browser, action) {
     // Both responses include the removed ID and a new, distinct capture.
     await page.clock.runFor(1500);
     assert.equal(await page.evaluate(() => window.checks), 1);
+    await page.locator(".replay-read-picture").click();
     await page.getByRole("button", { name: "刪除這張回放畫面" }).click();
     await page.locator(".replay-confirm-yes").click();
     assert.equal(await page.evaluate(() => window.removed), "demo-0");
@@ -874,6 +927,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["viewport", "indexTimeout", "toolbar", "deleteRefresh", "scrub", "poster", "parts", "late", "reconnect", "tail", "chapters", "resume", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen", "fallback"]) await check(browser, action);
+    for (const action of ["zoomPlayback", "viewport", "indexTimeout", "toolbar", "deleteRefresh", "scrub", "poster", "parts", "late", "reconnect", "tail", "chapters", "resume", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen", "fallback"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

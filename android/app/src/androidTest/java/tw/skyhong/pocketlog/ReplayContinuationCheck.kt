@@ -60,6 +60,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkProgressivePlayback()
             checkScopedReplacement()
             checkSuccessfulReturn()
+            checkTiedUploadReturn()
             checkInterruptedReturn(fullScreen = false)
             checkInterruptedReturn(fullScreen = true)
             checkValidationHandoff(verified = false)
@@ -347,15 +348,18 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             fun visible(i: Int) = (canvas.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap === images[i]
             waitFor("First portrait missing") { visible(0) && canvas.height > 0 }
             val initial = main {
-                canvas.toggleZoom()
-                check(canvas.performAccessibilityAction(android.R.id.accessibilityActionScrollDown, null))
                 check(views(host).single { it.contentDescription == "播放" }.performClick())
+                check(views(host).single { it.contentDescription == "放大畫面" }.performClick())
+                check(player.isPlaying() && canvas.enlarged)
+                check(canvas.performAccessibilityAction(android.R.id.accessibilityActionScrollDown, null))
                 checkNotNull(canvas.viewport()).also { check(it.y > 0.5f) }
             }
             waitFor("Smaller portrait missing") { visible(1) }
             main {
                 val next = checkNotNull(canvas.viewport())
                 check(next.scale == initial.scale && kotlin.math.abs(next.y - initial.y) < 0.001f)
+                check(canvas.performClick() && !player.isPlaying() && canvas.enlarged)
+                check(canvas.performClick() && player.isPlaying() && canvas.enlarged)
             }
             waitFor("Landscape missing") { visible(2) }
             main {
@@ -480,6 +484,46 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 player.foreground()
                 check(reads.get() == 2)
             }
+        } finally { main { player.dismiss(); (host.parent as ViewGroup).removeView(host) } }
+    }
+
+    private fun checkTiedUploadReturn() {
+        val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
+        val at = System.currentTimeMillis() - 1000
+        fun moment(name: String) = ReplayMoment(at, "Synthetic", LocalReplay.Ref(name, at, name.startsWith("preview_")), null)
+        val a = moment("preview_${at}_a_ctx")
+        val b = moment("q_${at}_b_ctx")
+        val saved = moment("preview_${at}_b_ctx")
+        val bitmapA = Bitmap.createBitmap(40, 80, Bitmap.Config.ARGB_8888)
+        val bitmapB = Bitmap.createBitmap(40, 80, Bitmap.Config.ARGB_8888)
+        fun frame(m: ReplayMoment) = ReplayFrame(m.playerKey(), at, "09:41", m.app, moment = m, onPhone = true) {
+            if (m === a) bitmapA else bitmapB
+        }
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        val player = main {
+            ReplayPlayer(activity, "合成資料", { true }, { _, _ ->
+                if (reads.incrementAndGet() == 1) listOf(frame(a), frame(b))
+                else listOf(frame(a), frame(saved), ReplayFrame("third", at + 10_000L, "09:42", "Synthetic") { bitmapA })
+            }, "無回放", initialPosition = 1250L, initialSpeed = ReplaySpeed.NORMAL,
+                afterUpload = { old, receipt -> old.moment?.acknowledged(receipt)?.let(::frame) },
+                verifiedUploads = { error("Saved locally") }).also { it.showIn(host) {} }
+        }
+        try {
+            val seek = main { views(host).filterIsInstance<SeekBar>().single() }
+            val picture = main { views(host).filterIsInstance<ScreenshotCanvas>().single() }
+            val cooldown = ReplayPlayer::class.java.getDeclaredField("nextReturnCheck").apply { isAccessible = true }
+            fun onB() = (picture.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap === bitmapB && seek.progress == 1250
+            waitFor("Pending B was not shown") { onB() }
+            main { ReplayUpload.publish(ReplayUpload("${at}_b_ctx", true, false)) }
+            test.waitForIdleSync()
+            main {
+                check(onB())
+                cooldown.setLong(player, 0)
+                player.background()
+                player.foreground()
+            }
+            waitFor("Tied upload did not refresh") { seek.max == 2175 && reads.get() == 2 }
+            main { check(onB() && !player.isPlaying()) }
         } finally { main { player.dismiss(); (host.parent as ViewGroup).removeView(host) } }
     }
 

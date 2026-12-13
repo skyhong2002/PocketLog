@@ -147,7 +147,6 @@ const icons = {
   next: "M9.5 5.5L16 12l-6.5 6.5",
   done: "M5 12.5l4.5 4.5L19 7.5",
   close: "M6.5 6.5l11 11M17.5 6.5l-11 11",
-  deleteFrame: "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7",
   edit: "M4.5 19.5l1-4 10-10 3 3-10 10zM14 7l3 3",
   clock: "M12 4.5a7.5 7.5 0 1 0 0 15a7.5 7.5 0 1 0 0-15zM12 8v4.5l3 2",
   shield: "M12 3.5l7 2.8v5.2c0 4.3-3 7.4-7 9-4-1.6-7-4.7-7-9V6.3z",
@@ -3208,8 +3207,9 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     stamp.classList.toggle("is-expanded", expanded);
     stamp.setAttribute("aria-hidden", String(!expanded));
     readPicture.setAttribute("aria-expanded", String(expanded));
-    if (expanded) stamp.textContent = pictureInfo(item) +
-      (memoryKey === null ? "" : "。收合後可在本頁續播。重新整理或關閉網頁會清除位置。");
+    remove.hidden = !expanded || !onDelete || !ask.hidden;
+    if (expanded) stamp.textContent = pictureInfo(item) + "。快轉和倒退以播放時間計算。" +
+      (memoryKey === null ? "" : "收合後可在本頁續播。重新整理或關閉網頁會清除位置。");
     else stamp.replaceChildren(...tokenText("span", `${sourceTime(item.at_ms).slice(0, 5)} · ${appName(item.app)}`).childNodes);
   };
   readPicture.onclick = () => {
@@ -3318,10 +3318,10 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   speedBtn.value = replaySpeed;
   stage.style.setProperty("--replay-fade", `${Math.round(90 / speed)}ms`);
   const full = iconBtn("fullscreen", "全螢幕", () => toggleFullscreen(), "replay-full");
-  // Reuse the same deletion and confirmation controls in both layouts.
-  const remove = iconBtn("deleteFrame", "刪除這張回放畫面", askRemoval, "quiet-icon replay-delete");
-  remove.hidden = !onDelete;
-  // Full screen gets the same top bar as Android: close, the title, then 刪除.
+  // Keep destructive actions with the expanded picture information.
+  const remove = btn("刪除這張", askRemoval, "replay-delete");
+  remove.setAttribute("aria-label", "刪除這張回放畫面");
+  remove.hidden = true;
   const closeFull = iconBtn("close", "結束全螢幕", () => toggleFullscreen(), "replay-close");
   // Deleting asks inside the player, so full screen is never interrupted by a browser dialog.
   const ask = el("span", null, "replay-confirm");
@@ -3331,7 +3331,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const cancelDelete = el("button", "取消");
   confirmDelete.type = cancelDelete.type = "button";
   add(ask, askText, confirmDelete, cancelDelete);
-  const top = add(el("div", null, "replay-top"), closeFull, el("strong", heading, "replay-title"), remove, ask);
+  info.append(remove, ask);
+  const top = add(el("div", null, "replay-top"), closeFull, el("strong", heading, "replay-title"));
   // Keep segment times visible. For an ordinary period the card already
   // names the clip, so the caption and actions can share a single row.
   const collapse = inlineHeading?.querySelector(".replay-period-heading > .replay-collapse");
@@ -3339,19 +3340,12 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (collapse) {
       inlineHeading.hidden = !fullScreen;
       info.classList.toggle("replay-toolbar", !fullScreen);
-      if (fullScreen) {
-        inlineHeading.prepend(collapse);
-        stageWrap.after(info);
-      } else {
-        stageWrap.before(info);
-        info.prepend(collapse);
-      }
+      if (fullScreen) inlineHeading.prepend(collapse);
+      else info.prepend(collapse);
     }
-    if (inlineHeading && !fullScreen) (collapse ? info : inlineHeading).append(remove, ask);
-    else top.append(remove, ask);
   };
   const actions = add(el("div", null, "replay-actions"), back, play, ahead, add(el("span", null, "replay-actions-end"), speedBtn, full));
-  const player = add(el("div", null, "replay-player"), top, stageWrap, info, directions, slider, actions, announcer);
+  const player = add(el("div", null, "replay-player"), top, info, stageWrap, directions, slider, actions, announcer);
   placeHeader(false);
   stage.setAttribute("aria-keyshortcuts", "Space K J L Z I");
 
@@ -3550,6 +3544,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     stamp.hidden = shown < 0;
     readPicture.disabled = shown < 0;
     if (shown < 0 && stamp.classList.contains("is-expanded")) {
+      remove.hidden = true;
       stamp.replaceChildren();
       stamp.classList.remove("is-expanded");
       stamp.setAttribute("aria-hidden", "true");
@@ -3802,8 +3797,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   }
   function toggleZoom() {
     const on = scale === 1;
-    if (on) pause();
     setZoom(on);
+    wake();
     say(on ? "放大 250%，可用方向鍵移動" : "符合畫面");
   }
   zoom.onclick = toggleZoom;
@@ -3811,19 +3806,23 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   stage.addEventListener("dblclick", (event) => {
     const box = stage.getBoundingClientRect();
     const on = !stage.classList.contains("is-zoomed");
-    if (on && tapUndo && performance.now() - tapUndo.t < 400) { pause(false); seek(tapUndo.position, false); }
+    if (tapUndo && performance.now() - tapUndo.t < 400) {
+      pause(false);
+      seek(tapUndo.position, false);
+      if (tapUndo.playing) resume();
+    }
     tapUndo = null;
-    if (on) pause();
     setZoom(on, ((event.clientX - box.left) / box.width) * 100, ((event.clientY - box.top) / box.height) * 100);
   });
   // A horizontal drag scrubs the clip. When enlarged, it pans the picture instead.
-  let pan = null, pinch = null;
+  let pan = null, pinch = null, pinched = false;
   const contacts = new Map();
   const distance = ([a, b]) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
   stage.addEventListener("pointerdown", (event) => {
     if (event.button !== 0 || contacts.size >= 2) return;
     stage.setPointerCapture(event.pointerId);
     contacts.set(event.pointerId, event);
+    pinched = contacts.size === 2;
     const box = stage.getBoundingClientRect();
     if (contacts.size === 2) {
       const points = [...contacts.values()];
@@ -3833,7 +3832,6 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
         y: ((a.clientY + b.clientY) / 2 - box.top) * 100 / box.height };
       pan = null;
       tapUndo = null;
-      pause(false);
       stage.classList.add("is-pinching");
       return;
     }
@@ -3975,12 +3973,13 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   }, { signal: listeners.signal });
   play.onclick = toggle;
   stage.addEventListener("click", (event) => {
-    if (event.detail >= 2 || pinch || (event.isPrimary === false && event.pointerType === "touch")) return;
-    // A pointer double-click returns to fit. Assistive activation still performs the labelled action.
-    if (event.detail && (stage.classList.contains("is-zoomed") || pan?.moved || pan?.scrolling)) return;
+    // Chromium reports isPrimary=false even on the click from a single
+    // touch. The pointer sequence already distinguishes a pinch or drag.
+    if (event.detail >= 2 || pinch) return;
+    if (event.detail && (pinched || pan?.moved || pan?.scrolling)) return;
     // Hidden full-screen controls come back first, like a video player.
     if (player.classList.contains("is-idle")) { wake(); return; }
-    tapUndo = { t: performance.now(), position };
+    tapUndo = { t: performance.now(), position, playing };
     toggle();
   });
   let asked = null; // the moment the open confirmation names, fixed when it opens
@@ -4103,8 +4102,12 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     }
   }
   let refreshTimer = refreshIndex ? setTimeout(refresh, Math.min(4000, timeline.duration * 0.65)) : null;
-  const closeAsk = () => { ask.hidden = true; remove.hidden = !onDelete; asked = null; };
-  cancelDelete.onclick = () => { closeAsk(); remove.focus(); applyRefresh(); };
+  const closeAsk = () => {
+    ask.hidden = true;
+    remove.hidden = !onDelete || !stamp.classList.contains("is-expanded");
+    asked = null;
+  };
+  cancelDelete.onclick = () => { closeAsk(); applyRefresh(); (remove.hidden ? readPicture : remove).focus(); };
   confirmDelete.onclick = async () => {
     // Deletes the moment the question named, even if the slider moved meanwhile.
     const item = asked;

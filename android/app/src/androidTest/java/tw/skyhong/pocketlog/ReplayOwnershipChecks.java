@@ -21,7 +21,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import android.view.ViewGroup;
-import android.widget.ImageButton;
+import android.widget.Button;
 import android.widget.SeekBar;
 import java.util.List;
 import kotlin.Unit;
@@ -55,7 +55,17 @@ final class ReplayOwnershipChecks {
             if(imageAttached(preview) || preview()!=null) throw new IllegalStateException("Dismiss did not release bitmap/dialog");
             Bitmap second=syntheticBitmap(); show(second); settle();
             ReplayPlayer oldDialog=preview();
-            test.runOnMainSync(()->find(oldDialog.getWindow().getDecorView(), ImageButton.class, "刪除這張回放畫面").performClick());settle();
+            test.runOnMainSync(()->find(oldDialog.getWindow().getDecorView(), Button.class, "查看畫面資訊").performClick());settle();
+            test.runOnMainSync(()->{
+                for (View root : android.view.inspector.WindowInspector.getGlobalWindowViews()) {
+                    Button delete = find(root, Button.class, "刪除這張回放畫面");
+                    if (delete == null) continue;
+                    if (!(root.getLayoutParams() instanceof WindowManager.LayoutParams p) ||
+                        (p.flags & WindowManager.LayoutParams.FLAG_SECURE) == 0) throw new IllegalStateException("Insecure picture details");
+                    if (delete.isEnabled() && delete.performClick()) return;
+                }
+                throw new IllegalStateException("Missing delete action in picture details");
+            });settle();
             final View[] confirm={null};test.runOnMainSync(()->{
                 for(View root:android.view.inspector.WindowInspector.getGlobalWindowViews())if(root!=activity.getWindow().getDecorView()&&root!=oldDialog.getWindow().getDecorView()&&root.isShown())confirm[0]=root;
                 if(confirm[0]==null||!(confirm[0].getLayoutParams() instanceof WindowManager.LayoutParams p)||(p.flags&WindowManager.LayoutParams.FLAG_SECURE)==0)throw new IllegalStateException("Secure confirmation absent");

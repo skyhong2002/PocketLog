@@ -229,8 +229,8 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val info = picture.createAccessibilityNodeInfo()
                 check(info.actionList.any { it.id == R.id.replay_describe && it.label == "朗讀擷取時間、App 與活動說明" })
                 check(picture.performAccessibilityAction(R.id.replay_describe, null))
-                val delete = views(card).filterIsInstance<android.widget.ImageButton>().single { it.contentDescription == "刪除這張回放畫面" }
-                check(delete.createAccessibilityNodeInfo().contentDescription == "刪除這張回放畫面")
+                check(views(card).none { it.contentDescription == "刪除這張回放畫面" })
+                check(views(card).filterIsInstance<android.widget.Button>().any { it.isShown && it.text == "更新回放" && it.lineCount == 1 })
             }
             test.waitForIdleSync()
             main {
@@ -331,6 +331,8 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     views(view).filterIsInstance<TextView>().any { it.text == "畫面資訊" }
                 }
                 check(views(dialog).filterIsInstance<TextView>().any { it.text.startsWith("回放畫面，") && it.text.contains("Notes。活動說明，整理花園筆記，安排週末的播種工作") && it.text.contains("重新開啟 App") })
+                val delete = views(dialog).filterIsInstance<android.widget.Button>().single { it.text == "刪除這張" }
+                check(delete.isEnabled && delete.createAccessibilityNodeInfo().contentDescription == "刪除這張回放畫面")
                 check(views(dialog).filterIsInstance<TextView>().single { it.text == "關閉" }.performClick())
             }
             test.waitForIdleSync()
@@ -404,7 +406,13 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val large = windows().filterIsInstance<ScreenshotCanvas>().single { it !== picture && it.drawable != null }
                 check(!large.enlarged)
                 val root = large.rootView
-                check(views(root).any { it.isShown && it.contentDescription == "放大畫面" })
+                val fullZoom = views(root).single { it.isShown && it.contentDescription == "放大畫面" }
+                val top = IntArray(2)
+                fullZoom.getLocationOnScreen(top)
+                val bottom = top[1] + fullZoom.height
+                large.getLocationOnScreen(top)
+                check(bottom <= top[1])
+                check(views(root).none { it.contentDescription == "刪除這張回放畫面" })
                 val output = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
                 root.draw(Canvas(output))
                 File(ctx.getExternalFilesDir(null), "synthetic-full.png").outputStream().use {
@@ -447,16 +455,20 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                         putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 23_700f)
                     }))
             }
-            while (!main { views(card).any { it.contentDescription == "上傳完成後才能刪除這張回放畫面" } }) {
+            while (!main { views(card).any { it.isEnabled && it.contentDescription in listOf("放大畫面", "縮回全圖") } }) {
                 check(SystemClock.uptimeMillis() < lastDeadline) { "Pending picture not shown" }
                 SystemClock.sleep(50)
             }
+            main { check(views(card).single { it.contentDescription == "查看畫面資訊" }.performClick()) }
+            test.waitForIdleSync()
+            main { check(windows().any { it.contentDescription == "上傳完成後才能刪除這張回放畫面" && !it.isEnabled }) }
             saved.add(last.name.replaceFirst("q_", "preview_"))
             queue.acknowledge(last, allowSavedCopy = true)
             test.waitForIdleSync()
             main {
                 check(views(card).filterIsInstance<TextView>().any { it.isShown && it.text == "1 個尚未上傳" })
-                check(views(card).any { it.contentDescription == "刪除這張回放畫面" && it.isEnabled })
+                check(windows().any { it.contentDescription == "刪除這張回放畫面" && it.isEnabled })
+                check(windows().filterIsInstance<android.widget.Button>().single { it.text == "關閉" }.performClick())
                 check(views(card).filterIsInstance<SeekBar>().single().progress == 23_700)
             }
             // Server replay requested for the first picture, but the server has not

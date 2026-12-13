@@ -182,13 +182,22 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
             // infer availability from a sidecar or a stale card flag alone.
             var matched = false
             fun rangeMoment(ref: LocalReplay.Ref): ReplayMoment? {
-                if (previewIndexed && matched && checked.size >= 12 && ref.name !in checked) {
-                    previewIndexed = false
+                if (previewIndexed && checked.size >= 12 && ref.name !in checked &&
+                    (matched || checked.size == 12)) {
+                    // When the first dozen miss, try both the next candidate and
+                    // the newest one. A sparse day may retain only its tail.
+                    if (!matched) {
+                        moment(ref)
+                        moment(refs.last())
+                    }
                     val snapshot = JSONObject(result.toString())
                     val rows = snapshot.getJSONArray("cards")
                     val partial = List(rows.length(), rows::getJSONObject)
                     checkCards(partial, refs.filter { it.name in checked }, { checked[it.name] }, ranges = false)
-                    if (partial.any { it.optBoolean("phone_replay") }) onPlayable?.invoke(snapshot)
+                    if (partial.any { it.optBoolean("phone_replay") }) {
+                        previewIndexed = false
+                        onPlayable?.invoke(snapshot)
+                    }
                 }
                 return moment(ref)
             }

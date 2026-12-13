@@ -264,13 +264,13 @@ class RecordingTest {
     @Test fun indexedDayPublishesVerifiedCardsBeforeFinishingALongRangeCheck() {
         val now = System.currentTimeMillis()
         val from = now - 1_200_000L
-        for ((count, skipped) in listOf(4 to 0, 60 to 0, 60 to 12, 60 to 47)) {
+        for ((count, skipped) in listOf(4 to 0, 60 to 0, 60 to 12, 60 to 47, 60 to 59)) {
             val files = MemoryFiles()
             val replay = LocalReplay(files)
             val visits = List(count) { i ->
                 val at = from + i * 10_000L
                 val body = JSONObject().put("at_ms", at).put("app", "notes").put("image_consent", true).put("jpeg_base64", "test")
-                val target = if (i == 1 || i < skipped) "other" else "local"
+                val target = if (i == 1 || i < skipped || skipped == 47 && i > skipped) "other" else "local"
                 replay.save("q_${at}_demo_${at}_ctx", JSONObject().put("destination", target).put("body", body))
                 JSONObject().put("id", "card-$i").put("app", "notes").put("start_ms", at).put("end_ms", at + 10_000)
                     .put("phone_replay", true).put("phone_last_ms", at)
@@ -284,7 +284,7 @@ class RecordingTest {
             })
             val previews = mutableListOf<JSONObject>()
             day.render(from, now, JSONObject().put("cards", JSONArray(visits))) {
-                assertEquals(maxOf(12, skipped + 1), reads)
+                assertEquals(when (skipped) { 0 -> 12; 47 -> 49; else -> 14 }, reads)
                 previews.add(it)
             }
             assertEquals(count, reads)
@@ -293,12 +293,18 @@ class RecordingTest {
                 assertEquals(from + skipped * 10_000L, partial.getJSONObject(skipped).getLong("phone_probe_ms"))
                 repeat(count) { i ->
                     val card = partial.getJSONObject(i)
-                    assertEquals(i != 1 && i in skipped..maxOf(11, skipped), card.getBoolean("phone_replay"))
+                    val expected = when (skipped) {
+                        0 -> i in 0..11 && i != 1
+                        12 -> i == 12 || i == 59
+                        else -> i == skipped
+                    }
+                    assertEquals(expected, card.getBoolean("phone_replay"))
                     assertFalse(card.has("phone_last_ms"))
                 }
             }
             assertFalse(visits[1].getBoolean("phone_replay"))
-            assertEquals(from + (count - 1) * 10_000L, visits.last().getLong("phone_last_ms"))
+            val last = if (skipped == 47) 47 else count - 1
+            assertEquals(from + last * 10_000L, visits[last].getLong("phone_last_ms"))
         }
     }
 

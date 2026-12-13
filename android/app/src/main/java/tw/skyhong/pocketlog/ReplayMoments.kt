@@ -5,6 +5,10 @@ package tw.skyhong.pocketlog
  * the server may hold it, or both: the replay is one timeline either way.
  */
 internal class ReplayMoment(val at: Long, val app: String, val local: LocalReplay.Ref?, val serverId: String?, val captureId: String? = null) {
+    // A local capture keeps its identity through quarantine, retry and
+    // archival. An unrelated picture at the same millisecond has its own suffix.
+    fun playerKey() = local?.let { "phone_" + it.name.substringAfter('_') } ?: "s:$serverId"
+
     // Only used to disambiguate captures with the same time. A saved copy
     // and its queued predecessor have the same suffix, even on old phones.
     fun bookmarkDigest() = (captureId ?: serverId ?: local?.name?.substringAfter('_'))?.let(RecordingRules::digest)

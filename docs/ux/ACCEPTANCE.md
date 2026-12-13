@@ -2413,8 +2413,10 @@ deleted while the server cannot be reached is remembered and its server copy is
 hidden until automatic sync retries deletion on the original destination.
 
 On the new time-lapse clock a typical 10-second interval plays in 250 ms.
-Short clips slow down and long gaps are capped. Pinching zooms into the paused
-picture. Returning to fit restores the horizontal scrub gesture.
+Short clips slow down and long gaps are capped. Pinching keeps the current
+play or pause state. A tap also plays or pauses while zoomed. Returning
+to fit restores horizontal scrubbing. 資訊 shows the current picture
+details and, where available, 刪除這張 with a separate confirmation.
 Android `ReplayTimeline` and web `replayTimeline` share these rules and their
 unit tests. Pictures load a few ahead of the playhead, the outgoing picture
 cross-fades over the next one (not with reduced motion), and an unreadable
@@ -3938,3 +3940,60 @@ online event retries a disconnected picture and keeps playback paused.
   to off. Pixel 7 TalkBack stayed off. Human listening, VoiceOver,
   mobile Safari, physical cold starts, cellular performance and battery
   impact remain unverified.
+
+### Picture information, zoom and playback
+
+- Both clients put the capture time, app and 資訊 above the picture in
+  portrait, including full screen. Android retry reads 更新回放 in both
+  layouts. 資訊 explains that the jump controls use playback seconds.
+  It pauses the picture and exposes 刪除這張. This adds one tap to
+  deletion and removes the adjacent retry and trash controls. A
+  separate confirmation still identifies the picture by capture time.
+- On Android the secure-window fixture checked the information dialog
+  and the confirmation. Recreating the activity closed the confirmation.
+  In the synthetic period, the delete action was disabled for a pending
+  capture. With the dialog still open, saving the corresponding copy on
+  acknowledgement enabled deletion and preserved the 23,700 ms position.
+  The muted TalkBack run opened information, focused the delete action,
+  closed information and returned to the card. Emulator accessibility
+  was restored to off. Pixel 7 TalkBack stayed off.
+- Chromium checked the expanded action, cancellation and focus return,
+  cancellation in fallback full screen and deletion during a delayed
+  refresh. The toolbar check now reads both rectangles together after a
+  run with separate measurements failed during viewport changes.
+- Previously, zooming paused playback and a touch click could be ignored
+  even on the unzoomed Web stage. Chromium reported a primary pointer
+  down and up, then a click with isPrimary=false. The player now uses
+  the gesture sequence to filter drags and pinches. A Chromium fixture
+  checked double clicks while paused and playing, two separate single
+  taps on the enlarged picture, button zoom and a two-contact gesture
+  followed by over 250 ms of playhead movement. The Android emulator
+  exercised the button while playing and paused and resumed the enlarged
+  picture between two changes of image dimensions. These are scripted
+  interactions. Android pinch during active playback was not timed.
+
+### Identity on refresh and an indexed day with only one match
+
+- On Android, the queue, quarantine and saved file use a common suffix
+  as the local playback key. Two different files with the same capture
+  time stay distinct. A synthetic player paused on queued B at 1,250 ms
+  with A at the same millisecond. A receipt reported a saved copy of B.
+  A later foreground refresh returned A, saved B and a third picture.
+  The player stayed paused on B's bitmap at 1,250 of 2,175 ms. This test
+  used a simulated receipt and list. The separate encrypted file test
+  above covers actual file conversion.
+- After twelve misses, the indexed day checks the next candidate and
+  the newest one together. Both undergo the normal eligibility checks.
+  The 60-visit unit test with only the last picture eligible now offered
+  preview after 14 metadata reads. The case first matching on visit 13
+  also took 14 reads. With only visit 48 eligible it took 49. The extra
+  tail check trades one read in those cases for earlier access to recent
+  captures. Each complete pass still took 60 reads. A match at an
+  arbitrary interior position can still require the whole scan.
+- All 209 Android unit tests passed, along with debug and sandbox
+  assembly and lint, emulator ownership and period checks, Web timeline
+  tests and 28 Chromium cases including player-scoped axe checks.
+  Rust formatting, clippy with warnings denied, 115 tests (one ignored)
+  and audit (six allowed warnings) passed. Human listening, mobile
+  Safari and VoiceOver, physical cold starts, cellular performance and
+  battery impact remain unverified.
