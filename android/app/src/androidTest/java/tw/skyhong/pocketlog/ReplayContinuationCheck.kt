@@ -375,7 +375,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
 
     private fun checkMixedResolutionZoom() {
         val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
-        val images = listOf(160 to 320, 80 to 160, 320 to 160).map { (w, h) ->
+        val images = listOf(160 to 320, 80 to 160, 320 to 160, 160 to 320).map { (w, h) ->
             Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         }
         val frames = images.mapIndexed { i, bitmap ->
@@ -408,6 +408,11 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 val wide = checkNotNull(canvas.viewport())
                 check(wide.scale == 2.5f && wide.y in 0.5f..(initial.y + 0.001f))
                 check(canvas.stateDescription == "放大至 250%")
+            }
+            waitFor("Returning portrait missing") { visible(3) }
+            main {
+                val again = checkNotNull(canvas.viewport())
+                check(kotlin.math.abs(again.y - initial.y) < .001f) { "Lost reading position: $initial to $again" }
                 check(views(host).single { it.contentDescription == "縮回全圖" }.performClick())
                 check(!canvas.enlarged && canvas.stateDescription == null)
             }

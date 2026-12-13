@@ -2314,12 +2314,9 @@ class MainActivity : Activity() {
                 val last = remembered(available)
                 for ((i, button) in buttons) {
                     val label = "${clock(parts[i].start)}–${clock(parts[i].end)}"
-                    val needsConnection = i == last && i !in phone
-                    button.text = when {
-                        needsConnection -> "續播 $label · 需連線"
-                        i == last -> "續播 $label"
-                        else -> label
-                    }
+                    val needsConnection = i !in phone
+                    val prefix = if (i == last) "續播 " else ""
+                    button.text = prefix + label + if (needsConnection) " · 需連線" else ""
                     val action = if (i == last) "續播" else "播放"
                     button.contentDescription = "$action $label 時段回放" + if (needsConnection) "，需連線" else ""
                 }

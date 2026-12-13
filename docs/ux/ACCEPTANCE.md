@@ -2378,13 +2378,19 @@ next valid position displayed its image.
 
 ## One replay player for phone and server copies
 
-The following sections record successive builds. For current behavior
-and the latest measurements, see [touch to frame submission on Pixel 7](#offline-startup-from-touch-to-frame-submission),
-[one eligible picture among 60](#sparse-offline-startup-on-pixel-7),
-[resuming a regrouped period](#same-picture-after-an-automatic-period-changes),
-[resuming a long activity](#choosing-where-to-resume-a-long-activity),
-[paused landscape reading](#reading-a-paused-picture-in-landscape)
-and [retry controls and accessibility](#retrying-a-list-without-interrupting-playback).
+### Current behavior in 0.4.51
+
+| Question | Behavior and evidence |
+| --- | --- |
+| What plays offline? | Android plays eligible queued pictures and opted-in saved copies. The latter share 256 slots with reservations and expire within 24 hours. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
+| How soon can I see a picture? | In six [Pixel 7 trials](#offline-startup-from-touch-to-frame-submission), 181–218 ms from injected tap release to frame submission. The [emulator backlog trial](#sparse-local-days-and-queued-captures) used 2,169 queued pictures. |
+| How do I find a particular minute? | Open 資訊 and choose 跳至時間 in an ordinary period. Longer replays offer 跳至時段. The ± buttons move by playback seconds. [Time and zoom tests](#finding-a-capture-minute-and-keeping-the-reading-position) |
+| Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
+| What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
+| What has been tested? | [Six synthetic examples](#0451-period-player-validation-android-16-and-chromium), [keyboard and accessibility checks](#retrying-a-list-without-interrupting-playback) and [landscape reading](#reading-a-paused-picture-in-landscape). Human listening and mobile Safari with VoiceOver remain unverified. |
+
+The sections below record successive builds. Earlier timings and layouts
+describe the build tested at the time.
 
 The owner asked that a replay from the server and a replay from the phone's own
 saved captures behave exactly alike, and that neither should look like a set of
@@ -2569,9 +2575,9 @@ data (only metadata chunks are dropped) instead of being re-encoded to JPEG.
 
 The same 20-minute garden note appears below in the two players. Both examples
 are synthetic. The phone clip combines 22 saved and two queued moments. The web
-fixture starts with 20 and receives four more while paused at twelve seconds. The images below reflect the
-latest sparse-capture timing and controls. Measurements from earlier builds
-are retained for comparison.
+fixture starts with 20 and receives four more while paused at twelve seconds.
+The inline screenshots show playback in progress. Android is at the start
+and Web has resumed at 0:12. The pause icon is the available action.
 
 | Android inline | Web inline at 390 CSS px |
 | --- | --- |
@@ -2683,8 +2689,8 @@ a thumbnail only after a successful read. An empty result offers a fresh check.
 
 ### Balanced periods and reading controls on the latest build
 
-The period examples above now show 0:12 of 0:24 at 1×. The same picture
-at reading speed appears at 0:24 of 0:48. A typical ten-second interval
+The Web inline example shows 0:12 of 0:24 at 1×. The paused Web
+reading example shows the same picture at 0:24 of 0:48. A typical ten-second interval
 still takes 250 ms. Sparse moments in longer clips now stay up to one
 second each. The 20-minute synthetic example uses 50-second intervals.
 Neither capture cadence nor retention changed.
@@ -4492,12 +4498,11 @@ still advances one playback second on short clips and five otherwise.
 
 ### Connection hints and pending pictures
 
-The Android time button for a bookmarked segment with no known phone
-picture now reads 續播 followed by its time range and 需連線. Its
-accessible name also mentions the connection. The 45-minute fixture
-checked the marker with both parts saved, then evicted the first
-part's only phone picture. Only that part's resume button gained the
-connection hint. A tap on the main card still played the second part
+Each Android segment without a known phone picture shows 需連線
+beside its time range and in its accessible name. The 45-minute
+fixture checked this before any playback, with both parts saved,
+and after evicting the bookmarked first part's only phone picture.
+In the last case the first part carried both 續播 and 需連線. A tap on the main card still played the second part
 immediately and moved the marker there without the hint.
 
 An unpaired phone now counts queued pictures in the preview and player.
@@ -4570,3 +4575,36 @@ cases, Rust fmt, clippy with warnings denied, tests (115 passed, one
 ignored) and audit (six allowed warnings) passed. Human listening,
 mobile Safari with VoiceOver, cellular performance and battery impact
 remain unverified.
+
+### Finding a capture minute and keeping the reading position
+
+In a period spanning multiple minutes, open 資訊 and choose 跳至時間.
+The menu lists the first available capture in each minute with pictures.
+Choosing one pauses there. A longer replay with chapters keeps its
+existing 跳至時段 control. Neither choice requests a new capture.
+
+- On the Android emulator, 24 captures at 50-second intervals yielded
+  20 choices. Selecting the second minute landed at capture offset
+  01:40, two playback seconds into the clip. The 00:50 picture belongs
+  to the first minute. The speed and paused state were preserved.
+- Chromium listed four choices for 24 captures spaced ten seconds
+  apart. Choosing 09:02:00 displayed picture 13, collapsed the information
+  panel and returned focus to 資訊. Choosing 09:00:00 restored the start.
+- The Android player remembered a panned portrait position across
+  a smaller portrait picture, a wide picture and a return to portrait.
+  The wide picture can temporarily center an axis that fits in full.
+  Chromium previously reset the horizontal transform origin from 75.43%
+  to 50% after a 390 × 860 to 1280 × 390 round trip. It now restores
+  the original value. A separate touch test panned down and pinched
+  a second time. The selected line stayed within 0.2 percentage points
+  of its previous position at the center. Both Web tests failed before
+  the changes. These checks do not measure the feel of a physical pinch.
+
+Android passed 213 unit tests, both builds and lint. The emulator
+passed the four-picture sequence, period menu, segment labels and
+muted TalkBack regression checks. TalkBack did not select a minute.
+Accessibility was restored to off. Web timeline tests and all 33
+Chromium cases passed, including the expanded information axe scans.
+Rust fmt, clippy with warnings denied, tests (115 passed, one ignored)
+and audit (six allowed warnings) passed. No physical phone was used
+for the minute menu or reading position changes.

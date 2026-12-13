@@ -671,6 +671,25 @@ async function check(browser, action) {
       if (running) await page.waitForFunction(value => +document.querySelector(".replay-slider-input").value > value, at);
       else assert.equal(Number(await track.inputValue()), at);
     }
+    // A second pinch about the center must keep the same line of text
+    // there after a pan. Our portrait fixture fills the height.
+    await page.getByRole("button", { name: "向下查看" }).tap();
+    const line = () => stage.evaluate(node => {
+      const scale = Number(node.style.getPropertyValue("--zoom-scale"));
+      const origin = parseFloat(node.style.getPropertyValue("--zoom-y"));
+      return 50 + (origin - 50) * (scale - 1) / scale;
+    });
+    const anchor = await line();
+    assert(anchor > 55);
+    const rect = await stage.boundingBox();
+    const centeredPinch = (type, span) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: span ?
+      [-1, 1].map((side, id) => ({ id, x: rect.x + rect.width / 2 + span * side, y: rect.y + rect.height / 2 })) : [] });
+    await centeredPinch("touchStart", 40);
+    await centeredPinch("touchMove", 55);
+    await centeredPinch("touchMove", 70);
+    await centeredPinch("touchEnd");
+    assert(Math.abs((await line()) - anchor) < .2, "Second pinch lost the selected line");
+    assert.equal(await play.getAttribute("data-state"), "play");
     assert.deepEqual(errors, []);
     await page.close();
     console.log("Passed", action);
@@ -912,6 +931,21 @@ async function check(browser, action) {
     assert.equal(await track.inputValue(), "0");
     assert.equal(await destination.innerText(), "目標 09:00:00");
     await destination.waitFor({ state: "hidden" });
+    const read = page.getByRole("button", { name: "朗讀畫面資訊" });
+    const minutes = page.getByRole("combobox", { name: "跳至時間" });
+    await read.click();
+    assert.deepEqual(await minutes.locator("option").allTextContents(),
+      ["跳至時間", "09:00:00", "09:01:00", "09:02:00", "09:03:00"]);
+    assert((await minutes.boundingBox()).height >= 44);
+    await minutes.selectOption({ label: "09:02:00" });
+    await page.locator('.replay-stage canvas[data-position="12"]').waitFor();
+    assert.equal(await play.getAttribute("data-state"), "play");
+    assert(await read.evaluate(node => node === document.activeElement));
+    assert.equal(await minutes.count(), 0);
+    await read.click();
+    await minutes.selectOption({ label: "09:00:00" });
+    await first.waitFor();
+    assert.equal(await track.inputValue(), "0");
     const pausedBounds = await play.boundingBox();
     await play.click();
     assert.equal(await steps.count(), 0);
@@ -1208,7 +1242,15 @@ async function check(browser, action) {
     await stage.press("ArrowRight");
     await stage.press("ArrowDown");
     const axes = () => stage.evaluate(node => ["x", "y"].map(axis => parseFloat(node.style.getPropertyValue("--zoom-" + axis))));
-    assert((await axes()).every(value => value > 50));
+    const center = await axes();
+    assert(center.every(value => value > 50));
+    // A wide stage temporarily fits the entire width of this portrait
+    // picture. Returning must reveal the same column we were reading.
+    await page.setViewportSize({ width: 1280, height: 390 });
+    await page.waitForFunction(() => document.querySelector(".replay-stage").style.getPropertyValue("--zoom-x") === "50%");
+    await page.setViewportSize({ width: 390, height: 860 });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert((await axes()).every((value, i) => Math.abs(value - center[i]) < .001));
     await page.getByRole("button", { name: "向上查看" }).click();
     await page.getByRole("button", { name: "向左查看" }).click();
     assert((await axes()).every(value => value <= 50.001));

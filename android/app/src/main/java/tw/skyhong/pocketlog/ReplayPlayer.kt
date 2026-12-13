@@ -306,7 +306,7 @@ internal class ReplayPlayer(
         val key = memoryKey ?: return null
         val top = fullscreen ?: this
         if (closed || !top.indexed || top.frames.isEmpty() || top.confirmation?.isShowing == true) return null
-        return Reopen(key, top !== this, top.canvas.viewport(), continueAfterRotation, standalone = !inline)
+        return Reopen(key, top !== this, top.canvas.readingPoint, continueAfterRotation, standalone = !inline)
     }
 
     fun reopen(state: Reopen) {
@@ -1831,6 +1831,11 @@ internal class ReplayPlayer(
         if (frame.expiresAt <= System.currentTimeMillis()) return checkExpiry()
         val builder = AlertDialog.Builder(activity).setTitle("畫面資訊").setMessage(pictureDetails(frame))
             .setPositiveButton("關閉", null)
+        if (timeline.chapters.size < 2 && frames.first().at / 60_000 != frames.last().at / 60_000) {
+            builder.setNegativeButton("跳至時間") { _, _ ->
+                if (usable() && frames.isNotEmpty()) chooseChapter(byMinute = true)
+            }
+        }
         if (remove != null) builder.setNeutralButton("刪除這張") { _, _ ->
             if (usable() && shown == wanted && frames.getOrNull(shown)?.key == frame.key) confirmRemoval()
         }
@@ -1911,13 +1916,16 @@ internal class ReplayPlayer(
         if (was && announce) describe()
     }
 
-    private fun chooseChapter() {
-        val menu = android.widget.PopupMenu(activity, chapters)
-        val keys = timeline.chapters.map { frames[it].key }
+    private fun chooseChapter(byMinute: Boolean = false) {
+        // Short clips list the first actual capture in each occupied minute.
+        // Long replays already have a chapter menu on the playback clock.
+        val starts = if (byMinute) frames.indices.distinctBy { frames[it].at / 60_000 } else timeline.chapters
+        val menu = android.widget.PopupMenu(activity, if (byMinute) details else chapters)
+        val keys = starts.map { frames[it].key }
         val current = timeline.frameAt(position)
-        timeline.chapters.forEachIndexed { n, first ->
-            val last = (timeline.chapters.getOrNull(n + 1) ?: frames.size) - 1
-            val label = if (first == last) frames[first].time else "${frames[first].time}–${frames[last].time}"
+        starts.forEachIndexed { n, first ->
+            val last = (starts.getOrNull(n + 1) ?: frames.size) - 1
+            val label = if (byMinute || first == last) frames[first].time else "${frames[first].time}–${frames[last].time}"
             menu.menu.add(0, n, android.view.Menu.NONE, label).apply {
                 isCheckable = true
                 isChecked = current in first..last
@@ -2103,7 +2111,7 @@ internal class ReplayPlayer(
                     }
                 }
             })
-        view.restoreView = frames.getOrNull(shown)?.let { it.key to canvas.viewport() }
+        view.restoreView = frames.getOrNull(shown)?.let { it.key to canvas.readingPoint }
         view.pendingBookmark = bookmark
         view.offerRetry(retryIndex)
         view.retryOnReturn = retryOnReturn
@@ -2196,7 +2204,7 @@ internal class ReplayPlayer(
             closed = true; confirmation?.dismiss(); fullscreen?.dismiss()
             playing = false; main.removeCallbacks(tick)
             imageWorker.shutdownNow(); indexWorker.shutdownNow()
-            val viewport = if (::canvas.isInitialized) canvas.viewport() else null
+            val viewport = if (::canvas.isInitialized) canvas.readingPoint else null
             if (::canvas.isInitialized) { canvas.show(null); fade.animate().cancel(); fade.setImageDrawable(null) }
             shownBitmap = null
             // The shared cache belongs to the in-card player; a full-screen view leaves it warm.

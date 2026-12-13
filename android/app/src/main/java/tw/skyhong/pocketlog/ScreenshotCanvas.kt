@@ -22,8 +22,12 @@ internal class ScreenshotCanvas(
     private val undoFirstTap: () -> Unit,
     private val onZoom: (Boolean) -> Unit,
 ) : ImageView(context) {
-    // The image point at the middle of the viewport survives a change in stage size.
     data class Viewport(val scale: Float, val x: Float, val y: Float)
+
+    // A wide frame can temporarily fit an entire axis. Keep the reader's
+    // chosen point distinct from the center we can actually display.
+    var readingPoint: Viewport? = null
+        private set
 
     private var zoom = 1f
     private var left = 0f
@@ -157,7 +161,7 @@ internal class ScreenshotCanvas(
     fun show(bitmap: Bitmap?) {
         if (bitmap == null) {
             setImageDrawable(null)
-            beforeLayout = null
+            readingPoint = null
             stateDescription = null
             if (enlarged) {
                 zoom = 1f
@@ -167,14 +171,13 @@ internal class ScreenshotCanvas(
         }
         // Keep the same point in the picture at the center even when the next
         // capture has a different resolution. Clamp each axis to the new bounds.
-        val focus = viewport() ?: beforeLayout
         setImageBitmap(bitmap)
-        position(focus)
+        position(readingPoint)
     }
 
-    fun viewport(w: Int = width, h: Int = height): Viewport? {
+    fun viewport(): Viewport? {
         if (!enlarged || drawable == null || scaledWidth <= 0 || scaledHeight <= 0) return null
-        return Viewport(zoom, (w / 2f - left) / scaledWidth, (h / 2f - top) / scaledHeight)
+        return Viewport(zoom, (width / 2f - left) / scaledWidth, (height / 2f - top) / scaledHeight)
     }
 
     fun restore(view: Viewport?) {
@@ -184,35 +187,32 @@ internal class ScreenshotCanvas(
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        val previous = viewport(oldw, oldh)
         super.onSizeChanged(w, h, oldw, oldh)
-        position(previous)
+        position(readingPoint)
     }
 
     private var scaledWidth = 0f
     private var scaledHeight = 0f
 
-    private var beforeLayout: Viewport? = null
-
     private fun position(view: Viewport? = null) {
         val image = drawable ?: return
         if (width <= 0 || height <= 0) {
-            beforeLayout = view
+            readingPoint = view
             return
         }
         val scale = minOf(width.toFloat() / image.intrinsicWidth, height.toFloat() / image.intrinsicHeight) * zoom
         val w = image.intrinsicWidth * scale
         val h = image.intrinsicHeight * scale
-        (view ?: beforeLayout)?.let {
+        view?.let {
             left = width / 2f - it.x * w
             top = height / 2f - it.y * h
         }
-        beforeLayout = null
         scaledWidth = w
         scaledHeight = h
         stateDescription = if (enlarged) "放大至 ${(zoom * 100).toInt()}%" else null
         left = if (w <= width) (width - w) / 2 else left.coerceIn(width - w, 0f)
         top = if (h <= height) (height - h) / 2 else top.coerceIn(height - h, 0f)
+        readingPoint = view ?: viewport()
         imageMatrix = Matrix().apply { setScale(scale, scale); postTranslate(left, top) }
         if (enlarged) onPanBoundsChanged?.invoke()
     }

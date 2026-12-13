@@ -3353,6 +3353,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   scrubTime.setAttribute("aria-hidden", "true");
   scrubTime.hidden = true;
   const stageWrap = add(el("div", null, "replay-stage-wrap"), stage, scrubTime, frameError);
+  const minutes = el("select", null, "replay-minutes");
+  minutes.setAttribute("aria-label", "跳至時間");
   const chapters = el("select", null, "replay-chapters");
   chapters.setAttribute("aria-label", "跳至時段");
   function labelChapters() {
@@ -3367,12 +3369,34 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       chapters.add(new Option(first === end ? from : from + "–" + sourceTime(images[end].at_ms), images[first].id));
     });
     chapters.selectedIndex = 0;
+    // The information panel offers the first capture in each occupied
+    // minute for short periods. Longer clips use their chapter selector.
+    const choose = new Option("跳至時間", "");
+    choose.disabled = true;
+    minutes.replaceChildren(choose);
+    if (chapters.hidden) {
+      let previous;
+      for (const image of images) {
+        const minute = Math.floor(image.at_ms / 60000);
+        if (minute !== previous) minutes.add(new Option(sourceTime(image.at_ms), image.id));
+        previous = minute;
+      }
+    }
+    minutes.selectedIndex = 0;
+    minutes.hidden = minutes.length <= 2;
   }
   labelChapters();
-  chapters.onchange = () => {
-    const index = images.findIndex(item => item.id === chapters.value);
-    chapters.selectedIndex = 0;
+  chapters.onchange = minutes.onchange = event => {
+    const menu = event.currentTarget;
+    const index = images.findIndex(item => item.id === menu.value);
+    menu.selectedIndex = 0;
     if (index < 0) return;
+    if (menu === minutes) {
+      if (!images[shown] || !stamp.classList.contains("is-expanded") || !ask.hidden) return;
+      pause(false);
+      caption(images[shown]);
+      readPicture.focus({ preventScroll: true });
+    }
     seek(timeline.startOf(index), true);
     last = 0;
     say("跳至 " + sourceTime(images[index].at_ms));
@@ -3448,7 +3472,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const cancelDelete = el("button", "取消");
   confirmDelete.type = cancelDelete.type = "button";
   add(ask, askText, confirmDelete, cancelDelete);
-  info.append(remove, ask);
+  info.append(minutes, remove, ask);
   const top = add(el("div", null, "replay-top"), closeFull, el("strong", heading, "replay-title"));
   // Keep segment times visible. For an ordinary period the card already
   // names the clip, so the caption and actions can share a single row.
@@ -3634,7 +3658,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     onSelect?.(item.id);
     pictures.get(item.id).dataset.position = String(i);
     place(pictures.get(item.id));
-    if (scale > 1) placeZoom(parseFloat(stage.style.getPropertyValue("--zoom-x")), parseFloat(stage.style.getPropertyValue("--zoom-y")));
+    if (scale > 1) placeZoom();
     hideError(); spinner.hidden = true; bufferingSince = 0;
     stamp.hidden = false;
     caption(item);
@@ -3852,7 +3876,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     clearTimeout(expiryTimer);
   };
   const stageSize = new ResizeObserver(() => {
-    if (scale > 1) placeZoom(parseFloat(stage.style.getPropertyValue("--zoom-x")), parseFloat(stage.style.getPropertyValue("--zoom-y")));
+    if (scale > 1) placeZoom();
   });
   let resizePanel = 0;
   stageSize.observe(stage);
@@ -3908,6 +3932,9 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   };
   // Double-click zooms into the clicked point, like the Android pinch/double-tap.
   let scale = 1;
+  // Offset of the chosen reading point from the center, in picture
+  // percentages. A temporary change of aspect ratio need not erase it.
+  const readingPoint = { x: 0, y: 0 };
   const setZoom = (on, x = 50, y = 50, amount = 2.5) => {
     scale = on ? Math.max(1, Math.min(6, amount)) : 1;
     if (directions.hidden === (scale > 1)) {
@@ -3925,17 +3952,23 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     const width = stage.clientWidth, height = stage.clientHeight;
     if (!onStage || !width || !height) return;
     const fit = Math.min(width / onStage.width, height / onStage.height);
-    function limit(value, size, viewport, before, after) {
-      if (scale <= 1) return 50;
-      const room = Math.max(0, (size * fit * scale / viewport - 1) * 50 / (scale - 1));
+    function limit(axis, origin, size, viewport, before, after) {
+      if (scale <= 1) { readingPoint[axis] = 0; return 50; }
+      // CSS scales the whole stage around an origin. Convert the painted
+      // picture offset to a stage origin, accounting for the empty bands.
+      const extent = size * fit * scale / viewport;
+      const room = Math.max(0, (extent - 1) * 50 / (scale - 1));
+      const requested = origin ?? 50 + readingPoint[axis] * extent / (scale - 1);
+      const value = Math.min(50 + room, Math.max(50 - room, requested));
+      if (origin !== undefined) readingPoint[axis] = (value - 50) * (scale - 1) / extent;
       // Keep keyboard focus on the button when reaching an edge.
-      before.setAttribute("aria-disabled", String(value <= 50 - room || room === 0));
-      after.setAttribute("aria-disabled", String(value >= 50 + room || room === 0));
-      return Math.min(50 + room, Math.max(50 - room, value));
+      before.setAttribute("aria-disabled", String(value <= 50 - room));
+      after.setAttribute("aria-disabled", String(value >= 50 + room));
+      return value;
     }
     const [left, up, down, right] = directions.children;
-    stage.style.setProperty("--zoom-x", `${limit(x, onStage.width, width, left, right)}%`);
-    stage.style.setProperty("--zoom-y", `${limit(y, onStage.height, height, up, down)}%`);
+    stage.style.setProperty("--zoom-x", `${limit("x", x, onStage.width, width, left, right)}%`);
+    stage.style.setProperty("--zoom-y", `${limit("y", y, onStage.height, height, up, down)}%`);
   }
   function moveZoom(dx, dy) {
     if (scale <= 1) return;
@@ -3975,9 +4008,15 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (contacts.size === 2) {
       const points = [...contacts.values()];
       const [a, b] = points;
+      // Invert the current transform at the fingertips. On a second
+      // pinch the picture may already be scaled and panned.
+      const anchor = (axis, midpoint) => {
+        const origin = parseFloat(stage.style.getPropertyValue("--zoom-" + axis) || "50");
+        return origin + (midpoint - origin) / scale;
+      };
       pinch = { scale, span: Math.max(1, distance(points)),
-        x: ((a.clientX + b.clientX) / 2 - box.left) * 100 / box.width,
-        y: ((a.clientY + b.clientY) / 2 - box.top) * 100 / box.height };
+        x: anchor("x", ((a.clientX + b.clientX) / 2 - box.left) * 100 / box.width),
+        y: anchor("y", ((a.clientY + b.clientY) / 2 - box.top) * 100 / box.height) };
       // A second contact commits a one-finger scrub. Restore only the
       // playback it interrupted, as on Android. Pinching itself never pauses.
       const continuePlaying = pan?.resume && position < timeline.duration;
@@ -3996,7 +4035,14 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (!contacts.has(event.pointerId)) return;
     contacts.set(event.pointerId, event);
     if (pinch && contacts.size === 2) {
-      setZoom(true, pinch.x, pinch.y, pinch.scale * distance([...contacts.values()]) / pinch.span);
+      const points = [...contacts.values()];
+      const [a, b] = points;
+      const box = stage.getBoundingClientRect();
+      const next = Math.max(1, Math.min(6, pinch.scale * distance(points) / pinch.span));
+      const origin = (anchor, midpoint) => next > 1 ? (next * anchor - midpoint) / (next - 1) : 50;
+      setZoom(true,
+        origin(pinch.x, ((a.clientX + b.clientX) / 2 - box.left) * 100 / box.width),
+        origin(pinch.y, ((a.clientY + b.clientY) / 2 - box.top) * 100 / box.height), next);
       return;
     }
     if (!pan || event.pointerId !== pan.pointer || !(event.buttons & 1)) return;
@@ -4387,7 +4433,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   });
   player.addEventListener("keydown", (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    if ((event.target === speedBtn || event.target === chapters) && event.key !== "Tab") return;
+    if (event.target instanceof HTMLSelectElement && event.key !== "Tab") return;
     const onControl = event.target instanceof HTMLButtonElement || event.target instanceof HTMLAnchorElement;
     if ((event.key === " " && !onControl) || event.key === "k" || (event.key === "Enter" && event.target === stage)) { event.preventDefault(); toggle(); }
     else if (event.key === "j") { event.preventDefault(); jump(-timeline.jumpMs); }

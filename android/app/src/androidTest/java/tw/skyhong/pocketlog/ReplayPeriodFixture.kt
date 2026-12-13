@@ -380,9 +380,31 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(views(dialog).filterIsInstance<TextView>().any { it.text.startsWith("回放畫面，") && it.text.contains("Notes。活動說明，整理花園筆記，安排週末的播種工作") && it.text.contains("重新開啟 App") })
                 val delete = views(dialog).filterIsInstance<android.widget.Button>().single { it.text == "刪除這張" }
                 check(delete.isEnabled && delete.createAccessibilityNodeInfo().contentDescription == "刪除這張回放畫面")
-                check(views(dialog).filterIsInstance<TextView>().single { it.text == "關閉" }.performClick())
+                check(views(dialog).filterIsInstance<TextView>().single { it.text == "跳至時間" }.performClick())
             }
             test.waitForIdleSync()
+            main {
+                val menu = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                    .flatMap { views(it).filterIsInstance<android.widget.ListView>().toList() }.single { it.count == 20 }
+                // The first picture in minute one is at 01:40. Skip 00:50,
+                // which belongs to the same minute as the first picture.
+                val time = java.time.Instant.ofEpochMilli(start + 100_000L).atZone(now.zone)
+                    .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
+                check(menu.adapter.getItem(1).toString() == time)
+                check(menu.performItemClick(menu.getChildAt(1), 1, menu.adapter.getItemId(1)))
+            }
+            test.waitForIdleSync()
+            main {
+                val seek = views(card).filterIsInstance<SeekBar>().single()
+                check(seek.progress == 2000 && views(card).any { it.contentDescription == "播放" })
+                check(seek.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id,
+                    android.os.Bundle().apply { putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 12000f) }))
+            }
+            val restoredTime = SystemClock.uptimeMillis() + 5000
+            while (!main { views(card).any { it.contentDescription == "放大畫面" && it.isEnabled } }) {
+                check(SystemClock.uptimeMillis() < restoredTime)
+                SystemClock.sleep(40)
+            }
             main {
                 val zoom = views(card).single { it.contentDescription == "放大畫面" }
                 check(zoom.performClick() && picture.enlarged && zoom.contentDescription == "縮回全圖")
@@ -601,6 +623,10 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             }
             main {
                 val remote = checkNotNull(views(longCard).singleOrNull { it.tag == "card:long:part:0" }) { "Missing server segment" }
+                check((remote as TextView).text.endsWith(" · 需連線"))
+                check(remote.contentDescription.endsWith("時段回放，需連線"))
+                val local = views(longCard).single { it.tag == "card:long:part:1" } as TextView
+                check(!local.text.contains("需連線") && !local.contentDescription.contains("需連線"))
                 check(remote.performClick())
                 check(longCard.performClick())
             }
