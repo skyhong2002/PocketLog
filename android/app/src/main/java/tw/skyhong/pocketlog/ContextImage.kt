@@ -2,6 +2,8 @@ package tw.skyhong.pocketlog
 
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
+import android.graphics.ColorSpace
+import android.graphics.ImageDecoder
 import android.util.Base64
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -31,15 +33,29 @@ object ContextImage {
         require(bounds.outMimeType == mimeType)
         require(if (format == null) bounds.outWidth in 1..480 && bounds.outHeight in 1..480
             else fitsDimensions(bounds.outWidth, bounds.outHeight))
-        val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = 1 }
-        // Keep typical 1080 × 2424 captures readable at full resolution. Bound the
-        // working set for larger displays and devices with a smaller heap.
+        // Preserve the native decode path for pictures that already fit.
+        // For larger screenshots, power-of-two sampling can discard almost
+        // three quarters of the detail that fits in the same bitmap budget.
         val pixelBudget = (Runtime.getRuntime().maxMemory() / 96).coerceIn(1_000_000L, 3_000_000L)
-        while (maxOf(bounds.outWidth, bounds.outHeight) / options.inSampleSize > maxEdge ||
-            bounds.outWidth.toLong() * bounds.outHeight > pixelBudget * options.inSampleSize * options.inSampleSize) {
-            options.inSampleSize *= 2
+        val width = bounds.outWidth
+        val height = bounds.outHeight
+        val longest = maxOf(width, height)
+        // Tiny covers and range probes only need a sampled decode.
+        if (maxEdge <= 512 || (longest <= maxEdge && width.toLong() * height <= pixelBudget)) {
+            val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = 1 }
+            while (longest > maxEdge.toLong() * options.inSampleSize) options.inSampleSize *= 2
+            return requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes, offset, length, options))
         }
-        return requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes, offset, length, options))
+        val source = ImageDecoder.createSource(bytes, offset, length)
+        return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            val w = info.size.width
+            val h = info.size.height
+            require(info.mimeType == mimeType && fitsDimensions(w, h))
+            val scale = minOf(1.0, maxEdge.toDouble() / maxOf(w, h), kotlin.math.sqrt(pixelBudget.toDouble() / w / h))
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
+            decoder.setTargetSize((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1))
+        }
     }
 
     /** Bounded software copy (at most 34 MB) so the hardware buffer can be closed right away. */

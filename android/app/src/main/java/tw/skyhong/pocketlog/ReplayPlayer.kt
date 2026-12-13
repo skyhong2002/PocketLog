@@ -1932,14 +1932,18 @@ internal class ReplayPlayer(
                 }
                 return
             }
-            val nearby = wanted + 1..minOf(frames.lastIndex, wanted + PREFETCH)
-            nearby.firstOrNull { (!waiting || local(frames[it])) && cache.get(frames[it].key) != null } ?: run {
+            // Keep the usual preview window until the deadline. After it,
+            // broken neighbours must not hide a readable phone picture.
+            val limit = if (waiting) PREFETCH else OPENING_LOOKAHEAD
+            val nearby = wanted + 1..minOf(frames.lastIndex, wanted + limit)
+            nearby.firstOrNull {
+                (local(frames[it]) || (!waiting && it <= wanted + PREFETCH)) && cache.get(frames[it].key) != null
+            } ?: run {
                 if (waiting) return
-                // Both the opening read and its substitute can stall. Borrow
-                // the last worker only after the grace period, for a nearby
-                // phone picture. Never queue work behind occupied workers.
+                // Reuse the spare slot after a decode failure. A second
+                // stalled read can still borrow a third worker if available.
                 if (canLendWorker() && slowPhoneRead == key &&
-                    localReads.size == 2 && inflight.size < parallelReads + 1) {
+                    inflight.size < parallelReads + 1) {
                     nearby.firstOrNull { i ->
                         local(frames[i]) && !ready(i) && frames[i].key !in inflight
                     }?.let { read(frames[it]) }
@@ -2856,6 +2860,7 @@ internal class ReplayPlayer(
         private const val CHROME_MS = 3_000L
         private val positions = LruCache<String, Bookmark>(32)
         private const val PREFETCH = 3
+        private const val OPENING_LOOKAHEAD = 12
         private const val EDGE = 2560
         private const val LOCAL_FALLBACK_MS = 900L
         private const val BUFFER_HINT_MS = 400L

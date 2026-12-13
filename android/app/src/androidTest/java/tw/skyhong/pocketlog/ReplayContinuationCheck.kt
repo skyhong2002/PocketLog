@@ -72,6 +72,8 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkSlowPhoneOpening(nextOnPhone = true, full = true, seekBack = true)
             checkPhoneReadLimit(readers = 1)
             checkPhoneReadLimit(readers = 2)
+            checkOpeningPastBrokenPictures()
+            checkOpeningPastBrokenPictures(overBudget = true)
             checkCancelledPartSearch()
             checkMixedStart(quick = false, lostLocal = true)
             checkMixedStart(quick = false, full = true)
@@ -1020,6 +1022,51 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
+    private fun checkOpeningPastBrokenPictures(overBudget: Boolean = false) {
+        val gate = CountDownLatch(1)
+        val reached = CountDownLatch(1)
+        val reads = java.util.concurrent.atomic.AtomicIntegerArray(if (overBudget) 14 else 5)
+        val last = Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
+        val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
+        val frames = List(reads.length()) { i ->
+            ReplayFrame("hole-$i", i * 10_000L, "09:00:${i}0", "Synthetic", onPhone = true) {
+                reads.incrementAndGet(i)
+                when (i) {
+                    0 -> {
+                        check(gate.await(6, TimeUnit.SECONDS))
+                        Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
+                    }
+                    reads.length() - 1 -> { reached.countDown(); last }
+                    else -> null
+                }
+            }
+        }
+        val player = main {
+            ReplayPlayer(activity, "合成資料", { true }, { _, _ -> frames }, "無回放",
+                startPlaying = true, initialSpeed = ReplaySpeed.NORMAL).also { it.showIn(host) {} }
+        }
+        try {
+            if (overBudget) {
+                waitFor("Opening search did not reach its last permitted candidate") { reads.get(12) > 0 }
+                check(!reached.await(300, TimeUnit.MILLISECONDS)) { "Opening search exceeded twelve positions" }
+                check((0..12).all { reads.get(it) == 1 } && gate.count == 1L)
+                return
+            }
+            check(reached.await(3, TimeUnit.SECONDS)) { "Blocked opening stopped after three broken local pictures: $reads" }
+            fun visible() = (views(host).filterIsInstance<ScreenshotCanvas>().single().drawable
+                as? android.graphics.drawable.BitmapDrawable)?.bitmap === last && player.currentAt() == 40_000L
+            waitFor("Fifth phone picture did not replace the blocked opening") { visible() }
+            main { player.pauseForDetails() }
+            check(gate.count == 1L && (0..4).all { reads.get(it) == 1 })
+            gate.countDown()
+            test.waitForIdleSync()
+            check(main { visible() })
+        } finally {
+            gate.countDown()
+            main { player.dismiss(); (host.parent as ViewGroup).removeView(host) }
+        }
+    }
+
     private fun checkPhoneReadLimit(readers: Int) {
         val start = SystemClock.uptimeMillis()
         val decoded = Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
@@ -1259,7 +1306,9 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                     }
                 }
                 main { check(windows().single { it.contentDescription == "結束全螢幕" }.performClick()) }
-                waitFor("Full screen lost local position") { picture() === phone && player.currentAt() == 11000L }
+                waitFor("Full screen did not return to the local picture in the activity") {
+                    host.isShown && host.hasWindowFocus() && picture() === phone && player.currentAt() == 11000L
+                }
             } else if (quick) {
                 gate.countDown()
                 waitFor("Responsive server did not restore the intended start") { picture() === server && player.currentAt() == 1000L }
@@ -1474,7 +1523,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 SystemClock.sleep(500)
                 main { check(windows().single { it.contentDescription == "結束全螢幕" }.performClick()) }
                 waitFor("Local replay unavailable while the index is stalled") {
-                    views(host).any { it.contentDescription == "重新播放" }
+                    host.isShown && host.hasWindowFocus() && views(host).any { it.contentDescription == "重新播放" }
                 }
                 check(SystemClock.uptimeMillis() - started < 1450) { "Full screen reset the wait" }
                 main { checkRestart() }
@@ -1528,7 +1577,10 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             }
             if (slow) SystemClock.sleep(4200)
             main {
-                check(views(host).filterIsInstance<android.widget.TextView>().any { it.isShown && it.text == "可續播" } == slow)
+                val continuation = views(host).filterIsInstance<android.widget.TextView>().filter { it.text == "可續播" }.toList()
+                check(continuation.any { it.isShown } == slow) {
+                    "Continuation expected=$slow, chapters=$chapters, labels=${continuation.size}, host=${host.isShown}, focus=${host.hasWindowFocus()}"
+                }
                 when {
                     failOnce -> check(!player.isPlaying() && player.currentAt() == 40_000L)
                     bookmark -> check(player.isPlaying() && player.currentAt() == 40_000L)

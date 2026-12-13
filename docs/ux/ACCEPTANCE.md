@@ -6295,3 +6295,45 @@ J at the start and a single-picture partial index at the end. Pressing
 L while 確認後續 was visible kept the pending continuation intact.
 Both emulator suites passed on this build. The earlier intermittent
 failures remain under investigation.
+
+### Opening past unreadable pictures and decoding larger screens
+
+In a five-picture Android 16 test the first local read was blocked,
+the next three returned no image and the fifth could be decoded.
+Originally the read counts after three seconds were 1, 1, 1, 1, 0.
+After the 900 ms opening deadline the player can now check the next
+twelve positions for a phone picture, using a free worker in the
+existing pool. The test reached the fifth picture before releasing
+the first read, with one read per picture. A second test put the
+only readable alternative thirteen positions ahead. The next twelve
+were tried once each and the player did not start a thirteenth
+read during the observation window. The wider search adds no server
+requests. A fully occupied pool or a picture beyond the window can
+still require waiting or a manual seek.
+
+The player still limits the long edge to 2,560 pixels. The decoded
+pixel budget depends on heap size and stays between one and three
+million pixels. The previous power-of-two sample turned a synthetic
+1,440×3,200 JPEG into 720×1,600. With an exact target size both JPEG
+and WebP produced 971×2,158 software bitmaps on the emulator. Each
+used 8,381,672 bytes within the 2,097,152-pixel budget. The WebP test
+included a header before the image bytes. The period fixture also
+checked 96- and 160-pixel covers, which still use sampled decoding.
+These are output sizes. Peak decoder memory, energy use and the
+legibility of small text on a physical screen remain unmeasured.
+
+One intermediate run timed out on the first portrait after a
+full-screen test. The drawable was present on an attached 0×0
+canvas. The activity window was hidden and lacked focus. A later
+run failed a continuation label assertion. Both tests now require
+the activity to be visible and focused again on leaving full screen
+within the original deadlines. These observations do not explain
+every previous intermittent failure.
+
+The final period and continuation checks each passed twice on
+Android 16. All 233 unit tests, debug and sandbox builds and lint
+passed, as did Rust formatting, clippy with warnings denied, tests
+(115 passed, one ignored) and audit (six allowed warnings). The
+Web player and seven synthetic examples are unchanged. This round
+did not test physical gestures, human listening, mobile Safari,
+cellular latency, cold reads after reboot or battery consumption.

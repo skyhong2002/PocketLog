@@ -34,6 +34,37 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
         if (view is ViewGroup) for (i in 0 until view.childCount) yieldAll(views(view.getChildAt(i)))
     }
 
+    private fun checkLargePicture() {
+        val original = Bitmap.createBitmap(1440, 3200, Bitmap.Config.ARGB_8888)
+        try {
+            original.eraseColor(android.graphics.Color.WHITE)
+            Canvas(original).drawText("Garden notes", 80f, 320f, Paint().apply { textSize = 42f })
+            val budget = (Runtime.getRuntime().maxMemory() / 96).coerceIn(1_000_000L, 3_000_000L)
+            for ((format, codec) in listOf("jpeg" to Bitmap.CompressFormat.JPEG, "webp" to Bitmap.CompressFormat.WEBP_LOSSLESS)) {
+                val stream = java.io.ByteArrayOutputStream()
+                val prefix = if (format == "webp") 13 else 0
+                stream.write(ByteArray(prefix))
+                check(original.compress(codec, 88, stream))
+                val bytes = stream.toByteArray()
+                for (edge in listOf(96, 160)) {
+                    val cover = ContextImage.decodeReplay(bytes, prefix, format, edge)
+                    try { check(cover.height <= edge && cover.width in 1..edge) } finally { cover.recycle() }
+                }
+                val picture = ContextImage.decodeReplay(bytes, prefix, format, 2560)
+                try {
+                    val pixels = picture.width.toLong() * picture.height
+                    check(picture.height <= 2560 && pixels <= budget && picture.byteCount <= budget * 4)
+                    check(pixels >= minOf(2560L * 1152, budget) * 99 / 100) {
+                        "$format scaled to ${picture.width}x${picture.height} with $budget pixels available"
+                    }
+                    test.sendStatus(1, android.os.Bundle().apply {
+                        putString("stream", "$format replay ${picture.width}x${picture.height}, ${picture.byteCount} bytes, budget $budget pixels\n")
+                    })
+                } finally { picture.recycle() }
+            }
+        } finally { original.recycle() }
+    }
+
     private fun note(step: Int): JSONObject {
         val image = Bitmap.createBitmap(400, 760, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(image)
@@ -128,6 +159,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
         val ctx = test.targetContext
         check(android.os.Build.HARDWARE in setOf("ranchu", "goldfish") && ctx.packageName == "tw.skyhong.pocketlog.sandbox")
         check(CredentialStore(ctx).load() == null)
+        if (!talkBack) checkLargePicture()
         val files = PrivateFiles(ctx)
         val now = ZonedDateTime.now()
         val latest = now.minusMinutes(30)
