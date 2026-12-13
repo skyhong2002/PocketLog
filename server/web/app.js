@@ -3621,15 +3621,20 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   // second. Keep the accessible name stable as the destination changes.
   function jumpHints(paused) {
     if (!paused && !back.hasAttribute("aria-description")) return;
-    for (const button of [back, ahead]) {
+    const before = paused && images[timeline.frameAt(position - timeline.jumpMs)];
+    const after = paused && images[timeline.frameAt(position + timeline.jumpMs)];
+    const showMinutes = paused && after.at_ms - before.at_ms >= 60000;
+    for (const [button, item] of [[back, before], [ahead, after]]) {
       const name = button.getAttribute("aria-label");
+      if (showMinutes) {
+        const minute = time(item.at_ms);
+        if (button.dataset.minute !== minute) button.dataset.minute = minute;
+      } else if (button.hasAttribute("data-minute")) delete button.dataset.minute;
       if (!paused) {
         button.removeAttribute("aria-description");
         button.title = name;
         continue;
       }
-      const offset = button === back ? -timeline.jumpMs : timeline.jumpMs;
-      const item = images[timeline.frameAt(position + offset)];
       const hint = `目標擷取時間 ${sourceTime(item.at_ms)}`;
       if (button.getAttribute("aria-description") !== hint) button.setAttribute("aria-description", hint);
       const title = `${name}，${hint}`;

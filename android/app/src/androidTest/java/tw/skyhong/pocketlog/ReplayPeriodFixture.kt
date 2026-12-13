@@ -371,6 +371,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                         .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
                     check(button.tooltipText == "$label，目標擷取時間 $time")
                     check(button.createAccessibilityNodeInfo().stateDescription == "目標擷取時間 $time")
+                    check((button as TextView).text.toString().endsWith("\n${time.take(5)}")) { "Jump minute missing from ${button.text}" }
                     check(button.performClick())
                     check(views(card).filterIsInstance<TextView>().single { it.text == "目標 $time" }.isShown)
                     check(views(card).filterIsInstance<SeekBar>().single().progress == index * 1000)
@@ -513,6 +514,8 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
                 val forward = views(card).single { it.contentDescription == "回放快轉 5 秒" }
                 check(forward.createAccessibilityNodeInfo().stateDescription == "目標擷取時間 $time")
+                check((forward as TextView).text.toString() == "+5 秒\n${time.take(5)}")
+                check(forward.lineCount == 2 && forward.layout.getLineWidth(1) <= forward.width - forward.paddingLeft - forward.paddingRight)
             }
             controls.selectSpeed("縮時 1×")
             main {

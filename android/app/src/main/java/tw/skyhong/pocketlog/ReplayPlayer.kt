@@ -861,7 +861,7 @@ internal class ReplayPlayer(
             setTextColor(ink)
             textSize = 14f
             setPadding(ui.dp(3), 0, ui.dp(3), 0)
-            isSingleLine = true
+            maxLines = 2
             val width = listOf(-5L, -1L, 1L, 5L).maxOf { paint.measureText(jumpLabel(it)) }
             layoutParams = ui.lp(maxOf(ui.dp(48), width.toInt() + ui.dp(7)), ui.dp(48))
             setOnKeyListener { _, code, event -> code != KeyEvent.KEYCODE_SPACE && key(code, event) }
@@ -1615,8 +1615,6 @@ internal class ReplayPlayer(
         }
         frames.getOrNull(shown)?.let { updateCaption(it) }
         val step = timeline.jumpMs / 1000
-        rewind.text = jumpLabel(-step)
-        forward.text = jumpLabel(step)
         rewind.contentDescription = "回放倒退 $step 秒"
         forward.contentDescription = "回放快轉 $step 秒"
         updateJumpHints()
@@ -2171,14 +2169,30 @@ internal class ReplayPlayer(
     // destinations only while stationary, without live updates during play.
     private fun updateJumpHints() {
         val paused = indexed && frames.isNotEmpty() && !playing && !dragging && !resumeAfterIndex
-        fun hint(button: View, delta: Long) {
-            val target = if (paused) "目標擷取時間 ${frames[timeline.frameAt(position + delta)].time}" else null
+        fun destination(delta: Long) = if (paused) frames[timeline.frameAt(position + delta)] else null
+        val back = destination(-timeline.jumpMs)
+        val ahead = destination(timeline.jumpMs)
+        // Add the capture minute only when the two destinations differ by
+        // at least a minute. Keep the same button bounds at every text size.
+        val showMinutes = back != null && ahead != null && ahead.at - back.at >= 60_000 &&
+            rewind.paint.fontSpacing * 2 <= ui.dp(42) &&
+            rewind.paint.measureText("00:00") * .86f <= rewind.layoutParams.width - rewind.paddingLeft - rewind.paddingRight
+        fun hint(button: android.widget.Button, delta: Long, frame: ReplayFrame?) {
+            val label = jumpLabel(delta / 1000)
+            val minute = if (showMinutes) frame?.time?.take(5) else null
+            val text = if (minute == null) label else "$label\n$minute"
+            if (!button.text.contentEquals(text)) {
+                button.text = if (minute == null) label else android.text.SpannableString(text).apply {
+                    setSpan(android.text.style.RelativeSizeSpan(.86f), label.length + 1, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+            val target = frame?.let { "目標擷取時間 ${it.time}" }
             if (button.stateDescription != target) button.stateDescription = target
             val tooltip = if (target == null) button.contentDescription else "${button.contentDescription}，$target"
             if (button.tooltipText != tooltip) button.tooltipText = tooltip
         }
-        hint(rewind, -timeline.jumpMs)
-        hint(forward, timeline.jumpMs)
+        hint(rewind, -timeline.jumpMs, back)
+        hint(forward, timeline.jumpMs, ahead)
     }
 
     private fun jump(delta: Long) {

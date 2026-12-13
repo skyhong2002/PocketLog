@@ -4107,6 +4107,12 @@ button.secondary:not(:disabled) {
 .replay-player:fullscreen .replay-progress input { accent-color: #fff; }
 /* Show the actual jump size even when a late index changes it. */
 .replay-player .replay-actions .replay-step { white-space: nowrap; font-size: 14px; font-variant-numeric: tabular-nums; }
+.replay-player .replay-actions .replay-step[data-minute] {
+  flex-direction: column; gap: 0; padding-block: 0; line-height: 1.25;
+}
+.replay-step[data-minute]::before {
+  content: attr(data-minute); order: 1; font-size: 12px; font-weight: 400;
+}
 /* Pressing a paused jump control previews its destination before release. */
 .replay-actions .replay-step[aria-description]:active { position: relative; }
 .replay-actions .replay-step[aria-description]:active::after {

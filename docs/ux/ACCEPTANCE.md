@@ -2384,7 +2384,7 @@ next valid position displayed its image.
 | --- | --- |
 | What plays offline? | Android plays [eligible queued pictures](#queued-picture-storage) and opted-in saved copies. [Offline labels](#offline-availability-on-a-period-card) explain which periods have pictures. [Collapsed card example](screenshots/android-offline-card.png) Saved copies share 256 slots with reservations and expire within 24 hours. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
 | How soon can I see a picture? | In six [Pixel 7 trials](#offline-startup-from-touch-to-frame-submission), 181–218 ms from injected tap release to frame submission. The [emulator backlog trial](#sparse-local-days-and-queued-captures) used 2,169 queued pictures. |
-| How do I find a particular minute? | [Capture times above the track](#capture-times-above-the-track) show where to drag. Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. [Move up during a horizontal drag](#fine-seeking-on-the-picture) to make small adjustments. The ± buttons move by playback seconds. [Preview the target capture time](#previewing-a-jump-before-moving) while paused. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
+| How do I find a particular minute? | [Capture times above the track](#capture-times-above-the-track) show where to drag. Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. [Move up during a horizontal drag](#fine-seeking-on-the-picture) to make small adjustments. The ± buttons move by playback seconds. While paused, [check the destination minute](#previewing-a-jump-before-moving) under each jump label for longer jumps. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
 | What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
 | Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
 | What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. [Resume labels on short cards](#resume-labels-on-short-cards) [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
@@ -2397,24 +2397,27 @@ next valid position displayed its image.
 The sections below record successive builds. Earlier timings and layouts
 describe the build tested at the time.
 
-The owner asked that a replay from the server and a replay from the phone's own
-saved captures behave exactly alike, and that neither should look like a set of
-screenshots. Android combines both sources. Web uses the same controls for
-authorized server pictures:
+Android combines eligible phone and server pictures in one player.
+Web uses the same controls for authorized server pictures. Tap a
+period card to play it, including with touch exploration or reduced
+motion enabled. Details opens the individual visits and editing tools.
 
-- a dark video stage with the capture time and app as a quiet caption;
-- one continuous progress bar with elapsed and total time (`0:12 / 2:06`);
-- horizontal scrubbing on the picture, −5 s, play/pause, +5 s, speed 1×/2×/4×/0.5×,
-  and full screen, which keeps the position, speed and playing state;
-- tap a period to play directly, including with touch exploration or reduced
-  motion enabled. Day and detail entries show 「播放回放」 and the replay length.
+- Drag on the picture or use the progress bar to seek. The elapsed and
+  total times use the playback clock. The ± buttons jump five playback
+  seconds, or one second for clips shorter than 15 seconds.
+- Choose 0.5×, 1×, 2× or 4× for time-lapse playback, or 慢讀 to hold each
+  picture for two seconds. In the 24-picture garden example, switching
+  to 慢讀 at 0:12 of 0:24 kept the picture at 0:24 of 0:48.
+- Full screen keeps the position, speed and playing state.
 
-There is one replay per range, not a phone one and a server one. Android merges the
-phone's saved or pending captures with the server's copies by ID, app and capture
-time. It prefers the phone when both copies match, reads the server list in
-parallel and starts playback as soon as the phone index is ready. Late arrivals
-extend the playing index at its current capture and offset. A failed request leaves
-local playback available. Pause and tap 重試載入 to check for more pictures. In portrait full screen, open 畫面資訊 for this action when a picture is visible. The entry and the caption row show a quiet
+Android matches saved, pending and server copies by capture ID, app and
+time. It prefers the phone when both copies match, reads the server
+list in parallel and starts playback as soon as the phone index is
+ready. Late arrivals extend the playing index at its current capture
+and offset. A failed request leaves local playback available. Pause
+and tap 重試載入 to check for more pictures. In portrait full screen,
+open 畫面資訊 for this action when a picture is visible.
+The entry and the caption row show a quiet
 「N 個尚未上傳」 when uploads are pending, including during playback. Deleting an identified
 moment removes its matching copies. For an old phone copy without a capture
 ID the confirmation specifies that deletion applies only to the phone. The phone setting that keeps copies for offline
@@ -3405,7 +3408,15 @@ online event retries a disconnected picture and keeps playback paused.
   actions and focus, without a listening assessment. Pixel 7 TalkBack
   remained off.
 
+The Android example shows a paused, enlarged picture after rotation.
+The simulated server could not answer the index request, so 重試載入
+appears above the controls. It checks for other pictures. The two
+pending uploads have a separate count.
+
 ![Android landscape after restoring a zoomed period with two queued pictures](screenshots/android-landscape-051.png)
+
+The Web example shows an enlarged picture paused at the midpoint.
+The simulated index loaded successfully, so there is no retry action.
 
 ![Web landscape playback with side controls](screenshots/web-landscape-051.png)
 
@@ -4664,7 +4675,7 @@ A programmatic click also left keyboard focus on the new menu, keeping
 the side panel visible. The test verified that keyboard focus stayed
 on the visible time menu after 3.6 seconds. It then injected a touch on
 Play and verified the zoomed picture regained at least 90% of the width.
-That build used an 11:00–11:20 garden visit. The current examples use 16:00–16:20.
+That build used an 11:00–11:20 garden visit. The current examples use 16:30–16:50.
 
 Android passed 214 unit tests, debug and sandbox builds and lint.
 The emulator passed ownership, period and muted TalkBack checks.
@@ -5010,7 +5021,7 @@ the row. The other four controls were at least 44 × 44 CSS pixels.
 The regression test allows one pixel of rounding. When the row has
 room, extra space separates each clock from the adjacent step label.
 The chapter test measures the outer touch target including its border.
-The six synthetic screenshots use the same 16:00–16:20 garden visit.
+The six synthetic screenshots use the same 16:30–16:50 garden visit.
 
 Android passed 216 unit tests, debug and sandbox assembly, lint, the
 emulator ownership and period scenarios, and muted TalkBack actions
@@ -5216,7 +5227,7 @@ the emulator both 整理花園筆記 and 2 個尚未上傳 fit without truncatio
 with the list retry under 畫面資訊. The stage still started at pixel 262 and
 measured 1,697 pixels high below the 136-pixel camera cutout. Longer
 titles can truncate. The pane name keeps the full title. The six
-player examples use the same synthetic 16:00–16:20 period.
+player examples use the same synthetic 16:30–16:50 period.
 
 Web also displays the period title with the app in portrait full
 screen. Chromium at 320 and 390 CSS pixels wide showed the complete
@@ -5334,7 +5345,7 @@ The first ordinary Android period test found TalkBack enabled on the
 muted emulator and failed because the retry action remained available.
 The ordinary and touch exploration cases passed separately with their
 intended settings. Accessibility was off before shutdown. The six
-synthetic images show 16:05, 16:10 and 16:15 above the track.
+synthetic images show 16:35, 16:40 and 16:45 above the track.
 
 Android passed 218 unit tests, debug and sandbox builds and lint.
 Chromium passed 39 scenarios including 12 full-page axe scans.
@@ -5693,9 +5704,14 @@ cold storage after a reboot.
 
 The ± controls use the playback clock. When paused they also expose
 the destination capture time, calculated from the current timeline
-including gaps, the opening holds and the reading pace. During
-playback and scrubbing the time is omitted to avoid changing the
-accessible description on every frame. Picture information explains
+including gaps, the opening holds and the reading pace. If the two
+destinations are at least a minute apart, each button shows its target
+minute under the playback seconds. Android keeps the single-line
+button when the second line would exceed the available space. A long
+press on Android or a press on Web gives the exact target. The accessible
+description also includes seconds. During playback and scrubbing the
+time is omitted to avoid changing the accessible description on every
+frame. Picture information explains
 how to choose 慢讀 for two seconds per picture.
 
 - On the Android 16 emulator the native long-click action displayed
@@ -5937,7 +5953,7 @@ The Android 16 emulator checked the retry label on one line at
 The portrait stage still measured 1,697 pixels high. In landscape,
 a failed retry left 平移 available. Chromium checked the text and
 44-pixel target at 320 CSS pixels, focus after success and the tap
-after a fast scrub. All six player examples use synthetic 16:00–16:20
+after a fast scrub. All six player examples use synthetic 16:30–16:50
 activity. This round passed both emulator suites, 222 unit tests,
 debug and sandbox builds and lint, 44 Chromium scenarios including
 12 full-page axe scans, Rust formatting, clippy, tests (115 passed,
@@ -6022,6 +6038,22 @@ three list requests and left 07:35 unfetched. Pausing before the
 during the initial automatic opening. An explicit choice keeps its
 own scope. With three nonempty ranges failing in succession, the
 test verified that the fourth still needs manual selection.
+
+### Jump destinations on paused controls
+
+The [Web landscape example](screenshots/web-landscape-051.png)
+is paused on 16:40. A five-second jump reaches 16:35 or 16:44.
+In the [reading example](screenshots/web-reading-051.png) the same
+picture has destinations of 16:37 and 16:41. The smaller time below
+each button is the destination minute. The three marks on the track
+stay in place. Playing hides the button times.
+
+At 320 CSS pixels Chromium checked both minutes at normal and reading
+speed, the horizontal center of Play across pause and the 44-pixel
+minimum height. A separate one-second jump kept a single line for
+nearby pictures. The Android emulator checked the two visible targets
+against the actual jumps, the full target time in the accessibility
+node and the updated forward minute in reading mode.
 
 Both Android 16 emulator suites passed, along with 222 unit tests,
 debug and sandbox builds and lint. All 44 Chromium scenarios passed,
