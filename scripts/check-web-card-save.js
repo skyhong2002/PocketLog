@@ -12,8 +12,8 @@
   const button = text => [...document.querySelectorAll('button')].find(n => n.textContent === text);
   const modal = () => document.querySelector('#modal');
   const scope = () => (wide ? document.querySelector('#activity-inspector') : modal().open ? modal() : null);
-  const title = () => scope()?.querySelector('.text-editor input');
-  const summary = () => scope()?.querySelector('.text-editor textarea');
+  const title = () => scope()?.querySelector('.text-editor .edit-title');
+  const summary = () => scope()?.querySelector('.text-editor .edit-summary');
   const fill = (node, value) => { node.value = value; node.dispatchEvent(new Event('input', { bubbles: true })); };
   const openCard = async () => { document.querySelector('button[data-key^=card-]').click(); await until(() => !!scope()?.querySelector('[data-key=edit-text]')); };
   const edit = async () => { await openCard(); scope().querySelector('[data-key=edit-text]').click(); await until(() => !!title()); };
@@ -69,7 +69,20 @@
     // One-tap category: the picked chip is saved immediately with unchanged text.
     if (!scope()) await openCard();
     const chip = [...scope().querySelectorAll('[data-key^=pick-]')].find(b => b.getAttribute('aria-pressed') === 'false');
-    const picked = chip.dataset.key; const k = held.length, r0 = reads; chip.click(); await until(() => held.length > k);
+    const picked = chip.dataset.key; const k = held.length, r0 = reads;
+    const startEdit = scope().querySelector('[data-key=edit-text]');
+    startEdit.click(); await until(() => !!title());
+    fill(title(), '合成：切換分類時保留草稿');
+    chip.click(); await pause();
+    assert(chip.disabled && held.length === k && title()?.value === '合成：切換分類時保留草稿', 'Category change discarded draft');
+    scope().querySelector('.text-editor .actions button').click(); await until(() => !title());
+    assert(!chip.disabled && document.activeElement === startEdit, 'Cancel did not restore picker and editor');
+    chip.click(); await until(() => held.length > k);
+    scope().querySelector('[data-key^=pick-][aria-pressed=false]:not([data-key="' + picked + '"])').click();
+    await pause();
+    assert(held.length === k + 1, 'Multiple category changes submitted in parallel');
+    startEdit.click(); await pause();
+    assert(startEdit.disabled && !title(), 'Draft opened while category save pending');
     assert(held.at(-1).body.category === picked.slice(5) && held.at(-1).body.title && !('source' in held.at(-1).body), 'category pick sent wrong fields');
     release(held.at(-1));
     await until(() => (wide ? reads > r0 && !!scope() : scope()?.querySelector(`[data-key=${picked}]`)?.getAttribute('aria-pressed') === 'true'));
@@ -85,6 +98,6 @@
     release(loggedOut, 401); await pause(); await pause();
     assert(document.body.textContent.includes('已登出') && !document.body.textContent.includes('工作階段已結束'), 'stale auth replaced logout');
     assert(document.documentElement.scrollWidth <= innerWidth, 'overflow');
-    return { passed: true, width: innerWidth, controlledWrites: held.length, checks: 'close/reopen,duplicate guard,stale success/503/401,newer title/summary,focus,feedback,current error/retry,ordinary success,one-tap category,other-page ownership,logout stale401,no overflow' };
+    return { passed: true, width: innerWidth, controlledWrites: held.length, checks: 'close/reopen,duplicate guard,stale success/503/401,newer title/summary,focus,feedback,current error/retry,ordinary success,draft and category exclusion,one-tap category,other-page ownership,logout stale401,no overflow' };
   } finally { window.fetch = original; delete window.POCKETLOG_SYNTHETIC_CARD_SAVE_CHECK; }
 })()

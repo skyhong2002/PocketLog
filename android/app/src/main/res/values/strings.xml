@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">PocketLog</string>
     <string name="context_description">只在你開啟「自動記錄」後，讀取你允許的 app 的畫面文字並截圖：在前景時每 10 秒一次，切換 app 時也會記錄；畫面沒變就略過。有密碼或輸入欄位的畫面、鎖定畫面與排除的 app 一律略過；受系統保護的畫面只記錄文字、沒有截圖。內容加密存在手機，充電時上傳到你自己的 PocketLog 伺服器；只有你在伺服器開啟 AI 自動整理時才會送給你設定的 AI。</string>
+    <string name="replay_alignment_hint">%1$s · 可拖曳</string>
 </resources>

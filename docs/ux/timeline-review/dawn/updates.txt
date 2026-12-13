@@ -1,0 +1,12 @@
+1366 {
+  passed: true,
+  width: 1366,
+  checks: '120s controlled cadence,unchanged,hidden/offline/edit/modal skips,no overlap,change preserves focus/scroll/snapshot,explicit reload,failure/recovery (single-day timeline; the week grid moved to 回顧),stale navigation,rollover,logout401'
+}
+pass 1366
+390 {
+  passed: true,
+  width: 390,
+  checks: '120s controlled cadence,unchanged,hidden/offline/edit/modal skips,no overlap,change preserves focus/scroll/snapshot,explicit reload,failure/recovery (single-day timeline; the week grid moved to 回顧),stale navigation,rollover,logout401'
+}
+pass 390

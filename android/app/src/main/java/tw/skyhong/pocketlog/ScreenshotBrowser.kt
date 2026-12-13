@@ -21,7 +21,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Future
 
 /** Newest first in the gallery. Each handle rechecks availability when pixels are requested. */
-internal class ScreenshotFrame(val key: String, val time: String, val app: String, val read: (Int) -> Bitmap?)
+internal class ScreenshotFrame @JvmOverloads constructor(val key: String, val time: String, val app: String, val atMs: Long? = null, val read: (Int) -> Bitmap?)
 
 /** A session-scoped gallery for either source. Local indexes can yield verified rows incrementally. */
 internal class ScreenshotBrowser(
@@ -44,6 +44,7 @@ internal class ScreenshotBrowser(
     private var fetching = false
     private var end = false
     private var closed = false
+    private var activityRange: LongRange? = null
     private var inlineClosed: (() -> Unit)? = null
     private var current = -1
     private var requested = 0
@@ -85,7 +86,12 @@ internal class ScreenshotBrowser(
     private var inlineSpinner: ProgressBar? = null
     private val canvas: ScreenshotCanvas = ScreenshotCanvas(activity, { delta -> move(delta) }, { enlarged ->
         zoom.text = if (enlarged) "縮回" else "放大"
-        inlineZoom?.text = if (enlarged) "顯示全圖" else "放大"
+        inlineZoom?.apply {
+            text = if (enlarged) "顯示全圖" else "放大"
+            contentDescription = text
+            if (activity.resources.configuration.fontScale > 1.3f && enlarged) text = "縮回"
+        }
+        resizeInline?.invoke(enlarged)
         if (enlarged) stop()
     }).apply {
         setBackgroundColor(Palette.CANVAS)
@@ -99,9 +105,15 @@ internal class ScreenshotBrowser(
         contentDescription = "回放進度"
         reader.addView(this, ui.lp(height = ui.dp(48)))
     }
-    private val range = ui.horizontal(reader)
+    private val coverage = ui.meta(reader, "可回放時段").apply {
+        gravity = Gravity.CENTER
+        contentDescription = "可回放時段"
+        visibility = View.GONE
+    }
+    private val range = ui.horizontal(reader).apply { tag = "replay-range" }
     private val firstTime = ui.meta(range, "").apply { layoutParams = ui.lp(0, weight = 1f) }
     private val lastTime = ui.meta(range, "").apply { layoutParams = ui.lp(-2) }
+    private var resizeInline: ((Boolean) -> Unit)? = null
     private val controls = ui.horizontal(reader, 4)
     private val prev = ui.button(controls, "上一張", Ui.Tone.OUTLINE, 1f) { move(-1) }
     private val play = ui.button(controls, "播放", Ui.Tone.TONAL, 1f) {
@@ -171,8 +183,15 @@ internal class ScreenshotBrowser(
      * Round-6 order: header, bounded screenshot frame, centred position, slider with its end times,
      * 上一張／播放／下一張／放大; the caller appends the source switch below.
      */
-    fun showIn(host: LinearLayout, sourceStatus: String, onClose: () -> Unit) {
+    fun showIn(host: LinearLayout, sourceStatus: String, from: Long, to: Long, onZoomMode: (Boolean) -> Unit = {}, onClose: () -> Unit) {
+        activityRange = from..to
         inlineClosed = onClose
+        canvas.setOnClickListener {
+            if (canvas.drawable != null) {
+                stop()
+                canvas.toggleZoom()
+            }
+        }
         bar.visibility = View.GONE
         sourceLabel.visibility = View.GONE
         val inset = ui.dp(8)
@@ -181,17 +200,20 @@ internal class ScreenshotBrowser(
         reader.layoutParams = ui.lp()
         // 1. Header: source on the left, 收合 on the right.
         val inlineHeader = ui.horizontal(null, 8)
-        ui.meta(inlineHeader, sourceStatus).apply {
+        val largeText = activity.resources.configuration.fontScale > 2f
+        val shortSource = if (largeText && sourceStatus == TimelineReading.replayHeader(true, false)) "手機截圖" else sourceStatus
+        ui.meta(inlineHeader, shortSource).apply {
+            contentDescription = sourceStatus
             layoutParams = ui.lp(0, weight = 1f)
-            contentDescription = TimelineReading.plain(sourceStatus)
         }
         ui.button(inlineHeader, "收合", Ui.Tone.TEXT) { dismiss() }.apply {
+            if (largeText) { textSize = 13f; setPadding(ui.dp(6), 0, ui.dp(6), 0) }
             layoutParams = ui.lp(-2)
             contentDescription = "收合時段回放"
         }
         reader.addView(inlineHeader, 0, ui.lp())
         // 2. Screenshot frame first, bounded so the controls stay in the first viewport.
-        val compactHeight = ui.dp(minOf(220, activity.resources.configuration.screenHeightDp * 6 / 25))
+        val compactHeight = ui.dp(minOf(if (activity.resources.configuration.fontScale > 2f) 148 else 220, activity.resources.configuration.screenHeightDp * 6 / 25))
         val frame = FrameLayout(activity).apply { background = ui.shape(Palette.CANVAS, 8f); clipToOutline = true }
         reader.removeView(canvas)
         frame.addView(canvas, FrameLayout.LayoutParams(-1, -1))
@@ -211,7 +233,106 @@ internal class ScreenshotBrowser(
         overlay.addView(retry, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = ui.dp(4) })
         inlineOverlay = overlay
         frame.addView(overlay, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { setMargins(inset, inset, inset, inset) })
+        val panHint = ui.meta(null, "拖曳查看細節").apply {
+            visibility = View.GONE
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            background = ui.shape(Palette.PAPER, 12f, Palette.BORDER)
+            setPadding(inset, ui.dp(4), inset, ui.dp(4))
+        }
+        frame.addView(panHint, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = inset })
+        val hideHint = Runnable { panHint.visibility = View.GONE }
+        val alignment = ui.horizontal(null, 4).apply {
+            visibility = View.GONE
+            gravity = Gravity.CENTER
+        }
+        fun align(angle: Float, label: String, x: Float, y: Float) {
+            ui.button(alignment, "", Ui.Tone.TONAL) {
+                stop()
+                canvas.alignTo(x, y)
+                panHint.removeCallbacks(hideHint)
+                panHint.text = activity.getString(R.string.replay_alignment_hint, label)
+                panHint.visibility = View.VISIBLE
+                panHint.postDelayed(hideHint, 1800)
+            }.apply {
+                tag = "align-$label"
+                contentDescription = "移到$label"
+                tooltipText = "移到$label"
+                val icon = if (x == .5f) R.drawable.ic_pan_center else R.drawable.ic_pan_corner
+                foreground = activity.getDrawable(icon)?.mutate()?.apply { setTint(Palette.ACCENT_DARK) }
+                foregroundGravity = Gravity.CENTER
+                rotation = angle
+                setPadding(0, 0, 0, 0)
+                layoutParams = ui.lp(ui.dp(48), ui.dp(48))
+            }
+        }
+        align(270f, "左上", 0f, 0f)
+        align(0f, "右上", 1f, 0f)
+        align(0f, "中央", .5f, .5f)
+        align(180f, "左下", 0f, 1f)
+        align(90f, "右下", 1f, 1f)
+        reader.addView(alignment, reader.indexOfChild(caption), ui.lp(height = ui.dp(48), top = 4))
+        canvas.onPosition = { x, y ->
+            for (index in 0 until alignment.childCount) {
+                val button = alignment.getChildAt(index)
+                val selected = when (index) {
+                    0 -> x == 0f && y == 0f
+                    1 -> x == 1f && y == 0f
+                    2 -> kotlin.math.abs(x - .5f) < .01f && kotlin.math.abs(y - .5f) < .01f
+                    3 -> x == 0f && y == 1f
+                    else -> x == 1f && y == 1f
+                }
+                if (button.isSelected != selected) {
+                    button.isSelected = selected
+                    button.foreground?.setTint(if (selected) Palette.PAPER else Palette.ACCENT_DARK)
+                    button.background = ui.ripple(ui.shape(if (selected) Palette.ACCENT_DARK else Palette.ACCENT_SOFT, 24f), 24f)
+                }
+            }
+        }
+        var hinted = false
         reader.addView(frame, 1, ui.lp(height = compactHeight))
+        // Reserve room for the caption and exit controls while inspecting a
+        // screenshot. The same canvas keeps ownership of the decoded bitmap.
+        var expanded = false
+        resizeInline = { large ->
+            if (expanded != large) {
+                expanded = large
+                val scroll = generateSequence(frame.parent) { it.parent }.filterIsInstance<ScrollView>().firstOrNull()
+                onZoomMode(large)
+                panHint.removeCallbacks(hideHint)
+                if (large && !hinted) {
+                    hinted = true
+                    panHint.visibility = View.VISIBLE
+                    panHint.postDelayed(hideHint, 2200)
+                } else hideHint.run()
+                alignment.visibility = if (large) View.VISIBLE else View.GONE
+                if (large) {
+                    listOf(coverage, seek, range).forEach { it.visibility = View.GONE }
+                } else updateControls()
+                // The activity hides navigation during zoom. Size the frame only
+                // after the scroll viewport has received the reclaimed space.
+                scroll?.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                    override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                        v.removeOnLayoutChangeListener(this)
+                        if (!frame.isAttachedToWindow || expanded != large) return
+                        val available = scroll.height - controls.height - caption.height - ui.dp(76)
+                        frame.post {
+                            if (frame.isAttachedToWindow && expanded == large) {
+                                frame.layoutParams = ui.lp(height = if (large) maxOf(compactHeight, available) else compactHeight)
+                                frame.postOnAnimation {
+                                    if (frame.isAttachedToWindow && expanded == large) {
+                                        val bounds = android.graphics.Rect()
+                                        frame.getDrawingRect(bounds)
+                                        scroll.offsetDescendantRectToMyCoords(frame, bounds)
+                                        scroll.scrollTo(0, maxOf(0, bounds.top - if (large) ui.dp(4) else inlineHeader.height))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                })
+                scroll?.requestLayout()
+            }
+        }
         // 3–4. Position, slider, then the start and end times directly under the slider's ends.
         caption.setPadding(0, ui.dp(8), 0, 0)
         range.setPadding(seek.paddingStart, 0, seek.paddingEnd, 0)
@@ -219,6 +340,43 @@ internal class ScreenshotBrowser(
         inlineZoom = ui.button(controls, "放大", Ui.Tone.OUTLINE, 1f) { stop(); canvas.toggleZoom() }
         for (button in listOf(prev, play, next, inlineZoom!!)) button.setPadding(ui.dp(4), ui.dp(10), ui.dp(4), ui.dp(10))
         (controls.layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(4)
+        if (activity.resources.configuration.fontScale > 1.3f) {
+            // Keep all four controls together without shrinking the text.
+            for ((button, icon) in listOf(prev to R.drawable.ic_back, next to R.drawable.ic_chevron)) {
+                button.contentDescription = button.text
+                button.text = ""
+                button.background = ui.ripple(ui.shape(Palette.PAPER, 24f, Palette.BORDER), 24f)
+                button.foreground = activity.getDrawable(icon)?.mutate()?.apply { setTint(Palette.ACCENT_DARK) }
+                button.foregroundGravity = Gravity.CENTER
+                button.layoutParams = ui.lp(ui.dp(48), ui.dp(48))
+            }
+            inlineZoom?.contentDescription = "放大"
+            reader.removeView(controls)
+            reader.addView(controls, reader.indexOfChild(seek) + 1)
+            reader.removeView(alignment)
+            reader.addView(alignment, reader.indexOfChild(caption), ui.lp(height = ui.dp(48), top = 4))
+            // The coverage label belongs with the time and position when the endpoints stack.
+            if (activity.resources.configuration.fontScale > 2f) {
+                range.setPadding(0, 0, 0, 0)
+                range.orientation = LinearLayout.VERTICAL
+                for (label in listOf(firstTime, lastTime)) {
+                    label.layoutParams = ui.lp()
+                    label.gravity = Gravity.CENTER
+                    label.setLineSpacing(0f, 1f)
+                }
+                caption.setLineSpacing(0f, 1f)
+                reader.removeView(coverage)
+                reader.removeView(range)
+                reader.addView(coverage, reader.indexOfChild(seek) + 1)
+                reader.addView(range, reader.indexOfChild(coverage) + 1)
+                for (button in listOf(play, inlineZoom!!)) button.setPadding(ui.dp(4), 0, ui.dp(4), 0)
+                (controls.layoutParams as LinearLayout.LayoutParams).topMargin = 0
+                caption.setPadding(0, 0, 0, 0)
+                caption.textSize = 14f
+                coverage.setLineSpacing(0f, 1f)
+            }
+            ui.button(reader, "收合回放", Ui.Tone.TEXT) { dismiss() }
+        }
         root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {}
             override fun onViewDetachedFromWindow(v: View) {
@@ -335,7 +493,9 @@ internal class ScreenshotBrowser(
             gridTop = index; gridOffset = 0
         }
         pending?.cancel(true); main.removeCallbacks(advance)
-        if (!scrubbing && !playing) canvas.show(null)
+        // Clear the old pixels immediately but keep the magnified area when stepping.
+        val retainZoom = manual && inlineClosed != null && canvas.isEnlarged
+        if (!scrubbing && !playing) canvas.show(null, retainZoom)
         canvas.visibility = View.VISIBLE
         grid.visibility = View.GONE; reader.visibility = View.VISIBLE; zoom.visibility = View.VISIBLE
         back.text = "總覽"; title.text = item.time
@@ -357,7 +517,7 @@ internal class ScreenshotBrowser(
                     if (inlineClosed == null) canvas.visibility = View.GONE
                     status(if (result.isFailure) "這張截圖暫時無法載入" else "這張截圖已到期或移除。", true)
                 } else {
-                    canvas.show(pixels); status()
+                    canvas.show(pixels, retainZoom); status()
                     if (playing && current > 0) main.postDelayed(advance, 1000) else stop()
                 }
                 updateControls()
@@ -370,8 +530,11 @@ internal class ScreenshotBrowser(
     private fun updateCaption(announce: Boolean = false) {
         val item = items.getOrNull(current) ?: return
         caption.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_NONE
-        caption.text = if (inlineClosed != null) TimelineReading.replayPosition(item.time, items.size - current, items.size, end) else
-            "${item.app}  ·  ${current + 1} / ${items.size}${if (end) "" else "+"}"
+        caption.text = when {
+            inlineClosed == null -> "${item.app}  ·  ${current + 1} / ${items.size}${if (end) "" else "+"}"
+            activity.resources.configuration.fontScale > 2f -> "${item.time}  ${items.size - current}/${items.size}${if (end) "" else "+"}"
+            else -> TimelineReading.replayPosition(item.time, items.size - current, items.size, end)
+        }
         if (announce) caption.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         val total = if (end) "共 ${items.size} 張" else "目前已讀取 ${items.size} 張"
         caption.contentDescription = "${item.time}，${item.app}，第 ${if (inlineClosed != null) items.size - current else current + 1} 張，$total"
@@ -387,10 +550,25 @@ internal class ScreenshotBrowser(
         seek.isEnabled = end && items.size > 1
         if (!dragging) seek.progress = items.lastIndex - current
         seek.stateDescription = items.getOrNull(current)?.time
-        firstTime.text = items.lastOrNull()?.time?.let(TimelineReading::unbreakable)
-        lastTime.text = items.firstOrNull()?.time?.let(TimelineReading::unbreakable)
-        range.visibility = if (seek.isEnabled) View.VISIBLE else View.GONE
-        seek.visibility = if (items.size > 1) View.VISIBLE else View.GONE
+        val bounds = activityRange
+        val oldest = items.lastOrNull()?.atMs
+        val newest = items.firstOrNull()?.atMs
+        if (end && bounds != null && oldest != null && newest != null) {
+            // Compare at the minute precision of the activity label. End is exclusive.
+            val partial = oldest / 60000 > bounds.first / 60000 || newest / 60000 < (bounds.last - 1) / 60000
+            val label = if (partial) "部分時段" else "可回放時段"
+            if (coverage.text != label) {
+                coverage.text = label
+                coverage.contentDescription = if (partial) "可回放時段，僅涵蓋部分活動" else "可回放時段"
+            }
+        }
+        val stacked = range.orientation == LinearLayout.VERTICAL
+        firstTime.text = items.lastOrNull()?.time?.let { if (stacked) "起  $it" else TimelineReading.unbreakable(it) }
+        lastTime.text = items.firstOrNull()?.time?.let { if (stacked) "迄  $it" else TimelineReading.unbreakable(it) }
+        val expanded = inlineClosed != null && canvas.isEnlarged
+        range.visibility = if (seek.isEnabled && !expanded) View.VISIBLE else View.GONE
+        coverage.visibility = if (inlineClosed != null) range.visibility else View.GONE
+        seek.visibility = if (items.size > 1 && !expanded) View.VISIBLE else View.GONE
         controls.visibility = if (inlineClosed != null && current < 0) View.GONE else View.VISIBLE
         caption.visibility = if (current < 0) View.GONE else View.VISIBLE
         prev.isEnabled = current < items.lastIndex; next.isEnabled = current > 0

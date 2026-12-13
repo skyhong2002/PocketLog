@@ -43,12 +43,16 @@ internal class ScreenshotCanvas(context: Context, private val turn: (Int) -> Uni
             downX = event.x; downY = event.y; multiTouch = false
         }
         if (event.pointerCount > 1) multiTouch = true
+        if (zoom > 1f || multiTouch) parent?.requestDisallowInterceptTouchEvent(true)
         pinch.onTouchEvent(event)
         gestures.onTouchEvent(event)
         if (event.actionMasked == MotionEvent.ACTION_UP && zoom == 1f && !multiTouch) {
             val dx = event.x - downX
             if (abs(dx) > resources.displayMetrics.density * 40 && abs(dx) > 1.5f * abs(event.y - downY))
                 turn(if (dx < 0) 1 else -1)
+        }
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            parent?.requestDisallowInterceptTouchEvent(false)
         }
         return true
     }
@@ -63,18 +67,45 @@ internal class ScreenshotCanvas(context: Context, private val turn: (Int) -> Uni
         top = y - (y - top) * next / zoom
         zoom = next
         position()
+        contentDescription = if (zoom > 1f) "截圖影像，已放大，可拖曳查看" else "截圖影像"
         onZoom(zoom > 1f)
     }
 
-    fun show(bitmap: Bitmap?) {
+    var onPosition: ((Float, Float) -> Unit)? = null
+    val isEnlarged get() = zoom > 1f
+
+    /** Align the visible viewport with an edge or centre without a drag gesture. */
+    fun alignTo(x: Float, y: Float) {
+        val image = drawable ?: return
+        if (!isEnlarged) return
+        val scale = minOf(width.toFloat() / image.intrinsicWidth, height.toFloat() / image.intrinsicHeight) * zoom
+        left = (width - image.intrinsicWidth * scale) * x
+        top = (height - image.intrinsicHeight * scale) * y
+        position()
+    }
+
+    fun show(bitmap: Bitmap?, retainZoom: Boolean = false) {
         if (bitmap == null) setImageDrawable(null) else setImageBitmap(bitmap)
+        if (retainZoom && isEnlarged) {
+            position()
+            return
+        }
         zoom = 1f
         position()
+        contentDescription = "截圖影像"
         onZoom(false)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        // Keep the same image point centred as the inline viewer expands.
+        val image = drawable
+        if (zoom > 1f && image != null && oldw > 0 && oldh > 0) {
+            fun fit(width: Int, height: Int) = minOf(width.toFloat() / image.intrinsicWidth, height.toFloat() / image.intrinsicHeight)
+            val ratio = fit(w, h) / fit(oldw, oldh)
+            left = w / 2f - (oldw / 2f - left) * ratio
+            top = h / 2f - (oldh / 2f - top) * ratio
+        }
         position()
     }
 
@@ -86,6 +117,7 @@ internal class ScreenshotCanvas(context: Context, private val turn: (Int) -> Uni
         val h = image.intrinsicHeight * scale
         left = if (w <= width) (width - w) / 2 else left.coerceIn(width - w, 0f)
         top = if (h <= height) (height - h) / 2 else top.coerceIn(height - h, 0f)
+        if (isEnlarged) onPosition?.invoke(if (w > width) left / (width - w) else .5f, if (h > height) top / (height - h) else .5f)
         imageMatrix = Matrix().apply { setScale(scale, scale); postTranslate(left, top) }
     }
 }

@@ -1,0 +1,29 @@
+1366 {
+  passed: true,
+  width: 1366,
+  controlledWrites: 9,
+  checks: 'close/reopen,duplicate guard,stale success/503/401,newer title/summary,focus,feedback,current error/retry,ordinary success,draft and category exclusion,one-tap category,other-page ownership,logout stale401,no overflow'
+}
+pass 1366
+390 {
+  passed: true,
+  width: 390,
+  controlledWrites: 9,
+  checks: 'close/reopen,duplicate guard,stale success/503/401,newer title/summary,focus,feedback,current error/retry,ordinary success,draft and category exclusion,one-tap category,other-page ownership,logout stale401,no overflow'
+}
+pass 390
+320 {
+  passed: true,
+  width: 320,
+  controlledWrites: 9,
+  checks: 'close/reopen,duplicate guard,stale success/503/401,newer title/summary,focus,feedback,current error/retry,ordinary success,draft and category exclusion,one-tap category,other-page ownership,logout stale401,no overflow'
+}
+pass 320
+另外以 320 雙倍字級測試
+320 {
+  passed: true,
+  width: 320,
+  controlledWrites: 9,
+  checks: 'close/reopen,duplicate guard,stale success/503/401,newer title/summary,focus,feedback,current error/retry,ordinary success,draft and category exclusion,one-tap category,other-page ownership,logout stale401,no overflow'
+}
+pass 320
