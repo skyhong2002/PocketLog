@@ -539,12 +539,17 @@ class RecordingTest {
         assertEquals(2, reads)
         assertTrue(card.optBoolean("phone_time_gap"))
         assertFalse(card.optBoolean("phone_sparse"))
-        // No gap over a minute remains. Do not reuse the previous flag.
+        // Like the playback track, count a gap of exactly one minute.
         save(5)
         save(7)
         day.render(from, now, data)
-        assertFalse(card.has("phone_time_gap"))
+        assertTrue(card.optBoolean("phone_time_gap"))
         assertEquals(4, reads)
+        // Once all intervals are shorter, clear the old flag.
+        for (i in listOf(4, 6, 8)) save(i)
+        day.render(from, now, data)
+        assertFalse(card.has("phone_time_gap"))
+        assertEquals(6, reads)
     }
 
     @Test fun offlineMiddleGapRequiresEvidenceWithinTheSharedDailyBudget() {

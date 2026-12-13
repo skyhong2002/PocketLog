@@ -472,7 +472,11 @@ async function check(browser, action) {
     await play.focus();
     assert(await scale.isHidden());
     await play.press("Space");
+    assert(await scale.isHidden());
+    await track.dispatchEvent("pointerdown");
     assert(await scale.isVisible());
+    await track.dispatchEvent("pointerup");
+    assert(await scale.isHidden());
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 740 });
       // Inspect both rectangles in the same layout, even during scroll alignment.
@@ -491,6 +495,7 @@ async function check(browser, action) {
         assert(Math.abs(bounds.offset) <= 1 && bounds.targets.length === 5 &&
           bounds.targets.every(([w, h]) => w >= 44 && h >= 44), JSON.stringify({ width, speed, bounds }));
       }
+      await track.focus();
       assert(await scale.isVisible());
       const ticks = await page.locator(".replay-capture-marks span").evaluateAll(nodes => {
         const input = document.querySelector(".replay-slider-input");

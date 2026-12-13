@@ -25,7 +25,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
-    private fun waitFor(label: String, ready: () -> Boolean) {
+    private fun waitFor(label: String, detail: () -> String = { "" }, ready: () -> Boolean) {
         val until = SystemClock.uptimeMillis() + 5000
         do {
             if (main(ready)) return
@@ -36,7 +36,10 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             val canvases = views(root).filterIsInstance<ScreenshotCanvas>().map {
                 "${it.isAttachedToWindow}/${it.width}x${it.height}/${it.drawable != null}"
             }.toList()
-            "$label (window=${root.isShown}, focus=${activity.hasWindowFocus()}, canvases=$canvases)"
+            val interactive = activity.getSystemService(android.os.PowerManager::class.java).isInteractive
+            val locked = activity.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+            "$label (window=${root.isShown}, focus=${activity.hasWindowFocus()}, interactive=$interactive, " +
+                "locked=$locked, stopped=$stopped, finishing=${activity.isFinishing}, canvases=$canvases)${detail()}"
         })
     }
 
@@ -45,10 +48,24 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         if (root is ViewGroup) for (i in 0 until root.childCount) yieldAll(views(root.getChildAt(i)))
     }
 
+    // Losing focus to the player's own dialog is normal. A stopped activity
+    // is a different failure, even if the expected bitmap remains attached.
+    private var stopped = false
+    private val lifecycle = object : android.app.Application.ActivityLifecycleCallbacks {
+        override fun onActivityStopped(activity: Activity) { stopped = true }
+        override fun onActivityStarted(activity: Activity) { stopped = false }
+        override fun onActivityCreated(activity: Activity, state: android.os.Bundle?) {}
+        override fun onActivityResumed(activity: Activity) {}
+        override fun onActivityPaused(activity: Activity) {}
+        override fun onActivitySaveInstanceState(activity: Activity, state: android.os.Bundle) {}
+        override fun onActivityDestroyed(activity: Activity) {}
+    }
+
     @Suppress("DEPRECATION") // Scoped to this disposable test process. No system settings change.
     fun run() {
         val resources = activity.resources
         val original = Configuration(resources.configuration)
+        main { activity.registerActivityLifecycleCallbacks(lifecycle) }
         try {
             checkChaptersAndPoster()
             checkTailResume()
@@ -120,7 +137,10 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             val where = failure.stackTrace.firstOrNull { it.fileName == "ReplayContinuationCheck.kt" }
             throw IllegalStateException("Replay fixture ${where?.methodName} line ${where?.lineNumber}", failure)
         } finally {
-            main { resources.updateConfiguration(original, null) }
+            main {
+                activity.unregisterActivityLifecycleCallbacks(lifecycle)
+                resources.updateConfiguration(original, null)
+            }
         }
     }
 
@@ -1395,7 +1415,10 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                     }
                 }
                 main { check(windows().single { it.contentDescription == "結束全螢幕" }.performClick()) }
-                waitFor("Full screen did not return to the local picture in the activity") {
+                waitFor("Full screen did not return to the local picture in the activity", detail = {
+                    val dialog = windows().any { it.contentDescription == "結束全螢幕" }
+                    " dialog=$dialog, phone=${picture() === phone}, positionMatches=${player.currentAt() == 11000L}"
+                }) {
                     host.isShown && host.hasWindowFocus() && picture() === phone && player.currentAt() == 11000L
                 }
             } else if (quick) {

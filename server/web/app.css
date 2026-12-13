@@ -4032,7 +4032,7 @@ button.secondary:not(:disabled) {
   .replay-gap-marks span { background: CanvasText; forced-color-adjust: none; }
 }
 .replay-capture-marks { display: none; }
-.replay-progress.is-playing:not(.is-seeking) input:not(:focus-visible) + .replay-capture-marks {
+.replay-progress:not(.is-seeking) input:not(:focus-visible) + .replay-capture-marks {
   visibility: hidden;
 }
 @media (forced-colors: none) {

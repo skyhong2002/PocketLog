@@ -378,6 +378,16 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val button = views(card).single { it.contentDescription in listOf("播放", "暫停") }
                 check(button.getGlobalVisibleRect(bounds))
             }
+            // The quarter labels occupy the top 16 dp, above the track.
+            fun labelInk(seek: SeekBar): Int {
+                val strip = Bitmap.createBitmap(seek.width, Ui(activity).dp(16), Bitmap.Config.ARGB_8888)
+                return try {
+                    seek.draw(Canvas(strip))
+                    val pixels = IntArray(strip.width * strip.height)
+                    strip.getPixels(pixels, 0, strip.width, 0, 0, strip.width, strip.height)
+                    pixels.count { it ushr 24 != 0 }
+                } finally { strip.recycle() }
+            }
             val running = main {
                 check(views(card).filterIsInstance<TextView>().any {
                     it.accessibilityLiveRegion == View.ACCESSIBILITY_LIVE_REGION_POLITE &&
@@ -411,20 +421,9 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val bounds = android.graphics.Rect().also { check(row.getGlobalVisibleRect(it)) }
                 check(kotlin.math.abs(before.centerX() - bounds.centerX()) <= 1)
                 val seek = views(card).filterIsInstance<SeekBar>().single()
-                // Render the same stationary slider before and after pause.
-                // The quarter labels occupy the top 16 dp, above the track.
-                fun labelInk(): Int {
-                    val strip = Bitmap.createBitmap(seek.width, Ui(activity).dp(16), Bitmap.Config.ARGB_8888)
-                    return try {
-                        seek.draw(Canvas(strip))
-                        val pixels = IntArray(strip.width * strip.height)
-                        strip.getPixels(pixels, 0, strip.width, 0, 0, strip.width, strip.height)
-                        pixels.count { it ushr 24 != 0 }
-                    } finally { strip.recycle() }
-                }
-                val playingInk = labelInk()
+                val playingInk = labelInk(seek)
                 picture.performClick()
-                check(labelInk() > playingInk) { "Pause did not reveal the capture minutes" }
+                check(labelInk(seek) == playingInk) { "Pause alone revealed the capture minutes" }
                 check(seek.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, android.os.Bundle().apply {
                     putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 12000f)
                 }))
@@ -501,12 +500,14 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 move(MotionEvent.ACTION_CANCEL, .22f, .21f * sign)
                 check(scroll.scrollY != y && seek.progress == 12000) { "List gesture moved playhead or failed to scroll" }
                 scroll.scrollTo(0, y)
+                val pausedInk = labelInk(seek)
                 move(MotionEvent.ACTION_DOWN, 0f, 0f)
                 move(MotionEvent.ACTION_MOVE, .16f, .06f)
                 move(MotionEvent.ACTION_MOVE, .25f, .16f)
                 check(scroll.scrollY == y && seek.progress in 17900..18100) { "Picture gesture lost to list" }
                 fun hasHint() = views(card).filterIsInstance<TextView>().any { it.isShown && it.text.endsWith("上移可微調") }
                 check(hasHint())
+                check(labelInk(seek) > pausedInk) { "Scrub did not reveal capture minutes" }
                 val beforeFine = seek.progress
                 move(MotionEvent.ACTION_MOVE, .25f, -.28f)
                 check(seek.progress == beforeFine)
@@ -520,6 +521,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 move(MotionEvent.ACTION_MOVE, -.25f, 0f)
                 check(seek.progress in afterFine - 6020..afterFine - 5980)
                 move(MotionEvent.ACTION_UP, -.25f, 0f)
+                check(labelInk(seek) == pausedInk) { "Scrub left capture minutes visible" }
                 move(MotionEvent.ACTION_DOWN, 0f, 0f)
                 move(MotionEvent.ACTION_MOVE, .1f, 0f)
                 check(!hasHint())
@@ -638,6 +640,14 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val notice = if (expected) "尚未確認是否有其他畫面，可重試載入" else null
                 check(info.createAccessibilityNodeInfo().stateDescription == notice)
                 check((info.drawable is android.graphics.drawable.LayerDrawable) == expected)
+                val paused = views(root).any { it.isShown && it.contentDescription == "播放" }
+                val caption = views(root).filterIsInstance<TextView>().singleOrNull { it.isShown && it.text == "可重試" }
+                check((caption != null) == (expected && paused))
+                if (caption != null) {
+                    check(caption.lineCount == 1 && !caption.isClickable)
+                    check(caption.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO)
+                    check(caption.parent === info.parent && caption.bottom <= info.height)
+                }
             }
             fun retryFromInfo() {
                 test.waitForIdleSync()

@@ -77,7 +77,7 @@ internal object CardCapture {
     // A different app may cover the gap in one visit. Check the merged
     // playback scope, and leave clipped starts and ends to the range label.
     fun hasReplayGap(scope: JSONObject, first: Long, last: Long) = gaps(scope).any {
-        first < it.start && it.end <= last && it.end - it.start >= 60_000L
+        first < it.start && it.end <= last && it.end - it.start >= ReplayTimeline.GAP_MS
     }
 
     // A group can include other apps and overlapping intervals. Counting

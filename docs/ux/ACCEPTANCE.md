@@ -2384,7 +2384,7 @@ next valid position displayed its image.
 | --- | --- |
 | What plays offline? | Android plays [eligible queued pictures](#queued-picture-storage) and opted-in saved copies. [Offline labels](#offline-availability-on-a-period-card) identify periods with pictures. A [sparse period](#sparse-pictures-on-an-offline-card) has its own label. [Collapsed card example](screenshots/android-offline-card.png) Saved copies share 256 slots with reservations and expire within 24 hours. At ten-second intervals those slots cover about 43 minutes. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
 | How soon can I see a picture? | In six [Pixel 7 trials](#offline-startup-from-touch-to-frame-submission), 181–218 ms from injected tap release to frame submission. The [emulator backlog trial](#sparse-local-days-and-queued-captures) used 2,169 queued pictures. |
-| How do I find a particular minute? | Pause, drag or focus the slider with the keyboard to see [capture times above the track](#capture-times-above-the-track). Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. [Move up during a horizontal drag](#fine-seeking-on-the-picture) to make small adjustments. [Check the destination minute](#jump-destinations-during-playback) under 倒退 and 快轉 during playback or while paused. Nearby jumps show playback seconds. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
+| How do I find a particular minute? | Drag or focus the slider with the keyboard to see [capture times above the track](#capture-times-above-the-track). Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. [Move up during a horizontal drag](#fine-seeking-on-the-picture) to make small adjustments. [Check the destination minute](#jump-destinations-during-playback) under 倒退 and 快轉 during playback or while paused. Nearby jumps show playback seconds. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
 | Where does the recording skip time? | [Triangles below the track](#gaps-on-the-playback-track) show intervals of a minute or more between listed captures. Open 畫面資訊 for the longest interval. |
 | What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [unreadable neighbours at startup](#recovering-after-a-run-of-unreadable-phone-pictures), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). Entering full screen before or during a [phone preview](#previewing-before-the-opening-deadline) keeps the original read and deadline. After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
 | Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
@@ -2417,7 +2417,8 @@ list in parallel and starts playback as soon as the phone index is
 ready. Late arrivals extend the playing index at its current capture
 and offset. A failed request leaves local playback available. Pause
 and tap 重試載入 to check for more pictures. In Android period full screen,
-open 畫面資訊 for this action when a picture is visible.
+tap the information button marked 可重試, then 重試載入. At large
+text sizes the action can appear directly. [Paused controls](#paused-controls-and-retry-discovery)
 The entry and the caption row show a quiet
 「N 個尚未上傳」 when uploads are pending, including during playback. Deleting an identified
 moment removes its matching copies. For an old phone copy without a capture
@@ -4676,7 +4677,7 @@ A programmatic click also left keyboard focus on the new menu, keeping
 the side panel visible. The test verified that keyboard focus stayed
 on the visible time menu after 3.6 seconds. It then injected a touch on
 Play and verified the zoomed picture regained at least 90% of the width.
-That build used an 11:00–11:20 garden visit. The current examples use 20:00–20:20.
+That build used an 11:00–11:20 garden visit. The current examples use 21:00–21:20.
 
 Android passed 214 unit tests, debug and sandbox builds and lint.
 The emulator passed ownership, period and muted TalkBack checks.
@@ -5022,7 +5023,7 @@ the row. The other four controls were at least 44 × 44 CSS pixels.
 The regression test allows one pixel of rounding. When the row has
 room, extra space separates each clock from the adjacent step label.
 The chapter test measures the outer touch target including its border.
-The six synthetic screenshots use the same 20:00–20:20 garden visit.
+The six synthetic screenshots use the same 21:00–21:20 garden visit.
 
 Android passed 216 unit tests, debug and sandbox assembly, lint, the
 emulator ownership and period scenarios, and muted TalkBack actions
@@ -5228,7 +5229,7 @@ the emulator both 整理花園筆記 and 2 個尚未上傳 fit without truncatio
 with the list retry under 畫面資訊. The stage still started at pixel 262 and
 measured 1,697 pixels high below the 136-pixel camera cutout. Longer
 titles can truncate. The pane name keeps the full title. The six
-player examples use the same synthetic 20:00–20:20 period.
+player examples use the same synthetic 21:00–21:20 period.
 
 Web also displays the period title with the app in portrait full
 screen. Chromium at 320 and 390 CSS pixels wide showed the complete
@@ -5276,7 +5277,7 @@ service, battery use and cold caches after reboot remain unverified.
 
 ### Capture times above the track
 
-Pause, drag or focus the slider with the keyboard to see three
+Drag or focus the slider with the keyboard to see three
 labels at a quarter, half and three quarters of the playback duration.
 Each label shows the capture minute at that position. Elapsed and total
 playback times stay below. Dragging shows the exact target second.
@@ -5346,8 +5347,8 @@ also exercise time jumps and single-picture steps.
 The first ordinary Android period test found TalkBack enabled on the
 muted emulator and failed because the retry action remained available.
 The ordinary and touch exploration cases passed separately with their
-intended settings. Accessibility was off before shutdown. The paused
-synthetic examples show 20:05, 20:10 and 20:15 above the track.
+intended settings. Accessibility was off before shutdown. In the current garden
+example, dragging reveals 21:05, 21:10 and 21:15 above the track.
 
 Android passed 218 unit tests, debug and sandbox builds and lint.
 Chromium passed 39 scenarios including 12 full-page axe scans.
@@ -5955,7 +5956,7 @@ The Android 16 emulator checked the retry label on one line at
 The portrait stage still measured 1,697 pixels high. In landscape,
 a failed retry left 平移 available. Chromium checked the text and
 44-pixel target at 320 CSS pixels, focus after success and the tap
-after a fast scrub. All six player examples use synthetic 20:00–20:20
+after a fast scrub. All six player examples use synthetic 21:00–21:20
 activity. This round passed both emulator suites, 222 unit tests,
 debug and sandbox builds and lint, 44 Chromium scenarios including
 12 full-page axe scans, Rust formatting, clippy, tests (115 passed,
@@ -5992,11 +5993,11 @@ on both platforms to distinguish it from retrying an upload.
 
 ![Collapsed synthetic period with offline availability and progress near the end](screenshots/android-offline-card.png)
 
-The Android 16 test captured this 20:00–20:20 card after both uploads
+The Android 16 test captured this 21:00–21:20 card after both uploads
 and a completed day refresh. Pictures were available in the first and
 last minutes of the period, so the card showed 有離線畫面. The accessible
 name kept both times to the second. The previous viewing position at
-20:19 appeared once with a nearly full line. In another case the first
+21:19 appeared once with a nearly full line. In another case the first
 picture started two minutes late. The card showed 離線畫面 with the
 range. A single capture keeps its time. There may be gaps between
 pictures in any of these periods. Retention is unchanged.
@@ -6073,9 +6074,9 @@ test verified that the fourth still needs manual selection.
 ### Jump destinations during playback
 
 The [Web landscape example](screenshots/web-landscape-051.png)
-is paused on 20:10. A five-second jump reaches 20:05 or 20:14.
+is paused on 21:10. A five-second jump reaches 21:05 or 21:14.
 In the [reading example](screenshots/web-reading-051.png) the same
-picture has destinations of 20:07 and 20:11. Both players show 倒退 and
+picture has destinations of 21:07 and 21:11. Both players show 倒退 and
 快轉 with their destination minutes when those targets are at least
 one minute apart and the labels fit. The times update during
 playback. The track stays in place when the marks appear. For nearby
@@ -6090,8 +6091,8 @@ The caption shows the minute. The picture information includes seconds.
 
 | Playback | Capture | −5 playback seconds | +5 playback seconds |
 | --- | --- | --- | --- |
-| 0:12 | 20:10:00 | 20:05:50 | 20:14:10 |
-| 0:13 | 20:10:50 | 20:06:40 | 20:15:00 |
+| 0:12 | 21:10:00 | 21:05:50 | 21:14:10 |
+| 0:13 | 21:10:50 | 21:06:40 | 21:15:00 |
 
 At 320 CSS pixels Chromium checked both minutes at normal and reading
 speed, the horizontal center of Play across pause and the 44-pixel
@@ -6224,7 +6225,7 @@ checked the two visible directions and minutes during playback,
 the stable accessible name and the absence of a changing description.
 It also checked the exact paused destinations and unchanged center
 of Play. See [the jump examples](#jump-destinations-during-playback)
-for the 20:00–20:20 garden activity.
+for the 21:00–21:20 garden activity.
 
 Both emulator suites, 231 Android unit tests, builds and lint passed.
 The Web checks and all 44 Chromium scenarios passed, including 16
@@ -6343,8 +6344,9 @@ cellular latency, cold reads after reboot or battery consumption.
 ### Reading the timeline and preloading mixed resolutions
 
 During playback the inline examples show the time at the top and
-the destination minutes under the jump controls. Pausing or dragging
-reveals the three capture minutes above the track. Keyboard focus
+the destination minutes under the jump controls. In this earlier
+build, pausing or dragging revealed the three capture minutes above
+the track. Keyboard focus
 on the slider also reveals them. The slider keeps its original touch
 area and spoken value. Chromium checked that the marks appeared on
 pointer down, disappeared on release as playback resumed and returned
@@ -6459,7 +6461,7 @@ tested.
 
 ### Offline gaps and full-screen retry status
 
-The seven current examples use a synthetic 20:00–20:20 visit. In
+The current examples use a synthetic 21:00–21:20 visit. In
 [portrait](screenshots/android-replay-player-051.png) and
 [landscape](screenshots/android-landscape-051.png), the dot on the
 information button means the player could not confirm whether more
@@ -6480,17 +6482,19 @@ The original read did not displace either result. A longer run of
 unreadable pictures or a busy worker pool can still delay playback.
 
 Offline cards also use the sorted candidate times already in memory.
-A gap over one minute between candidates inside a visit's verified
+A gap of at least one minute between candidates inside a visit's verified
 bounds can show 離線有空檔, even away from the middle or on a grouped
 card. Another app's candidates can mask such a gap. The app-specific
 middle check still shares twelve extra metadata reads across the day.
-A gap between two separate visits can go unmarked. These hints
-cannot guarantee that every picture will decode.
+The [combined playback scope](#gaps-on-the-playback-track) now
+identifies gaps between visits. These hints cannot guarantee that
+every picture will decode.
 
 The off-centre gap unit case used 35 candidates in 20 minutes.
 The middle minute still had pictures. Two metadata reads established
-the bounds. Adding two pictures reduced the largest gap to one minute
-and cleared the hint on the next scan, also with two reads.
+the bounds. Adding two pictures reduced the largest gap to one minute.
+Earlier builds cleared the hint there. The [current boundary](#paused-controls-and-retry-discovery)
+matches the player.
 
 On Web, a click with zero detail keeps the controls visible until a
 primary pointer press. Keyboard activation and some assistive inputs
@@ -6521,7 +6525,7 @@ physical-device cold reads after reboot remain untested.
 ![Two gaps in a synthetic 20-minute visit](screenshots/web-replay-gaps.png)
 
 The 19 pictures above play in 19 seconds. Two triangles mark the first
-picture after each gap. The longer gap runs from 20:03:20 to 20:06:40.
+picture after each gap. The longer gap runs from 21:03:20 to 21:06:40.
 The second lasts 150 seconds. Both Android and Web use the capture times
 in the current list. A gap means adjacent pictures are at least one
 minute apart. It cannot tell us why, whether a listed picture will
@@ -6590,3 +6594,60 @@ warnings denied, tests (115 passed, one ignored) and audit (six allowed
 warnings) passed. This round used synthetic data. Human listening,
 physical touch, mobile Safari with VoiceOver, cellular performance,
 battery use and cold reads on a physical phone remain unverified.
+
+### Paused controls and retry discovery
+
+The [Android portrait](screenshots/android-replay-player-051.png),
+[landscape](screenshots/android-landscape-051.png) and
+[Web reading](screenshots/web-reading-051.png) examples now show the
+paused player without three extra timestamps. Drag on the picture
+or the track to see the capture minutes. Keyboard focus on the slider
+also reveals them. Pausing still shows the single-picture buttons.
+The jump destinations, time of the visible picture, playback clock,
+gap markers and accessible values remain available.
+
+The Android 16 fixture checked pixels above the track during playback,
+pause, a drag starting on the picture and release. It also checked that
+the play button stayed in place. Chromium checked pointer down and
+release both during playback and while paused, keyboard focus, and
+the positions and hit targets at 320 and 390 CSS pixels.
+
+In Android period full screen, an unsuccessful list refresh adds
+可重試 below the information icon while paused on a readable picture.
+Both lines fit the existing 48 dp button. Tapping it opens 畫面資訊
+with the explanation and the retry action. The extra label adds no
+accessibility stop. Playback keeps the dot. Keyboard focus and touch
+exploration expose the direct action. Paused layouts also use that
+action when the caption would overflow at large text sizes.
+
+The portrait and landscape tests checked the caption, opened the
+dialog and retried against an unreachable loopback address. The
+reading point and playback position survived. The portrait picture
+remained 1,697 px high. The landscape picture was 1,465 px wide in
+a 2,400 px window with a 798 px controls panel. The Web examples
+use a successful lookup.
+
+An interval of exactly 60,000 ms now counts on the offline card as
+well as on the playback track. The off-centre fixture kept the gap
+hint at 60 seconds and cleared it at 30 seconds. All three scans used
+two metadata reads each. This aligns the threshold. Cards still use
+candidates, so other apps can mask missing pictures.
+
+One continuation run failed to return to a visible and focused activity
+after closing full screen. The activity had an attached 1,038×1,470
+canvas with a drawable. That observation alone cannot identify the
+bitmap or explain the loss of focus. The test now records whether the
+activity stopped, the screen was interactive or locked, a player dialog
+remained, and the expected synthetic bitmap and position matched.
+It records no other app identities. Two subsequent full runs passed
+with the same five-second limit and checks. The cause remains unknown.
+
+Both Android 16 suites passed again after aligning the gap threshold.
+Two overlapping Gradle runs were stopped under memory pressure. The
+serial run passed 239 unit tests, both builds and lint. Web timeline
+checks and 44 Chromium scenarios passed, including 16 full-page axe
+scans. Rust formatting, clippy with warnings denied, tests (115 passed,
+one ignored) and audit (six allowed warnings) passed. All eight current
+examples use synthetic data. No physical phone, human listening,
+mobile Safari with VoiceOver, cellular latency, battery consumption
+or cold read after reboot was tested in this round.

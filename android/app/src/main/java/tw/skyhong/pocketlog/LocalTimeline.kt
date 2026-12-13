@@ -359,7 +359,7 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
         // An empty interval in the whole phone index is also empty for
         // every app in a group. Find it once, without opening any files.
         val breaks = if (ranges && densityProbe != null) (1 until candidates.size).filter { i ->
-            candidates[i].first - candidates[i - 1].first > 60_000L
+            candidates[i].first - candidates[i - 1].first >= ReplayTimeline.GAP_MS
         } else emptyList()
         for (card in cards) {
             var first: Long? = null
@@ -421,7 +421,7 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
             }
             // Both sides must fall between verified captures. A leading
             // or trailing absence already has a clipped range on the card.
-            val timeGap = if (breaks.isNotEmpty() && spanMs > 60_000L && parts.isEmpty()) {
+            val timeGap = if (breaks.isNotEmpty() && spanMs >= ReplayTimeline.GAP_MS && parts.isEmpty()) {
                 val startIndex = lowerBound(checkNotNull(first))
                 val i = breaks.binarySearch(startIndex + 1).let { if (it < 0) -it - 1 else it }
                 i < breaks.size && candidates[breaks[i]].first <= checkNotNull(last)

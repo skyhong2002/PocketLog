@@ -230,6 +230,7 @@ internal class ReplayPlayer(
     private lateinit var panToggle: android.widget.Button
     private var panExpanded = false
     private lateinit var details: ImageButton
+    private var retryCaption: TextView? = null
     private var pictureInfo: AlertDialog? = null
     private lateinit var zoom: ImageButton
     private lateinit var bar: LinearLayout
@@ -652,6 +653,27 @@ internal class ReplayPlayer(
         details = icon(actions, R.drawable.ic_replay_info, "查看畫面資訊", ink) { showPictureInfo() }.apply {
             tooltipText = contentDescription
         }
+        if (onExitFullscreen != null) {
+            // Keep one touch target and one accessibility node. Reserve the
+            // existing 48 dp square so a failed refresh never moves Zoom.
+            actions.removeView(details)
+            val slot = FrameLayout(activity)
+            actions.addView(slot, ui.lp(ui.dp(48), ui.dp(48)))
+            slot.addView(details, FrameLayout.LayoutParams(-1, -1))
+            val hint = TextView(activity).apply {
+                text = "可重試"
+                textSize = 12f
+                setTextColor(ink)
+                includeFontPadding = false
+                gravity = Gravity.CENTER
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                visibility = View.GONE
+            }
+            if (hint.paint.measureText(hint.text.toString()) <= ui.dp(46) && hint.lineHeight <= ui.dp(20)) {
+                slot.addView(hint, FrameLayout.LayoutParams(-1, ui.dp(20), Gravity.BOTTOM))
+                retryCaption = hint
+            }
+        }
         zoom = icon(actions, R.drawable.ic_replay_zoom_in, "放大畫面", ink) {
             tapUndo = null
             canvas.toggleZoom()
@@ -752,8 +774,8 @@ internal class ReplayPlayer(
                     canvas.drawPath(gapMark, mark)
                     canvas.restore()
                 }
-                // Keep the track fixed. Pause and drag reveal the capture scale.
-                if (playing && !isFocused) return
+                // Keep the track fixed. Only reveal the scale while seeking.
+                if (!dragging && !isFocused) return
                 val step = rail / 4f
                 if (step < spacing || baseline + mark.descent() > ui.dp(18)) return
                 captureMarks.forEachIndexed { i, label ->
@@ -982,6 +1004,7 @@ internal class ReplayPlayer(
     private fun startDrag() {
         main.removeCallbacks(clearJump)
         dragging = true
+        seek.invalidate()
         scrubOrigin = position
         scrubAnchor = 0f
         fineScrub = false
@@ -991,6 +1014,7 @@ internal class ReplayPlayer(
 
     private fun endDrag() {
         dragging = false
+        seek.invalidate()
         fineScrub = false
         showFineHint = false
         scrubTime.visibility = View.GONE
@@ -998,6 +1022,7 @@ internal class ReplayPlayer(
         if (resumeAfterDrag && position < timeline.duration) resume() else {
             // A long stationary drag can outlast the delayed loading hint.
             if (spinner.visibility == View.VISIBLE && !ready(wanted)) offerWhileWaiting(wanted)
+            updateRetry()
             updatePictureSteps()
             updateJumpHints()
             describe()
@@ -1294,7 +1319,8 @@ internal class ReplayPlayer(
 
     private fun updateRetry() {
         val inInfo = retryIndex != null && retryInInfo()
-        val direct = retryIndex != null && (assisted() || (!inInfo && (!playing || shownBitmap == null)))
+        val direct = retryIndex != null && (assisted() || shownBitmap == null ||
+            (!playing && (!inInfo || retryCaption == null)))
         refresh.visibility = if (direct) View.VISIBLE else View.GONE
         pictureInfo?.getButton(AlertDialog.BUTTON_NEGATIVE)?.visibility = if (inInfo) View.VISIBLE else View.GONE
         if (::details.isInitialized) {
@@ -1304,6 +1330,10 @@ internal class ReplayPlayer(
                 pictureInfo?.let { dialog -> frames.getOrNull(shown)?.let { dialog.setMessage(pictureDetails(it)) } }
             }
             val notice = if (inInfo && !direct) "尚未確認是否有其他畫面，可重試載入" else null
+            val caption = notice != null && !playing && !dragging && retryCaption != null
+            retryCaption?.visibility = if (caption) View.VISIBLE else View.GONE
+            val inset = if (caption) ui.dp(18) else 0
+            if (details.paddingBottom != inset) details.setPadding(0, 0, 0, inset)
             if (details.stateDescription != notice) {
                 details.stateDescription = notice
                 details.setImageResource(if (notice == null) R.drawable.ic_replay_info else R.drawable.ic_replay_info_notice)
@@ -1822,7 +1852,7 @@ internal class ReplayPlayer(
         if (index != shown) {
             pictureInfo?.dismiss()
             val gap = frames.getOrNull(index - 1)?.let { frames[index].at - it.at } ?: 0L
-            if (gap >= 60_000 && index == shown + 1 && playing) {
+            if (gap >= ReplayTimeline.GAP_MS && index == shown + 1 && playing) {
                 showGap("跳過 ${TimelineMath.duration(gap)}")
             } else if (!playing || index != shown + 1) clearGap.run()
         }
@@ -2454,7 +2484,6 @@ internal class ReplayPlayer(
         playWhenReady = false
         if (position >= timeline.duration) seekTo(0, announce = false)
         playing = true
-        seek.invalidate()
         if (buffered.visibility == View.VISIBLE || spinner.visibility == View.VISIBLE) status()
         frames.getOrNull(shown)?.let { updateCaption(it) }
         lastTick = SystemClock.uptimeMillis()
@@ -2472,7 +2501,6 @@ internal class ReplayPlayer(
         waitUntil = 0L
         val was = playing
         playing = false
-        if (was) seek.invalidate()
         localDelay = 0L
         fade.animate().cancel()
         fade.setImageDrawable(null)

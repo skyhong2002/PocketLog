@@ -43,7 +43,7 @@ internal class ReplayTimeline(ats: List<Long>, reading: Boolean = false) {
         var longest: Int? = null
         fun gap(i: Int) = ats[i] - ats[i - 1]
         for (i in 1 until size) {
-            if (gap(i) < 60_000L) continue
+            if (gap(i) < GAP_MS) continue
             count++
             if (longest == null || gap(i) > gap(longest)) longest = i
             val bucket = (20 * starts[i] / duration).toInt()
@@ -98,6 +98,7 @@ internal class ReplayTimeline(ats: List<Long>, reading: Boolean = false) {
     }
 
     companion object {
+        const val GAP_MS = 60_000L
         private val openingMs = longArrayOf(500, 300, 150, 50)
 
         /** Navigation only. Keep the original activity, scope, gaps and playback clock intact. */
