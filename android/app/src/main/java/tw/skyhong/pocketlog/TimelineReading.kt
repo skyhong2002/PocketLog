@@ -116,8 +116,12 @@ object TimelineReading {
 
     const val NO_REPLAY_NOTE = "截圖只保留 24 小時，這天的卡片沒有回放"
 
-    /** One muted line when the day has cards but none of them can still be replayed (24 h TTL). */
-    fun noReplayNote(cards: Int, replayable: Int): String? = if (cards > 0 && replayable == 0) NO_REPLAY_NOTE else null
+    /** Distinguish an offline gap on a recent day from an expired archive. */
+    fun noReplayNote(cards: Int, replayable: Int, recentOffline: Boolean = false): String? = when {
+        cards == 0 || replayable > 0 -> null
+        recentOffline -> "手機上沒有這天可播的畫面。可從「回放與相簿」查看離線回放設定。"
+        else -> NO_REPLAY_NOTE
+    }
 
     // ------------------------------------------------------------ line breaking
 

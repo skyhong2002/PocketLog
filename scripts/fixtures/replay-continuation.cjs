@@ -279,6 +279,8 @@ async function check(browser, action) {
     await track.press("Home");
     await first.waitFor();
     await speed.selectOption("2×");
+    assert.equal(await page.locator(".replay-gap").textContent(), "縮時 2×");
+    assert.equal(await speed.locator("optgroup").getAttribute("label"), "縮時播放");
     await page.locator(".replay-zoom").click();
     await play.click();
     // After the opening, 2× holds dense pictures for 125 ms. Check actual canvas advancement
@@ -298,7 +300,7 @@ async function check(browser, action) {
     assert.equal(await track.inputValue(), "45600");
     assert.equal(await track.evaluate(input => input.style.getPropertyValue("--played")), "95%");
     await speed.selectOption("1×");
-    assert.equal(await page.locator(".replay-gap").textContent(), "縮時");
+    assert.equal(await page.locator(".replay-gap").textContent(), "縮時 1×");
     assert.equal(await track.inputValue(), "7450");
     await speed.selectOption("慢讀");
     await play.click();
@@ -551,7 +553,7 @@ async function check(browser, action) {
     assert.match(await page.locator(".replay-stage").getAttribute("aria-label"), /取消續播/);
     if (action === "timeout") {
       await page.locator('.replay-play[data-state="restart"]').waitFor({ timeout: 1800 });
-      assert.equal(await page.locator(".replay-gap").textContent(), "縮時");
+      assert.equal(await page.locator(".replay-gap").textContent(), "縮時 1×");
     }
     if (action === "cancel") await play.click();
     await page.evaluate(() => window.releaseIndex());

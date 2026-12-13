@@ -1068,8 +1068,15 @@ class MainActivity : Activity() {
         dateNav(timelineDateBar) { day = it; home() }
         if (reopenPeriod?.standalone == true) restoreStandalone(dayReplayScope(selected))
         header.addView(iconButton(R.drawable.ic_more, "回放與相簿") {
-            dialog().setTitle("回放與相簿").setItems(arrayOf("全天回放", "手機相簿")) { _, which ->
-                if (which == 0) {
+            val settings = RecordingSettings(this)
+            val offline = if (settings.localReplay) "離線回放 · 已開啟" else "離線回放 · 未開啟"
+            dialog().setTitle("回放與相簿").setItems(arrayOf("全天回放", "手機相簿", offline)) { _, which ->
+                if (which == 2) {
+                    inlineReplay?.pauseForDetails()
+                    toggleLocalReplay(settings, cancel = {}) {
+                        home()
+                    }
+                } else if (which == 0) {
                     val sources = ui.column().apply { setPadding(ui.dp(20), 0, ui.dp(20), ui.dp(8)) }
                     val owner = sheet(sources)
                     activityDetail = owner
@@ -1902,9 +1909,12 @@ class MainActivity : Activity() {
                 legend.addView(item, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
             ui.meta(this, "一天從 04:00 開始 · 空白時段是未記錄，不代表沒有活動", top = 8)
-            // Past days beyond the 24 h screenshot window: say why no card has 回放.
             val now = System.currentTimeMillis()
-            TimelineReading.noReplayNote(list.size, list.count { it.optBoolean("phone_replay") || ReplayFrames.window(it, now) != null })?.let { ui.meta(this, it, top = 2) }
+            val recent = list.any { ReplayFrames.window(it, now) != null }
+            if (offline || !recent) {
+                val onPhone = list.count { it.optBoolean("phone_replay") }
+                TimelineReading.noReplayNote(list.size, onPhone, recentOffline = offline && recent)?.let { ui.meta(this, it, top = 2) }
+            }
             attachCaptureStatus(this)
         }
 
@@ -2872,8 +2882,12 @@ class MainActivity : Activity() {
         val enabled = settings.localReplay
         val title = if (enabled) "關閉離線回放？" else "開啟離線回放？"
         val message = if (enabled) "會刪除手機上的回看副本。待上傳的擷取資料會保留。" else
-            "之後擷取的畫面會加密保存在手機上，斷線也能回放。最多保留最近 256 張，超過 24 小時會移除。每 10 秒一張時約能回看 43 分鐘，切換 App 頻繁時會更短。"
+            "只適用於之後擷取的截圖，不會開啟擷取或補回舊畫面。待上傳的畫面本來就能回放。開啟後，上傳完成也會在手機加密保留最近 256 張，最多 24 小時。每 10 秒一張時約能回看 43 分鐘，切換 App 頻繁時會更短。"
         confirm(title, message, if (enabled) "關閉並刪除" else "開啟回放", cancel ?: after) {
+            // The timeline shortcut can be used during inline playback.
+            // Release its pixels and any delayed redraw before changing retention.
+            afterReplay = null
+            replayDialog?.dismiss()
             task("更新離線回放…", { synchronized(SyncEngine.lock) {
                 settings.localReplay = !enabled
                 if (enabled) {

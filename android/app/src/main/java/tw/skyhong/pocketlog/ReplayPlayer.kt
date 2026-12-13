@@ -39,7 +39,7 @@ internal enum class ReplaySpeed(val rate: Float) {
 
     val label get() = if (this == READING) "慢讀" else ReplayTimeline.speedLabel(rate)
     val menuLabel get() = "$label ▾"
-    val description get() = if (this == READING) "慢讀 · 每個畫面 2 秒" else label
+    val description get() = if (this == READING) "慢讀 · 每張 2 秒" else "縮時 $label"
 }
 
 /** One moment of a replay, oldest first. [read] rechecks availability whenever pixels are requested. */
@@ -127,7 +127,7 @@ internal class ReplayPlayer(
             resumeAfterIndex -> "確認後續"
             awaitingIndex -> "目前可播"
             speed == ReplaySpeed.READING -> "每張 2 秒"
-            else -> "縮時"
+            else -> speed.description
         }
         chapters.text = if (resumeAfterIndex) "確認後續" else "跳至時段 ▾"
     }
@@ -384,22 +384,32 @@ internal class ReplayPlayer(
             if (dark) setPadding(ui.dp(8), 0, ui.dp(8), 0)
         }
         icon(bar, R.drawable.ic_close, if (dark) "關閉回放" else "收合時段回放", ink) { dismiss() }
-        ui.text(bar, if (dark) heading else "時段回放", 15f, ink, bold = true).apply {
+        val headingGroup = ui.horizontal(bar, 4).apply { layoutParams = ui.lp(0, weight = 1f) }
+        val title = ui.text(headingGroup, if (dark) heading else "時段回放", 15f, ink, bold = true).apply {
             layoutParams = ui.lp(0, weight = 1f)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             isAccessibilityHeading = true
         }
-        refresh = ui.button(bar, "重試載入", Ui.Tone.TEXT) { retryIndex?.invoke() }.apply {
+        refresh = ui.button(headingGroup, "重試載入", Ui.Tone.TEXT) { retryIndex?.invoke() }.apply {
             contentDescription = "部分時段尚未載入，重試"
             tooltipText = contentDescription
             setTextColor(ink)
             setPadding(ui.dp(4), 0, ui.dp(4), 0)
             textSize = 14f
             layoutParams = ui.lp(-2)
-            maxWidth = ui.dp(78)
             setOnKeyListener { _, code, event -> code != KeyEvent.KEYCODE_SPACE && key(code, event) }
             visibility = if (retryIndex != null) View.VISIBLE else View.GONE
+        }
+        // Allow a late retry action to move below the heading at large font sizes.
+        val retryWidth = maxOf(ui.dp(48).toFloat(), refresh.paint.measureText("重試載入") + ui.dp(8))
+        val headingWidth = title.paint.measureText("時段回放") + ui.dp(6) + retryWidth
+        headingGroup.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+            val stack = right - left < headingWidth
+            if (stack != (headingGroup.orientation == LinearLayout.VERTICAL)) {
+                headingGroup.orientation = if (stack) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+                title.layoutParams = if (stack) ui.lp() else ui.lp(0, weight = 1f)
+            }
         }
         if (remove != null) deleteButton = icon(bar, R.drawable.ic_delete_frame, "刪除這張回放畫面", muted) { confirmRemoval() }
         // 2. The picture: a dark video stage, with the capture moment as a quiet caption.
@@ -586,7 +596,7 @@ internal class ReplayPlayer(
         root.addView(seek, ui.lp(height = ui.dp(48), top = 2))
         times = ui.horizontal(root, 8).apply { setPadding(seek.paddingStart, 0, seek.paddingEnd, 0) }
         elapsed = ui.text(times, "0:00", 13f, muted).apply { layoutParams = ui.lp(-2); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
-        gapHint = ui.text(times, "縮時", 12f, muted).apply {
+        gapHint = ui.text(times, speed.description, 12f, muted).apply {
             layoutParams = ui.lp(0, weight = 1f)
             gravity = Gravity.CENTER
             maxLines = 1

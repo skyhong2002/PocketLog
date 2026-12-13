@@ -56,6 +56,32 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
         return try { checkNotNull(ContextImage.encode(image)) } finally { image.recycle() }
     }
 
+    private fun cancelOfflineShortcut() {
+        val settings = RecordingSettings(test.targetContext)
+        val saved = settings.localReplay
+        val recording = settings.enabled
+        fun visible() = android.view.inspector.WindowInspector.getGlobalWindowViews()
+            .asSequence().flatMap(::views).filter { it.isShown }
+        test.waitForIdleSync()
+        main { check(visible().single { it.contentDescription == "回放與相簿" }.performClick()) }
+        test.waitForIdleSync()
+        main {
+            val label = if (saved) "離線回放 · 已開啟" else "離線回放 · 未開啟"
+            val menu = visible().filterIsInstance<android.widget.ListView>().single { it.adapter.count == 3 }
+            val option = views(menu).filterIsInstance<TextView>().single { it.text == label }
+            check(menu.getPositionForView(option) == 2)
+            check(menu.performItemClick(menu.getChildAt(2 - menu.firstVisiblePosition), 2, menu.adapter.getItemId(2)))
+        }
+        test.waitForIdleSync()
+        main {
+            val title = if (saved) "關閉離線回放？" else "開啟離線回放？"
+            check(visible().filterIsInstance<TextView>().any { it.text == title })
+            check(visible().filterIsInstance<android.widget.Button>().single { it.text == "取消" }.performClick())
+        }
+        test.waitForIdleSync()
+        check(settings.localReplay == saved && settings.enabled == recording)
+    }
+
     fun run(talkBack: Boolean): String {
         val ctx = test.targetContext
         check(android.os.Build.HARDWARE in setOf("ranchu", "goldfish") && ctx.packageName == "tw.skyhong.pocketlog.sandbox")
@@ -80,6 +106,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
         var replacement: android.app.Activity? = null
         val activity = test.startActivitySync(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         try {
+            if (!talkBack) cancelOfflineShortcut()
             for (i in 0 until 24) {
                 val at = start + i * 50_000L
                 val body = JSONObject().put("id", "demo-$i").put("app", app).put("at_ms", at)
@@ -200,7 +227,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             }
             // A missed tap on the transport must not activate the enclosing card.
             main {
-                val label = views(card).filterIsInstance<TextView>().single { it.text == "縮時" }
+                val label = views(card).filterIsInstance<TextView>().single { it.text == "縮時 1×" }
                 val bounds = android.graphics.Rect()
                 label.getDrawingRect(bounds)
                 (card as ViewGroup).offsetDescendantRectToMyCoords(label, bounds)
@@ -237,17 +264,17 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             val controls = GalleryInteractionCheck(test)
             val position = main { views(card).filterIsInstance<SeekBar>().single().progress }
             val original = main { (picture.drawable as android.graphics.drawable.BitmapDrawable).bitmap }
-            controls.selectSpeed("慢讀 · 每個畫面 2 秒")
+            controls.selectSpeed("慢讀 · 每張 2 秒")
             main {
                 val seek = views(card).filterIsInstance<SeekBar>().single()
                 check(views(card).filterIsInstance<TextView>().any { it.isShown && it.text == "每張 2 秒" })
                 check(views(card).filterIsInstance<TextView>().any { it.isShown && it.text == "慢讀 ▾" })
                 check(seek.max == 48000 && seek.progress == position * 2 && (picture.drawable as android.graphics.drawable.BitmapDrawable).bitmap === original)
             }
-            controls.selectSpeed("1×")
+            controls.selectSpeed("縮時 1×")
             main {
                 val seek = views(card).filterIsInstance<SeekBar>().single()
-                check(views(card).filterIsInstance<TextView>().any { it.isShown && it.text == "縮時" })
+                check(views(card).filterIsInstance<TextView>().any { it.isShown && it.text == "縮時 1×" })
                 check(seek.max == 24000 && seek.progress == position && (picture.drawable as android.graphics.drawable.BitmapDrawable).bitmap === original)
             }
             // Preserve the actual part of the image being read across both changes of window.
@@ -314,13 +341,13 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     check(views(large.rootView).single { it.contentDescription == "結束全螢幕" }.performClick())
                 }
             }
-            controls.selectSpeed("2×")
+            controls.selectSpeed("縮時 2×")
             main {
                 check(card.performClick())
                 check(card.performClick())
             }
             val deadlineSpeed = SystemClock.uptimeMillis() + 5000
-            while (!main { views(card).any { it.isShown && it.contentDescription == "播放速度 2×" } }) {
+            while (!main { views(card).any { it.isShown && it.contentDescription == "播放速度 縮時 2×" } }) {
                 check(SystemClock.uptimeMillis() < deadlineSpeed) { "Speed was reset on reopen" }
                 SystemClock.sleep(50)
             }

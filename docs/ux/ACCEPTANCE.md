@@ -3569,3 +3569,70 @@ online event retries a disconnected picture and keeps playback paused.
   warnings denied, tests (115 passed, one ignored) and audit (six allowed
   warnings) passed. Cold startup, battery use, mobile Safari and VoiceOver,
   human speech comprehension and cellular performance remain unverified.
+
+### Finding offline playback and measuring the first two pictures
+
+- 回放與相簿 on the Android timeline now shows whether 離線回放 is on.
+  Selecting that entry goes through the same confirmation as the
+  advanced settings switch. Canceling on the unpaired emulator left
+  both recording and offline retention unchanged. Enabling retention
+  applies to future captures. It leaves recording permissions alone and
+  cannot recover an earlier upload. Eligible queued pictures can play
+  with either setting. Saving remains opt-in with the same 24-hour and
+  256-picture limits. At ten-second intervals, 256 pictures cover about
+  43 minutes. App switches can shorten that span. A recent offline day
+  with cards but no playable picture now points to this setting.
+- The Android heading and 重試載入 move onto separate rows when space
+  runs out. With a late lookup failure at 260 dp and 200% text, the
+  emulator checked that both labels occupied one line each, without
+  ellipses or horizontal clipping. The retry button was at least 48 dp
+  wide and the retry completed. This covers the inline heading, not
+  arbitrary activity names in full screen.
+- Android and Web label the selected rate as 縮時 1×, 縮時 2× and so
+  on when the progress row is free. The rates apply to the time-lapse
+  clock. They do not imply a fixed ratio to wall time. The reading
+  mode shows 每張 2 秒. Waiting, gap and chapter cues keep priority.
+- In the Pixel 7 sandbox, a 256-picture playback test cycled eight
+  times through 32 distinct synthetic light and dark images. Portrait
+  and landscape sizes were 810 × 1818, 1080 × 2424 and 1920 × 1080.
+  Alternating lossless WebP and quality-88 JPEG files ranged from
+  54,070 to 217,921 bytes. Each frame read, decrypted and decoded its
+  input. Two 4× runs took 16,467 and 16,474 ms for 65,750 ms of playback
+  (ideal 16,437.5 ms). Both observed all 255 changes. The longest
+  intervals between observed changes were 266 and 258 ms. This
+  measures a programmatic Play through the end of the clock with
+  draw callbacks. It excludes indexing, startup and physical display
+  latency. These runs preceded the heading and menu changes. Pixel 7
+  TalkBack stayed off.
+- A clean, unpaired Android 16 emulator sandbox seeded 121 different
+  encrypted synthetic captures with their indexes and a single
+  20-minute activity. Two separate instrumentation processes launched
+  the normal timeline, checked for the playable card every 75 ms and
+  activated it programmatically. Times below are in milliseconds from
+  Android process start, except for the final column. Each run also
+  required the complete 32-second seek range. The fixture removed its
+  records after each pair of runs.
+
+  | Build and run | Activity launch requested | Card clicked | First draw | Second distinct draw | Click to first draw |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | Before speed labels and day note, 1 | 94 | 1,804 | 2,072 | 3,014 | 268 |
+  | Before speed labels and day note, 2 | 131 | 1,409 | 1,546 | 2,555 | 137 |
+  | With both changes, 1 | 104 | 1,610 | 1,883 | 2,847 | 273 |
+  | With both changes, 2 | 209 | 1,572 | 2,010 | 3,011 | 438 |
+
+  These observations include instrumentation startup, safety checks
+  and a read of the encrypted fixture marker before launching the
+  activity. Each process was new. The OS and filesystem caches were
+  warm. The sample is too small for a comparison between builds. It
+  does not cover a cold phone boot, a user's touch, a missing legacy
+  index or cellular conditions.
+- Passed 201 Android unit tests, assembly, lint, emulator ownership
+  and period fixtures, Web timeline tests and all 21 Chromium cases
+  including player-scoped axe checks. The emulator became unavailable
+  on an earlier installation attempt. Reopening the same AVD and
+  reinstalling succeeded. The muted emulator TalkBack run covered
+  play and pause, progress, zoom and focus return. Accessibility was
+  restored to off. Rust formatting, clippy with warnings denied,
+  tests (115 passed, one ignored) and audit (six allowed warnings)
+  passed. Human evaluation of speech, mobile Safari and VoiceOver,
+  real-device cold startup and battery cost remain unverified.

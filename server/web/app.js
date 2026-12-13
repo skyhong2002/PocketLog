@@ -3227,7 +3227,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     gapTimer = setTimeout(clearGap, 1100);
   };
   const clearGap = () => {
-    gapHint.textContent = waiting ? "確認後續" : speedBtn.value === "慢讀" ? "每張 2 秒" : "縮時";
+    gapHint.textContent = waiting ? "確認後續" : speedBtn.value === "慢讀" ? "每張 2 秒" : `縮時 ${speedBtn.value}`;
     chapters.options[0].text = waiting ? "確認後續" : "跳至時段";
   };
   const announcer = el("p", "", "sr-only");
@@ -3255,10 +3255,13 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   labelSteps();
   const speedBtn = el("select", null, "replay-speed");
   speedBtn.setAttribute("aria-label", "播放速度");
+  const timeLapse = el("optgroup");
+  timeLapse.label = "縮時播放";
   for (const label of REPLAY_SPEEDS) {
-    const choice = new Option(label === "慢讀" ? "慢讀 · 每張 2 秒" : label, label);
-    speedBtn.add(choice);
+    if (label === "慢讀") speedBtn.add(new Option("慢讀 · 每張 2 秒", label));
+    else timeLapse.append(new Option(label, label));
   }
+  speedBtn.append(timeLapse);
   speedBtn.value = replaySpeed;
   stage.style.setProperty("--replay-fade", `${Math.round(90 / speed)}ms`);
   const full = iconBtn("fullscreen", "全螢幕", () => toggleFullscreen(), "replay-full");
@@ -4027,7 +4030,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     sync();
     describe();
     stage.style.setProperty("--replay-fade", `${Math.round(90 / speed)}ms`);
-    say(reading ? "慢讀，每個畫面 2 秒" : `播放速度 ${speedBtn.value}`);
+    say(reading ? "慢讀，每個畫面 2 秒" : `縮時播放速度 ${speedBtn.value}`);
   };
   reload.onclick = (event) => {
     event.stopPropagation();

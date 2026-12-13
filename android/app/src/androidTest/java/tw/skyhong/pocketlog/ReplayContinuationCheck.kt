@@ -430,7 +430,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             }
             server.countDown()
             waitFor("Completed playback range still marked provisional") {
-                views(host).filterIsInstance<android.widget.TextView>().any { it.text == "縮時" } &&
+                views(host).filterIsInstance<android.widget.TextView>().any { it.text == "縮時 1×" } &&
                     !seek.createAccessibilityNodeInfo().stateDescription.toString().contains("目前可播")
             }
         } finally {
@@ -745,7 +745,11 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 check(count.lineCount == 1 && count.layout.getEllipsisCount(0) == 0)
                 check(caption.layout.getEllipsisStart(0) >= TimelineReading.unbreakable("09:41").length || caption.layout.getEllipsisCount(0) == 0)
                 val collapse = views(host).single { it.contentDescription == "收合時段回放" }
-                check(collapse.right <= texts.single { it.text == "時段回放" }.left)
+                fun boundsOf(view: View) = android.graphics.Rect().also {
+                    view.getDrawingRect(it)
+                    host.offsetDescendantRectToMyCoords(view, it)
+                }
+                check(boundsOf(collapse).right <= boundsOf(texts.single { it.text == "時段回放" }).left)
                 val controls = views(host).single { it.tag == ReplayPlayer.CONTROLS_TAG }
                 val buttons = views(controls).filter { it.isClickable }.toList()
                 check(buttons.size == 5)
@@ -792,6 +796,20 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                     checkRestart()
                     val retryLoad = views(host).filterIsInstance<android.widget.Button>().single { it.contentDescription == "部分時段尚未載入，重試" }
                     check(retryLoad.text == "重試載入" && retryLoad.width >= Ui(activity).dp(48))
+                    val title = views(host).filterIsInstance<android.widget.TextView>().single { it.text == "時段回放" }
+                    fun requireSingleLine(text: android.widget.TextView) {
+                        val bounds = android.graphics.Rect()
+                        text.getDrawingRect(bounds)
+                        host.offsetDescendantRectToMyCoords(text, bounds)
+                        check(text.lineCount == 1 && text.layout.getEllipsisCount(0) == 0 &&
+                            text.layout.getLineWidth(0) <= text.width - text.compoundPaddingLeft - text.compoundPaddingRight &&
+                            bounds.left >= 0 && bounds.right <= host.width) {
+                            "Header lines=${text.lineCount}, ellipsis=${text.layout.getEllipsisCount(0)}, " +
+                                "width=${text.width}, text=${text.paint.measureText(text.text.toString())}"
+                        }
+                    }
+                    requireSingleLine(retryLoad)
+                    requireSingleLine(title)
                     retryLoad.performClick()
                 }
             }

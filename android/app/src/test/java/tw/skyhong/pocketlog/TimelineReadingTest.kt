@@ -259,6 +259,12 @@ class TimelineReadingTest {
         assertNull(TimelineReading.noReplayNote(cards = 0, replayable = 0))
     }
 
+    @Test fun recentOfflineNoteOnlyWhenNoPhonePlayback() {
+        assertTrue(TimelineReading.noReplayNote(5, 0, recentOffline = true)!!.contains("回放與相簿"))
+        assertNull(TimelineReading.noReplayNote(5, 1, recentOffline = true))
+        assertNull(TimelineReading.noReplayNote(0, 0, recentOffline = true))
+    }
+
     @Test fun searchResultsReadNewestFirst() {
         data class Hit(val start: Long, val id: String)
         val dec8 = at(LocalDate.of(2026, 12, 8), 9)

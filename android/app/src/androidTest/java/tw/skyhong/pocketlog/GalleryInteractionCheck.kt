@@ -181,12 +181,12 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             })
             val position = onMain { seek.progress }
             val normalDuration = onMain { seek.max }
-            selectSpeed("慢讀 · 每個畫面 2 秒")
+            selectSpeed("慢讀 · 每張 2 秒")
             onMain {
                 check(seek.max > normalDuration && seek.max % 2000 == 0)
                 check((view.drawable as android.graphics.drawable.BitmapDrawable).bitmap === frame)
             }
-            selectSpeed("1×")
+            selectSpeed("縮時 1×")
             onMain {
                 check(seek.max == normalDuration && abs(seek.progress - position) <= 1)
                 check((view.drawable as android.graphics.drawable.BitmapDrawable).bitmap === frame)
@@ -245,8 +245,111 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         }
     }
 
-    /** A full 256-capture run. Only the synthetic JPEG is read, decrypted and decoded afresh each time. */
-    fun denseReplay(legacy: Boolean, progressiveFirst: Boolean, sparse: Boolean, tail: Boolean, middle: Boolean): String {
+    /** Synthetic light and dark lists with different content, orientation and pixel count. */
+    private fun sample(i: Int): Pair<String, ByteArray> {
+        val landscape = i % 5 == 4
+        val width = if (landscape) 1920 else if (i % 3 == 0) 810 else 1080
+        val height = if (landscape) 1080 else if (width == 810) 1818 else 2424
+        val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+        return try {
+            val canvas = android.graphics.Canvas(bitmap)
+            val dark = i % 4 >= 2
+            canvas.drawColor(if (dark) 0xff18261c.toInt() else 0xfffaf8f2.toInt())
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = 34f }
+            repeat(height / 90) { row ->
+                val y = 52f + row * 90f
+                paint.color = if (dark) 0xffe1ede8.toInt() else 0xff233c32.toInt()
+                canvas.drawText("Sample $i  /  Field notes  ${row + i * 7}", 48f, y, paint)
+                paint.color = 0xff599a78.toInt()
+                canvas.drawRect(48f, y + 12, 120f + ((row + 1) * (i + 19) * 37 % (width - 170)), y + 30, paint)
+            }
+            val webp = i % 2 == 0
+            val format = if (webp) android.graphics.Bitmap.CompressFormat.WEBP_LOSSLESS else android.graphics.Bitmap.CompressFormat.JPEG
+            val stream = java.io.ByteArrayOutputStream()
+            check(bitmap.compress(format, 88, stream) && stream.size() <= RecordingRules.MAX_IMAGE_BYTES)
+            (if (webp) "webp" else "jpeg") to stream.toByteArray()
+        } finally { bitmap.recycle() }
+    }
+
+    /** Use separate instrumentation processes for setup and timed launch.
+     * Only a clean, unpaired emulator can receive these synthetic records. */
+    fun startup(action: String): String {
+        val context = test.targetContext
+        check(context.packageName == "tw.skyhong.pocketlog.sandbox")
+        check(android.os.Build.HARDWARE in setOf("ranchu", "goldfish") && CredentialStore(context).load() == null)
+        check(!RecordingSettings(context).enabled)
+        val files = PrivateFiles(context)
+        val store = LocalReplay(files)
+        val timeline = LocalTimeline(files)
+        val app = "org.example.startup"
+        val id = "synthetic-startup"
+        val marker = "synthetic_startup_fixture"
+        if (action == "seed") {
+            check(listOf("local_timeline_", "preview_", "q_", "r_").all { files.names(it).isEmpty() })
+            val from = System.currentTimeMillis() - 1_210_000L
+            files.write(marker, from.toString().toByteArray())
+            val activity = org.json.JSONObject().put("id", id).put("app", app)
+                .put("start_ms", from).put("end_ms", from + 1_200_001L)
+            timeline.recordActivities(org.json.JSONArray().put(activity))
+            repeat(121) { i ->
+                val at = from + i * 10_000L
+                val (format, bytes) = sample(i)
+                val image = org.json.JSONObject().put("format", format)
+                    .put("base64", java.util.Base64.getEncoder().encodeToString(bytes))
+                val body = org.json.JSONObject().put("id", "$id-$i").put("app", app).put("at_ms", at)
+                    .put("image_consent", true).put("screenshot", image)
+                store.save("q_${at}_startup_${at}_ctx", org.json.JSONObject().put("destination", "local").put("body", body))
+            }
+            return "Prepared 121 encrypted synthetic pictures for the next process."
+        }
+        val from = files.read(marker)?.let { String(it).toLong() }
+        if (action == "clean" && from == null) return "No synthetic startup records."
+        checkNotNull(from)
+        val name = "local_timeline_" + from / 300_000L
+        if (action == "clean") {
+            repeat(121) { i ->
+                val at = from + i * 10_000L
+                val preview = "preview_${at}_startup_${at}_ctx"
+                files.remove(preview)
+                files.remove(preview + "meta")
+            }
+            if (name in files.names("local_timeline_")) {
+                val rows = org.json.JSONArray(String(checkNotNull(files.read(name))))
+                if (rows.length() == 1 && rows.getJSONObject(0).optString("id") == "usage-$id" &&
+                    rows.getJSONObject(0).optString("app") == app) files.remove(name)
+            }
+            files.remove(marker)
+            return "Removed synthetic startup records."
+        }
+        check(action == "run")
+        val began = android.os.Process.getStartUptimeMillis()
+        val launch = SystemClock.uptimeMillis()
+        val activity = test.startActivitySync(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            var first = 0L
+            var second = 0L
+            var previous: android.graphics.Bitmap? = null
+            val card = waitFor { views().firstOrNull { it.tag == "card:usage-$id" && it.contentDescription?.contains("播放時段回放") == true } }
+            val draw = android.view.ViewTreeObserver.OnDrawListener {
+                val view = descendants(card).filterIsInstance<ScreenshotCanvas>().firstOrNull()
+                val bitmap = (view?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                if (bitmap != null && bitmap !== previous && second == 0L) {
+                    previous = bitmap
+                    if (first == 0L) first = SystemClock.uptimeMillis() else second = SystemClock.uptimeMillis()
+                }
+            }
+            val click = onMain {
+                card.viewTreeObserver.addOnDrawListener(draw)
+                SystemClock.uptimeMillis().also { check(card.performClick()) }
+            }
+            waitFor { (second > 0 && descendants(card).filterIsInstance<SeekBar>().any { it.max == 32_000 }).takeIf { it } }
+            onMain { card.viewTreeObserver.removeOnDrawListener(draw) }
+            return "Process to launch=${launch-began}ms card=${click-began}ms first=${first-began}ms second=${second-began}ms clickToFirst=${first-click}ms."
+        } finally { onMain { activity.finish() } }
+    }
+
+    /** A full 256-capture run. Read, decrypt and decode a synthetic image for each capture. */
+    fun denseReplay(legacy: Boolean, progressiveFirst: Boolean, sparse: Boolean, tail: Boolean, middle: Boolean, varied: Boolean): String {
         val context = test.targetContext
         check(context.packageName == "tw.skyhong.pocketlog.sandbox")
         val connection = CredentialStore(context).load()
@@ -271,11 +374,16 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         var dialog: ReplayPlayer? = null
         try {
             if (legacy) return legacyStart(activity, files, name + "_", bytes, progressiveFirst, sparse, tail, middle)
-            files.write(name, bytes)
+            val samples = List(if (varied) 32 else 1) { i ->
+                val (format, pixels) = if (varied) sample(i) else "jpeg" to bytes
+                files.write("${name}_$i", pixels)
+                format to pixels.size
+            }
             val frames = List(256) { i ->
+                val index = i % samples.size
                 ReplayFrame("dense-$i", i * 10_000L, "09:00:00", "Synthetic", onPhone = true) { edge ->
-                    val data = checkNotNull(files.read(name))
-                    try { ContextImage.decodeReplay(data, 0, "jpeg", edge) } finally { data.fill(0) }
+                    val data = checkNotNull(files.read("${name}_$index"))
+                    try { ContextImage.decodeReplay(data, 0, samples[index].first, edge) } finally { data.fill(0) }
                 }
             }
             onMain {
@@ -313,11 +421,11 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             return onMain {
                 view.viewTreeObserver.removeOnDrawListener(draw)
                 check(changes > 0 && play.contentDescription == "重新播放")
-                "Synthetic 4x: ${bytes.size} bytes, 65750ms in ${SystemClock.uptimeMillis() - start}ms, $changes changes, longest draw gap ${longest}ms"
+                "Synthetic 4x: ${samples.size} inputs ${samples.minOf { it.second }}..${samples.maxOf { it.second }} bytes, 65750ms in ${SystemClock.uptimeMillis() - start}ms, $changes changes, longest draw gap ${longest}ms"
             }
         } finally {
             onMain { dialog?.dismiss(); activity.finish() }
-            files.remove(name)
+            files.names("${name}_").forEach(files::remove)
         }
     }
 
@@ -427,7 +535,7 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
 
     /** Count actual changes at draw time without reading pixels or recording individual times. */
     private fun checkFastPlayback(view: ScreenshotCanvas, seek: SeekBar) {
-        selectSpeed("4×")
+        selectSpeed("縮時 4×")
         var previous: android.graphics.Bitmap? = null
         var changes = 0
         val draw = android.view.ViewTreeObserver.OnDrawListener {
@@ -454,7 +562,7 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             "4x sample: $elapsed ms wall, $advanced ms playhead, $changes bitmap changes at draw."
         }
         test.sendStatus(1, Bundle().apply { putString("stream", "$result\n") })
-        selectSpeed("1×")
+        selectSpeed("縮時 1×")
     }
 
     fun verifyTalkBack(canvas: ScreenshotCanvas): String {
