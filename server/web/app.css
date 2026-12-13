@@ -4022,6 +4022,9 @@ button.secondary:not(:disabled) {
    native range keeps the entire touch target, including the labels. */
 .replay-player .replay-progress { position: relative; container: replay-progress / inline-size; }
 .replay-capture-marks { display: none; }
+.replay-progress.is-playing:not(.is-seeking) input:not(:focus-visible) + .replay-capture-marks {
+  visibility: hidden;
+}
 @media (forced-colors: none) {
   @container replay-progress (min-width: 17em) {
     .replay-progress input:has(+ .replay-capture-marks:not(:empty)) { padding-top: 10px; box-sizing: border-box; }

@@ -3967,6 +3967,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
     const seeking = dragging || (pan?.moved && !pan.zoomed);
     jumpHints(!playing && !waiting && !seeking);
     // A temporary pause for dragging must not change the stage under the pointer.
+    slider.classList.toggle("is-seeking", !!seeking);
     if (!seeking) {
       slider.classList.toggle("is-playing", playing);
       updateListRetry();

@@ -73,10 +73,12 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkPhoneReadLimit(readers = 1)
             checkPhoneReadLimit(readers = 2)
             checkOpeningPastBrokenPictures()
-            checkOpeningPastBrokenPictures(overBudget = true)
+            checkOpeningPastBrokenPictures(count = 14)
+            checkOpeningPastBrokenPictures(count = 25, manual = true)
             checkCancelledPartSearch()
             checkMixedStart(quick = false, lostLocal = true)
             checkMixedStart(quick = false, full = true)
+            checkLargePicturePlayback()
             checkMixedResolutionZoom()
             checkProgressivePlayback()
             checkScopedReplacement()
@@ -450,6 +452,60 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 player.dismiss()
                 (host.parent as ViewGroup).removeView(host)
             }
+        }
+    }
+
+    private fun checkLargePicturePlayback() {
+        val original = Bitmap.createBitmap(1440, 3200, Bitmap.Config.ARGB_8888)
+        val encoded = try {
+            original.eraseColor(android.graphics.Color.WHITE)
+            listOf(Bitmap.CompressFormat.JPEG, Bitmap.CompressFormat.WEBP_LOSSLESS).map { codec ->
+                java.io.ByteArrayOutputStream().also { check(original.compress(codec, 88, it)) }.toByteArray()
+            }
+        } finally { original.recycle() }
+        val reads = java.util.concurrent.atomic.AtomicIntegerArray(12)
+        val frames = List(reads.length()) { i ->
+            ReplayFrame("large-$i", i * 50_000L, "09:%02d:00".format(i), "Synthetic", onPhone = true) { edge ->
+                reads.incrementAndGet(i)
+                if (i % 4 == 0) Bitmap.createBitmap(160, 320, Bitmap.Config.ARGB_8888)
+                else ContextImage.decodeReplay(encoded[i % 2], 0, if (i % 2 == 0) "jpeg" else "webp", edge)
+            }
+        }
+        val cache = ReplayCache()
+        val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
+        val baseline = android.os.Debug.getPss()
+        var peak = baseline
+        var maxCache = 0
+        val player = main {
+            ReplayPlayer(activity, "合成資料", { true }, { _, _ -> frames }, "無回放",
+                initialSpeed = ReplaySpeed.QUADRUPLE, startPlaying = true, cache = cache).also { it.showIn(host) {} }
+        }
+        try {
+            val until = SystemClock.uptimeMillis() + 10_000
+            do {
+                val finished = main {
+                    maxCache = maxOf(maxCache, cache.size())
+                    val bar = views(host).filterIsInstance<SeekBar>().single()
+                    bar.max == 12_000 && bar.progress == bar.max && !player.isPlaying()
+                }
+                peak = maxOf(peak, android.os.Debug.getPss())
+                if (finished) break
+                check(SystemClock.uptimeMillis() < until) { "4× playback stalled, reads=$reads" }
+                SystemClock.sleep(50)
+            } while (true)
+            main {
+                val canvas = views(host).filterIsInstance<ScreenshotCanvas>().single()
+                check(views(host).single { it.contentDescription == "放大畫面" }.performClick())
+                check(canvas.enlarged && canvas.drawable != null)
+            }
+            check(maxCache in 1..cache.maxSize())
+            test.sendStatus(1, android.os.Bundle().apply {
+                putString("stream", "4× mixed pictures, reads=$reads, sampled cache $maxCache/${cache.maxSize()} bytes, PSS $baseline to $peak KiB\n")
+            })
+            check(frames.indices.all { reads[it] <= 1 }) { "Repeated decode during forward playback: $reads" }
+        } finally {
+            main { player.dismiss(); (host.parent as ViewGroup).removeView(host) }
+            check(cache.size() == 0)
         }
     }
 
@@ -1022,21 +1078,22 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
-    private fun checkOpeningPastBrokenPictures(overBudget: Boolean = false) {
+    private fun checkOpeningPastBrokenPictures(count: Int = 5, manual: Boolean = false) {
         val gate = CountDownLatch(1)
         val reached = CountDownLatch(1)
-        val reads = java.util.concurrent.atomic.AtomicIntegerArray(if (overBudget) 14 else 5)
+        val reads = java.util.concurrent.atomic.AtomicIntegerArray(count)
+        val readable = if (manual) 11 else count - 1
         val last = Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
         val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
         val frames = List(reads.length()) { i ->
-            ReplayFrame("hole-$i", i * 10_000L, "09:00:${i}0", "Synthetic", onPhone = true) {
+            ReplayFrame("hole-$i", i * 10_000L, "09:%02d:%02d".format(i / 6, i % 6 * 10), "Synthetic", onPhone = true) {
                 reads.incrementAndGet(i)
                 when (i) {
                     0 -> {
                         check(gate.await(6, TimeUnit.SECONDS))
                         Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
                     }
-                    reads.length() - 1 -> { reached.countDown(); last }
+                    readable -> { reached.countDown(); last }
                     else -> null
                 }
             }
@@ -1046,18 +1103,23 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 startPlaying = true, initialSpeed = ReplaySpeed.NORMAL).also { it.showIn(host) {} }
         }
         try {
-            if (overBudget) {
-                waitFor("Opening search did not reach its last permitted candidate") { reads.get(12) > 0 }
-                check(!reached.await(300, TimeUnit.MILLISECONDS)) { "Opening search exceeded twelve positions" }
-                check((0..12).all { reads.get(it) == 1 } && gate.count == 1L)
-                return
+            if (manual) {
+                waitFor("Missing action after twelve alternatives") {
+                    val action = views(host).filterIsInstance<android.widget.TextView>().firstOrNull {
+                        it.isShown && it.text == "跳至 ${frames[readable].time}"
+                    } ?: return@waitFor false
+                    check(reads.get(readable) == 0 && frames.indices.sumOf { reads.get(it) } == 13)
+                    check(action.performClick())
+                    true
+                }
             }
-            check(reached.await(3, TimeUnit.SECONDS)) { "Blocked opening stopped after three broken local pictures: $reads" }
+            check(reached.await(3, TimeUnit.SECONDS)) { "Opening stopped before a readable picture: $reads" }
             fun visible() = (views(host).filterIsInstance<ScreenshotCanvas>().single().drawable
-                as? android.graphics.drawable.BitmapDrawable)?.bitmap === last && player.currentAt() == 40_000L
-            waitFor("Fifth phone picture did not replace the blocked opening") { visible() }
+                as? android.graphics.drawable.BitmapDrawable)?.bitmap === last && player.currentAt() == frames[readable].at
+            waitFor("No picture after broken neighbours") { visible() }
             main { player.pauseForDetails() }
-            check(gate.count == 1L && (0..4).all { reads.get(it) == 1 })
+            check(gate.count == 1L && frames.indices.all { reads.get(it) <= 1 })
+            if (!manual) check(frames.indices.sumOf { reads.get(it) } == minOf(count, 13))
             gate.countDown()
             test.waitForIdleSync()
             check(main { visible() })

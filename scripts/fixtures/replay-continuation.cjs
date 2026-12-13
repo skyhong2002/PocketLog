@@ -199,6 +199,9 @@ async function check(browser, action) {
     assert.equal(await speed.inputValue(), "慢讀");
     assert.deepEqual(await minutesShown(), ['"09:07"', '"09:11"']);
     await track.press("Home");
+    // The information action describes the visible picture. A seek can
+    // return before the replacement for the previous picture is decoded.
+    await page.locator('.replay-stage canvas[data-position="0"]').waitFor();
     const info = page.locator(".replay-read-picture");
     await info.press("Enter");
     await page.locator(".replay-delete").waitFor();
@@ -453,6 +456,23 @@ async function check(browser, action) {
     const collapse = toolbar.locator(".replay-collapse");
     const stamp = toolbar.locator(".replay-stamp");
     const detail = toolbar.locator(".replay-read-picture");
+    const scale = page.locator(".replay-capture-marks");
+    const track = page.locator(".replay-slider-input");
+    const play = page.locator(".replay-play");
+    assert.equal(await play.getAttribute("data-state"), "pause");
+    assert(await scale.isHidden());
+    await track.dispatchEvent("pointerdown");
+    assert(await scale.isVisible());
+    await track.dispatchEvent("pointerup");
+    assert(await scale.isHidden());
+    await page.locator(".replay-stage").press("Tab");
+    await track.focus();
+    assert.equal(await play.getAttribute("data-state"), "pause");
+    assert(await scale.isVisible());
+    await play.focus();
+    assert(await scale.isHidden());
+    await play.press("Space");
+    assert(await scale.isVisible());
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 740 });
       // Inspect both rectangles in the same layout, even during scroll alignment.
@@ -471,6 +491,7 @@ async function check(browser, action) {
         assert(Math.abs(bounds.offset) <= 1 && bounds.targets.length === 5 &&
           bounds.targets.every(([w, h]) => w >= 44 && h >= 44), JSON.stringify({ width, speed, bounds }));
       }
+      assert(await scale.isVisible());
       const ticks = await page.locator(".replay-capture-marks span").evaluateAll(nodes => {
         const input = document.querySelector(".replay-slider-input");
         const box = input.getBoundingClientRect();

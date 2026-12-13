@@ -9,6 +9,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReplayOpeningTest {
+    @Test fun alternativesCoverShortClipsAndSpreadTheSameBudgetOverLongOnes() {
+        for (count in 0..256) {
+            val result = ReplayOpening.alternatives(20, 20 + count)
+            assertEquals(minOf(count, 12), result.size)
+            assertEquals(result.distinct().sorted(), result)
+            assertTrue(result.all { it in 21..20 + count })
+            if (count > 0) assertEquals(20 + count, result.last())
+        }
+        assertEquals((21..30).toList() + listOf(37, 44), ReplayOpening.alternatives(20, 44))
+    }
+
     @Test fun repeatingTheSameBookmarkInvalidatesTheEarlierTimer() {
         val card = ReplayOpening()
         val first = card.begin("first", 900)

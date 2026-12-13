@@ -68,6 +68,16 @@ internal class ReplayFrame @JvmOverloads constructor(
 internal class ReplayCache : LruCache<String, Bitmap>(
     (Runtime.getRuntime().maxMemory() / 8).coerceIn(16L * 1024 * 1024, 48L * 1024 * 1024).toInt(),
 ) {
+    // Shared by the card and dialog. A small picture between large ones
+    // must not expand the read window and evict the next picture.
+    var largestPictureBytes = 0
+        private set
+
+    fun store(key: String, picture: Bitmap) {
+        largestPictureBytes = maxOf(largestPictureBytes, picture.byteCount)
+        put(key, picture)
+    }
+
     override fun sizeOf(key: String, value: Bitmap) = value.byteCount
 }
 
@@ -718,6 +728,8 @@ internal class ReplayPlayer(
             private val spacing = mark.measureText("00:00") + ui.dp(8)
             override fun onDraw(canvas: Canvas) {
                 super.onDraw(canvas)
+                // Keep the track fixed. Pause and drag reveal the capture scale.
+                if (playing && !isFocused) return
                 val step = (width - paddingLeft - paddingRight) / 4f
                 if (!isEnabled || step < spacing || baseline + mark.descent() > ui.dp(18)) return
                 captureMarks.forEachIndexed { i, label ->
@@ -1871,8 +1883,8 @@ internal class ReplayPlayer(
         offerPicture(index, decodedOnly = local(frame))
     }
 
-    // A paused seek never moves on its own. Offer a way past a missing
-    // picture even when the next phone copy is outside the decode window.
+    // Offer an explicit seek even when the next phone copy is outside
+    // the automatic decode window.
     private fun offerPicture(index: Int, visible: ReplayFrame? = null, decodedOnly: Boolean = false) {
         fun available(i: Int): ReplayFrame? = frames[i].takeIf {
             it.key !in failed && ((!decodedOnly && local(it)) || cache.get(it.key) != null)
@@ -1885,7 +1897,9 @@ internal class ReplayPlayer(
         buffered.setOnClickListener {
             checkExpiry()
             val target = frames.indexOfFirst { it.key == choice.key }
-            if (target >= 0 && !playing && usable()) seekTo(timeline.startOf(target), announce = true)
+            if (target < 0 || !usable()) return@setOnClickListener
+            if (playing && opening.active) pause(announce = false)
+            if (!playing) seekTo(timeline.startOf(target), announce = true)
         }
     }
 
@@ -1934,8 +1948,8 @@ internal class ReplayPlayer(
             }
             // Keep the usual preview window until the deadline. After it,
             // broken neighbours must not hide a readable phone picture.
-            val limit = if (waiting) PREFETCH else OPENING_LOOKAHEAD
-            val nearby = wanted + 1..minOf(frames.lastIndex, wanted + limit)
+            val nearby = if (waiting) (wanted + 1..minOf(frames.lastIndex, wanted + PREFETCH)).toList()
+                else ReplayOpening.alternatives(wanted, frames.lastIndex)
             nearby.firstOrNull {
                 (local(frames[it]) || (!waiting && it <= wanted + PREFETCH)) && cache.get(frames[it].key) != null
             } ?: run {
@@ -1944,9 +1958,16 @@ internal class ReplayPlayer(
                 // stalled read can still borrow a third worker if available.
                 if (canLendWorker() && slowPhoneRead == key &&
                     inflight.size < parallelReads + 1) {
-                    nearby.firstOrNull { i ->
+                    val next = nearby.firstOrNull { i ->
                         local(frames[i]) && !ready(i) && frames[i].key !in inflight
-                    }?.let { read(frames[it]) }
+                    }
+                    if (next != null) read(frames[next])
+                    else if (localReads.size == 1 && !buffered.isShown && frames.lastIndex - wanted > nearby.size) {
+                        // Leave a way to reach an unsampled phone picture without
+                        // another automatic search through the journal.
+                        status("${frames[wanted].time} 載入中", loading = true)
+                        offerPicture(wanted)
+                    }
                 }
                 return
             }
@@ -2009,9 +2030,13 @@ internal class ReplayPlayer(
         // Read further ahead at higher speeds, so 4× keeps pace on a slow connection too.
         // Bounded by what the cache can hold (so prefetch never evicts what it just read) and only
         // one ahead while paused.
-        val bytes = shownBitmap?.byteCount ?: 0
+        val bytes = cache.largestPictureBytes
         val fits = if (bytes > 0) (cache.maxSize() / bytes - 1).coerceAtLeast(1) else PREFETCH
-        val ahead = if (!playing) 1 else minOf((PREFETCH * speed.rate).toInt(), fits)
+        val ahead = when {
+            !playing -> 1
+            opening.active && slowPhoneRead != null -> minOf(PREFETCH, fits)
+            else -> minOf((PREFETCH * speed.rate).toInt(), fits)
+        }
         val prior = if (opening.active && wanted == frames.lastIndex && shown < 0 && slowPhoneRead != null)
             priorPhonePicture(decoded = false) else null
         val window = if (prior != null) wanted downTo prior else wanted..minOf(frames.lastIndex, wanted + ahead)
@@ -2073,7 +2098,7 @@ internal class ReplayPlayer(
             pump()
             return
         }
-        if (bitmap == null) failed[frame.key] = result.isFailure else cache.put(frame.key, bitmap)
+        if (bitmap == null) failed[frame.key] = result.isFailure else cache.store(frame.key, bitmap)
         if (index == wanted) {
             if (bitmap != null) display(index, bitmap)
             else if (!playing && !opening.active) unavailable(index, keepLast = retryingTail == frame.key)
@@ -2383,6 +2408,7 @@ internal class ReplayPlayer(
         playWhenReady = false
         if (position >= timeline.duration) seekTo(0, announce = false)
         playing = true
+        seek.invalidate()
         if (buffered.visibility == View.VISIBLE || spinner.visibility == View.VISIBLE) status()
         frames.getOrNull(shown)?.let { updateCaption(it) }
         lastTick = SystemClock.uptimeMillis()
@@ -2400,6 +2426,7 @@ internal class ReplayPlayer(
         waitUntil = 0L
         val was = playing
         playing = false
+        if (was) seek.invalidate()
         localDelay = 0L
         fade.animate().cancel()
         fade.setImageDrawable(null)
@@ -2860,7 +2887,6 @@ internal class ReplayPlayer(
         private const val CHROME_MS = 3_000L
         private val positions = LruCache<String, Bookmark>(32)
         private const val PREFETCH = 3
-        private const val OPENING_LOOKAHEAD = 12
         private const val EDGE = 2560
         private const val LOCAL_FALLBACK_MS = 900L
         private const val BUFFER_HINT_MS = 400L

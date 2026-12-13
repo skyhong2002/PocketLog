@@ -5,6 +5,16 @@ internal class ReplayOpening {
     // Identity distinguishes two attempts at the same bookmark, even in the same millisecond.
     class Target(val key: String, val deadline: Long)
 
+    companion object {
+        // Prefer nearby captures. If there are too many, also try the
+        // middle and end of the remaining range within the same budget.
+        fun alternatives(first: Int, last: Int): List<Int> {
+            val count = last - first
+            if (count <= 12) return (first + 1..last).toList()
+            return (first + 1..first + 10).toList() + listOf(first + 10 + (count - 10) / 2, last)
+        }
+    }
+
     var target: Target? = null
         private set
     var cardRead: String? = null

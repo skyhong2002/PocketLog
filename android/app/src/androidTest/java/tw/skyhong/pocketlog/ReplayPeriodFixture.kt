@@ -407,8 +407,21 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val row = views(card).single { it.tag == ReplayPlayer.CONTROLS_TAG }
                 val bounds = android.graphics.Rect().also { check(row.getGlobalVisibleRect(it)) }
                 check(kotlin.math.abs(before.centerX() - bounds.centerX()) <= 1)
-                picture.performClick()
                 val seek = views(card).filterIsInstance<SeekBar>().single()
+                // Render the same stationary slider before and after pause.
+                // The quarter labels occupy the top 16 dp, above the track.
+                fun labelInk(): Int {
+                    val strip = Bitmap.createBitmap(seek.width, Ui(activity).dp(16), Bitmap.Config.ARGB_8888)
+                    return try {
+                        seek.draw(Canvas(strip))
+                        val pixels = IntArray(strip.width * strip.height)
+                        strip.getPixels(pixels, 0, strip.width, 0, 0, strip.width, strip.height)
+                        pixels.count { it ushr 24 != 0 }
+                    } finally { strip.recycle() }
+                }
+                val playingInk = labelInk()
+                picture.performClick()
+                check(labelInk() > playingInk) { "Pause did not reveal the capture minutes" }
                 check(seek.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, android.os.Bundle().apply {
                     putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 12000f)
                 }))
@@ -1142,7 +1155,13 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     check(longCard.performClick())
                     true
                 }) {
-                    check(SystemClock.uptimeMillis() < until) { "No playable picture for selected range $selection" }
+                    check(SystemClock.uptimeMillis() < until) {
+                        main {
+                            val seek = views(longCard).filterIsInstance<SeekBar>().singleOrNull()
+                            "No picture for selection=$selection, offset=${from - end}, shown=${longCard.isShown}, " +
+                                "focus=${longCard.hasWindowFocus()}, enabled=${seek?.isEnabled}, progress=${seek?.progress}"
+                        }
+                    }
                     SystemClock.sleep(25)
                 }
                 test.waitForIdleSync()
