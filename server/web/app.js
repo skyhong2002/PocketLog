@@ -855,7 +855,9 @@ function fitReplayPanel(host) {
   const safeTop = compact ? compact.getBoundingClientRect().bottom + 8
     : header && getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().bottom + 8 : 0;
   const nav = document.querySelector('nav');
-  const limit = nav && nav.getBoundingClientRect().top > innerHeight / 2 ? nav.getBoundingClientRect().top - 8 : innerHeight - 8;
+  // Match the focus scroll padding so focusing Pause cannot nudge a fitted panel.
+  const navTop = nav?.getBoundingClientRect().top;
+  const limit = navTop > innerHeight / 2 ? Math.floor(navTop) - 12 : innerHeight - 8;
   const stage = host.querySelector(".replay-stage");
   if (stage && !stage.closest(":fullscreen, .is-filling")) {
     const chrome = host.getBoundingClientRect().height - stage.getBoundingClientRect().height;
@@ -2772,10 +2774,7 @@ function activityList(parent, cards) {
         replay.onready = () => {
           if (host.hidden || !host.isConnected) return;
           const { safeTop, limit } = fitReplayPanel(host);
-          // Focusing Pause can nudge the viewport while the step row
-          // expands. Allow the same small inset as the navigation bars.
-          const tolerance = host.contains(document.activeElement) ? 8 : 1;
-          if (Math.abs(window.scrollY - alignedAt) > tolerance) return;
+          if (Math.abs(window.scrollY - alignedAt) > 1) return;
           const panel = host.getBoundingClientRect();
           const delta = panel.height <= limit - safeTop && panel.top < safeTop
             ? Math.floor(panel.top - safeTop)
@@ -4013,7 +4012,13 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     // Never while a keyboard user is on a control: hiding it would drop their focus.
     const onControl = () => player.contains(document.activeElement) && document.activeElement !== stage &&
       document.activeElement.matches(":focus-visible");
-    if (playing && filling() && scale <= 1) idle = setTimeout(() => { if (playing && filling() && scale <= 1 && !onControl()) player.classList.add("is-idle"); }, 3000);
+    if (playing && filling()) idle = setTimeout(() => {
+      // A landscape side panel takes up much of an enlarged picture. Reclaim
+      // that width after the last contact, never in the middle of a gesture.
+      const landscape = matchMedia("(orientation: landscape) and (min-width: 560px) and (max-height: 500px)").matches;
+      if (playing && filling() && (scale <= 1 || landscape) && !contacts.size && !dragging && !onControl())
+        player.classList.add("is-idle");
+    }, 3000);
   };
   player.addEventListener("pointermove", (event) => { if (event.pointerType === "mouse") wake(); });
   // While controls are hidden, the first touch only brings them back; any touch resets the timer.
@@ -4030,6 +4035,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     event.stopPropagation(); event.preventDefault();
   }, true);
   player.addEventListener("pointerup", () => { setTimeout(() => { swallow = false; }, 400); }, true);
+  player.addEventListener("pointerup", wake);
+  player.addEventListener("pointercancel", wake);
   player.addEventListener("focusin", wake);
   const say = (text) => {
     announcer.textContent = "";

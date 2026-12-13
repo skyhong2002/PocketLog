@@ -973,8 +973,15 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 scan.countDown()
             }
             waitFor("Initial movie did not play") { player.isPlaying() && seek.progress > 0 }
-            if (paused) main { views(host).single { it.contentDescription == "暫停" }.performClick() }
-            else waitFor("Local end was not reached") { !player.isPlaying() && seek.progress == 1000 }
+            if (paused) {
+                fun controlsTop() = IntArray(2).also { location ->
+                    views(host).single { it.tag == ReplayPlayer.CONTROLS_TAG }.getLocationOnScreen(location)
+                }[1]
+                val before = main { controlsTop().also { check(views(host).single { it.contentDescription == "暫停" }.performClick()) } }
+                test.waitForIdleSync()
+                val after = main { controlsTop() }
+                check(before == after) { "Large-text transport moved by ${after - before} px on pause" }
+            } else waitFor("Local end was not reached") { !player.isPlaying() && seek.progress == 1000 }
             val position = main {
                 if (!paused) {
                     check(views(host).filterIsInstance<android.widget.TextView>().any { it.text == "確認後續" })

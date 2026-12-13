@@ -4346,3 +4346,43 @@ warnings denied, tests (115 passed and one ignored) and audit (six
 allowed warnings) passed. No new phone measurements were made.
 Human listening, mobile Safari and VoiceOver, cellular performance,
 power use and cold caches after reboot remain unverified.
+
+### Keeping controls still on pause and reading in landscape
+
+At 260 dp and 200% text, pausing moved Android's playback row down
+126 physical pixels in the emulator. With the clock row reserved, the
+same check measured zero movement. The ordinary embedded period also
+kept the same visible Play button rectangle. When the two picture steps
+need their own row, both clients leave them usable during playback.
+Otherwise they appear on pause, with Android also exposing them during
+touch exploration or keyboard navigation. Android uses the primary
+text color for the retry action.
+
+In Chromium at 390 × 844, the picture used to lose 22 CSS pixels of
+height on pause. The clock row now reserves at least 44 CSS pixels and
+panel fitting leaves the same bottom clearance as focus scrolling. The
+extra eight-pixel scroll tolerance has been removed. At 390 × 844 and
+320 × 568 the test taps Pause and Play at the same screen coordinates
+with the date and navigation bars present. It requires identical bounds
+for the picture, seek track, Play and full-screen buttons at each step.
+On a height-constrained panel the tradeoff is less picture height while
+playing, about 22 CSS pixels in that first Web example. The Android
+clock row likewise reserves the height of its 48 dp touch targets.
+
+The landscape screenshots show paused, enlarged pictures. During
+enlarged playback the side controls now hide after inactivity on both
+clients. A pan or pinch keeps the controls in place until release.
+Keyboard focus on a control and Android touch exploration keep them
+available. The emulator rotation fixture and Chromium's 844 × 390
+fallback dialog both checked that the enlarged picture area reached
+at least 90% of the window width. The first tap brought the controls
+back with zoom and playback intact. Android used a programmatic click
+and Chromium used touch input. The muted TalkBack sequence passed
+and the emulator's accessibility settings were restored.
+
+The final run passed all 33 Chromium cases including the 12 document
+scans, Web timeline tests, 211 Android unit tests, assembly and lint.
+Rust formatting, clippy with warnings denied, tests (115 passed, one
+ignored) and audit (six allowed warnings) passed. No retention settings
+or capture behavior changed. The device and browser limitations above
+still apply.

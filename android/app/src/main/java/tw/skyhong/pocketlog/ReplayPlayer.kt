@@ -210,7 +210,9 @@ internal class ReplayPlayer(
     private data class Tap(val time: Long, val position: Long, val playing: Boolean)
     private var tapUndo: Tap? = null
     // Rechecked when it fires: TalkBack or keyboard focus may have arrived during the delay.
-    private val hideChrome = Runnable { if (playing && !canvas.enlarged && !assisted()) setChrome(false) }
+    private var touching = false
+    private fun canHideChrome() = playing && !touching && !assisted() && (!canvas.enlarged || sidePanel != null)
+    private val hideChrome = Runnable { if (canHideChrome()) setChrome(false) }
     private lateinit var announcer: TextView
     private var playIcon = 0
     private lateinit var overlay: LinearLayout
@@ -219,6 +221,7 @@ internal class ReplayPlayer(
     private lateinit var retry: android.widget.Button
     private lateinit var seek: SeekBar
     private lateinit var times: LinearLayout
+    private lateinit var steps: LinearLayout
     private lateinit var elapsed: TextView
     private lateinit var total: TextView
     private lateinit var controls: LinearLayout
@@ -423,7 +426,7 @@ internal class ReplayPlayer(
         refresh = ui.button(headingGroup, "重試載入", Ui.Tone.TEXT) { retryIndex?.invoke() }.apply {
             contentDescription = "重試載入其他回放畫面"
             tooltipText = contentDescription
-            setTextColor(muted)
+            setTextColor(ink)
             setPadding(ui.dp(4), 0, ui.dp(4), 0)
             textSize = 14f
             layoutParams = ui.lp(-2)
@@ -636,7 +639,7 @@ internal class ReplayPlayer(
         root.addView(seek, ui.lp(height = ui.dp(48), top = 2))
         times = ui.column(root)
         val clocks = ui.horizontal(times, 0)
-        val steps = ui.horizontal(times, 0).apply { visibility = View.GONE }
+        steps = ui.horizontal(times, 0).apply { visibility = View.GONE }
         fun clock() = ui.text(clocks, "0:00", 13f, muted).apply {
             layoutParams = ui.lp(-2)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -686,6 +689,7 @@ internal class ReplayPlayer(
                     clocks.addView(nextPicture, clocks.childCount - 1, ui.lp(-2))
                 }
                 steps.visibility = if (stack) View.VISIBLE else View.GONE
+                updatePictureSteps()
             }
         }
         // 4. Video controls: rewind, play/pause, forward, then speed and full screen.
@@ -1402,6 +1406,22 @@ internal class ReplayPlayer(
         return exploring || keyboard
     }
 
+    // In a full-screen dialog, never move the side panel under a held
+    // finger. Restart the timeout after a scrub, pinch or pan ends.
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                touching = true
+                main.removeCallbacks(hideChrome)
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                touching = false
+                if (playing && !chromeHidden) setChrome(true)
+            }
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
     /** Full screen only: controls fade out after a few seconds of playback and come back on a tap. */
     private fun setChrome(visible: Boolean) {
         main.removeCallbacks(hideChrome)
@@ -1417,7 +1437,7 @@ internal class ReplayPlayer(
         // The system "time to take action" setting (and Switch/Voice Access) can lengthen the delay.
         val delay = activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
             ?.getRecommendedTimeoutMillis(CHROME_MS.toInt(), android.view.accessibility.AccessibilityManager.FLAG_CONTENT_CONTROLS)?.toLong() ?: CHROME_MS
-        if (visible && playing && !canvas.enlarged && !assisted()) main.postDelayed(hideChrome, delay)
+        if (visible && canHideChrome()) main.postDelayed(hideChrome, delay)
     }
 
     private fun labelZoom(enlarged: Boolean) {
@@ -1947,11 +1967,11 @@ internal class ReplayPlayer(
         play.setImageResource(icon)
     }
 
-    // Pausing exposes fine positioning. Preserve the layout through a drag,
-    // and keep both controls available during touch exploration and keyboard use.
+    // Reserve the buttons' measured bounds while playing. At large text sizes
+    // keep the separate row usable rather than leaving an empty strip.
     private fun updatePictureSteps() {
         if (dragging) return
-        val visibility = if (!playing || assisted()) View.VISIBLE else View.GONE
+        val visibility = if (!playing || assisted() || steps.visibility == View.VISIBLE) View.VISIBLE else View.INVISIBLE
         previousPicture.visibility = visibility
         nextPicture.visibility = visibility
     }

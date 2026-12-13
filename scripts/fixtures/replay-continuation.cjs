@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright-core");
 
 async function check(browser, action) {
-  const page = await browser.newPage({ hasTouch: ["parts", "scrub", "toolbar", "viewport", "zoomPlayback"].includes(action), viewport: { width: 390, height: 860 }, timezoneId: "UTC", reducedMotion: "reduce" });
+  const page = await browser.newPage({ hasTouch: ["parts", "scrub", "toolbar", "viewport", "zoomPlayback", "fallback"].includes(action), viewport: { width: 390, height: 860 }, timezoneId: "UTC", reducedMotion: "reduce" });
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   page.setDefaultTimeout(5000);
@@ -335,6 +335,28 @@ async function check(browser, action) {
       });
       assert(bounds.close >= bounds.top && bounds.controls <= bounds.bottom && bounds.stage >= 160,
         JSON.stringify({ height, ...bounds }));
+    }
+    // Measure after settling, with real pointer input and both bars present.
+    const play = page.locator(".replay-play");
+    const positions = () => page.evaluate(() => [".replay-play", ".replay-full", ".replay-slider-input", ".replay-stage"]
+      .map(selector => {
+        const { x, y, width, height } = document.querySelector(selector).getBoundingClientRect();
+        return [x, y, width, height];
+      }));
+    for (const [width, height] of [[390, 844], [320, 568]]) {
+      await page.setViewportSize({ width, height });
+      await settle();
+      const running = await positions();
+      const [x, y, w, h] = running[0];
+      // Locator taps may auto-scroll. Repeat the same physical coordinates.
+      await page.touchscreen.tap(x + w / 2, y + h / 2);
+      await settle();
+      assert.equal(await play.getAttribute("data-state"), "play");
+      assert.deepEqual(await positions(), running);
+      await page.touchscreen.tap(x + w / 2, y + h / 2);
+      await settle();
+      assert.equal(await play.getAttribute("data-state"), "pause");
+      assert.deepEqual(await positions(), running);
     }
     // A taller date bar after text reflow still leaves the dismiss button reachable.
     await page.evaluate(() => { document.querySelector(".compact-date").style.minHeight = "72px"; });
@@ -871,10 +893,10 @@ async function check(browser, action) {
     assert.equal(await steps.count(), 2);
     const jumps = page.locator(".replay-step");
     assert.deepEqual(await jumps.allTextContents(), ["−1 秒", "+1 秒"]);
-    const pausedHeight = (await page.locator(".replay-progress").boundingBox()).height;
+    const pausedBounds = await play.boundingBox();
     await play.click();
     assert.equal(await steps.count(), 0);
-    assert((await page.locator(".replay-progress").boundingBox()).height < pausedHeight);
+    assert.deepEqual(await play.boundingBox(), pausedBounds);
     for (let i = 1; i <= 8; i++) {
       await track.press("ArrowRight");
       await page.locator(`.replay-stage canvas[data-position="${i}"]`).waitFor();
@@ -1045,6 +1067,21 @@ async function check(browser, action) {
     const transport = await page.locator(".replay-actions").boundingBox();
     assert(landscape.height >= 312 && landscape.x + landscape.width <= transport.x);
     assert(transport.y + transport.height <= 390 && transport.x + transport.width <= 844);
+    await page.locator(".replay-speed").selectOption("慢讀");
+    await page.locator(".replay-zoom").tap();
+    await play.tap();
+    const enlarged = page.locator(".replay-stage.is-zoomed");
+    await page.locator(".replay-player.is-idle").waitFor();
+    assert((await enlarged.boundingBox()).width >= 844 * .9);
+    assert(await page.locator(".replay-pan").evaluate(node => getComputedStyle(node).pointerEvents === "none"));
+    await page.touchscreen.tap(350, 150);
+    await page.locator(".replay-player.is-idle").waitFor({ state: "detached" });
+    assert.equal(await play.getAttribute("data-state"), "pause");
+    assert((await enlarged.boundingBox()).width === landscape.width);
+    await play.tap();
+    await page.locator(".replay-zoom").tap();
+    await track.press("Home");
+    await first.waitFor();
     await page.setViewportSize({ width: 320, height: 740 });
     await page.keyboard.press("Escape");
     assert(await full.evaluate(node => node === document.activeElement));

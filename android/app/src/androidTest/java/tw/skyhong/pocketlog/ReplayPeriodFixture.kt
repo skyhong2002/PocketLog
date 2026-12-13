@@ -257,7 +257,11 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(views(card).none { it.isShown && it.contentDescription == "重試載入其他回放畫面" })
             }
             test.waitForIdleSync()
-            main {
+            fun playBounds() = android.graphics.Rect().also { bounds ->
+                val button = views(card).single { it.contentDescription in listOf("播放", "暫停") }
+                check(button.getGlobalVisibleRect(bounds))
+            }
+            val running = main {
                 check(views(card).filterIsInstance<TextView>().any {
                     it.accessibilityLiveRegion == View.ACCESSIBILITY_LIVE_REGION_POLITE &&
                         it.text.matches(Regex("回放畫面，[0-9]{2}:[0-9]{2}:[0-9]{2}，Notes。活動說明，整理花園筆記，安排週末的播種工作"))
@@ -277,15 +281,18 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     check(output.compress(Bitmap.CompressFormat.PNG, 100, it))
                 }
                 output.recycle()
+                val before = playBounds()
                 picture.performClick()
                 val seek = views(card).filterIsInstance<SeekBar>().single()
                 check(seek.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, android.os.Bundle().apply {
                     putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 12000f)
                 }))
+                before
             }
             test.waitForIdleSync()
             SystemClock.sleep(350)
             main {
+                check(running == playBounds()) { "Pause moved the transport from $running to ${playBounds()}" }
                 val seek = views(card).filterIsInstance<SeekBar>().single()
                 check(seek.progress == 12000)
                 check(views(card).filterIsInstance<android.widget.Button>().any {
@@ -664,6 +671,24 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     check(output.compress(Bitmap.CompressFormat.PNG, 100, it))
                 }
                 output.recycle()
+            }
+            // Play while enlarged. The first tap after the side panel hides
+            // must restore its controls without pausing or dropping zoom.
+            val landscape = main {
+                val window = windows().single { it.contentDescription == "結束全螢幕" }.rootView
+                check(views(window).single { it.contentDescription == "播放" }.performClick())
+                views(window).filterIsInstance<ScreenshotCanvas>().single()
+            }
+            val expandedBy = SystemClock.uptimeMillis() + 6500
+            while (!main { landscape.width >= landscape.rootView.width * .9f }) {
+                check(SystemClock.uptimeMillis() < expandedBy) { "Zoomed playback did not reclaim the side panel" }
+                SystemClock.sleep(50)
+            }
+            main { check(landscape.enlarged && landscape.performClick()) }
+            test.waitForIdleSync()
+            main {
+                check(landscape.enlarged && landscape.width < landscape.rootView.width * .8f)
+                check(views(landscape.rootView).single { it.contentDescription == "暫停" }.performClick())
             }
             // Restore the original 23-picture day before checking its clock.
             replay.delete(LocalReplay.Ref(extra.replaceFirst("q_", "preview_"), earlier, archive = true))

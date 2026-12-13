@@ -3828,7 +3828,7 @@ button.week-chart-day:hover {
 html { scroll-padding-top: var(--sticky-clear, 0px); }
 @media (max-width: 860px) {
   main { padding-bottom: max(calc(104px + env(safe-area-inset-bottom)), calc(var(--nav-clear, 0px) + 32px)); }
-  html { scroll-padding-bottom: calc(var(--nav-clear, 80px) + 12px); }
+  html:has(nav) { scroll-padding-bottom: calc(var(--nav-clear, 80px) + 12px); }
   main [data-key] { scroll-margin-bottom: calc(var(--nav-clear, 80px) + 12px); }
   .error-page { margin-block: 12px; padding: 20px 16px; }
 }
@@ -4006,6 +4006,8 @@ button.secondary:not(:disabled) {
 }
 .replay-player .replay-progress { container: replay-progress / inline-size; }
 .replay-player .replay-ends {
+  /* Keep the picture, track and transport fixed when pause reveals the steps. */
+  min-height: 44px;
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr) auto auto;
   font-size: 13px;
@@ -4023,7 +4025,12 @@ button.secondary:not(:disabled) {
 .replay-progress.is-playing .replay-ends:not(:focus-within) .replay-picture-step { display: none; }
 .replay-progress.is-playing .replay-ends:not(:focus-within) { grid-template-columns: auto minmax(0, 1fr) auto; }
 .replay-player .replay-picture-step[aria-disabled="true"] { opacity: .35; cursor: default; }
+@container replay-progress (max-width: 21em) {
+  .replay-player .replay-picture-step { padding-inline: 4px; }
+}
 @container replay-progress (max-width: 18em) {
+  /* A separate row stays usable while playing instead of leaving an empty band. */
+  .replay-progress.is-playing .replay-ends:not(:focus-within) .replay-picture-step { display: inline-flex; justify-content: center; }
   .replay-player .replay-progress .replay-ends,
   .replay-progress.is-playing .replay-ends:not(:focus-within) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .replay-ends > :first-child { grid-area: 1 / 1; }
@@ -4100,10 +4107,10 @@ html.replay-filling { overflow: hidden; }
 .replay-player .replay-progress, .replay-player .replay-actions { transition: opacity 0.25s ease; }
 /* Faded, not removed: screen readers still reach them (focus brings them back); touches cannot hit them. */
 /* Remove idle controls from the layout while keeping keyboard focus able to wake them. */
-.replay-player.is-idle :is(.replay-top, .replay-progress, .replay-actions, .replay-info) { position: absolute; inset-inline: 0; opacity: 0; pointer-events: none; transition: opacity 0.25s ease; }
+.replay-player.is-idle :is(.replay-top, .replay-progress, .replay-actions, .replay-info, .replay-pan) { position: absolute; inset-inline: 0; opacity: 0; pointer-events: none; transition: opacity 0.25s ease; }
 .replay-player.is-idle { cursor: none; }
 @media (prefers-reduced-motion: reduce) {
-  .replay-player:is(:fullscreen, .is-filling, .is-idle) :is(.replay-top, .replay-progress, .replay-actions, .replay-info),
+  .replay-player:is(:fullscreen, .is-filling, .is-idle) :is(.replay-top, .replay-progress, .replay-actions, .replay-info, .replay-pan),
   .replay-player :is(.replay-progress, .replay-actions) { transition: none; }
 }
 .replay-info .replay-confirm { order: 2; flex: 1 1 100%; min-width: 0; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; }
