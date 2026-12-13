@@ -1617,6 +1617,7 @@ internal class ReplayPlayer(
         }
         frames.getOrNull(shown)?.let { updateCaption(it) }
         val step = timeline.jumpMs / 1000
+        jumpBackIndex = -1
         rewind.contentDescription = "回放倒退 $step 秒"
         forward.contentDescription = "回放快轉 $step 秒"
         updateJumpHints()
@@ -2190,28 +2191,42 @@ internal class ReplayPlayer(
         frames.getOrNull(target)?.let { announce("第 ${target + 1} 張，${it.time}") }
     }
 
-    // A playback second can cross several captures. Expose exact
-    // destinations only while stationary, without live updates during play.
+    // Keep the visible destinations current while playing, but only
+    // update spoken target times once the playback clock is stationary.
+    private var jumpBackIndex = -1
+    private var jumpAheadIndex = -1
+    private var jumpPaused = false
+
     private fun updateJumpHints() {
-        val paused = indexed && frames.isNotEmpty() && !playing && !dragging && !resumeAfterIndex
-        fun destination(delta: Long) = if (paused) frames[timeline.frameAt(position + delta)] else null
-        val back = destination(-timeline.jumpMs)
-        val ahead = destination(timeline.jumpMs)
+        if (!indexed || frames.isEmpty()) return
+        val paused = !playing && !dragging && !resumeAfterIndex
+        val before = timeline.frameAt(position - timeline.jumpMs)
+        val after = timeline.frameAt(position + timeline.jumpMs)
+        if (jumpBackIndex == before && jumpAheadIndex == after && jumpPaused == paused) return
+        jumpBackIndex = before
+        jumpAheadIndex = after
+        jumpPaused = paused
+        val back = frames[before]
+        val ahead = frames[after]
         // Add the capture minute only when the two destinations differ by
         // at least a minute. Keep the same button bounds at every text size.
-        val showMinutes = back != null && ahead != null && ahead.at - back.at >= 60_000 &&
+        val showMinutes = ahead.at - back.at >= 60_000 &&
             rewind.paint.fontSpacing * 2 <= ui.dp(42) &&
             rewind.paint.measureText("00:00") * .86f <= rewind.layoutParams.width - rewind.paddingLeft - rewind.paddingRight
-        fun hint(button: android.widget.Button, delta: Long, frame: ReplayFrame?) {
-            val label = jumpLabel(delta / 1000)
-            val minute = if (showMinutes) frame?.time?.take(5) else null
+        fun hint(button: android.widget.Button, delta: Long, frame: ReplayFrame) {
+            val label = when {
+                !showMinutes -> jumpLabel(delta / 1000)
+                delta < 0 -> "倒退"
+                else -> "快轉"
+            }
+            val minute = if (showMinutes) frame.time.take(5) else null
             val text = if (minute == null) label else "$label\n$minute"
             if (!button.text.contentEquals(text)) {
                 button.text = if (minute == null) label else android.text.SpannableString(text).apply {
                     setSpan(android.text.style.RelativeSizeSpan(.86f), label.length + 1, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
             }
-            val target = frame?.let { "目標擷取時間 ${it.time}" }
+            val target = if (paused) "目標擷取時間 ${frame.time}" else null
             if (button.stateDescription != target) button.stateDescription = target
             val tooltip = if (target == null) button.contentDescription else "${button.contentDescription}，$target"
             if (button.tooltipText != tooltip) button.tooltipText = tooltip
@@ -2244,7 +2259,7 @@ internal class ReplayPlayer(
     }
 
     private fun renderClock() {
-        if ((!playing && !dragging) || rewind.stateDescription != null) updateJumpHints()
+        updateJumpHints()
         if (dragging) {
             val target = timeline.frameAt(position)
             val frame = frames.getOrNull(target)

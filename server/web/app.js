@@ -3623,29 +3623,34 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   const play = el("button", null, "replay-play");
   play.type = "button";
   const ahead = btn("", () => jump(timeline.jumpMs), "replay-step");
+  let lastJumps;
   function labelSteps() {
+    lastJumps = null;
     for (const [button, action] of [[back, "倒退"], [ahead, "快轉"]]) {
       button.textContent = `${button === back ? "−" : "+"}${timeline.jumpMs / 1000} 秒`;
       button.title = `回放${action} ${timeline.jumpMs / 1000} 秒`;
       button.setAttribute("aria-label", button.title);
     }
   }
-  // Paused viewers can preview the capture time behind a playback
-  // second. Keep the accessible name stable as the destination changes.
+  // Show the destination while playing without changing the accessible
+  // description on every tick. Format times only when a target changes.
   function jumpHints(paused) {
-    if (!paused && !back.hasAttribute("aria-description")) return;
-    const before = paused && images[timeline.frameAt(position - timeline.jumpMs)];
-    const after = paused && images[timeline.frameAt(position + timeline.jumpMs)];
-    const showMinutes = paused && after.at_ms - before.at_ms >= 60000;
-    for (const [button, item] of [[back, before], [ahead, after]]) {
+    const before = images[timeline.frameAt(position - timeline.jumpMs)];
+    const after = images[timeline.frameAt(position + timeline.jumpMs)];
+    if (lastJumps?.before === before && lastJumps.after === after && lastJumps.paused === paused) return;
+    lastJumps = { before, after, paused };
+    const showMinutes = after.at_ms - before.at_ms >= 60000;
+    for (const [button, item, action, sign] of [[back, before, "倒退", "−"], [ahead, after, "快轉", "+"]]) {
       const name = button.getAttribute("aria-label");
+      const label = showMinutes ? action : `${sign}${timeline.jumpMs / 1000} 秒`;
+      if (button.textContent !== label) button.textContent = label;
       if (showMinutes) {
         const minute = time(item.at_ms);
         if (button.dataset.minute !== minute) button.dataset.minute = minute;
       } else if (button.hasAttribute("data-minute")) delete button.dataset.minute;
       if (!paused) {
-        button.removeAttribute("aria-description");
-        button.title = name;
+        if (button.hasAttribute("aria-description")) button.removeAttribute("aria-description");
+        if (button.title !== name) button.title = name;
         continue;
       }
       const hint = `目標擷取時間 ${sourceTime(item.at_ms)}`;

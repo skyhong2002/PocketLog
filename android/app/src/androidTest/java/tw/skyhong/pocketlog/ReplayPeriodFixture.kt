@@ -336,7 +336,15 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 }) { "No on-demand picture announcement" }
                 check(views(card).any { it.contentDescription == "暫停" })
                 check(views(card).none { it.isShown && it.contentDescription in listOf("上一張", "下一張") })
-                check(views(card).filterIsInstance<TextView>().count { it.isShown && it.text in listOf("−5 秒", "+5 秒") } == 2)
+                val progress = views(card).filterIsInstance<SeekBar>().single().progress
+                for ((action, delta) in listOf("倒退" to -5000, "快轉" to 5000)) {
+                    val button = views(card).single { it.contentDescription == "回放$action 5 秒" } as TextView
+                    val target = ((progress + delta) / 1000).coerceIn(0, 23)
+                    val minute = java.time.Instant.ofEpochMilli(start + target * 50_000L).atZone(now.zone)
+                        .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                    check(button.isShown && button.text.toString() == "$action\n$minute")
+                    check(button.stateDescription == null)
+                }
                 val collapse = views(card).single { it.contentDescription == "收合時段回放" }
                 val caption = views(card).filterIsInstance<TextView>().single { it.text == "2 個尚未上傳" }
                 fun top(view: View) = IntArray(2).also { view.getLocationOnScreen(it) }[1]
@@ -541,7 +549,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
                 val forward = views(card).single { it.contentDescription == "回放快轉 5 秒" }
                 check(forward.createAccessibilityNodeInfo().stateDescription == "目標擷取時間 $time")
-                check((forward as TextView).text.toString() == "+5 秒\n${time.take(5)}")
+                check((forward as TextView).text.toString() == "快轉\n${time.take(5)}")
                 check(forward.lineCount == 2 && forward.layout.getLineWidth(1) <= forward.width - forward.paddingLeft - forward.paddingRight)
             }
             controls.selectSpeed("縮時 1×")

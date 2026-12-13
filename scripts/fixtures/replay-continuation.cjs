@@ -177,7 +177,11 @@ async function check(browser, action) {
     const jumps = page.locator(".replay-step");
     const play = page.locator(".replay-play");
     await play.waitFor();
-    assert.equal(await page.locator(".replay-step[data-minute]").count(), 0);
+    await page.locator('.replay-play[data-state="pause"]').waitFor();
+    assert.deepEqual(await jumps.allTextContents(), ["倒退", "快轉"]);
+    assert.equal(await page.locator(".replay-step[data-minute]").count(), 2);
+    assert.equal(await jumps.last().getAttribute("aria-description"), null);
+    assert.equal(await jumps.last().getAttribute("aria-label"), "回放快轉 5 秒");
     const center = () => play.evaluate(node => node.getBoundingClientRect().left + node.offsetWidth / 2);
     const playingCenter = await center();
     await page.locator('.replay-play[data-state="pause"]').press("Space");
