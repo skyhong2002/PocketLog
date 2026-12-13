@@ -10,6 +10,18 @@ class ReplayMomentsTest {
     private fun queued(at: Long) = ReplayMoment(at, "chat", LocalReplay.Ref("q_$at", at, false), null)
     private fun server(at: Long, app: String = "chat") = ReplayMoment(at, app, null, "id$at")
 
+    @Test fun sourceChangePreservesOnlyAnIdentifiedCaptureAtTheSameTimeAndApp() {
+        val phone = saved(20)
+        val remote = server(20)
+        assertTrue(phone.sameCapture(remote))
+        assertTrue(remote.sameCapture(phone))
+        assertFalse(phone.sameCapture(server(20, "other")))
+        assertFalse(phone.sameCapture(ReplayMoment(21, "chat", null, "id20")))
+        assertFalse(phone.sameCapture(ReplayMoment(20, "chat", null, "id-other")))
+        assertFalse(queued(20).sameCapture(remote))
+        assertFalse(queued(20).sameCapture(queued(20)))
+    }
+
     @Test fun oneTimelineWithEachMomentOnce() {
         val merged = ReplayMoments.merge(
             listOf(saved(20_000), queued(30_000)),

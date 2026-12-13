@@ -59,6 +59,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkMixedResolutionZoom()
             checkProgressivePlayback()
             checkScopedReplacement()
+            checkInterruptedOpening()
             checkSuccessfulReturn()
             checkTiedUploadReturn()
             checkInterruptedReturn(fullScreen = false)
@@ -438,6 +439,17 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 check(!player.isPlaying() && player.currentAt() == frames[8].at)
                 check(views(host).single { it.contentDescription == "上一張" }.performClick())
                 check(player.currentAt() == frames[7].at && seek.progress == 3500)
+                fun end() {
+                    check(seek.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id,
+                        android.os.Bundle().apply { putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, seek.max.toFloat()) }))
+                    check(player.currentAt() == frames.last().at && seek.progress == seek.max)
+                }
+                end()
+                step(KeyEvent.KEYCODE_DPAD_LEFT)
+                check(player.currentAt() == frames[119].at && seek.progress == 31_500)
+                end()
+                check(views(host).single { it.contentDescription == "上一張" }.performClick())
+                check(player.currentAt() == frames[119].at && seek.progress == 31_500)
             }
             server.countDown()
             waitFor("Completed playback range still marked provisional") {
@@ -448,6 +460,35 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             next.countDown()
             scan.countDown()
             server.countDown()
+            main { player.dismiss(); (host.parent as ViewGroup).removeView(host) }
+        }
+    }
+
+    private fun checkInterruptedOpening() {
+        val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
+        val gate = CountDownLatch(1)
+        val first = ReplayFrame("waiting", 10_000L, "09:41", "Synthetic") {
+            Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
+        }
+        val player = main {
+            ReplayPlayer(activity, "合成資料", { true }, { _, _ ->
+                check(gate.await(5, TimeUnit.SECONDS))
+                listOf(first)
+            }, "無回放", startPlaying = true).also { it.showIn(host) {} }
+        }
+        try {
+            main { player.background(); player.foreground() }
+            gate.countDown()
+            waitFor("Delayed opening never drew") {
+                views(host).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null }
+            }
+            main {
+                check(!player.isPlaying() && views(host).filterIsInstance<SeekBar>().single().progress == 0)
+                check(views(host).single { it.contentDescription == "播放" }.performClick())
+                check(player.isPlaying())
+            }
+        } finally {
+            gate.countDown()
             main { player.dismiss(); (host.parent as ViewGroup).removeView(host) }
         }
     }
@@ -490,20 +531,26 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
     private fun checkTiedUploadReturn() {
         val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
         val at = System.currentTimeMillis() - 1000
-        fun moment(name: String) = ReplayMoment(at, "Synthetic", LocalReplay.Ref(name, at, name.startsWith("preview_")), null)
+        fun moment(name: String) = ReplayMoment(at, "Synthetic", LocalReplay.Ref(name, at, name.startsWith("preview_")),
+            null, if (name.endsWith("_b_ctx")) "id-b" else "id-a")
         val a = moment("preview_${at}_a_ctx")
         val b = moment("q_${at}_b_ctx")
         val saved = moment("preview_${at}_b_ctx")
         val bitmapA = Bitmap.createBitmap(40, 80, Bitmap.Config.ARGB_8888)
         val bitmapB = Bitmap.createBitmap(40, 80, Bitmap.Config.ARGB_8888)
-        fun frame(m: ReplayMoment) = ReplayFrame(m.playerKey(), at, "09:41", m.app, moment = m, onPhone = true) {
-            if (m === a) bitmapA else bitmapB
+        val remote = ReplayMoment(at, "Synthetic", null, "id-b")
+        val remoteBitmap = Bitmap.createBitmap(40, 80, Bitmap.Config.ARGB_8888)
+        fun frame(m: ReplayMoment) = ReplayFrame(m.playerKey(), at, "09:41", m.app, moment = m, onPhone = m.local != null) {
+            when (m) { a -> bitmapA; remote -> remoteBitmap; else -> bitmapB }
         }
         val reads = java.util.concurrent.atomic.AtomicInteger()
         val player = main {
             ReplayPlayer(activity, "合成資料", { true }, { _, _ ->
-                if (reads.incrementAndGet() == 1) listOf(frame(a), frame(b))
-                else listOf(frame(a), frame(saved), ReplayFrame("third", at + 10_000L, "09:42", "Synthetic") { bitmapA })
+                when (reads.incrementAndGet()) {
+                    1 -> listOf(frame(a), frame(b))
+                    2 -> listOf(frame(a), frame(saved), ReplayFrame("third", at + 10_000L, "09:42", "Synthetic") { bitmapA })
+                    else -> listOf(frame(a), frame(remote))
+                }
             }, "無回放", initialPosition = 1250L, initialSpeed = ReplaySpeed.NORMAL,
                 afterUpload = { old, receipt -> old.moment?.acknowledged(receipt)?.let(::frame) },
                 verifiedUploads = { error("Saved locally") }).also { it.showIn(host) {} }
@@ -523,7 +570,16 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 player.foreground()
             }
             waitFor("Tied upload did not refresh") { seek.max == 2175 && reads.get() == 2 }
-            main { check(onB() && !player.isPlaying()) }
+            main {
+                check(onB() && !player.isPlaying())
+                cooldown.setLong(player, 0)
+                player.background()
+                player.foreground()
+            }
+            waitFor("Server-only B lost the paused offset or reused the removed file") {
+                reads.get() == 3 && !player.isPlaying() && seek.progress == 1250 &&
+                    (picture.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap === remoteBitmap
+            }
         } finally { main { player.dismiss(); (host.parent as ViewGroup).removeView(host) } }
     }
 

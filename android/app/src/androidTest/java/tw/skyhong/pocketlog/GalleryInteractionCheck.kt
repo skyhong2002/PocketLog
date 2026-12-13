@@ -656,6 +656,10 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             SystemClock.sleep(72)
             stroke(bounds.exactCenterX(), bounds.exactCenterY())
         }
+        button("暫停")
+        mark("Opening the period started playback with touch exploration enabled")
+        activateControl("暫停")
+        button("播放")
         activateControl("播放")
         button("暫停")
         onMain {

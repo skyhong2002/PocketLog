@@ -207,14 +207,16 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             }
             test.waitForIdleSync()
             main {
-                if (talkBack && !card.isAccessibilityFocused) check(card.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null))
-                check(card.performClick())
+                if (talkBack) {
+                    if (!card.isAccessibilityFocused) check(card.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null))
+                    check(card.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
+                } else check(card.performClick())
             }
             val deadline = SystemClock.uptimeMillis() + 10_000
             while (SystemClock.uptimeMillis() < deadline) {
                 val ready = main {
                     val seek = views(card).filterIsInstance<SeekBar>().firstOrNull()
-                    seek?.max == 24000 && (talkBack || seek.progress >= 500) &&
+                    seek?.max == 24000 && seek.progress >= 500 &&
                         views(card).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null }
                 }
                 if (ready) break
@@ -224,7 +226,14 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(views(card).filterIsInstance<TextView>().any { it.isShown && it.text == "2 個尚未上傳" })
                 views(card).filterIsInstance<ScreenshotCanvas>().single { it.drawable != null }
             }
-            if (talkBack) return GalleryInteractionCheck(test).verifyTalkBack(picture)
+            if (talkBack) {
+                main {
+                    check(views(card).filterIsInstance<SeekBar>().single().progress >= 500)
+                    check(views(card).any { it.isShown && it.contentDescription == "暫停" })
+                    check(views(card).any { it.isShown && it.contentDescription == "下一張" })
+                }
+                return GalleryInteractionCheck(test).verifyTalkBack(picture)
+            }
             main {
                 val info = picture.createAccessibilityNodeInfo()
                 check(info.actionList.any { it.id == R.id.replay_describe && it.label == "朗讀擷取時間、App 與活動說明" })

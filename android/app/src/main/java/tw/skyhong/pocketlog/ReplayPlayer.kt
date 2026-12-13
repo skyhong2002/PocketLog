@@ -84,10 +84,8 @@ internal class ReplayPlayer(
     private val emptyHint: String,
     private val initialKey: String? = null,
     private val initialPosition: Long? = null,
-    private val startPlaying: Boolean = false,
+    startPlaying: Boolean = false,
     initialSpeed: ReplaySpeed = sessionSpeed,
-    /** Start playing once ready, like opening a video, unless TalkBack is exploring the screen. */
-    private val autoplay: Boolean = false,
     private val remove: ((ReplayFrame) -> Unit)? = null,
     /** Where this replay was last left, so leaving the app and coming back resumes there. */
     private val memoryKey: String? = null,
@@ -205,7 +203,9 @@ internal class ReplayPlayer(
             }
         }
     private var backgrounded = false
-    private var suppressAutoplay = false
+    // Only a Play action or an already playing full-screen handoff requests a start.
+    // Consume it once. Later list refreshes must not restart a paused player.
+    private var playWhenReady = startPlaying
     private data class Tap(val time: Long, val position: Long, val playing: Boolean)
     private var tapUndo: Tap? = null
     // Rechecked when it fires: TalkBack or keyboard focus may have arrived during the delay.
@@ -301,7 +301,7 @@ internal class ReplayPlayer(
     fun reopen(state: Reopen) {
         check(state.key == memoryKey)
         reopening = state
-        suppressAutoplay = true
+        playWhenReady = false
     }
 
     fun background(rotating: Boolean = false) {
@@ -315,7 +315,7 @@ internal class ReplayPlayer(
     fun pauseForDetails() {
         resumeAfterDrag = false
         waitUntil = 0L
-        suppressAutoplay = true
+        playWhenReady = false
         if (playing) pause(announce = false, keepBookmark = true)
         remember()
     }
@@ -1090,6 +1090,11 @@ internal class ReplayPlayer(
         val visibleKey = frames.getOrNull(shown)?.key
         val updated = clockFor(next)
         val destination = next.indexOfFirst { it.key == anchor?.key }.takeIf { it >= 0 }
+            // Keep the offset, but let reconcileShown clear the old pixels
+            // and require a normal read through the new source's key.
+            ?: anchor?.moment?.let { previous ->
+                next.indexOfFirst { it.moment?.sameCapture(previous) == true }.takeIf { it >= 0 }
+            }
             ?: next.indexOfFirst { it.at >= (anchor?.at ?: Long.MIN_VALUE) }.takeIf { it >= 0 }
             ?: next.lastIndex
         // A later local capture is only a provisional start. If the full index
@@ -1274,9 +1279,7 @@ internal class ReplayPlayer(
         // Race a local preview without changing the chosen start on a healthy connection.
         if (initialPosition == null && initialKey == null) prepareOpening(list[timeline.frameAt(position)])
         render()
-        val exploring = activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
-        val calm = !android.animation.ValueAnimator.areAnimatorsEnabled()
-        if (!suppressAutoplay && (startPlaying || (autoplay && !exploring && !calm))) resume() else {
+        if (playWhenReady) resume() else {
             // The index is enough to seek, even if the first decode is still blocked.
             updateControls()
             describe()
@@ -1688,7 +1691,7 @@ internal class ReplayPlayer(
 
     private fun stepPicture(delta: Int) {
         if (!indexed || frames.isEmpty()) return
-        val current = if (position >= timeline.duration) frames.size else timeline.frameAt(position)
+        val current = timeline.frameAt(position)
         val target = current + delta
         pause(announce = false)
         seekTo(if (target >= frames.size) timeline.duration else timeline.startOf(target), announce = true)
@@ -1721,7 +1724,7 @@ internal class ReplayPlayer(
                 scrubTime.visibility = View.VISIBLE
             }
         } else seek.progress = position.toInt()
-        val index = if (position >= timeline.duration) frames.size else timeline.frameAt(position)
+        val index = timeline.frameAt(position)
         previousPicture.isEnabled = index > 0
         nextPicture.isEnabled = index < frames.lastIndex
         previousPicture.alpha = if (previousPicture.isEnabled) 1f else .35f
@@ -1794,7 +1797,7 @@ internal class ReplayPlayer(
     private fun resume() {
         if (frames.isEmpty() || !indexed || closed) return
         waitUntil = 0L
-        suppressAutoplay = false
+        playWhenReady = false
         if (position >= timeline.duration) seekTo(0, announce = false)
         playing = true
         frames.getOrNull(shown)?.let { stamp.text = caption(it) }

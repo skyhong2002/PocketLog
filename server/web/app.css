@@ -3966,7 +3966,7 @@ button.secondary:not(:disabled) {
 .replay-spinner { position: absolute; inset: 50% auto auto 50%; width: 28px; height: 28px; margin: -14px 0 0 -14px; border: 3px solid rgb(255 255 255 / 0.35); border-top-color: #fff; border-radius: 50%; animation: replay-spin 0.9s linear infinite; }
 .replay-spinner[hidden] { display: none; }
 @keyframes replay-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .replay-spinner { animation-duration: 3s; } }
+@media (prefers-reduced-motion: reduce) { .replay-spinner { animation: none; } }
 .replay-stage-wrap { position: relative; }
 .replay-stage-wrap .replay-frame-error { position: absolute; inset: 12px; margin: auto; height: fit-content; padding: 10px 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--edge); }
 .replay-stage-wrap .replay-frame-error[hidden] { display: none; }
@@ -4098,6 +4098,10 @@ html.replay-filling { overflow: hidden; }
 /* Remove idle controls from the layout while keeping keyboard focus able to wake them. */
 .replay-player.is-idle :is(.replay-top, .replay-progress, .replay-actions, .replay-info) { position: absolute; inset-inline: 0; opacity: 0; pointer-events: none; transition: opacity 0.25s ease; }
 .replay-player.is-idle { cursor: none; }
+@media (prefers-reduced-motion: reduce) {
+  .replay-player:is(:fullscreen, .is-filling, .is-idle) :is(.replay-top, .replay-progress, .replay-actions, .replay-info),
+  .replay-player :is(.replay-progress, .replay-actions) { transition: none; }
+}
 .replay-info .replay-confirm { order: 2; flex: 1 1 100%; min-width: 0; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; }
 .replay-info .replay-confirm[hidden] { display: none; }
 .replay-info .replay-confirm-yes { color: var(--danger); }

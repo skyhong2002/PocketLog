@@ -2434,7 +2434,7 @@ function track(data, visible) {
         const detail = inspectorMedia.matches ? document.querySelector("#activity-inspector") : $("#modal-body");
         const movie = detail?.querySelector(".card-replay");
         if (movie) {
-          movie.open = true;
+          movie.playReplay();
           movie.onready = () => movie.scrollIntoView({ block: "nearest" });
         }
       }, "event"), cardKey(c));
@@ -2751,7 +2751,7 @@ function activityList(parent, cards) {
         host.setAttribute("role", "region");
         host.setAttribute("aria-label", `${cardTitle(c)}，時段回放`);
         host.focus({ preventScroll: true });
-        replay.open = true;
+        replay.playReplay();
         toggle.setAttribute("aria-expanded", "true");
         trigger.setAttribute("aria-expanded", "true");
         toggle.setAttribute("aria-label", `${eventLabel(c)}，收合時段回放`);
@@ -2760,10 +2760,13 @@ function activityList(parent, cards) {
         replay.onready = () => {
           if (host.hidden || !host.isConnected) return;
           const { safeTop, limit } = fitReplayPanel(host);
-          if (Math.abs(window.scrollY - alignedAt) > 1) return;
+          // Focusing Pause can nudge the viewport while the step row
+          // expands. Allow the same small inset as the navigation bars.
+          const tolerance = host.contains(document.activeElement) ? 8 : 1;
+          if (Math.abs(window.scrollY - alignedAt) > tolerance) return;
           const panel = host.getBoundingClientRect();
           const delta = panel.height <= limit - safeTop && panel.top < safeTop
-            ? panel.top - safeTop
+            ? Math.floor(panel.top - safeTop)
             : replayScroll({
               card: item.getBoundingClientRect(), panel,
               controls: host.querySelector('.replay-actions')?.getBoundingClientRect() || null,
@@ -2966,8 +2969,17 @@ function cardReplay(c, current, inlineHeading = null) {
   const results = el("div", null, "replay-body");
   const retry = el("button", "重新檢查回放", "quiet");
   retry.type = "button";
-  retry.onclick = () => load();
+  retry.onclick = () => load(false);
   retry.hidden = true;
+  // A Play control is an explicit request, including keyboard and assistive
+  // activation. Revealing a details element (e.g. Find) is only a preview.
+  let playOnOpen = false, recheck = false;
+  function setRecheck(value) {
+    recheck = value;
+    action.textContent = value ? "重新檢查回放" : "播放回放";
+  }
+  holder.playReplay = () => { playOnOpen = true; holder.open = true; };
+  summary.onclick = () => { playOnOpen = !holder.open && !recheck; };
   add(holder, summary, status, error, retry, results);
   let reading = null, stop = () => {}, index = null, expires = 0, coverRevision = 0;
   let lookup = null;
@@ -3018,12 +3030,12 @@ function cardReplay(c, current, inlineHeading = null) {
     images = images.filter(item => item.at_ms > Date.now() - REPLAY_WINDOW_MS);
     if (!images.length) {
       index = null;
-      action.textContent = "重新檢查回放";
+      setRecheck(true);
       length.textContent = "這段時間沒有可回放的畫面";
       return;
     }
     if (holder.open) return;
-    action.textContent = "播放回放";
+    setRecheck(false);
     const timeline = replayTimeline(images.map(item => item.at_ms), replaySpeed === "慢讀");
     const { index: start, position: resume } = replayResume(images, timeline, replayMemory.get(memoryKey));
     length.textContent = replayClock(timeline.duration) + (resume >= 1000 ? ` · 從 ${replayClock(resume)} 繼續` : "");
@@ -3036,7 +3048,7 @@ function cardReplay(c, current, inlineHeading = null) {
       if (revision !== coverRevision) return;
       clearCover();
       index = null;
-      action.textContent = "重新檢查回放";
+      setRecheck(true);
       length.textContent = "預覽畫面已到期";
     }, Math.max(1, until - Date.now()));
     img.onload = () => {
@@ -3051,11 +3063,14 @@ function cardReplay(c, current, inlineHeading = null) {
     expires = Date.now() + 5000;
     index.then(images => {
       if (current() && !holder.open) cover(images);
-    }, () => { index = null; action.textContent = "重新檢查回放"; length.textContent = "暫時無法讀取回放"; });
+    }, () => { index = null; setRecheck(true); length.textContent = "暫時無法讀取回放"; });
   });
-  async function load() {
+  async function load(startPlaying) {
     if (reading || !current()) return;
     const attempt = reading = {};
+    const cancelStart = () => { if (document.hidden) startPlaying = false; };
+    cancelStart();
+    document.addEventListener("visibilitychange", cancelStart);
     clearCover();
     // A detail may already be loading this same list for its poster.
     stop();
@@ -3095,7 +3110,7 @@ function cardReplay(c, current, inlineHeading = null) {
               stop = () => {};
               if (!inlineHeading && current()) cover(images);
             };
-          }, autoplay: true, memoryKey, heading: cardTitle(c),
+          }, startPlaying, memoryKey, heading: cardTitle(c),
           activityDescription: item => replayActivityDescription(c, item),
           onDelete: (item) => api(`/v1/replay/${encodeURIComponent(item.id)}`, null, "DELETE", current),
           onEmpty: () => {
@@ -3117,6 +3132,7 @@ function cardReplay(c, current, inlineHeading = null) {
         retry.hidden = false;
       }
     } finally {
+      document.removeEventListener("visibilitychange", cancelStart);
       if (reading === attempt) {
         reading = null;
         retry.removeAttribute("aria-disabled");
@@ -3128,7 +3144,9 @@ function cardReplay(c, current, inlineHeading = null) {
     retry.hidden = true;
   }
   holder.ontoggle = () => {
-    if (holder.open) load();
+    const requested = playOnOpen;
+    playOnOpen = false;
+    if (holder.open) load(requested);
     else holder.stop();
   };
   return holder;
@@ -3148,7 +3166,7 @@ function replayResume(images, timeline, bookmark) {
   const index = next < 0 ? images.length - 1 : next;
   return { index, position: timeline.startOf(index) };
 }
-function replayPlayer(images, { current, refreshIndex = null, inlineHeading = null, startId, onSelect, onReady, setStop, autoplay = false, memoryKey = null, onDelete = null, onEmpty = null, heading = "", activityDescription = () => "" }) {
+function replayPlayer(images, { current, refreshIndex = null, inlineHeading = null, startId, onSelect, onReady, setStop, startPlaying = false, memoryKey = null, onDelete = null, onEmpty = null, heading = "", activityDescription = () => "" }) {
   let timeline = replayTimeline(images.map(i => i.at_ms), replaySpeed === "慢讀");
   // Only this open player holds compressed responses. No browser storage, object
   // URLs or HTTP caching. Retain a full typical period without keeping hundreds
@@ -3165,7 +3183,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const pictures = new Map(); // id -> rendered canvas
   const decoded = new Map(); // id -> ok, failed or disconnected
   const loading = new Map(); // id -> abort controller
-  const reduceMotion = matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  const reduceMotion = matchMedia?.("(prefers-reduced-motion: reduce)");
   let position = startId ? timeline.startOf(Math.max(0, images.findIndex(item => item.id === startId)))
     : replayResume(images, timeline, replayMemory.get(memoryKey)).position;
   let playing = false, speed = replaySpeed === "慢讀" ? 1 : parseFloat(replaySpeed), shown = -1, wanted = -1, onStage = null;
@@ -3455,7 +3473,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     node.classList.remove("is-leaving");
     stage.insertBefore(node, spinner);
     if (!old) return;
-    if (playing && !reduceMotion) {
+    if (playing && !reduceMotion?.matches) {
       // The outgoing picture fades over the incoming one, so playback reads as motion, not slides.
       stage.insertBefore(old, spinner);
       old.classList.add("is-leaving");
@@ -3574,7 +3592,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     }
     if (!dragging) progress.value = String(Math.round(position));
     progress.style.setProperty("--played", (100 * progress.valueAsNumber / timeline.duration) + "%");
-    const index = position >= timeline.duration ? images.length : timeline.frameAt(position);
+    const index = timeline.frameAt(position);
     // Keep keyboard focus on the button that stepped to the first or last picture.
     if ((previousPicture.getAttribute("aria-disabled") === "true") !== (index <= 0))
       previousPicture.setAttribute("aria-disabled", String(index <= 0));
@@ -4186,7 +4204,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   progress.addEventListener("pointercancel", release);
   progress.addEventListener("change", release);
   function stepPicture(delta) {
-    const index = position >= timeline.duration ? images.length : timeline.frameAt(position);
+    const index = timeline.frameAt(position);
     const target = index + delta;
     pause(false);
     seek(target >= images.length ? timeline.duration : timeline.startOf(target), true);
@@ -4237,7 +4255,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   describe();
   scheduleExpiry();
   say(`回放已就緒，長度 ${replaySpoken(timeline.duration)}`);
-  if (autoplay && !reduceMotion) resume();
+  if (startPlaying) resume();
   return [player];
 }
 

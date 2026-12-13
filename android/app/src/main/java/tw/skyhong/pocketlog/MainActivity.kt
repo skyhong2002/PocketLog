@@ -2213,7 +2213,8 @@ class MainActivity : Activity() {
                         val range = maxOf(0, (scroll.getChildAt(0)?.height ?: 0) - (scroll.height - scroll.paddingTop - scroll.paddingBottom))
                         requested = y.coerceIn(0, range)
                         reached = scroll.scrollY == requested
-                        scroll.smoothScrollTo(0, y)
+                        if (returnAccessibilityFocus || !android.animation.ValueAnimator.areAnimatorsEnabled()) scroll.scrollTo(0, y)
+                        else scroll.smoothScrollTo(0, y)
                         // smoothScrollTo can jump synchronously (within 250 ms of the last scroll);
                         // record that our own target is already reached.
                         if (scroll.scrollY == requested) reached = true
@@ -2693,7 +2694,7 @@ class MainActivity : Activity() {
                     previewAt = ReplayPlayer.rememberedAt(key, origin)?.takeIf { it in from until to },
                     progressive = true, localReady = { partial(it.map(::frame)) }, preview = { poster(frame(it)) })
                 index.map(::frame)
-            }, emptyHint = emptyReplayHint(card), autoplay = true, readers = 2, memoryKey = key,
+            }, emptyHint = emptyReplayHint(card), startPlaying = true, readers = 2, memoryKey = key,
             rangeStart = origin,
             bookmarkWindow = from until to,
             checkpoint = if (!RecordingSettings(this).localReplay) null else { point, moment ->

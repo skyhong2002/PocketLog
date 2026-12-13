@@ -9,6 +9,13 @@ internal class ReplayMoment(val at: Long, val app: String, val local: LocalRepla
     // archival. An unrelated picture at the same millisecond has its own suffix.
     fun playerKey() = local?.let { "phone_" + it.name.substringAfter('_') } ?: "s:$serverId"
 
+    // A refreshed scope can replace a phone file with a validated server
+    // picture (or vice versa). Never match anonymous legacy files by time.
+    fun sameCapture(other: ReplayMoment): Boolean {
+        val id = captureId ?: serverId ?: return false
+        return at == other.at && app == other.app && id == (other.captureId ?: other.serverId)
+    }
+
     // Only used to disambiguate captures with the same time. A saved copy
     // and its queued predecessor have the same suffix, even on old phones.
     fun bookmarkDigest() = (captureId ?: serverId ?: local?.name?.substringAfter('_'))?.let(RecordingRules::digest)

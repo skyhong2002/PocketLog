@@ -2387,7 +2387,8 @@ authorized server pictures:
 - one continuous progress bar with elapsed and total time (`0:12 / 2:06`);
 - horizontal scrubbing on the picture, −5 s, play/pause, +5 s, speed 1×/2×/4×/0.5×,
   and full screen, which keeps the position, speed and playing state;
-- tap a period to play directly. Day and detail entries show 「播放回放」 and the replay length.
+- tap a period to play directly, including with touch exploration or reduced
+  motion enabled. Day and detail entries show 「播放回放」 and the replay length.
 
 There is one replay per range, not a phone one and a server one. Android merges the
 phone's saved or pending captures with the server's copies by ID, app and capture
@@ -2493,7 +2494,9 @@ scale 「縮時播放」 and briefly mark jumps across gaps of a minute or more.
   showed the same four periods. An 18-moment period decoded, played, paused,
   zoomed to 3.4× and back with two touch contacts, sought by keyboard, entered
   and exited full screen, restored focus after closing and resumed on reopening.
-  At 320 px reduced motion suppressed autoplay. No horizontal overflow occurred.
+  In that build, reduced motion at 320 px suppressed playback even on an
+  explicit Play action. The later explicit playback check below supersedes
+  this behavior. No horizontal overflow occurred.
   After moving the time caption outside the interactive surface, axe reported
   zero WCAG 2.0 A/AA and 2.1 A/AA violations in the open inline panel at all
   three widths. This scan covers the panel only.
@@ -2505,9 +2508,9 @@ scale 「縮時播放」 and briefly mark jumps across gaps of a minute or more.
 ### Direct period playback, 0.4.51
 
 Tap a period card to play it. 「詳情」 opens the visits and editing controls.
-The header holds deletion and collapse, leaving the entire progress bar for seeking.
-Android stacks pending and gap cues in one corner and reserves the opposite
-corner for tap feedback. An unavailable remote index leaves a compact retry
+The header provides collapse and 資訊 opens the deletion action, leaving
+the entire progress bar for seeking. Android shows pending uploads in
+the caption and gaps on the clock strip. An unavailable remote index leaves a compact retry
 control in the header. Day-list refreshes wait for collapse while the player
 accepts late moments in place.
 
@@ -3335,8 +3338,8 @@ online event retries a disconnected picture and keeps playback paused.
   to matching captures. No additional browser storage or phone database
   is used. A page reload or new Android task can still lose the position.
 - Both clients show 每張 2 秒 in reading mode, with priority given to
-  status feedback and chapter selection. The updated synthetic samples
-  show the quieter delete and collapse controls. At 320 CSS pixels the
+  status feedback and chapter selection. That build used separate
+  delete and collapse controls. At 320 CSS pixels the
   Chromium test activated the named delete icon by touch, cancelled
   and verified focus return. All 20 Chromium cases passed, including the
   player-scoped axe checks. Android retained the confirmation dialog and
@@ -3526,8 +3529,10 @@ online event retries a disconnected picture and keeps playback paused.
   screen. Both use a 4 dp or 4 CSS pixel line inside the existing 48 dp
   or 44 CSS pixel control. Web retains the platform slider in forced
   colors. The samples cover Android and Chromium in ordinary colors.
-- Both clients put collapse on the left and deletion on the right, with
-  the title between them. Android identifies a failed lookup with 重試載入.
+- In this earlier build both clients put collapse on the left and deletion
+  on the right, with the title between them. Android used 重試載入 for a
+  failed lookup. The current controls are documented under Picture information,
+  zoom and playback below.
   At 260 dp and 200% text the Android fixture checks the pending count
   fits on one line and the capture time survives truncation of a long
   app name. The full name is available from 資訊. Chromium checked the
@@ -3997,3 +4002,60 @@ online event retries a disconnected picture and keeps playback paused.
   and audit (six allowed warnings) passed. Human listening, mobile
   Safari and VoiceOver, physical cold starts, cellular performance and
   battery impact remain unverified.
+
+### Explicit playback with reduced motion and touch exploration
+
+- Activating a Play control starts the clip once the first eligible
+  picture is available. Android cancels a pending start on backgrounding
+  or opening details. Web cancels it when the tab goes into the background.
+  Expanding a Web disclosure without a Play action or retrying an empty
+  list leaves the player paused. Reduced motion still skips cross-fades.
+- On the muted Android 16 emulator the fixture focused the period card
+  and invoked its accessibility click action. With TalkBack and touch
+  exploration active, progress advanced at least 500 ms without pressing
+  Play again. Pause and 下一張 were available. Injected double taps paused,
+  resumed, zoomed, opened 資訊 and returned to the card. Accessibility
+  was restored to off. Pixel 7 TalkBack stayed off. A separate gated
+  first list returned after background and foreground callbacks. The
+  picture appeared paused at zero and Play still worked.
+- At 320 CSS pixels with reduced motion, Chromium activated the period
+  with Enter, advanced to picture two without a fade, and paused with
+  Space. Programmatic disclosure opened paused. Enter on 播放回放 started
+  playback. A controlled visibility change during the list request
+  prevented a late start. The test simulates the visibility event.
+- At 320 × 568, focusing Pause moved the viewport by three pixels when
+  the single-picture controls appeared. This placed the panel top 2.33
+  CSS pixels above the viewport. The player now tolerates up to eight
+  pixels of drift when focus is inside it and rounds the upward correction
+  to include the top edge. The full panel fit after pause and zoom.
+  After a 380-pixel scroll away, changing the viewport left the reader
+  in place. Reopening a lengthened segment restored 1,000 ms before the
+  first animation frame.
+
+### Changing sources during pause and stepping back from the end
+
+- The Android test with two captures at one millisecond now removes B's
+  saved file from the simulated list and supplies a server-only B. The
+  player stayed paused at 1,250 ms and displayed the replacement bitmap.
+  It had to read B again through the new key. Capture ID, timestamp and
+  app must all agree to follow a change of source. A unit test checks
+  each mismatch and anonymous files. The fixture uses a scoped list and
+  synthetic bitmaps, without exercising an actual eviction or network.
+- Both clients now count the visible last picture as the current picture
+  at the end. A single step back via the button or the left arrow reached
+  picture 120 of 121 at 31,500 ms on the emulator, and picture 23 of 24
+  at 7,250 ms in Chromium. Previously the first press returned to the
+  beginning of the same picture.
+- The encrypted resume point remains limited to one eligible saved
+  picture on Android. A different card or a regrouped period can still
+  have a different resume key. A new Web page has no previous position.
+  The full-screen picture can grow when the controls hide. A long
+  activity's main card still plays the entire recording, with individual
+  period shortcuts below it. Sparse matches can still require a full scan.
+- Passed 210 Android unit tests, debug and sandbox assembly and lint,
+  the emulator ownership, period and muted TalkBack checks, Web timeline
+  tests and 29 Chromium cases with player-scoped axe. Rust formatting,
+  clippy with warnings denied, tests (115 passed, one ignored) and audit
+  (six allowed warnings) passed. Android with system animations disabled
+  was reviewed in code. Human listening, mobile Safari and VoiceOver,
+  physical cold starts, cellular performance and battery use remain unverified.
