@@ -171,6 +171,55 @@ class RecordingTest {
         assertTrue(files.names("replayposition_").isEmpty())
     }
 
+    @Test fun regroupedPlaybackNeedsTheSameIdentifiedPictureInTheNewScope() {
+        val files = MemoryFiles()
+        val store = LocalReplay(files)
+        val now = System.currentTimeMillis()
+        val from = now - 60_000
+        val at = now - 10_000
+        fun save(id: String, time: Long) {
+            val body = JSONObject().put("app", "notes").put("at_ms", time).put("id", id)
+                .put("image_consent", true).put("jpeg_base64", "test")
+            store.save("q_${time}_${id}_${time}_ctx", JSONObject().put("destination", "dest").put("body", body))
+        }
+        save("first", from)
+        save("same-a", at)
+        save("same-b", at)
+        val day = ReplayPeriodDay("dest", from)
+        try {
+            val original = store.index(from, now, now, "dest", null, emptyList(), null, preview = null)
+            assertEquals(3, original.size)
+            val id = checkNotNull(original.last().captureId)
+            day.remember(ReplayMoment(at, "notes", null, id), .35)
+            val target = checkNotNull(day.target(from, now))
+            assertEquals(.35, target.fraction, 0.0)
+            assertNull(ReplayPeriodDay("other", from).target(from, now))
+            assertNull(ReplayPeriodDay("dest", from - 1).target(from, now))
+            assertNull(day.target(from, at))
+            assertFalse(target.matches(ReplayMoment(at, "other", null, id)))
+            assertFalse(target.matches(ReplayMoment(at + 1, "notes", null, id)))
+            assertFalse(target.matches(original[1]))
+            val batches = mutableListOf<List<ReplayMoment>>()
+            val previews = mutableListOf<String?>()
+            fun load(bookmark: Long? = null, deleted: List<LocalReplay.Deletion> = emptyList()) =
+                store.index(from, now, now, "dest", null, deleted, bookmark, playable = { batches.add(it) },
+                    regrouped = target) { previews.add(it.captureId) }
+            assertEquals(original.map { it.captureId }, load().map { it.captureId })
+            assertEquals(id, previews.single())
+            assertEquals(id, batches.first().single().captureId)
+            assertTrue(batches.all { batch -> batch.any(target::matches) })
+            load(from)
+            assertEquals("first", previews.last())
+            val deleted = LocalReplay.Deletion(at, "notes", id, "deleted")
+            assertFalse(load(deleted = listOf(deleted)).any(target::matches))
+            assertEquals("first", previews.last())
+            day.remember(ReplayMoment(at, "notes", original.last().local, null), .5)
+            assertNull(day.target(from, now))
+        } finally {
+            ReplayPeriodDay.clear()
+        }
+    }
+
     @Test fun replayPreviewsTheBookmarkBeforeReadingEarlierEnvelopes() {
         val files = MemoryFiles()
         val queue = JournalQueue(files) {}

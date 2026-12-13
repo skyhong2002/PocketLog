@@ -47,6 +47,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkChaptersAndPoster()
             checkTailResume()
             checkSimultaneousResume()
+            checkRegroupedResume()
             checkMiddleBookmark(seekAway = false)
             checkMiddleBookmark(seekAway = true)
             checkMiddleBookmark(seekAway = false, offlineRotation = true)
@@ -181,6 +182,46 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         } finally {
             gate.countDown()
             main { player.dismiss(); (host.parent as ViewGroup).removeView(host) }
+        }
+    }
+
+    private fun checkRegroupedResume() {
+        val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
+        val at = System.currentTimeMillis() - 1000
+        val day = ReplayPeriodDay("destination", at - 60_000)
+        val frames = listOf("one", "two").map { id ->
+            ReplayFrame("s:$id", at, "09:00", "Synthetic", moment = ReplayMoment(at, "Synthetic", null, id)) {
+                Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
+            }
+        }
+        fun open(offset: Long, initial: Long? = null) = main {
+            ReplayPlayer(activity, "合成資料", { true }, { _, _ -> frames }, "無回放",
+                initialPosition = initial, initialSpeed = ReplaySpeed.READING,
+                memoryKey = RecordingRules.digest("period-$offset"), rangeStart = at - offset,
+                bookmarkWindow = (at - offset)..at, periodDay = day).also { it.showIn(host) {} }
+        }
+        fun expect(position: Int) = waitFor("Regrouped period did not show $position") {
+            views(host).filterIsInstance<SeekBar>().single().progress == position &&
+                views(host).filterIsInstance<ScreenshotCanvas>().single().contentDescription.contains("09:00")
+        }
+        var player = open(0, 2700L)
+        try {
+            expect(2700)
+            main { player.dismiss() }
+            player = open(1000)
+            expect(2700)
+            main {
+                player.dismiss()
+                val state = android.os.Bundle()
+                ReplayPlayer.saveNavigation(state)
+                ReplayPlayer.clearNavigation()
+                ReplayPlayer.restoreNavigation(state)
+                check(day.target(at, at + 1) == null)
+            }
+            player = open(2000)
+            expect(0)
+        } finally {
+            main { player.dismiss(); ReplayPeriodDay.clear(); (host.parent as ViewGroup).removeView(host) }
         }
     }
 

@@ -139,6 +139,13 @@ report suspected vulnerabilities privately through the repository owner.
   of the destination and range. For simultaneous captures an additional digest
   distinguishes the selected observation or legacy file suffix. These values
   contain no pictures, raw capture IDs or app names.
+  For automatically regrouped periods Android holds one additional hint
+  in process memory, outside saved task state. It contains a destination
+  and journal day digest, an offset within the day, a digest of capture ID
+  and app, and a fraction within the picture. Web can reference the last
+  period bookmark and its app within the current page. Both require the
+  new period's scoped list to contain the same identified capture, app
+  and time before resuming it. A hint never authorizes reading a picture.
   With offline retention enabled, Android also keeps one encrypted resume
   point for a saved picture when leaving the player or putting it in the
   background. It binds the destination and range digest, relative offset,

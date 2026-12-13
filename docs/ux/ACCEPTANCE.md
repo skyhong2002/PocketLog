@@ -4057,5 +4057,121 @@ online event retries a disconnected picture and keeps playback paused.
   tests and 29 Chromium cases with player-scoped axe. Rust formatting,
   clippy with warnings denied, tests (115 passed, one ignored) and audit
   (six allowed warnings) passed. Android with system animations disabled
-  was reviewed in code. Human listening, mobile Safari and VoiceOver,
-  physical cold starts, cellular performance and battery use remain unverified.
+  was reviewed in code. Physical process startup was measured in
+  the subsequent Pixel 7 trial below.
+
+### Same picture after an automatic period changes
+
+A phone-only visit can become part of a larger period when the journal
+refreshes. The new card can have a different start, ID or member list.
+Both players still use a bookmark for that exact card first. If it has
+none, the last automatic period can supply the fraction watched within
+a picture. The same journal day, capture ID, app and millisecond must
+match in the new opening list. Android also binds the hint to the
+destination. It prioritizes an exact local candidate for preview and
+retains the original order of simultaneous captures in the complete list.
+
+This fallback is limited to the current Android process or Web page.
+It does not apply to manual edits, separate day or detail viewers or
+shortcuts within a long visit. Anonymous legacy captures cannot supply
+it. A picture that arrives only in a later list will not interrupt play
+to apply this hint. The one encrypted Android position still requires
+an eligible saved copy and the original scope. Web reload clears positions.
+
+- Android unit tests exercised a saved copy matching the previously
+  viewed server picture, including an earlier unrelated capture and
+  a tie. The correct picture came first in preview and the complete
+  index preserved the original order. Tests covered priority of an
+  explicit bookmark, a pending deletion, changes of app, ID, time,
+  day or destination, a range ending at the capture and a legacy file.
+- On the emulator a new range with two pictures at one millisecond
+  reopened the second at 2,700 ms in reading mode. After saving and
+  restoring task state with process memory cleared, a third range
+  started at zero. The test supplies scoped lists to the player.
+- Chromium reopened the second simultaneous picture at 1,250 ms in
+  a renamed period. A different day and a changed app each started
+  at zero. Reopening the original period used its own position.
+  The first run exposed a cleanup issue. Clearing the stage before
+  pausing discarded the hint. Disposal now leaves the position intact.
+- These checks change the supplied period and list directly. They do
+  not time an actual background sync or predict future grouping.
+
+### Opening offline in a new process on Pixel 7
+
+The Android 16 phone used the separate, unpaired
+`tw.skyhong.pocketlog.sandbox.startup` package built with
+`-PpocketlogStartupFixture=true`. It used no journal service. Recording
+and TalkBack stayed off. The test seeded 121 distinct synthetic JPEG and
+WebP pictures in the encrypted local store for a 20-minute activity.
+These are preloaded test copies. Production retention still requires
+opt-in. Each run launched a new process after seeding. System and file
+caches could stay warm.
+
+Times below are milliseconds from `Process.getStartUptimeMillis()` except
+for the last column. The launch column marks the instrumentation request
+to open the activity. The test checked for an actionable period card
+every 75 ms, called `performClick()` and observed the first two distinct
+bitmaps in a view draw callback.
+
+| Run | Launch | Card click | First draw | Second draw | Click to first draw |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before regrouping 1 | 211 | 916 | 1,102 | 2,080 | 186 |
+| Before regrouping 2 | 236 | 898 | 1,102 | 2,105 | 204 |
+| Before regrouping 3 | 235 | 923 | 1,118 | 2,142 | 195 |
+| With regrouping 1 | 190 | 856 | 1,056 | 2,046 | 200 |
+| With regrouping 2 | 208 | 876 | 1,071 | 2,040 | 195 |
+| With regrouping 3 | 206 | 879 | 1,053 | 2,066 | 174 |
+
+The first set used the previous playback implementation with the startup
+test added. The second included the new resume fallback. Both used the
+same short activity before the long-visit change below. These six trials
+do not establish a performance difference between versions.
+
+In each third run the test injected a two-contact pinch during playback.
+Including the wait for UI idle, the gestures took 592 and 603 ms while
+the clock advanced 606 and 610 ms respectively. The view remained zoomed
+for at least another 250 ms of playback. In both sets, a separate process
+enabled retention, closed the card at 16,125 ms and waited for the
+encrypted position write. The next process restored the half-hold offset
+and drew capture 58 of 121 first. Cleanup removed the synthetic records
+and both temporary packages. Phone accessibility stayed off.
+
+The measurements include instrumentation startup. They do not measure
+cold caches after reboot, human touch latency, display presentation time,
+or a process killed before its position write finishes.
+
+### One tap on a long visit in the list
+
+When a visit over 30 minutes has known playable parts, tapping its main
+card opens a 15–30 minute part. Android initially prefers the earliest
+part with phone pictures, even if an earlier part is available only on
+the server. Web opens the first available part. Both remember the selected
+part while that card stays mounted. Android can fall back to a phone part
+if a previously selected part requires a connection and the device is
+offline. The time buttons open specific parts and 完整回放 opens the whole
+visit. Details, editing and the original visit stay intact. Without
+part hints the main card still uses the full scope. The Web schedule
+grid opens a detail viewer as before.
+
+- An emulator fixture with phone pictures only in the latter half of
+  a 45-minute visit opened the last 22½ minutes from the card and all
+  45 minutes from 完整回放. Each path checked the player range and a
+  displayed picture. The second-part button still opened the player
+  and rotation restored its paused, zoomed position at 2,350 ms.
+- At 320 CSS pixels Chromium checked the server request windows for the
+  first 22½ minutes, the full 45 minutes and the last 22½ minutes.
+  The original card regained focus after collapse. After the activity
+  grew to 46 minutes, pressing the second time button restored 1,000 ms
+  before the first animation frame. Closing it and pressing the main
+  card opened the same second part. A full list rebuild can reset which
+  part the main card opens. Individual part bookmarks remain separate.
+
+The combined build passed 211 Android unit tests, debug and sandbox
+assembly and lint, the emulator ownership and period checks, Web timeline
+tests and 30 Chromium scenarios with player-scoped axe. Rust formatting,
+clippy with warnings denied, tests (115 passed, one ignored) and audit
+(six allowed warnings) passed. The muted emulator exercised TalkBack
+playback, progress, picture information, zoom and focus return. It ended
+with accessibility restored to off. Human listening, mobile Safari and
+VoiceOver, cellular performance, battery impact and startup after reboot
+remain unverified. The quotas and opt-in rules are unchanged.

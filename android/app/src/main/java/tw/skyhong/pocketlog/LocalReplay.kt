@@ -163,36 +163,53 @@ internal class LocalReplay @JvmOverloads constructor(private val files: JournalF
      * A filename is only a scheduling hint. Every candidate still passes the usual checks. */
     fun index(from: Long, to: Long, now: Long, target: String?, card: JSONObject?, deleted: List<Deletion>,
               previewAt: Long?, playable: ((List<ReplayMoment>) -> Unit)? = null,
-              preview: ((ReplayMoment) -> Unit)?): List<ReplayMoment> {
+              regrouped: ReplayPeriodDay.Target? = null, preview: ((ReplayMoment) -> Unit)?): List<ReplayMoment> {
         val refs = candidates(from, to, now)
         // Try the bookmark and its successors first, then work back from the
         // closest earlier capture if none of them are eligible on this phone.
         // A day preview may already have located the only eligible capture
         // after a long unrelated prefix. Prefer an explicit resume position.
         val hint = card?.optLong("phone_probe_ms", card.optLong("phone_first_ms", from))
-        val start = previewAt ?: hint?.takeIf { it in from until to } ?: from
+        fun checked(ref: Ref) = runCatching { moment(ref, target, from, to, card, now) }.getOrNull()
+            ?.takeUnless { item -> deleted.any { it.matches(item) } }
+        // A regrouped period must prove the exact picture is still available.
+        // On a miss, keep the normal first picture rather than seeking by time.
+        val preferred = if (previewAt == null && regrouped != null) refs.asSequence()
+            .filter { it.exactTime && it.at == regrouped.at }
+            .mapNotNull(::checked).firstOrNull(regrouped::matches) else null
+        val start = previewAt ?: preferred?.at ?: hint?.takeIf { it in from until to } ?: from
         val earlier = refs.indexOfFirst { it.at >= start }.let { if (it < 0) refs.size else it }
-        val order = (earlier until refs.size).asSequence() + (earlier - 1 downTo 0).asSequence()
+        val normal = (earlier until refs.size).asSequence() + (earlier - 1 downTo 0).asSequence()
         var poster = preview
         val moments = mutableListOf<ReplayMoment>()
         // Enable controls on the first match. Even a short clip may be followed
         // by many unrelated legacy envelopes. Publish the first few
         // individually, then grow the batches geometrically.
         var batch = 1
-        for (i in order) {
+        // Preview the chosen capture first, but don't reorder simultaneous
+        // captures in the timeline or publish a batch without that capture.
+        if (preferred != null) {
+            poster?.invoke(preferred)
+            poster = null
+            if (refs.size > 1) playable?.invoke(listOf(preferred))
+        }
+        var waiting = preferred != null
+        for (i in normal) {
             if (Thread.currentThread().isInterrupted) throw InterruptedException()
             val ref = refs[i]
-            val item = runCatching { moment(ref, target, from, to, card, now) }.getOrNull()
-                ?: continue
-            if (deleted.any { it.matches(item) }) continue
+            val item = if (preferred != null && preferred.local == ref) {
+                waiting = false
+                preferred
+            } else checked(ref) ?: continue
             if (item.at >= start || i < earlier) {
                 poster?.invoke(item)
                 poster = null
             }
             moments.add(item)
-            if (playable != null && moments.size == batch && batch < refs.size) {
+            if (playable != null && moments.size >= batch && moments.size < refs.size && !waiting &&
+                (preferred == null || moments.size > 1)) {
                 playable(moments.sortedBy { it.at })
-                batch = when { batch < 5 -> batch + 1; batch == 5 -> 13; else -> batch * 4 }
+                batch = when { moments.size < 5 -> moments.size + 1; moments.size < 13 -> 13; else -> moments.size * 4 }
             }
         }
         return moments.sortedBy { it.at }

@@ -314,8 +314,18 @@ async function check(browser, action) {
       window.longVisit(2700000);
     }, from);
     const parts = page.locator(".activity-replay-parts button");
-    assert.equal(await parts.count(), 2);
+    assert.equal(await parts.count(), 3);
     assert.equal(requests.length, 0);
+    const mainCard = page.locator(".activity-replay-toggle");
+    await mainCard.click();
+    await page.locator(".replay-stage canvas").waitFor();
+    assert.deepEqual(requests[0], [from, from + 1350000, "long"]);
+    await page.locator(".replay-collapse").click();
+    assert(await mainCard.evaluate(node => node === document.activeElement));
+    await page.getByRole("button", { name: "播放整段活動回放" }).click();
+    await page.locator(".replay-stage canvas").waitFor();
+    assert.deepEqual(requests.filter(Array.isArray).at(-1), [from, from + 2700000, "long"]);
+    await page.locator(".replay-collapse").click();
     await parts.nth(1).click();
     await page.locator(".replay-stage canvas").waitFor();
     assert.equal(await page.locator(".replay-play").getAttribute("data-state"), "pause");
@@ -333,7 +343,7 @@ async function check(browser, action) {
     await visiblePanel();
     await page.locator(".replay-zoom").tap();
     await page.setViewportSize({ width: 320, height: 740 });
-    assert.deepEqual(requests[0], [from + 1350000, from + 2700000, "long"]);
+    assert.deepEqual(requests.filter(Array.isArray).at(-1), [from + 1350000, from + 2700000, "long"]);
     assert.equal(await parts.nth(1).getAttribute("aria-expanded"), "true");
     const remove = page.getByRole("button", { name: "刪除這張回放畫面" });
     assert.equal(await remove.count(), 0);
@@ -406,6 +416,10 @@ async function check(browser, action) {
     assert.equal(await page.evaluate(() => restoredPosition), "1000");
     assert.match(await progress.getAttribute("aria-valuetext"), /09:30:00/);
     await page.locator(".replay-collapse").click();
+    await mainCard.click();
+    await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
+    assert.deepEqual(requests.filter(Array.isArray).at(-1), [from + 1380000, from + 2760000, "long"]);
+    await page.locator(".replay-collapse").click();
     assert.deepEqual(errors, []);
     await page.close();
     console.log("Passed", action);
@@ -416,7 +430,8 @@ async function check(browser, action) {
     const images = Array.from({length: total || 4}, (_, i) => i).map(i => ({ id: "demo-" + i, at_ms: Date.UTC(2026, 0, 1, 9, 0, i * (action === "chapters" ? 30 : 10)), app: "org.example.notes" }));
     const replace = action === "replace" || action === "evict";
     const gate = new Promise(resolve => { window.releaseIndex = () => resolve(replace ? images.slice(1) : images.slice(0, 3)); });
-    window.openClip = key => document.body.replaceChildren(...replayPlayer(images.slice(), {
+    window.openClip = (key, periodDay = null) => document.body.replaceChildren(...replayPlayer(images.slice(), {
+      periodDay,
       memoryKey: key, current: () => true, setStop: stop => { window.stopPlayer = stop; },
     }));
     if (action === "deleteRefresh") {
@@ -440,6 +455,11 @@ async function check(browser, action) {
         },
       }));
       return;
+    }
+    if (action === "regroup") {
+      images[1].at_ms = images[0].at_ms;
+      window.changeApp = () => { images[1] = { ...images[1], app: "org.example.other" }; };
+      return window.openClip("original", "today");
     }
     if (action === "simultaneous") {
       images[1].at_ms = images[0].at_ms;
@@ -648,6 +668,28 @@ async function check(browser, action) {
     await first.waitFor();
     await menu.selectOption("demo-45");
     assert.equal(await track.inputValue(), "90000");
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
+  if (action === "regroup") {
+    const second = page.locator('.replay-stage canvas[data-position="1"]');
+    const move = () => track.evaluate(input => { input.value = 1250; input.dispatchEvent(new Event("input")); });
+    await move();
+    await second.waitFor();
+    await page.evaluate(() => { stopPlayer(); openClip("regrouped", "today"); });
+    await second.waitFor();
+    assert.equal(await track.inputValue(), "1250");
+    await page.evaluate(() => { stopPlayer(); openClip("different-day", "tomorrow"); });
+    await first.waitFor();
+    assert.equal(await track.inputValue(), "0");
+    await page.evaluate(() => { stopPlayer(); openClip("original", "today"); });
+    await second.waitFor();
+    assert.equal(await track.inputValue(), "1250");
+    await page.evaluate(() => { stopPlayer(); changeApp(); openClip("unrelated", "today"); });
+    await first.waitFor();
+    assert.equal(await track.inputValue(), "0");
     assert.deepEqual(errors, []);
     await page.close();
     console.log("Passed", action);
@@ -1002,6 +1044,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["explicitPlay", "zoomPlayback", "viewport", "indexTimeout", "toolbar", "deleteRefresh", "scrub", "poster", "parts", "late", "reconnect", "tail", "chapters", "resume", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen", "fallback"]) await check(browser, action);
+    for (const action of ["explicitPlay", "zoomPlayback", "viewport", "indexTimeout", "toolbar", "deleteRefresh", "scrub", "poster", "parts", "late", "reconnect", "tail", "chapters", "resume", "regroup", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen", "fallback"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

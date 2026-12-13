@@ -272,11 +272,18 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
     }
 
     /** Use separate instrumentation processes for setup and timed launch.
-     * Only a clean, unpaired emulator can receive these synthetic records. */
+     * A physical device requires the separate, unpaired startup test package. */
     fun startup(action: String): String {
         val context = test.targetContext
-        check(context.packageName == "tw.skyhong.pocketlog.sandbox")
-        check(android.os.Build.HARDWARE in setOf("ranchu", "goldfish") && CredentialStore(context).load() == null)
+        val dedicated = context.packageName == "tw.skyhong.pocketlog.sandbox.startup"
+        check(dedicated || (context.packageName == "tw.skyhong.pocketlog.sandbox" &&
+            android.os.Build.HARDWARE in setOf("ranchu", "goldfish")))
+        check(CredentialStore(context).load() == null)
+        if (dedicated && action != "clean") {
+            check(!context.getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled)
+            check(context.getSystemService(android.os.PowerManager::class.java).isInteractive)
+            check(!context.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked)
+        }
         check(!RecordingSettings(context).enabled)
         val files = PrivateFiles(context)
         val store = LocalReplay(files)
@@ -334,7 +341,7 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             files.remove(marker)
             return "Removed synthetic startup records."
         }
-        check(action in setOf("run", "bookmark", "resume"))
+        check(action in setOf("run", "bookmark", "resume", "pinch"))
         if (action == "bookmark") RecordingSettings(context).localReplay = true
         val saved = if (action == "resume") checkNotNull(ReplayCheckpoint.read(files, System.currentTimeMillis())) else null
         if (saved != null) check(ReplayPlayer.rememberedAt(saved.key) == null)
@@ -391,7 +398,27 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
                 check(firstTime == from + 570_000L) { "First drawn picture differed from saved position: ${firstTime?.minus(from)}" }
                 return "Another process opened the saved picture at capture 58/121."
             }
-            return "Process to launch=${launch-began}ms card=${click-began}ms first=${first-began}ms second=${second-began}ms clickToFirst=${first-click}ms."
+            val times = "Process to launch=${launch-began}ms card=${click-began}ms first=${first-began}ms second=${second-began}ms clickToFirst=${first-click}ms."
+            if (action != "pinch") return times
+            val canvas = onMain { descendants(card).filterIsInstance<ScreenshotCanvas>().single() }
+            val seek = onMain { descendants(card).filterIsInstance<SeekBar>().single() }
+            val center = onMain {
+                val visible = android.graphics.Rect()
+                check(canvas.hasWindowFocus() && canvas.getGlobalVisibleRect(visible))
+                val pos = IntArray(2).also(canvas::getLocationOnScreen)
+                floatArrayOf(pos[0] + canvas.width / 2f, pos[1] + canvas.height / 2f, canvas.width.toFloat())
+            }
+            val before = onMain { seek.progress }
+            val pinchStart = SystemClock.uptimeMillis()
+            pinch(center, .095f, .40f)
+            val wall = SystemClock.uptimeMillis() - pinchStart
+            val advanced = onMain {
+                check(canvas.enlarged && (playerField.get(activity) as ReplayPlayer).isPlaying())
+                seek.progress - before
+            }
+            check(advanced > 0)
+            waitFor { (canvas.enlarged && seek.progress > before + advanced + 250).takeIf { it } }
+            return "$times Pinch including idle sync=${wall}ms, playhead advanced=${advanced}ms, still enlarged after another 250ms."
         } finally { onMain { activity.finish() } }
     }
 

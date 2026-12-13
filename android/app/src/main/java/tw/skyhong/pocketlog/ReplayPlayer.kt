@@ -92,6 +92,7 @@ internal class ReplayPlayer(
     private val rangeStart: Long = 0L,
     private val bookmarkWindow: LongRange? = null,
     private val checkpoint: ((ReplayCheckpoint.Point?, ReplayMoment?) -> Unit)? = null,
+    private val periodDay: ReplayPeriodDay? = null,
     /** Pictures read at once: 2 for the server (network), 1 for the phone (local decrypt). */
     private val readers: Int = 1,
     private val onRemoved: () -> Unit = {},
@@ -340,6 +341,7 @@ internal class ReplayPlayer(
         if (memoryKey == null || !source.indexed || source.frames.isEmpty()) return
         if (source.pendingBookmark == null && source.position >= source.timeline.duration) {
             positions.remove(memoryKey)
+            if (periodDay != null) ReplayPeriodDay.clear()
             checkpoint?.invoke(null, null)
             return
         }
@@ -351,8 +353,11 @@ internal class ReplayPlayer(
         }
         val offset = point.time - rangeStart
         positions.put(memoryKey, point.copy(time = offset))
+        if (periodDay != null && (source.pendingBookmark != null || source.dragging)) ReplayPeriodDay.clear()
         if (source.pendingBookmark == null && !source.dragging) {
-            val frame = source.frames[source.timeline.frameAt(source.position)]
+            val index = source.timeline.frameAt(source.position)
+            val frame = source.frames[index]
+            periodDay?.remember(frame.moment?.takeIf { source.shown == index && source.shownBitmap != null }, point.fraction)
             checkpoint?.invoke(ReplayCheckpoint.Point(memoryKey, offset, point.fraction, point.digest), frame.moment)
         }
     }
@@ -1242,6 +1247,15 @@ internal class ReplayPlayer(
         stamp.visibility = View.GONE
     }
 
+    // A new period has no exact range bookmark. Use only a picture already
+    // in its opening index. A later refresh must not interrupt playback.
+    private fun regroupedPosition(list: List<ReplayFrame>): Long? {
+        val window = bookmarkWindow ?: return null
+        val target = periodDay?.target(window.first, window.last + 1) ?: return null
+        val index = list.indexOfFirst { target.matches(it.moment) }
+        return if (index >= 0) timeline.resumeAt(index, target.fraction) else null
+    }
+
     private fun loaded(input: List<ReplayFrame>) {
         val now = System.currentTimeMillis()
         val list = input.filter { it.expiresAt > now && it.key !in removedKeys }
@@ -1270,7 +1284,7 @@ internal class ReplayPlayer(
                     if (awaitingIndex && match < 0) pendingBookmark = point
                     if (match >= 0) timeline.resumeAt(match, point.fraction)
                     else timeline.startOf(list.indexOfFirst { it.at >= point.time }.takeIf { it >= 0 } ?: list.lastIndex)
-                } ?: 0L
+                } ?: regroupedPosition(list) ?: 0L
         }
         setRange()
         clearGap.run()
@@ -2152,6 +2166,7 @@ internal class ReplayPlayer(
         // times, app names or pictures.
         fun clearNavigation() {
             positions.evictAll()
+            ReplayPeriodDay.clear()
             sessionSpeed = ReplaySpeed.NORMAL
         }
 

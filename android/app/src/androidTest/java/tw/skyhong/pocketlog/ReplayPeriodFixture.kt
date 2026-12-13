@@ -521,6 +521,26 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 fresh
             }
             test.waitForIdleSync()
+            fun openLong(tag: String, from: Long) {
+                main {
+                    check(views(longCard).single { it.tag == tag }.performClick())
+                    val player = MainActivity::class.java.getDeclaredField("inlineReplay").apply {
+                        isAccessible = true
+                    }.get(activity) as ReplayPlayer
+                    val window = ReplayPlayer::class.java.getDeclaredField("bookmarkWindow").apply {
+                        isAccessible = true
+                    }.get(player)
+                    check(window == (from until end))
+                }
+                val until = SystemClock.uptimeMillis() + 5000
+                while (!main { views(longCard).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null } }) {
+                    check(SystemClock.uptimeMillis() < until) { "No picture from $tag" }
+                    SystemClock.sleep(50)
+                }
+                main { check(views(longCard).single { it.tag == "card:long" }.performClick()) }
+            }
+            openLong("card:long", end - 1_350_000L)
+            openLong("card:long:whole", end - 2_700_000L)
             main {
                 val jump = views(longCard).single { it.tag == "card:long:part:1" }
                 check(jump.isShown && jump.height >= Ui(activity).dp(48))
@@ -664,7 +684,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     } == true
                 }
             }
-            return "Rotated standalone activity and day players at 5350 ms with zoom and pause. Rotated paused part to landscape at 2350 ms in zoomed full screen. Long card direct jump, cached preview and two live upload handoffs passed. Zoomed playback and speed on reopen passed. Full-screen zoom and pan round trip passed. 20-minute card opened, 22 saved + 2 queued. Reading mode 24s to 48s and back preserved the paused picture and playhead."
+            return "Rotated standalone activity and day players at 5350 ms with zoom and pause. Rotated paused part to landscape at 2350 ms in zoomed full screen. Long card default period, whole activity, direct jump, cached preview and two live upload handoffs passed. Zoomed playback and speed on reopen passed. Full-screen zoom and pan round trip passed. 20-minute card opened, 22 saved + 2 queued. Reading mode 24s to 48s and back preserved the paused picture and playhead."
         } finally {
             main { (replacement ?: activity).finish() }
             pending().forEach(queue::acknowledge)

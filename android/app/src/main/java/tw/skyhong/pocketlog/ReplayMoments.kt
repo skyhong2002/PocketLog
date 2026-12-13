@@ -16,6 +16,10 @@ internal class ReplayMoment(val at: Long, val app: String, val local: LocalRepla
         return at == other.at && app == other.app && id == (other.captureId ?: other.serverId)
     }
 
+    // A regrouped period can inherit a position only from an identified
+    // capture. App names and observation IDs stay out of navigation state.
+    fun periodIdentity() = (captureId ?: serverId)?.let { RecordingRules.digest("$it\n$app") }
+
     // Only used to disambiguate captures with the same time. A saved copy
     // and its queued predecessor have the same suffix, even on old phones.
     fun bookmarkDigest() = (captureId ?: serverId ?: local?.name?.substringAfter('_'))?.let(RecordingRules::digest)
@@ -39,6 +43,32 @@ internal class ReplayMoment(val at: Long, val app: String, val local: LocalRepla
 
     /** A capture waiting to upload is not deletable on its own; any saved copy is. */
     val removable get() = local?.let { it.archive && !it.pending } ?: (serverId != null)
+}
+
+/** One process-only hint for an automatic period whose grouping changed.
+ * The day digest includes the destination. Only the relative time and
+ * digests survive closing the player. Never included in task or disk state. */
+internal class ReplayPeriodDay(destination: String?, private val start: Long) {
+    private val key = RecordingRules.digest("$destination\n$start")
+    private data class Last(val day: String, val offset: Long, val identity: String, val fraction: Double)
+    data class Target(val at: Long, val identity: String, val fraction: Double) {
+        fun matches(moment: ReplayMoment?) = moment?.at == at && moment.periodIdentity() == identity
+    }
+
+    fun remember(moment: ReplayMoment?, fraction: Double) {
+        last = moment?.periodIdentity()?.let { Last(key, moment.at - start, it, fraction) }
+    }
+
+    fun target(from: Long, to: Long): Target? {
+        val point = last?.takeIf { it.day == key } ?: return null
+        val at = start + point.offset
+        return if (at in from until to) Target(at, point.identity, point.fraction) else null
+    }
+
+    companion object {
+        @Volatile private var last: Last? = null
+        fun clear() { last = null }
+    }
 }
 
 internal object ReplayMoments {

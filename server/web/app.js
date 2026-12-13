@@ -1044,6 +1044,7 @@ function resetPrivateState() {
   search = null;
   readingPositions.clear(); displayedReadingKey = null;
   replayMemory.clear();
+  lastPeriod = null;
   replaySpeed = "1×";
   clearInterval(timelineWatch);
 }
@@ -2132,16 +2133,18 @@ function collapseAppOnly(cards, gapMs = 300000) {
 }
 // Same balanced 15–30 minute runs as Android TimelineMath.displayGroups. Details retain
 // each original visit and editing stays on the individual cards for mixed periods.
+function automaticPeriod(c) {
+  return c.source !== "user" && !c.pending_edit && c.end_ms - c.start_ms <= 30 * 60000 &&
+    !(c.capture_gaps || []).some(g => g.end_ms - g.start_ms >= 15 * 60000);
+}
 function replayPeriods(cards) {
   const minimum = 15 * 60000, maximum = 2 * minimum;
   const ordered = [...cards].sort((a, b) => a.start_ms - b.start_ms);
-  const eligible = c => c.source !== "user" && !c.pending_edit && c.end_ms - c.start_ms <= maximum &&
-    !(c.capture_gaps || []).some(g => g.end_ms - g.start_ms >= minimum);
   const periods = [];
   let head = 0;
   while (head < ordered.length) {
     let stop = head + 1, end = ordered[head].end_ms;
-    while (eligible(ordered[head]) && stop < ordered.length && eligible(ordered[stop]) && ordered[stop].start_ms - end < minimum) {
+    while (automaticPeriod(ordered[head]) && stop < ordered.length && automaticPeriod(ordered[stop]) && ordered[stop].start_ms - end < minimum) {
       end = Math.max(end, ordered[stop++].end_ms);
     }
     if (end - ordered[head].start_ms <= maximum || head + 1 === stop) {
@@ -2711,11 +2714,14 @@ function activityList(parent, cards) {
       }, "activity-details"), `detail-${cardKey(c)}`);
       detail.setAttribute("aria-label", `活動詳情，${cardTimes(c)}`);
       let collapse = () => {};
+      const portions = replayParts(c);
+      let selectedPeriod = portions[0] ?? c;
       // This local disclosure must stay enabled so collapse can restore focus to it.
       const openRange = (clip, trigger) => safe(() => {
         focusKey = trigger.dataset.key;
         if (!host.hidden && trigger.getAttribute("aria-expanded") === "true") { collapse(true); return; }
         closeReplay?.(false);
+        if (clip.replay_part) selectedPeriod = clip;
         if (timelineInspector?.key) timelineInspector.reset(false);
         const returnTop = item.getBoundingClientRect().top, seq = renderSeq;
         const returnHeaderHeight = document.querySelector('.main-timeline .top')?.getBoundingClientRect().height || 0;
@@ -2775,16 +2781,15 @@ function activityList(parent, cards) {
           alignedAt = window.scrollY;
         };
       }, trigger);
-      toggle.onclick = () => openRange(c, toggle);
-      const portions = replayParts(c);
+      toggle.onclick = () => openRange(selectedPeriod, toggle);
       if (portions.length) {
         const row = el("div", null, "activity-replay-parts");
-        for (const part of portions) {
-          const label = cardTimes(part);
-          const jump = keyed(el("button", label), `replay-part-${cardKey(part)}`);
+        for (const part of [...portions, c]) {
+          const label = part === c ? "完整回放" : cardTimes(part);
+          const jump = keyed(el("button", label), part === c ? `whole-${cardKey(c)}` : `replay-part-${cardKey(part)}`);
           jump.type = "button";
-          jump.prepend(icon("play"));
-          jump.setAttribute("aria-label", `播放 ${label} 時段回放`);
+          if (part !== c) jump.prepend(icon("play"));
+          jump.setAttribute("aria-label", part === c ? "播放整段活動回放" : `播放 ${label} 時段回放`);
           jump.setAttribute("aria-controls", host.id);
           jump.setAttribute("aria-expanded", "false");
           jump.onclick = () => openRange(part, jump);
@@ -3111,6 +3116,7 @@ function cardReplay(c, current, inlineHeading = null) {
               if (!inlineHeading && current()) cover(images);
             };
           }, startPlaying, memoryKey, heading: cardTitle(c),
+          periodDay: inlineHeading && !c.replay_part && automaticPeriod(c) ? timelineDayOf(c.start_ms) : null,
           activityDescription: item => replayActivityDescription(c, item),
           onDelete: (item) => api(`/v1/replay/${encodeURIComponent(item.id)}`, null, "DELETE", current),
           onEmpty: () => {
@@ -3154,6 +3160,15 @@ function cardReplay(c, current, inlineHeading = null) {
 
 /* The video player itself. Returns its nodes: the stage, progress, controls and footer. */
 const replayMemory = new Map(); // Page lifetime only. An ID distinguishes simultaneous captures.
+let lastPeriod = null;
+// Only the last displayed capture may follow a change of grouping. Require
+// an exact match in the new scoped index, never a nearby time or a late jump.
+function regroupedBookmark(images, day) {
+  if (!day || lastPeriod?.day !== day) return null;
+  const { key, app, point } = lastPeriod;
+  if (replayMemory.get(key) !== point) return null;
+  return images.some(i => i.id === point.id && i.at_ms === point.at && i.app === app) ? point : null;
+}
 function replayResume(images, timeline, bookmark) {
   if (!bookmark) return { index: 0, position: 0 };
   const exact = images.findIndex(item => item.at_ms === bookmark.at && item.id === bookmark.id);
@@ -3166,7 +3181,7 @@ function replayResume(images, timeline, bookmark) {
   const index = next < 0 ? images.length - 1 : next;
   return { index, position: timeline.startOf(index) };
 }
-function replayPlayer(images, { current, refreshIndex = null, inlineHeading = null, startId, onSelect, onReady, setStop, startPlaying = false, memoryKey = null, onDelete = null, onEmpty = null, heading = "", activityDescription = () => "" }) {
+function replayPlayer(images, { current, refreshIndex = null, inlineHeading = null, startId, onSelect, onReady, setStop, startPlaying = false, memoryKey = null, periodDay = null, onDelete = null, onEmpty = null, heading = "", activityDescription = () => "" }) {
   let timeline = replayTimeline(images.map(i => i.at_ms), replaySpeed === "慢讀");
   // Only this open player holds compressed responses. No browser storage, object
   // URLs or HTTP caching. Retain a full typical period without keeping hundreds
@@ -3185,7 +3200,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const loading = new Map(); // id -> abort controller
   const reduceMotion = matchMedia?.("(prefers-reduced-motion: reduce)");
   let position = startId ? timeline.startOf(Math.max(0, images.findIndex(item => item.id === startId)))
-    : replayResume(images, timeline, replayMemory.get(memoryKey)).position;
+    : replayResume(images, timeline, replayMemory.get(memoryKey) ?? regroupedBookmark(images, periodDay)).position;
   let playing = false, speed = replaySpeed === "慢讀" ? 1 : parseFloat(replaySpeed), shown = -1, wanted = -1, onStage = null;
   let last = 0, frameId = 0, bufferingSince = 0, readyOnce = false, resumeAfterDrag = false, dragging = false, screenLock = null;
   // 1. Stage: the picture and the capture moment as a quiet caption. No play mark over the
@@ -3551,7 +3566,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (!item) return;
     progress.setAttribute("aria-valuetext", `${replaySpoken(position)}，共 ${replaySpoken(timeline.duration)}，${sourceTime(item.at_ms)}，${appName(item.app)}`);
   };
-  let waiting = false, waitTimer;
+  let waiting = false, waitTimer, disposed = false;
   clearGap();
   const sync = () => {
     if (!images.length) return;
@@ -3575,11 +3590,13 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       const label = shown === target && onStage ? time : `尋找 ${time}…`;
       if (scrubTime.textContent !== label) scrubTime.textContent = label;
     }
-    if (memoryKey !== null && current()) {
+    if (!disposed && memoryKey !== null && current()) {
       const index = timeline.frameAt(position);
       const { id, at_ms: at } = images[index];
-      if (position >= timeline.duration) replayMemory.delete(memoryKey);
-      else {
+      if (position >= timeline.duration) {
+        replayMemory.delete(memoryKey);
+        if (periodDay) lastPeriod = null;
+      } else {
         const existing = replayMemory.get(memoryKey);
         const fraction = (position - timeline.startOf(index)) / timeline.holdAt(index);
         if (existing?.id === id && existing.at === at) existing.fraction = fraction;
@@ -3587,6 +3604,11 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
           replayMemory.delete(memoryKey);
           replayMemory.set(memoryKey, { id, at, fraction });
           if (replayMemory.size > 32) replayMemory.delete(replayMemory.keys().next().value);
+        }
+        if (periodDay) {
+          const point = replayMemory.get(memoryKey);
+          if (shown !== index || !onStage || !id || !images[index].app) lastPeriod = null;
+          else if (lastPeriod?.point !== point) lastPeriod = { day: periodDay, key: memoryKey, app: images[index].app, point };
         }
       }
     }
@@ -3712,6 +3734,9 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const listeners = new AbortController();
   const detach = new MutationObserver(() => { if (!player.isConnected) dispose(); });
   const dispose = () => {
+    // Teardown clears the stage before pausing. Keep the last displayed
+    // position rather than treating cleanup as an unreadable capture.
+    disposed = true;
     detach.disconnect();
     stageSize.disconnect();
     cancelAnimationFrame(resizePanel);

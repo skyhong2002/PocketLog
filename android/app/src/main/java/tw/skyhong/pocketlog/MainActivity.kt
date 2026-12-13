@@ -2144,6 +2144,7 @@ class MainActivity : Activity() {
         val host = ui.column(null)
         val actionLabel = card.contentDescription
         var active: ReplayPlayer? = null
+        var selectedPart: Int? = null
         // Reading position before the first open, so collapsing returns to where the reader started.
         var originY = -1
         fun open(range: JSONObject, trigger: View, restored: ReplayPlayer.Reopen? = null) {
@@ -2158,7 +2159,10 @@ class MainActivity : Activity() {
             val keyboardFocus = trigger.isFocused
             // One replay for the period: the phone's and the server's moments on one timeline.
             reopenPeriod = null
-            val browser = replayPlayer(start, end, range)
+            if (range.has("replay_part_index")) selectedPart = range.getInt("replay_part_index")
+            val periodDay = if (!range.has("replay_part_index") && CardCapture.timelineEntry(range).canGroup)
+                ReplayPeriodDay(credentials?.let(JournalQueue::destination), TimelineMath.dayStart(day, zone)) else null
+            val browser = replayPlayer(start, end, range, periodDay = periodDay)
             if (restored != null) browser.reopen(restored)
             replayDialog?.dismiss()
             active = browser
@@ -2284,27 +2288,40 @@ class MainActivity : Activity() {
         val available = parts.indices.filter { i ->
             i in phone || (i in remote && parts[i].end > System.currentTimeMillis() - RecordingRules.RAW_TTL)
         }
+        fun partRange(i: Int) = JSONObject(scope.toString()).put("start_ms", parts[i].start).put("end_ms", parts[i].end)
+            .put("replay_part_index", i).put("replay_part_origin", scope.getLong("start_ms"))
         if (available.isNotEmpty()) {
             val row = ui.flow(card, 6)
             for (i in available) {
                 val part = parts[i]
                 val label = "${clock(part.start)}–${clock(part.end)}"
-                fun partRange() = JSONObject(scope.toString()).put("start_ms", part.start).put("end_ms", part.end)
-                    .put("replay_part_index", i).put("replay_part_origin", scope.getLong("start_ms"))
-                ui.button(row, label, Tone.CHIP) { trigger -> open(partRange(), trigger) }.apply {
-                    if (reopenPeriod != null) restoreIfMatching(partRange(), this)
+                ui.button(row, label, Tone.CHIP) { trigger -> open(partRange(i), trigger) }.apply {
+                    if (reopenPeriod != null) restoreIfMatching(partRange(i), this)
                     tag = "${card.tag}:part:$i"
                     contentDescription = "播放 $label 時段回放"
                     setCompoundDrawablesRelative(scaled(R.drawable.ic_play, 14, Palette.ACCENT_DARK), null, null, null)
                     compoundDrawablePadding = ui.dp(4)
                 }
             }
+            ui.button(row, "完整回放", Tone.CHIP) { trigger -> open(scope, trigger) }.apply {
+                tag = "${card.tag}:whole"
+                contentDescription = "播放整段活動回放"
+            }
         }
         card.addView(host, ui.lp())
         restoreIfMatching(scope, card)
         card.setOnClickListener {
             val player = active
-            if (player == null) open(scope, card) else player.dismiss()
+            if (player != null) {
+                player.dismiss()
+                return@setOnClickListener
+            }
+            // Prefer a playable phone segment even if the last server request
+            // succeeded. The connection may have disappeared since then.
+            val firstPhone = available.firstOrNull { it in phone }
+            val selected = selectedPart?.takeIf { it in phone || firstPhone == null || !networkDown() }
+            val part = selected ?: firstPhone ?: available.firstOrNull()
+            open(part?.let(::partRange) ?: scope, card)
         }
     }
 
@@ -2589,7 +2606,7 @@ class MainActivity : Activity() {
             .put("capture_gaps", org.json.JSONArray())
 
     private fun replayMoments(from: Long, to: Long, card: JSONObject?, store: LocalReplay, connection: Credentials?,
-                              previewAt: Long?, progressive: Boolean = false, localReady: (List<ReplayMoment>) -> Unit = {},
+                              previewAt: Long?, progressive: Boolean = false, regrouped: ReplayPeriodDay.Target? = null, localReady: (List<ReplayMoment>) -> Unit = {},
                               preview: ((ReplayMoment) -> Unit)? = null): List<ReplayMoment> {
         val target = connection?.let(JournalQueue::destination)
         val now = System.currentTimeMillis()
@@ -2602,7 +2619,7 @@ class MainActivity : Activity() {
             // 離線回放 only decides whether saved copies are also kept after upload.
             val deleted = target?.let { store.deleted(it, now) }.orEmpty()
             val local = store.index(from, to, now, target, card, deleted, previewAt,
-                playable = if (progressive) localReady else null, preview = preview)
+                playable = if (progressive) localReady else null, regrouped = regrouped, preview = preview)
             // Play immediately. Keep the in-flight request alive for the API's connect + read budget.
             if (window != null && remote == null) {
                 if (local.isNotEmpty()) localReady(local)
@@ -2656,7 +2673,8 @@ class MainActivity : Activity() {
     }
 
     /** The one replay player for a range, whichever copies exist. */
-    private fun replayPlayer(from: Long, to: Long, card: JSONObject?, prepared: List<ReplayMoment>? = null, onRemoved: () -> Unit = {}): ReplayPlayer {
+    private fun replayPlayer(from: Long, to: Long, card: JSONObject?, prepared: List<ReplayMoment>? = null,
+                             periodDay: ReplayPeriodDay? = null, onRemoved: () -> Unit = {}): ReplayPlayer {
         val connection = credentials
         val store = LocalReplay(PrivateFiles(this), legacyIndex)
         fun frame(moment: ReplayMoment, key: String = moment.playerKey()): ReplayFrame {
@@ -2692,11 +2710,12 @@ class MainActivity : Activity() {
             load = { poster, partial ->
                 val index = initial.also { initial = null } ?: replayMoments(from, to, card, store, connection,
                     previewAt = ReplayPlayer.rememberedAt(key, origin)?.takeIf { it in from until to },
-                    progressive = true, localReady = { partial(it.map(::frame)) }, preview = { poster(frame(it)) })
+                    progressive = true, regrouped = periodDay?.target(from, to),
+                    localReady = { partial(it.map(::frame)) }, preview = { poster(frame(it)) })
                 index.map(::frame)
             }, emptyHint = emptyReplayHint(card), startPlaying = true, readers = 2, memoryKey = key,
             rangeStart = origin,
-            bookmarkWindow = from until to,
+            bookmarkWindow = from until to, periodDay = periodDay,
             checkpoint = if (!RecordingSettings(this).localReplay) null else { point, moment ->
                 // Serialize with opt-out, credential rejection and reset. No disk I/O on the UI thread.
                 val context = applicationContext

@@ -45,9 +45,12 @@ android {
         // A new workstation's debug key must never replace the owner's installation.
         create("sandbox") {
             initWith(getByName("debug"))
-            applicationIdSuffix = ".sandbox"
+            // An opt-in benchmark install must not share a UID, settings or files
+            // with a connected developer sandbox, even on the same phone.
+            val startupFixture = providers.gradleProperty("pocketlogStartupFixture").orNull == "true"
+            applicationIdSuffix = if (startupFixture) ".sandbox.startup" else ".sandbox"
             versionNameSuffix = "-sandbox"
-            resValue("string", "app_name", "PocketLog Dev")
+            resValue("string", "app_name", if (startupFixture) "PocketLog Startup Test" else "PocketLog Dev")
             matchingFallbacks += "debug"
         }
     }
