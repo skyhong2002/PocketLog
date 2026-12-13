@@ -131,30 +131,28 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
                         // second bounded pass for other periods and for misses.
                         val sampled = if (periods.size <= PREVIEW_BATCH) periods else
                             List(PREVIEW_BATCH) { periods[it * periods.lastIndex / (PREVIEW_BATCH - 1)] }
-                        val probes = sampled.mapTo(linkedSetOf()) { indexed[it.first] }
-                        val verified = mutableSetOf<Long>()
-                        fun checkProbes() = checkCards(cards, probes.toList(), ::moment, ranges = false) { verified.add(it) }
+                        val probes = sampled.mapTo(linkedSetOf()) { indexed[it.span.first] }
+                        fun checkProbes() = checkCards(cards, probes.toList(), ::moment, ranges = false)
                         fun publish() {
                             onPlayable(JSONObject(result.toString()))
                             previewIndexed = false
                         }
                         checkProbes()
-                        val initial = verified.size
+                        val initial = periods.count { it.playable(cards) }
                         if (initial > 0) publish()
                         // Share the remaining budget across unresolved periods.
                         // After the edges, check a few more early pictures and
                         // bisect the interior. Batch these checks to avoid
                         // walking every card once per missing picture.
                         val budget = 4 * PREVIEW_BATCH
-                        val pending = periods.associateWithTo(linkedMapOf()) { probeOrder(it).iterator() }
+                        val pending = periods.associateWithTo(linkedMapOf()) { probeOrder(it.span).iterator() }
                         var lastCheck = probes.size
                         var round = 0
                         while (pending.isNotEmpty() && probes.size < budget) {
                             val windows = pending.iterator()
                             while (windows.hasNext() && probes.size < budget) {
-                                val (span, order) = windows.next()
-                                val range = indexed[span.first].at..indexed[span.last].at
-                                if (verified.any { it in range } || !order.hasNext()) windows.remove()
+                                val (period, order) = windows.next()
+                                if (period.playable(cards) || !order.hasNext()) windows.remove()
                                 else probes.add(indexed[order.next()])
                             }
                             round++
@@ -164,7 +162,7 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
                             }
                         }
                         if (probes.size > lastCheck) checkProbes()
-                        if (verified.size > initial) publish()
+                        if (periods.count { it.playable(cards) } > initial) publish()
                     }
                 }
                 val timesWithFiles = legacy.mapTo(hashSetOf()) { it.at }
@@ -275,7 +273,17 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
         }
     }.distinct()
 
-    private fun periodCandidates(cards: List<JSONObject>, refs: List<LocalReplay.Ref>): List<IntRange> {
+    // Overlapping cards can have identical candidate spans but different
+    // eligible apps, gaps or capture IDs. Only a match on this card counts.
+    private data class Period(val span: IntRange, val members: List<Int>, val part: Int?) {
+        fun playable(cards: List<JSONObject>): Boolean {
+            if (part == null) return members.any { cards[it].optBoolean("phone_replay") }
+            val matches = cards[members.single()].optJSONArray("phone_parts") ?: return false
+            return (0 until matches.length()).any { matches.getInt(it) == part }
+        }
+    }
+
+    private fun periodCandidates(cards: List<JSONObject>, refs: List<LocalReplay.Ref>): List<Period> {
         val entries = cards.map(CardCapture::timelineEntry)
         fun lowerBound(at: Long): Int {
             var low = 0
@@ -291,12 +299,12 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
             val windows = parts.ifEmpty {
                 listOf(TimelineMath.Interval(entries[group.first()].interval.start, group.maxOf { entries[it].interval.end }))
             }
-            windows.mapNotNull { span ->
+            windows.mapIndexedNotNull { i, span ->
                 val start = lowerBound(span.start)
                 val end = lowerBound(span.end)
-                if (start >= end) null else start until end
+                if (start >= end) null else Period(start until end, group, i.takeIf { parts.isNotEmpty() })
             }
-        }.distinct()
+        }
     }
 
     private fun checkCards(cards: List<JSONObject>, refs: List<LocalReplay.Ref>,

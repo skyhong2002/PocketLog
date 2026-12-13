@@ -3317,6 +3317,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   readPicture.setAttribute("aria-label", "朗讀畫面資訊");
   readPicture.setAttribute("aria-keyshortcuts", "I");
   readPicture.setAttribute("aria-expanded", "false");
+  let announcedReady = false;
   const pictureInfo = item => [`回放畫面，${sourceTime(item.at_ms)}，${appName(item.app)}`, activityDescription(item)].filter(Boolean).join("。");
   const caption = (item, expanded = false) => {
     stamp.classList.toggle("is-expanded", expanded);
@@ -3325,7 +3326,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     remove.hidden = !expanded || !onDelete || !ask.hidden;
     if (expanded) stamp.textContent = pictureInfo(item) +
       (replaySpeed === "慢讀" ? "。慢讀時每張停留 2 秒。" : "。縮時播放會加快擷取畫面並跳過空檔。") +
-      "快轉和倒退以播放時間計算。" +
+      "快轉和倒退以播放時間計算。在畫面上橫拖可找時間，手指往上移再橫拖可微調。" +
       (memoryKey === null ? "" : "收合後可在本頁續播。重新整理或關閉網頁會清除位置。");
     else {
       const time = sourceTime(item.at_ms).slice(0, 5);
@@ -3756,6 +3757,10 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     remove.disabled = false;
     if (!readyOnce) { readyOnce = true; onReady?.(); }
     sync();
+    if (!announcedReady) {
+      announcedReady = true;
+      say(`回放已就緒，長度 ${replaySpoken(timeline.duration)}`);
+    }
   };
   const describe = () => {
     const item = images[timeline.frameAt(position)];
@@ -3787,7 +3792,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (seeking && !scrubTime.hidden) {
       const target = timeline.frameAt(position);
       const time = sourceTime(images[target].at_ms);
-      const label = shown === target && onStage ? time : `尋找 ${time}…`;
+      const targetTime = shown === target && onStage ? time : `尋找 ${time}…`;
+      const label = pan?.fine ? `微調 · ${targetTime}` : targetTime;
       if (scrubTime.textContent !== label) scrubTime.textContent = label;
     }
     if (!disposed && memoryKey !== null && current()) {
@@ -4128,7 +4134,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       return;
     }
     pan = { x: event.clientX, y: event.clientY, w: box.width, h: box.height, moved: false,
-      zoomed: stage.classList.contains("is-zoomed"), origin: position, pointer: event.pointerId,
+      zoomed: stage.classList.contains("is-zoomed"), origin: position, pointer: event.pointerId, fine: false, anchor: 0,
       zx: parseFloat(stage.style.getPropertyValue("--zoom-x") || "50"), zy: parseFloat(stage.style.getPropertyValue("--zoom-y") || "50") };
   });
   stage.addEventListener("pointermove", (event) => {
@@ -4157,8 +4163,18 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
         pan.moved = true;
         pan.resume = playing;
         pause(false);
+      } else {
+        // Shift the origin at each transition so lifting a finger higher
+        // never moves the playhead. The two thresholds avoid jitter.
+        const fine = -dy >= (pan.fine ? 40 : 64);
+        if (fine !== pan.fine) {
+          pan.anchor = dx;
+          pan.origin = position;
+          pan.fine = fine;
+        }
       }
-      seek(pan.origin + dx / pan.w * timeline.duration, false);
+      const span = pan.fine ? Math.min(6000, timeline.duration / 4) : timeline.duration;
+      seek(pan.origin + (dx - pan.anchor) / pan.w * span, false);
       return;
     }
     if (Math.abs(dx) + Math.abs(dy) > 4) pan.moved = true;
@@ -4216,7 +4232,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     wake();
   }, true);
   player.addEventListener("click", (event) => {
-    if (!swallow) return;
+    if (!swallow || !event.detail) return;
     swallow = false;
     event.stopPropagation(); event.preventDefault();
   }, true);
@@ -4284,8 +4300,12 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     // touch. The pointer sequence already distinguishes a pinch or drag.
     if (event.detail >= 2 || pinch) return;
     if (event.detail && (pinched || pan?.moved || pan?.scrolling)) return;
-    // Hidden full-screen controls come back first, like a video player.
-    if (player.classList.contains("is-idle")) { wake(); return; }
+    // A physical tap reveals the controls. A direct assistive activation
+    // has no pointer sequence and must perform the labelled action.
+    if (player.classList.contains("is-idle")) {
+      wake();
+      if (event.detail) return;
+    }
     tapUndo = { t: performance.now(), position, playing };
     toggle();
   });
@@ -4568,7 +4588,6 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   sync();
   describe();
   scheduleExpiry();
-  say(`回放已就緒，長度 ${replaySpoken(timeline.duration)}`);
   if (startPlaying) resume();
   return [player];
 }

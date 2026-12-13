@@ -46,6 +46,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         try {
             checkChaptersAndPoster()
             checkTailResume()
+            checkTailResume(slow = true)
             checkSimultaneousResume()
             checkRegroupedResume()
             checkMiddleBookmark(seekAway = false)
@@ -278,15 +279,22 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
-    private fun checkTailResume() {
+    private fun checkTailResume(slow: Boolean = false) {
+        val lastRead = CountDownLatch(if (slow) 1 else 0)
+        val prior = Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
+        val last = Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
         val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
         val firstRead = CountDownLatch(1)
         val key = RecordingRules.digest("synthetic-tail")
         val from = 1_800_000_000_000L
         val frames = List(24) { i ->
-            ReplayFrame("tail-$i", from + i * 50_000, "09:00", "Synthetic") {
+            ReplayFrame("tail-$i", from + i * 50_000, "09:00", "Synthetic", onPhone = slow) {
                 if (i == 0) check(firstRead.await(8, TimeUnit.SECONDS))
-                Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
+                when (i) {
+                    22 -> prior
+                    23 -> { check(lastRead.await(8, TimeUnit.SECONDS)); last }
+                    else -> Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
+                }
             }
         }
         fun open() = main {
@@ -316,11 +324,23 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             waitFor("Last picture fraction not restored") {
                 player.currentAt() == frames.last().at && views(host).filterIsInstance<SeekBar>().single().progress == 23_700
             }
+            if (slow) {
+                fun visible() = (views(host).filterIsInstance<ScreenshotCanvas>().single().drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                fun ready() = views(host).filterIsInstance<android.widget.TextView>().any {
+                    it.accessibilityLiveRegion == View.ACCESSIBILITY_LIVE_REGION_POLITE && it.text.startsWith("回放已就緒")
+                }
+                waitFor("No offline preview before the blocked tail") { visible() === prior }
+                check(main { !ready() && player.currentAt() == frames.last().at &&
+                    views(host).filterIsInstance<SeekBar>().single().progress == 23_700 })
+                lastRead.countDown()
+                waitFor("Readiness did not follow the restored picture") { visible() === last && ready() }
+            }
             main { views(host).single { it.contentDescription == "播放" }.performClick() }
             waitFor("Natural end missing") { views(host).any { it.contentDescription == "重新播放" } }
             main { player.dismiss() }
             check(ReplayPlayer.rememberedAt(key, from) == null)
         } finally {
+            lastRead.countDown()
             firstRead.countDown()
             main {
                 player.dismiss()

@@ -119,6 +119,7 @@ internal class ReplayPlayer(
     private val localReads = mutableSetOf<String>()
     private var slowPhoneRead: String? = null
     private var indexed = false
+    private var announcedReady = false
     private data class IndexUpdate(val frames: List<ReplayFrame>, val partial: Boolean)
     private var deferredIndex: IndexUpdate? = null
     private lateinit var gapHint: TextView
@@ -167,6 +168,8 @@ internal class ReplayPlayer(
     private var dragging = false
     private var resumeAfterDrag = false
     private var scrubOrigin = 0L
+    private var scrubAnchor = 0f
+    private var fineScrub = false
     private var speed = initialSpeed
     private var shown = -1
     private var wanted = -1
@@ -660,8 +663,9 @@ internal class ReplayPlayer(
             // While playing the spoken position is not refreshed every frame; refresh it on focus.
             accessibilityDelegate = object : View.AccessibilityDelegate() {
                 override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
-                    describe()
                     super.onInitializeAccessibilityNodeInfo(host, info)
+                    // A node query must not trigger another state-change event.
+                    progressDescription()?.let { info.stateDescription = it }
                 }
             }
         }
@@ -829,12 +833,15 @@ internal class ReplayPlayer(
         main.removeCallbacks(clearJump)
         dragging = true
         scrubOrigin = position
+        scrubAnchor = 0f
+        fineScrub = false
         resumeAfterDrag = playing
         pause(announce = false)
     }
 
     private fun endDrag() {
         dragging = false
+        fineScrub = false
         scrubTime.visibility = View.GONE
         applyDeferredIndex()
         if (resumeAfterDrag && position < timeline.duration) resume() else {
@@ -846,11 +853,19 @@ internal class ReplayPlayer(
     }
 
     /** Dragging across the picture traverses the clip. Pinching and panning stay with the canvas. */
-    private fun scrub(fraction: Float?) {
+    private fun scrub(fraction: Float?, fine: Boolean) {
         if (!indexed || frames.isEmpty()) return
         if (fraction == null) { endDrag(); return }
         if (!dragging) startDrag()
-        seekTo(scrubOrigin + (fraction * timeline.duration).toLong(), announce = false)
+        // Anchor at the playhead when switching precision, even at the ends.
+        // Match Web and cap the fine range at six playback seconds per width.
+        if (fineScrub != fine) {
+            scrubOrigin = position
+            scrubAnchor = fraction
+            fineScrub = fine
+        }
+        val span = if (fine) minOf(6_000L, timeline.duration / 4) else timeline.duration
+        seekTo(scrubOrigin + ((fraction - scrubAnchor) * span).toLong(), announce = false)
         seek.progress = position.toInt()
     }
 
@@ -1361,10 +1376,6 @@ internal class ReplayPlayer(
             updateControls()
             describe()
         }
-        // The full-screen view continues the same replay; it does not announce it again.
-        if (onExitFullscreen == null) {
-            announce(if (awaitingIndex) "已可播放，正在確認其他畫面" else "回放已就緒，長度 ${ReplayTimeline.spoken(timeline.duration)}")
-        }
     }
 
     // ------------------------------------------------------------------ pictures
@@ -1568,6 +1579,12 @@ internal class ReplayPlayer(
         restoreReopenedView()
         updateCaption(frame)
         stamp.visibility = View.VISIBLE
+        // An index enables seeking before the first picture can be read.
+        // Only announce the first successful display of the requested picture.
+        if (indexed && index == wanted && !announcedReady && onExitFullscreen == null) {
+            announcedReady = true
+            announce(if (awaitingIndex) "已可播放，正在確認其他畫面" else "回放已就緒，長度 ${ReplayTimeline.spoken(timeline.duration)}")
+        }
         // Not refreshed every second while playing, so TalkBack does not keep re-reading the picture.
         canvas.contentDescription = if (playing) "回放畫面，播放中" else spoken(frame)
         if (retryAction != null || overlay.visibility == View.VISIBLE) status()
@@ -1645,7 +1662,7 @@ internal class ReplayPlayer(
     }
 
     private fun prepareOpening(first: ReplayFrame) {
-        if (frames.size <= 1 || frames.none(::local)) return
+        if ((frames.size <= 1 && !awaitingIndex) || frames.none(::local)) return
         openingKey = first.key
         openingDeadline = SystemClock.uptimeMillis() + LOCAL_FALLBACK_MS
         if (local(first)) main.postDelayed({
@@ -1663,6 +1680,16 @@ internal class ReplayPlayer(
         val phoneBusy = local(frames[wanted]) && key !in failed
         val index = if (phoneBusy) {
             if (SystemClock.uptimeMillis() < openingDeadline) return
+            // At a bookmarked end there is no following picture. Show the
+            // previous local one as a preview without moving the bookmark.
+            if (wanted == frames.lastIndex && wanted > 0) {
+                val prior = frames[wanted - 1]
+                if (local(prior) && shown != wanted - 1) cache.get(prior.key)?.let {
+                    display(wanted - 1, it)
+                    showGap("預覽")
+                }
+                return
+            }
             (wanted + 1..minOf(frames.lastIndex, wanted + PREFETCH)).firstOrNull {
                 cache.get(frames[it].key) != null
             } ?: return
@@ -1682,6 +1709,7 @@ internal class ReplayPlayer(
             return
         }
         if (key in failed || SystemClock.uptimeMillis() >= openingDeadline) {
+            announcedReady = true // The jump announcement identifies the first visible picture.
             openingKey = null
             position = timeline.startOf(index)
             wanted = index
@@ -1716,7 +1744,9 @@ internal class ReplayPlayer(
         val bytes = shownBitmap?.byteCount ?: 0
         val fits = if (bytes > 0) (cache.maxSize() / bytes - 1).coerceAtLeast(1) else PREFETCH
         val ahead = if (!playing) 1 else minOf((PREFETCH * speed.rate).toInt(), fits)
-        val window = wanted..minOf(frames.lastIndex, wanted + ahead)
+        val tailPreview = openingKey != null && wanted == frames.lastIndex && wanted > 0 &&
+            slowPhoneRead != null && local(frames[wanted - 1])
+        val window = if (tailPreview) wanted downTo wanted - 1 else wanted..minOf(frames.lastIndex, wanted + ahead)
         // Keep one slot for the phone. A pair of slow network reads must never block
         // a seek to a saved picture or the next available local moment.
         for (i in window) {
@@ -1907,7 +1937,8 @@ internal class ReplayPlayer(
                 scrubTime.visibility = View.GONE
             } else {
                 // The stage itself is the preview. Never identify older pixels as the target.
-                val label = if (shown == target && shownBitmap != null) frame.time else "尋找 ${frame.time}…"
+                val time = if (shown == target && shownBitmap != null) frame.time else "尋找 ${frame.time}…"
+                val label = if (fineScrub) "微調 · $time" else time
                 if (scrubTime.text != label) scrubTime.text = label
                 scrubTime.visibility = View.VISIBLE
             }
@@ -1934,7 +1965,8 @@ internal class ReplayPlayer(
         else "收合後可在這次使用期間續播。重新開啟 App 可能會從頭播放。"
         val pace = if (speed == ReplaySpeed.READING) "慢讀時每張停留 2 秒。" else
             "縮時播放會加快擷取畫面並跳過空檔。"
-        return pictureText(frame) + "\n\n" + pace + "快轉和倒退以播放時間計算。" + note
+        return pictureText(frame) + "\n\n" + pace + "快轉和倒退以播放時間計算。" +
+            "在畫面上橫拖可找時間，手指往上移再橫拖可微調。" + note
     }
 
     private fun showPictureInfo() {
@@ -1969,10 +2001,14 @@ internal class ReplayPlayer(
     }
 
     /** What TalkBack says for the progress bar; not refreshed every tick while playing. */
-    private fun describe() {
-        val frame = frames.getOrNull(timeline.frameAt(position)) ?: return
+    private fun progressDescription(): String? {
+        val frame = frames.getOrNull(timeline.frameAt(position)) ?: return null
         val length = if (awaitingIndex) "目前可播共" else "共"
-        seek.stateDescription = "${ReplayTimeline.spoken(position)}，$length ${ReplayTimeline.spoken(timeline.duration)}，${frame.time}，${frame.app}"
+        return "${ReplayTimeline.spoken(position)}，$length ${ReplayTimeline.spoken(timeline.duration)}，${frame.time}，${frame.app}"
+    }
+
+    private fun describe() {
+        progressDescription()?.let { seek.stateDescription = it }
     }
 
     private fun toggle() {

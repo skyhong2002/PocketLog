@@ -18,7 +18,7 @@ internal class ScreenshotCanvas(
     context: Context, private val onTap: () -> Unit, private val tapLabel: () -> String = { "播放或暫停" },
     private val describePicture: () -> Boolean,
     private val hasActivityDescription: () -> Boolean,
-    private val onScrub: (Float?) -> Unit,
+    private val onScrub: (Float?, Boolean) -> Unit,
     private val undoFirstTap: () -> Unit,
     private val onZoom: (Boolean) -> Unit,
 ) : ImageView(context) {
@@ -44,6 +44,7 @@ internal class ScreenshotCanvas(
     }
 
     private var scrubbing = false
+    private var fine = false
     private var scrolling = false
     private var multiple = false
     private val pinch = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -75,8 +76,11 @@ internal class ScreenshotCanvas(
                     scrolling = true
                     parent?.requestDisallowInterceptTouchEvent(false)
                 } else {
+                    // Only a horizontal gesture already in progress can
+                    // switch to fine seeking. Leave vertical list scrolls alone.
+                    fine = scrubbing && a.y - b.y >= (if (fine) 40 else 64) * resources.displayMetrics.density
                     scrubbing = true
-                    onScrub((b.x - a.x) / width)
+                    onScrub((b.x - a.x) / width, fine)
                 }
             }
             return true
@@ -105,7 +109,8 @@ internal class ScreenshotCanvas(
         gestures.onTouchEvent(event)
         if (scrubbing && (multiple || event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL)) {
             scrubbing = false
-            onScrub(null)
+            fine = false
+            onScrub(null, false)
         }
         return true
     }

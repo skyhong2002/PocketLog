@@ -841,6 +841,21 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         }
         button("暫停")
         mark("Opening the period started playback with touch exploration enabled")
+        val seek = waitFor { views().filterIsInstance<SeekBar>().firstOrNull { it.contentDescription == "回放進度" } }
+        if (checkMinutes) {
+            val stored = onMain { seek.stateDescription }
+            val descriptions = mutableSetOf<String>()
+            repeat(12) {
+                onMain {
+                    descriptions.add(seek.createAccessibilityNodeInfo().stateDescription.toString())
+                    check(seek.stateDescription == stored) { "Query wrote back to the progress control" }
+                    check(canvas.contentDescription == "回放畫面，播放中")
+                }
+                SystemClock.sleep(120)
+            }
+            check(descriptions.size >= 2 && descriptions.all { it.contains("共") })
+            mark("12 progress node queries returned current positions without updating the stored description")
+        }
         activateControl("暫停")
         button("播放")
         activateControl("播放")
@@ -859,7 +874,6 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         activateControl("暫停")
         button("播放")
         mark("TalkBack double tap played and paused the replay")
-        val seek = waitFor { views().filterIsInstance<SeekBar>().firstOrNull { it.contentDescription == "回放進度" } }
         if (checkMinutes) {
             val stamp = waitFor { views().firstOrNull { it.contentDescription == "跳至時間" } }
             activateControl("跳至時間", stamp)

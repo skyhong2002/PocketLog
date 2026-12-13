@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright-core");
 
 async function check(browser, action) {
-  const page = await browser.newPage({ hasTouch: ["parts", "scrub", "toolbar", "viewport", "zoomPlayback", "fallback"].includes(action), viewport: { width: 390, height: 860 }, timezoneId: "UTC", reducedMotion: "reduce" });
+  const page = await browser.newPage({ hasTouch: ["parts", "scrub", "toolbar", "viewport", "zoomPlayback", "fineScrub", "fallback"].includes(action), viewport: { width: 390, height: 860 }, timezoneId: "UTC", reducedMotion: "reduce" });
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   page.setDefaultTimeout(5000);
@@ -86,6 +86,7 @@ async function check(browser, action) {
     }
     if (url.pathname.endsWith("/image")) {
       requests.push(url.pathname);
+      if (action === "readiness") await gate;
       if (action === "blockedWindow" && /demo-[123]\/image$/.test(url.pathname)) await gate;
       if (action === "scrub" && url.pathname.endsWith("/demo-2/image")) {
         await gate;
@@ -102,7 +103,7 @@ async function check(browser, action) {
     }
     return route.abort();
   });
-  if (action === "indexTimeout" || action === "blockedWindow" || action === "stall" || action === "pausedStall" || action === "pausedFailure" || action === "late" || action === "reconnect" || action === "manualRetry" || action === "deleteRefresh") {
+  if (action === "readiness" || action === "indexTimeout" || action === "blockedWindow" || action === "stall" || action === "pausedStall" || action === "pausedFailure" || action === "late" || action === "reconnect" || action === "manualRetry" || action === "deleteRefresh") {
     await page.clock.install({ time: new Date("2026-01-01T09:09:00Z") });
     await page.clock.pauseAt(new Date("2026-01-01T09:10:00Z"));
   } else if (action === "expiry" || action === "poster") {
@@ -605,7 +606,7 @@ async function check(browser, action) {
     return;
   }
   await page.evaluate(action => {
-    const total = { zoomPlayback: 24, scrub: 3, tail: 3, missingTail: 3, chapters: 91, offline: 32, capacity: 90, gap: 12, resume: 24, expiry: 2, blockedWindow: 5, stall: 3, pausedStall: 3, pausedFailure: 3, fullscreen: 24, fallback: 24 }[action];
+    const total = { zoomPlayback: 24, readiness: 1, fineScrub: 256, scrub: 3, tail: 3, missingTail: 3, chapters: 91, offline: 32, capacity: 90, gap: 12, resume: 24, expiry: 2, blockedWindow: 5, stall: 3, pausedStall: 3, pausedFailure: 3, fullscreen: 24, fallback: 24 }[action];
     const images = Array.from({length: total || 4}, (_, i) => i).map(i => ({ id: "demo-" + i, at_ms: Date.UTC(2026, 0, 1, 9, 0, i * (action === "chapters" ? 30 : 10)), app: "org.example.notes" }));
     const replace = action === "replace" || action === "evict";
     const gate = new Promise(resolve => { window.releaseIndex = () => resolve(replace ? images.slice(1) : images.slice(0, 3)); });
@@ -660,6 +661,20 @@ async function check(browser, action) {
   const track = page.locator(".replay-slider-input");
   const play = page.locator(".replay-play");
   const first = page.locator('.replay-stage canvas[data-position="0"]');
+  if (action === "readiness") {
+    const status = page.locator('.replay-player [role="status"]').filter({ hasText: "回放已就緒" });
+    await page.clock.runFor(750);
+    assert.equal(await status.count(), 0);
+    assert.equal(await first.count(), 0);
+    release();
+    await first.waitFor();
+    await page.clock.runFor(100);
+    assert.equal(await status.count(), 1);
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
   await first.waitFor();
   if (action === "zoomPlayback") {
     const stage = page.locator(".replay-stage");
@@ -732,6 +747,39 @@ async function check(browser, action) {
     await centeredPinch("touchMove", 70);
     await centeredPinch("touchEnd");
     assert(Math.abs((await line()) - anchor) < .2, "Second pinch lost the selected line");
+    assert.equal(await play.getAttribute("data-state"), "play");
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
+  if (action === "fineScrub") {
+    const box = await page.locator(".replay-stage").boundingBox();
+    const touch = await page.context().newCDPSession(page);
+    const move = (type, x, y) => touch.send("Input.dispatchTouchEvent", {
+      type, touchPoints: type === "touchEnd" ? [] : [{ x: box.x + x * box.width, y: box.y + box.height / 2 + y }],
+    });
+    const time = page.locator(".replay-scrub-time");
+    await move("touchStart", .2, 0);
+    await move("touchMove", .45, 0);
+    await time.waitFor();
+    const pos = async () => Number(await track.inputValue());
+    const initial = await pos();
+    assert(Math.abs(initial - Number(await track.getAttribute("max")) / 4) < 5, String(initial));
+    await move("touchMove", .45, -80);
+    await time.filter({ hasText: "微調" }).waitFor();
+    assert.equal(await pos(), initial);
+    await move("touchMove", .7, -52);
+    await page.waitForFunction(at => +document.querySelector(".replay-slider-input").value > at, initial);
+    const fine = await pos();
+    assert(Math.abs(fine - initial - 1500) < 2, JSON.stringify({ initial, fine }));
+    await move("touchMove", .7, -20);
+    await time.filter({ hasText: "微調" }).waitFor({state:"hidden"});
+    assert.equal(await pos(), fine);
+    await move("touchMove", .45, 0);
+    await move("touchEnd");
+    await time.waitFor({ state: "hidden" });
+    assert(Math.abs(await pos() - 1500) < 5, String(await pos()));
     assert.equal(await play.getAttribute("data-state"), "play");
     assert.deepEqual(errors, []);
     await page.close();
@@ -1261,6 +1309,12 @@ async function check(browser, action) {
     await play.click();
     await page.locator(".replay-player.is-idle").waitFor();
     assert((await stage.boundingBox()).height > before);
+    assert.match(await stage.getAttribute("aria-label"), /按下暫停/);
+    await stage.evaluate(node => node.click());
+    assert.equal(await play.getAttribute("data-state"), "play");
+    assert.equal(await page.locator(".replay-player.is-idle").count(), 0);
+    await stage.press("k");
+    assert.equal(await play.getAttribute("data-state"), "pause");
     await stage.press("k");
     assert.equal(await play.getAttribute("data-state"), "play");
     assert(await play.isVisible());
@@ -1462,6 +1516,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["gridParts", "dayAccessibility", "explicitPlay", "zoomPlayback", "viewport", "indexTimeout", "toolbar", "deleteRefresh", "scrub", "poster", "parts", "late", "reconnect", "manualRetry", "tail", "missingTail", "chapters", "resume", "regroup", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "blockedWindow", "stall", "pausedStall", "pausedFailure", "evict", "fullscreen", "fallback"]) await check(browser, action);
+    for (const action of ["gridParts", "dayAccessibility", "explicitPlay", "zoomPlayback", "viewport", "indexTimeout", "toolbar", "deleteRefresh", "scrub", "readiness", "fineScrub", "poster", "parts", "late", "reconnect", "manualRetry", "tail", "missingTail", "chapters", "resume", "regroup", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "blockedWindow", "stall", "pausedStall", "pausedFailure", "evict", "fullscreen", "fallback"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

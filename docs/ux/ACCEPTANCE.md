@@ -2384,7 +2384,7 @@ next valid position displayed its image.
 | --- | --- |
 | What plays offline? | Android plays eligible queued pictures and opted-in saved copies. The latter share 256 slots with reservations and expire within 24 hours. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
 | How soon can I see a picture? | In six [Pixel 7 trials](#offline-startup-from-touch-to-frame-submission), 181–218 ms from injected tap release to frame submission. The [emulator backlog trial](#sparse-local-days-and-queued-captures) used 2,169 queued pictures. |
-| How do I find a particular minute? | Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. The ± buttons move by playback seconds. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
+| How do I find a particular minute? | Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. [Move up during a horizontal drag](#fine-seeking-on-the-picture) to make small adjustments. The ± buttons move by playback seconds. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
 | What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
 | Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
 | What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
@@ -3403,7 +3403,7 @@ online event retries a disconnected picture and keeps playback paused.
   actions and focus, without a listening assessment. Pixel 7 TalkBack
   remained off.
 
-![Android landscape after restoring a zoomed period](screenshots/android-landscape-051.png)
+![Android landscape after restoring a zoomed period with two queued pictures](screenshots/android-landscape-051.png)
 
 ![Web landscape playback with side controls](screenshots/web-landscape-051.png)
 
@@ -4514,10 +4514,10 @@ before the tap.
 An unpaired phone now counts queued pictures in the preview and player.
 The emulator displayed 1 個尚未上傳 with a synthetic queued picture at
 position 58 of 121. After acknowledgement, a new process restored the
-saved picture without a pending count. The landscape example likewise
-comes after both simulated acknowledgements. The fixture checked the
-empty queue and absence of a pending label on screen. Pairing, consent,
-upload and retention rules are unchanged.
+saved picture without a pending count. In an earlier landscape test
+both simulated uploads had already finished. The current [landscape
+example](#pending-pictures-in-landscape) includes two fresh queued
+pictures. Pairing, consent, upload and retention rules are unchanged.
 
 ### Sparse local days and queued captures
 
@@ -4832,7 +4832,7 @@ The tooltip and accessible name are 重試載入其他回放畫面. The retry
 target measured at least 48 dp on Android at 260 dp width and 200%
 text size, and at least 44 CSS pixels on Web. The Android inline and
 portrait examples show two pending uploads. Both were acknowledged
-before the landscape capture, so it has no pending count. A failed
+before the fixture added two more for the landscape check. A failed
 manual list retry briefly shows 重試失敗 and announces that the loaded
 part can still play. Background checks stay quiet. Both tests exercised
 another manual retry that extended the paused timeline in place.
@@ -5013,3 +5013,89 @@ passed, one ignored) and audit (six allowed warnings) passed. No
 physical phone was used in this round. Human listening, Safari with
 VoiceOver, cellular service, cold caches after reboot and battery
 impact remain unverified.
+
+### Fine seeking on the picture
+
+Start dragging sideways on a picture at its original scale. Move
+the finger up by 64 dp on Android or 64 CSS pixels on Web and keep
+dragging sideways. 微調 appears beside the capture time. A full
+width now covers a quarter of the clip or six playback seconds,
+whichever is shorter. Return to within 40 dp or CSS pixels of the
+starting height to resume ordinary seeking. Each change of scale
+keeps the playhead at the point already reached. The picture
+information panel explains the gesture. A vertical gesture still
+scrolls the list. A magnified picture still pans.
+
+The Android period test moved from 12 to 18 seconds, entered fine
+seeking, dragged back a quarter width to 16.5 seconds and exited fine
+seeking. Dragging back another quarter width reached 10.5 seconds.
+Chromium used a 256-picture clip. A quarter width at fine precision
+moved playback by 1.5 seconds. Moving up and down at a fixed horizontal
+position left the playhead in place on both platforms.
+
+### Pending pictures in landscape
+
+The Android 16 emulator added two queued captures to 23 saved ones
+before rotating a paused, zoomed period at 2,350 ms. The [landscape
+picture](screenshots/android-landscape-051.png) shows 2 個尚未上傳 on
+one line without truncation. The stage occupied 1,465 of 2,400 pixels
+of width. The count remained visible on Play. After the two simulated
+acknowledgements the caption and accessible time menu both went from
+two to one to no pending count. The remaining 23 saved pictures played
+on the original 23-second timeline.
+
+An initial fixture backdated queue insertion by 70 seconds relative
+to the last saved picture. The existing 60-second future timestamp
+check removed that picture, leaving 22 seconds after both receipts.
+The fixture now uses the same insertion clock as the capture service
+and verifies that all 25 pictures are present before opening. The
+retention rules and the 2.5-second test timeout are unchanged.
+
+### Progress queries during playback
+
+The Android progress control supplies the current time, total,
+capture time and app directly to each accessibility node query.
+Polling the node no longer writes back to the control. On the muted
+emulator with TalkBack active, twelve queries 120 ms apart returned
+multiple positions while the stored description stayed unchanged
+and the canvas retained 回放畫面，播放中. Explicit progress changes
+still updated the spoken position. The test also passed on-demand
+description, pause, minute selection, slow reading, full-screen
+return and zoom. Accessibility returned to off. These checks cannot
+establish how often a person hears speech or how clear it sounds.
+
+### Overlapping cards and a delayed bookmark
+
+The Android day reader now checks matches per displayed group or
+long-visit part. A match on another card at the same instant cannot
+stop that search. A unit test used three user cards from the same
+20 minutes. The first preview offered only Notes. The second also
+offered Calendar. The third app had no qualifying capture and stayed
+unavailable. The 48-candidate limit and the two-preview limit still
+apply, so a sparse match can still wait for the full pass.
+
+In a 24-picture emulator test the saved position was 23.7 seconds.
+The last local read was blocked. After the 900 ms opening grace
+period the previous local picture appeared as a preview. The slider
+remained at 23,700 ms and the live region had no ready message.
+Releasing the read showed the final picture and triggered readiness.
+The test resumed to the natural end and verified that the bookmark
+was cleared. The preview needs a readable previous picture and a free
+worker or a cached copy. It only applies to opening the replay.
+
+### Readiness and direct activation on Web
+
+Chromium held back the first picture for 750 ms of virtual time.
+There was no ready message. After the first canvas appeared the
+status region contained 回放已就緒. In full screen, with controls
+hidden, direct activation of the stage without a pointer event
+paused playback and restored the controls in one action. An ordinary
+touch still only reveals the controls on the first tap. The direct
+activation test uses a DOM click and does not establish VoiceOver
+behavior on iOS.
+
+All 39 Chromium scenarios passed, including twelve full-page axe
+scans. Android passed 217 unit tests, the debug and sandbox builds,
+lint and the emulator ownership and period scenarios. Rust formatting,
+clippy with warnings denied, tests (115 passed, one ignored) and audit
+(six allowed warnings) passed. The physical phone was untouched.

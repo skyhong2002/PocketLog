@@ -131,7 +131,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
         val destination = JournalQueue.destination(connection)
         fun pending() = queue.entries(connection).filter {
             it.data.optString("destination") == destination &&
-                it.data.optJSONObject("body")?.optString("id") in setOf("demo-22", "demo-23")
+                it.data.optJSONObject("body")?.optString("id") in setOf("demo-22", "demo-23", "landscape-0", "landscape-1")
         }
         val notes = List(7, ::note)
         var replacement: android.app.Activity? = null
@@ -353,7 +353,19 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 move(MotionEvent.ACTION_MOVE, .16f, .06f)
                 move(MotionEvent.ACTION_MOVE, .25f, .16f)
                 check(scroll.scrollY == y && seek.progress in 17900..18100) { "Picture gesture lost to list" }
-                move(MotionEvent.ACTION_UP, .25f, .16f)
+                val beforeFine = seek.progress
+                move(MotionEvent.ACTION_MOVE, .25f, -.28f)
+                check(seek.progress == beforeFine)
+                check(views(card).filterIsInstance<TextView>().any { it.isShown && it.text.startsWith("微調 · ") })
+                move(MotionEvent.ACTION_MOVE, 0f, -.28f)
+                check(seek.progress in beforeFine - 1520..beforeFine - 1480)
+                val afterFine = seek.progress
+                move(MotionEvent.ACTION_MOVE, 0f, 0f)
+                check(seek.progress == afterFine)
+                check(views(card).filterIsInstance<TextView>().none { it.isShown && it.text.startsWith("微調 · ") })
+                move(MotionEvent.ACTION_MOVE, -.25f, 0f)
+                check(seek.progress in afterFine - 6020..afterFine - 5980)
+                move(MotionEvent.ACTION_UP, -.25f, 0f)
                 check(seek.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, android.os.Bundle().apply {
                     putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 12000f)
                 }))
@@ -636,7 +648,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val restored = views(card).filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
                 check(restored.any { it.startsWith("離線畫面首末") } && "安排週末的播種工作" in restored)
             }
-            check(pending().isEmpty()) // Both uploads were acknowledged before the landscape example.
+            check(pending().isEmpty())
             val long = JSONObject(period.toString()).put("id", "long").put("start_ms", end - 2_700_000L)
             val longerDay = JSONObject().put("cards", org.json.JSONArray().put(long))
             LocalTimeline(files).render(end - 2_700_000L, end, longerDay, destination = destination)
@@ -750,6 +762,17 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             check(resumePart(lastNeedsConnection = true) == listOf("card:long:part:1"))
             openLong("card:long", end - 1_350_000L)
             check(resumePart() == listOf("card:long:part:1"))
+            // Two fresh captures near the end of this part are still queued
+            // through rotation. Neither replaces the paused reading position.
+            repeat(2) { i ->
+                val at = start + 1_080_000L + i * 30_000L
+                val queued = JSONObject().put("id", "landscape-$i").put("app", app).put("at_ms", at)
+                    .put("image_consent", true).put("screenshot", notes[5])
+                // These arrive after demo-23. Backdating the queue clock
+                // to capture time would prune that later saved copy.
+                queue.enqueue(connection, "/v1/observations", queued, saveLocalReplay = false)
+            }
+            check(pending().size == 2 && replay.candidates(start, end, System.currentTimeMillis()).size == 25)
             main {
                 val jump = views(longCard).single { it.tag == "card:long:part:1" }
                 check(jump.isShown && jump.height >= Ui(activity).dp(48))
@@ -814,7 +837,12 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val window = windows().single { it.contentDescription == "結束全螢幕" }.rootView
                 val stage = views(window).filterIsInstance<ScreenshotCanvas>().single()
                 check(window.width > window.height && stage.height >= window.height * .8f)
-                check(views(window).filterIsInstance<TextView>().none { it.isShown && it.text.contains("尚未上傳") })
+                val pendingLabel = views(window).filterIsInstance<TextView>().single { it.isShown && it.text == "2 個尚未上傳" }
+                val bounds = android.graphics.Rect()
+                check(pendingLabel.getGlobalVisibleRect(bounds) && bounds.height() == pendingLabel.height &&
+                    pendingLabel.lineCount == 1 && pendingLabel.layout.getEllipsisCount(0) == 0)
+                val menu = views(window).single { it.contentDescription == "跳至時間" }
+                check(menu.createAccessibilityNodeInfo().stateDescription?.endsWith("，2 個尚未上傳") == true)
                 val transport = views(window).single { it.tag == ReplayPlayer.CONTROLS_TAG }
                 val panel = android.graphics.Rect()
                 val pictureBounds = android.graphics.Rect()
@@ -847,7 +875,29 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 android.graphics.Rect().also { check(play.getGlobalVisibleRect(it)) }
             }
             tapControl(landscapePlay)
-            main { check(landscape.isInTouchMode && views(landscape.rootView).any { it.contentDescription == "暫停" }) }
+            main {
+                check(landscape.isInTouchMode && views(landscape.rootView).any { it.contentDescription == "暫停" })
+                check(views(landscape.rootView).filterIsInstance<TextView>().any { it.isShown && it.text == "2 個尚未上傳" })
+            }
+            for ((index, item) in pending().withIndex()) {
+                queue.acknowledge(item)
+                val by = SystemClock.uptimeMillis() + 2500
+                var observed = ""
+                while (!main {
+                    val window = landscape.rootView
+                    val hint = views(window).filterIsInstance<TextView>().singleOrNull { it.isShown && it.text.contains("尚未上傳") }
+                    val spoken = views(window).single { it.contentDescription == "跳至時間" }.createAccessibilityNodeInfo().stateDescription.toString()
+                    val duration = views(window).filterIsInstance<SeekBar>().single().max
+                    observed = "visible=${hint?.text}, menu=$spoken, duration=$duration"
+                    if (index == 0) hint?.text == "1 個尚未上傳" && spoken.endsWith("，1 個尚未上傳")
+                    else hint == null && !spoken.contains("尚未上傳") && duration == 23_000
+                }) {
+                    check(SystemClock.uptimeMillis() < by) { "Landscape acknowledgement ${index + 1}, $observed" }
+                    SystemClock.sleep(40)
+                }
+            }
+            check(pending().isEmpty())
+            test.sendStatus(1, android.os.Bundle().apply { putString("stream", "Landscape pending count and accessible time menu: 2, 1, none during playback.\n") })
             val expandedBy = SystemClock.uptimeMillis() + 6500
             while (!main { landscape.width >= landscape.rootView.width * .9f }) {
                 check(SystemClock.uptimeMillis() < expandedBy) {

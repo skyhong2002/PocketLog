@@ -489,6 +489,31 @@ class RecordingTest {
         assertEquals(listOf(2), visits.indices.filterNot { second.getJSONObject(it).getBoolean("phone_replay") })
     }
 
+    @Test fun overlappingPeriodsNeedTheirOwnVerifiedPicture() {
+        val files = MemoryFiles()
+        val store = LocalReplay(files)
+        val now = System.currentTimeMillis()
+        val from = now - 3_600_000L
+        for (i in 0 until 60) {
+            val at = from + i * 60_000L
+            val name = "q_${at}_demo_${at}_ctx"
+            val body = JSONObject().put("at_ms", at).put("app", if (i == 1) "calendar" else "notes")
+                .put("image_consent", true).put("jpeg_base64", "test")
+            val entry = JSONObject().put("destination", "local").put("body", body)
+            files.write(name, entry.toString().toByteArray())
+            store.indexQueued(name, entry)
+        }
+        val visits = listOf("notes", "calendar", "absent").map { app ->
+            JSONObject().put("app", app).put("source", "user").put("start_ms", from).put("end_ms", from + 1_200_000L)
+        }
+        val snapshots = mutableListOf<List<Boolean>>()
+        LocalTimeline(files).render(from, now, JSONObject().put("cards", JSONArray(visits))) { preview ->
+            val cards = preview.getJSONArray("cards")
+            snapshots.add(visits.indices.map { cards.getJSONObject(it).getBoolean("phone_replay") })
+        }
+        assertEquals(listOf(listOf(true, false, false), listOf(true, true, false)), snapshots)
+    }
+
     @Test fun indexedTailProbesStayBoundedAndCannotEnableAnUnrelatedVisit() {
         val now = System.currentTimeMillis()
         val from = now - 1_200_000L
