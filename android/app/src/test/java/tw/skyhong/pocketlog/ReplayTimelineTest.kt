@@ -25,6 +25,16 @@ class ReplayTimelineTest {
         assertEquals(listOf(30, 60, 90), ReplayTimeline(dense, reading = true).captureQuarters)
     }
 
+    @Test fun jumpsDistinguishTwoPicturesInTheSameCaptureMinute() {
+        val captures = List(24) { it * 50_000L }
+        val clip = ReplayTimeline(captures)
+        fun seconds(position: Long) = listOf(-clip.jumpMs, 0L, clip.jumpMs).map {
+            captures[clip.frameAt(position + it)] / 1000
+        }
+        assertEquals(listOf(350L, 600L, 850L), seconds(12_000))
+        assertEquals(listOf(400L, 650L, 900L), seconds(13_000))
+    }
+
     @Test fun tenSecondCapturesPlayAsATimeLapse() {
         val timeline = ReplayTimeline((0 until 31).map { 1_000_000L + it * 10_000L })
         assertEquals(9_500, timeline.duration)

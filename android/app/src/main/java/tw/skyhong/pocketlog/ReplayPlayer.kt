@@ -2163,6 +2163,10 @@ internal class ReplayPlayer(
         pendingBookmark = null
         waitUntil = 0L
         position = to.coerceIn(0, timeline.duration)
+        // Share the opening read until the viewer explicitly asks for that
+        // picture. A stalled card must not block a new full-screen seek.
+        if (openingReadInCard != null && frames.getOrNull(timeline.frameAt(position))?.key == openingReadInCard)
+            openingReadInCard = null
         render()
         if (announce) describe()
     }
@@ -2530,6 +2534,7 @@ internal class ReplayPlayer(
     // ------------------------------------------------------------------ full screen and removal
 
     private fun finishCardRead(key: String) {
+        if (openingReadInCard != key) return
         openingReadInCard = null
         if (usable() && frames.getOrNull(wanted)?.key == key) want(wanted)
     }

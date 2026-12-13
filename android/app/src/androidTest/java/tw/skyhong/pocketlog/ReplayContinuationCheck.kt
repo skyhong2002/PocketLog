@@ -62,6 +62,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkSlowPhoneOpening(nextOnPhone = true, recoverFirst = true)
             checkSlowPhoneOpening(nextOnPhone = true, full = true)
             checkSlowPhoneOpening(nextOnPhone = true, full = true, recoverFirst = true)
+            checkSlowPhoneOpening(nextOnPhone = true, full = true, seekBack = true)
             checkPhoneReadLimit(readers = 1)
             checkPhoneReadLimit(readers = 2)
             checkCancelledPartSearch()
@@ -1046,7 +1047,10 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
-    private fun checkSlowPhoneOpening(nextOnPhone: Boolean, recoverFirst: Boolean = false, full: Boolean = false) {
+    private fun checkSlowPhoneOpening(nextOnPhone: Boolean, recoverFirst: Boolean = false, full: Boolean = false,
+                                      seekBack: Boolean = false) {
+        val retry = CountDownLatch(1)
+        val retried = Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
         val second = CountDownLatch(1)
         val reads = java.util.concurrent.atomic.AtomicInteger()
         val started = java.util.concurrent.atomic.AtomicLong()
@@ -1058,9 +1062,13 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             ReplayPlayer(activity, "合成資料", { true }, { _, _ ->
                 started.set(SystemClock.uptimeMillis())
                 listOf(ReplayFrame("phone", 1000L, "09:00:00", "Synthetic", onPhone = true) {
-                    reads.incrementAndGet()
-                    check(gate.await(5, TimeUnit.SECONDS))
-                    Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
+                    if (reads.incrementAndGet() == 2 && seekBack) {
+                        retry.countDown()
+                        retried
+                    } else {
+                        check(gate.await(5, TimeUnit.SECONDS))
+                        Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
+                    }
                 }, ReplayFrame("next", 11000L, "09:00:10", "Synthetic", onPhone = nextOnPhone) {
                     secondAt.set(SystemClock.uptimeMillis())
                     second.countDown()
@@ -1096,6 +1104,39 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                         views(root).any { it.contentDescription == "結束全螢幕" }
                     }
                     waitFor("Full screen advanced past the opening preview") { window()?.let(::preview) == true }
+                    if (seekBack) {
+                        main {
+                            val seek = views(checkNotNull(window())).filterIsInstance<SeekBar>().single()
+                            fun move(to: Int) {
+                                check(seek.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id,
+                                    android.os.Bundle().apply {
+                                        putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, to.toFloat())
+                                    }))
+                                check(seek.progress == to)
+                            }
+                            move(1000)
+                            check(reads.get() == 1)
+                            move(0)
+                        }
+                        check(retry.await(2, TimeUnit.SECONDS)) { "Explicit return still depends on the blocked card read" }
+                        fun restored(): Boolean {
+                            val root = window() ?: return false
+                            val seek = views(root).filterIsInstance<SeekBar>().single()
+                            val canvas = views(root).filterIsInstance<ScreenshotCanvas>().single()
+                            return (canvas.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap === retried &&
+                                seek.progress == 0 && !seek.createAccessibilityNodeInfo().stateDescription.toString().contains("預覽")
+                        }
+                        waitFor("Explicit return did not restore the requested picture") { restored() }
+                        check(gate.count == 1L)
+                        gate.countDown()
+                        SystemClock.sleep(1_000)
+                        main {
+                            check(restored() && reads.get() == 2)
+                            check(views(checkNotNull(window())).single { it.contentDescription == "結束全螢幕" }.performClick())
+                            check(player.currentAt() == 1000L)
+                        }
+                        return
+                    }
                     if (recoverFirst) gate.countDown()
                     waitFor("Full screen did not resolve the opening preview") {
                         val root = window() ?: return@waitFor false

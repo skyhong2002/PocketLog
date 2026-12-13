@@ -617,8 +617,13 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
   assert.equal(tl.jumpMs, 1000);
   assert.equal(tl.holdAt(30), 250);
   assert.deepEqual([0, 1, 2, 3, 4, 5].map(tl.holdAt), [1000, 750, 550, 400, 300, 250]);
-  assert.equal(m.replayTimeline(Array.from({ length: 24 }, (_, i) => i * 50000)).duration, 24000);
-  const reading = m.replayTimeline(Array.from({ length: 24 }, (_, i) => i * 50000), true);
+  const captures = Array.from({ length: 24 }, (_, i) => i * 50000);
+  const garden = m.replayTimeline(captures);
+  assert.equal(garden.duration, 24000);
+  const jumpSeconds = position => [-garden.jumpMs, 0, garden.jumpMs].map(delta => captures[garden.frameAt(position + delta)] / 1000);
+  assert.deepEqual(jumpSeconds(12000), [350, 600, 850]);
+  assert.deepEqual(jumpSeconds(13000), [400, 650, 900]);
+  const reading = m.replayTimeline(captures, true);
   assert.equal(reading.duration, 48000);
   assert.equal(reading.frameAt(23999), 11);
   assert.equal(reading.frameAt(24000), 12);

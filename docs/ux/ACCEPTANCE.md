@@ -6035,6 +6035,16 @@ dialog advance to 09:00:10 after at least 900 ms from the initial load.
 Both positions survived returning to the card, with a single read of
 the original picture in each run.
 
+A separate test moved the full-screen slider from zero to one second
+and back using Android's accessibility action while the card read was
+blocked. Before the fix, no second read began within two seconds. Now
+returning to the original target explicitly starts one independent
+read in the dialog. The requested bitmap appeared at zero before the
+card read was released. It stayed visible past the opening deadline
+and after the late result. Closing full screen kept the card at zero.
+This test used a responsive second read. A storage failure affecting
+both reads can still prevent that picture from loading.
+
 ### Reusing the last Web list after an unreadable picture
 
 The first Chromium run timed out after five seconds waiting for the
@@ -6056,6 +6066,16 @@ In the [reading example](screenshots/web-reading-051.png) the same
 picture has destinations of 16:37 and 16:41. The smaller time below
 each button is the destination minute. The three marks on the track
 stay in place. Playing hides the button times.
+
+The [Android portrait example](screenshots/android-replay-player-051.png)
+was paused one playback second later. Android and Web timeline tests
+check both examples using the same 24 captures at 50-second intervals.
+The caption shows the minute. The picture information includes seconds.
+
+| Playback | Capture | −5 playback seconds | +5 playback seconds |
+| --- | --- | --- | --- |
+| 0:12 | 16:40:00 | 16:35:50 | 16:44:10 |
+| 0:13 | 16:40:50 | 16:36:40 | 16:45:00 |
 
 At 320 CSS pixels Chromium checked both minutes at normal and reading
 speed, the horizontal center of Play across pause and the 44-pixel
@@ -6080,7 +6100,7 @@ different verified times and no other candidates. An extra candidate
 can suppress the label even if its picture later proves unreadable.
 Opening the player still verifies the image itself.
 
-Both Android 16 emulator suites passed, along with 223 unit tests,
+Both Android 16 emulator suites passed, along with 224 unit tests,
 debug and sandbox builds and lint. All 44 Chromium scenarios passed,
 including 16 full-page axe scans. Rust formatting, clippy with warnings
 denied, tests (115 passed, one ignored) and audit (six allowed warnings)
