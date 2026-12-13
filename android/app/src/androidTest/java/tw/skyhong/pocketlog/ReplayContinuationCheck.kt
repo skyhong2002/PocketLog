@@ -215,7 +215,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             gate.countDown()
             waitFor("Tied bookmark lost on late index") {
                 val seek = views(host).filterIsInstance<SeekBar>().single()
-                seek.max == 1500 && seek.progress == 850
+                seek.max == 2000 && seek.progress == 1350
             }
         } finally {
             gate.countDown()
@@ -412,7 +412,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 player.currentAt()
             }
             scan.countDown()
-            waitFor("Later phone batches stalled on server") { seek.max == 30_250 }
+            waitFor("Later phone batches stalled on server") { seek.max == 33_250 }
             main { check(!player.isPlaying() && player.currentAt() == at) }
             server.countDown()
             waitFor("Completed playback range still marked provisional") {

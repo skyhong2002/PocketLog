@@ -179,7 +179,13 @@ class MainActivity : Activity() {
         val pendingExport = exportBytes; exportBytes = null
         rememberReadingPosition()
         return RetainedEditors(questionDrafts, conversations, reviewWeekly, pendingAsk, pendingBrief, pendingExport, readingPositions.toMap(),
-            inlineReplay?.recreationState())
+            replayDialog?.recreationState())
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        // Do not let a late day response open a player over a new interaction.
+        reopenPeriod = null
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -1023,6 +1029,30 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- 時間軸
 
+    private fun dayReplayScope(selected: LocalDate): JSONObject {
+        val end = TimelineMath.dayStart(selected.plusDays(1), zone)
+        return JSONObject().put("start_ms", TimelineMath.dayStart(selected, zone))
+            .put("end_ms", minOf(end, System.currentTimeMillis())).put("replay_day_end_ms", end)
+            .put("screen_derived", true).put("capture_gaps", JSONArray()).put("title", "${dateTitle(selected)} 全天")
+    }
+
+    // Rebuild the scope from the new day or its fresh activity list. Never
+    // carry a card, credentials, a prepared index or pixels through rotation.
+    private fun restoreStandalone(scope: JSONObject): Boolean {
+        val state = reopenPeriod?.takeIf { it.standalone } ?: return false
+        val from = scope.getLong("start_ms")
+        val to = scope.getLong("end_ms")
+        if (from >= to || state.key != replayKey(from, to, scope)) return false
+        val token = generation
+        handler.post {
+            if (reopenPeriod !== state || token != generation || !visible || busy || isFinishing ||
+                isDestroyed || replayDialog != null || state.key != replayKey(from, to, scope)) return@post
+            reopenPeriod = null
+            openReplay(replayPlayer(from, to, scope).also { it.reopen(state) })
+        }
+        return true
+    }
+
     private fun home() {
         loaded = null
         val selected = day
@@ -1036,19 +1066,18 @@ class MainActivity : Activity() {
         if (credentials != null) header.addView(iconButton(R.drawable.ic_search, "搜尋活動") { openSearch() }, header.childCount - 1)
         timelineDateBar.visibility = View.VISIBLE
         dateNav(timelineDateBar) { day = it; home() }
-        val mediaFrom = TimelineMath.dayStart(selected, zone)
-        val mediaTo = TimelineMath.dayStart(selected.plusDays(1), zone)
+        if (reopenPeriod?.standalone == true) restoreStandalone(dayReplayScope(selected))
         header.addView(iconButton(R.drawable.ic_more, "回放與相簿") {
             dialog().setTitle("回放與相簿").setItems(arrayOf("全天回放", "手機相簿")) { _, which ->
                 if (which == 0) {
                     val sources = ui.column().apply { setPadding(ui.dp(20), 0, ui.dp(20), ui.dp(8)) }
-                    val now = System.currentTimeMillis()
-                    val scope = JSONObject().put("start_ms", mediaFrom).put("end_ms", minOf(mediaTo, now))
-                        .put("replay_day_end_ms", mediaTo)
-                        .put("screen_derived", true).put("capture_gaps", org.json.JSONArray()).put("title", "${dateTitle(selected)} 全天")
                     val owner = sheet(sources)
-                    val dispose = screenshotSection(sources, owner, scope, "全天回放")
-                    owner.setOnDismissListener { dispose() }
+                    activityDetail = owner
+                    val dispose = screenshotSection(sources, owner, dayReplayScope(selected), "全天回放")
+                    owner.setOnDismissListener {
+                        dispose()
+                        if (activityDetail === owner) activityDetail = null
+                    }
                 } else {
                     val picker = Intent(android.provider.MediaStore.ACTION_PICK_IMAGES)
                         .putExtra(Intent.EXTRA_LOCAL_ONLY, true)
@@ -1850,6 +1879,7 @@ class MainActivity : Activity() {
         // Offline, partial, loading and pending-sync states share the single banner above (component 2).
         timelineBanner?.invoke()
         val list = cardsOf(data)
+        if (reopenPeriod?.standalone == true) list.firstOrNull(::restoreStandalone)
         if (list.isEmpty()) {
             // An empty local preview is not an empty day: keep the loading skeleton until the server answers.
             if (preview) skeletons(slot) else emptyDay(slot, data.optBoolean("context_pending"), offline)
@@ -2212,7 +2242,7 @@ class MainActivity : Activity() {
             }
         }
         fun restoreIfMatching(range: JSONObject, trigger: View) {
-            val state = reopenPeriod ?: return
+            val state = reopenPeriod?.takeUnless { it.standalone } ?: return
             if (state.key != replayKey(range.getLong("start_ms"), range.getLong("end_ms"), range)) return
             card.post {
                 if (reopenPeriod === state && visible && !isDestroyed && replayDialog == null && card.isAttachedToWindow)
@@ -2831,6 +2861,7 @@ class MainActivity : Activity() {
     }
 
     private fun openReplay(browser: ReplayPlayer) {
+        reopenPeriod = null
         replayDialog?.dismiss()
         replayDialog = browser
         browser.setOnDismissListener { if (replayDialog === browser) replayDialog = null }

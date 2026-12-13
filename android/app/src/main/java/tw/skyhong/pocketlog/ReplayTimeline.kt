@@ -17,12 +17,14 @@ internal class ReplayTimeline(ats: List<Long>, reading: Boolean = false) {
         var clock = 0L
         for (i in ats.indices) {
             starts[i] = clock
-            val hold = when { size <= 4 -> 1000L; size <= 12 -> 500L; else -> 250L }
-            // Sparse captures need longer to read. Keep the preceding pace on the last
-            // picture, without making the viewer wait through a long inactivity gap.
-            val gap = ats.getOrNull(i + 1)?.let { it - ats[i] }
-                ?: ats.getOrNull(i - 1)?.let { maxOf(10_000L, ats[i] - it) } ?: 10_000L
-            clock += if (reading) 2000L else minOf(1000L, gap.coerceIn(5_000L, 40_000L) * hold / 10_000L)
+            // Pace each picture using only the prefix already known. Keep
+            // the first four readable, then use the preceding capture gap
+            // at 40×. Rounding up prevents splitting a gap from losing time.
+            clock += when {
+                reading -> 2000L
+                i < 4 -> 1000L
+                else -> ((ats[i] - ats[i - 1]).coerceIn(5_000L, 40_000L) + 39L) / 40L
+            }
         }
         duration = clock
     }

@@ -466,7 +466,74 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 }
                 output.recycle()
             }
-            return "Rotated paused part to landscape at 2350 ms in zoomed full screen. Long card direct jump, cached preview and two live upload handoffs passed. Zoomed playback and speed on reopen passed. Full-screen zoom and pan round trip passed. 20-minute card opened, 22 saved + 2 queued. Reading mode 24s to 48s and back preserved the paused picture and playhead."
+            // Exercise both standalone entry paths through real Activity
+            // recreation. Bind only synthetic scopes and loopback credentials.
+            val dayScope = MainActivity::class.java.getDeclaredMethod("dayReplayScope", java.time.LocalDate::class.java)
+                .apply { isAccessible = true }
+            val restore = MainActivity::class.java.getDeclaredMethod("restoreStandalone", JSONObject::class.java)
+                .apply { isAccessible = true }
+            val entry = MainActivity::class.java.getDeclaredMethod("replayEntry", LinearLayout::class.java,
+                java.lang.Long.TYPE, java.lang.Long.TYPE, JSONObject::class.java).apply { isAccessible = true }
+            fun standalone() = windows().firstOrNull { it.contentDescription == "關閉回放" }?.rootView
+            fun await(label: String, condition: () -> Boolean) {
+                val deadline = SystemClock.uptimeMillis() + 8000
+                while (!main(condition)) {
+                    check(SystemClock.uptimeMillis() < deadline) { label }
+                    SystemClock.sleep(40)
+                }
+            }
+            for (wholeDay in listOf(false, true)) {
+                val host = checkNotNull(replacement)
+                main {
+                    (field("replayDialog").get(host) as ReplayPlayer).dismiss()
+                    val panel = field("page").get(host) as LinearLayout
+                    panel.removeAllViews()
+                    val scope = if (wholeDay) dayScope.invoke(host, date) as JSONObject else period
+                    entry.invoke(host, panel, scope.getLong("start_ms"), scope.getLong("end_ms"), scope)
+                    check(views(panel).filterIsInstance<ReplayEntryView>().single().performClick())
+                }
+                await("Standalone player did not open") {
+                    standalone()?.let { w -> views(w).filterIsInstance<SeekBar>().single().max == 23000 } == true
+                }
+                main {
+                    val window = checkNotNull(standalone())
+                    views(window).firstOrNull { it.contentDescription == "暫停" }?.performClick()
+                    check(views(window).filterIsInstance<SeekBar>().single().performAccessibilityAction(
+                        AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id,
+                        android.os.Bundle().apply { putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 5_350f) }))
+                }
+                await("Standalone seek never settled") {
+                    standalone()?.let { w -> views(w).any { it.contentDescription == "放大畫面" && it.isEnabled } } == true
+                }
+                val rotation = test.addMonitor(MainActivity::class.java.name, null, false)
+                main {
+                    check(views(checkNotNull(standalone())).single { it.contentDescription == "放大畫面" }.performClick())
+                    host.requestedOrientation = if (wholeDay) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                        else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                }
+                val fresh = try { checkNotNull(test.waitForMonitorWithTimeout(rotation, 10_000)) }
+                    finally { test.removeMonitor(rotation) }
+                replacement = fresh
+                await("Standalone recreation did not finish boot") { field("generation").getInt(fresh) >= 2 }
+                main {
+                    val state = field("reopenPeriod").get(fresh) as ReplayPlayer.Reopen
+                    check(state.standalone && !state.full && !state.playing)
+                    val dayCard = dayScope.invoke(fresh, date) as JSONObject
+                    val target = if (wholeDay) dayCard else JSONObject(period.toString())
+                    check(restore.invoke(fresh, target) == false)
+                    field("credentials").set(fresh, connection)
+                    check(restore.invoke(fresh, if (wholeDay) period else dayCard) == false)
+                    check(restore.invoke(fresh, target) == true)
+                }
+                await("Standalone rotation lost pause, zoom or progress (day=$wholeDay)") {
+                    standalone()?.let { w ->
+                        views(w).filterIsInstance<ScreenshotCanvas>().single().enlarged &&
+                            views(w).filterIsInstance<SeekBar>().single().progress == 5350 &&
+                            views(w).any { it.contentDescription == "播放" }
+                    } == true
+                }
+            }
+            return "Rotated standalone activity and day players at 5350 ms with zoom and pause. Rotated paused part to landscape at 2350 ms in zoomed full screen. Long card direct jump, cached preview and two live upload handoffs passed. Zoomed playback and speed on reopen passed. Full-screen zoom and pan round trip passed. 20-minute card opened, 22 saved + 2 queued. Reading mode 24s to 48s and back preserved the paused picture and playhead."
         } finally {
             main { (replacement ?: activity).finish() }
             pending().forEach(queue::acknowledge)

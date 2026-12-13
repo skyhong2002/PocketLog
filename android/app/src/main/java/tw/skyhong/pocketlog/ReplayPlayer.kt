@@ -279,7 +279,8 @@ internal class ReplayPlayer(
 
     // Activity recreation keeps only navigation data. Images, views and
     // readers always belong to the old Activity and are released on destroy.
-    data class Reopen(val key: String, val full: Boolean, val viewport: ScreenshotCanvas.Viewport?, val playing: Boolean)
+    data class Reopen(val key: String, val full: Boolean, val viewport: ScreenshotCanvas.Viewport?, val playing: Boolean,
+                      val standalone: Boolean = false)
     private var reopening: Reopen? = null
     private var continueAfterRotation = false
 
@@ -287,7 +288,7 @@ internal class ReplayPlayer(
         val key = memoryKey ?: return null
         val top = fullscreen ?: this
         if (closed || !top.indexed || top.frames.isEmpty() || top.confirmation?.isShowing == true) return null
-        return Reopen(key, top !== this, top.canvas.viewport(), continueAfterRotation)
+        return Reopen(key, top !== this, top.canvas.viewport(), continueAfterRotation, standalone = !inline)
     }
 
     fun reopen(state: Reopen) {

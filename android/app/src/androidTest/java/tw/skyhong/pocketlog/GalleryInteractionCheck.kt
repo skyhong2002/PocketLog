@@ -283,7 +283,7 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
                     initialSpeed = ReplaySpeed.QUADRUPLE).also { it.show() }
             }
             val view = waitFor { views().filterIsInstance<ScreenshotCanvas>().firstOrNull { it.drawable != null && it.width > 0 } }
-            val seek = waitFor { views().filterIsInstance<SeekBar>().firstOrNull { it.isEnabled && it.max == 64000 } }
+            val seek = waitFor { views().filterIsInstance<SeekBar>().firstOrNull { it.isEnabled && it.max == 67000 } }
             val play = button("播放")
             var previous: android.graphics.Bitmap? = null
             var changes = 0
@@ -313,7 +313,7 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             return onMain {
                 view.viewTreeObserver.removeOnDrawListener(draw)
                 check(changes > 0 && play.contentDescription == "重新播放")
-                "Synthetic 4x: ${bytes.size} bytes, 64000ms in ${SystemClock.uptimeMillis() - start}ms, $changes changes, longest draw gap ${longest}ms"
+                "Synthetic 4x: ${bytes.size} bytes, 67000ms in ${SystemClock.uptimeMillis() - start}ms, $changes changes, longest draw gap ${longest}ms"
             }
         } finally {
             onMain { dialog?.dismiss(); activity.finish() }

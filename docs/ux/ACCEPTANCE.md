@@ -3454,3 +3454,58 @@ online event retries a disconnected picture and keeps playback paused.
   therefore appear in the period but not in an individual activity.
   Reopening after rotation is limited to periods and their shortcuts.
   Standalone day and detail players still require reopening manually.
+
+### Stable playback as pictures arrive and rotation outside a period
+
+- Reproduced two duration jumps in the earlier web clock with ten-second
+  captures. Appending a fifth picture shortened the clip from 4 to 2.5
+  seconds. Appending a thirteenth shortened it from 6 to 3.25 seconds.
+  Both clients now hold each of the first four pictures for one second.
+  Each later picture uses the preceding capture interval divided by 40,
+  rounded up to a whole millisecond and bounded to 125–1,000 ms. This
+  makes the opening slower on dense clips. Reading mode still holds
+  every picture for two seconds.
+- Android and web tests append one through 256 ten-second captures and
+  check all earlier start times. The two transitions now extend playback
+  from 4 to 4.25 seconds and 6 to 6.25 seconds. Inserting a picture into
+  the mixed burst, simultaneous and long-gap sample never shortened the
+  total. Insertions can still shift later start times. Expiry, removal
+  and corrections to membership can shorten a clip.
+- In Chromium, reopening at 8,700 ms, switching to reading mode and
+  switching back gave 45,600 ms and 8,700 ms on the same picture.
+  Android restored the second of two simultaneous captures at 1,350 ms,
+  35% into its hold. The web samples above now use the same 07:40
+  capture time as the Android example. The 24 pictures spaced 50 seconds
+  apart still play in 24 seconds, or 48 seconds in reading mode.
+- Two warm Pixel 7 sandbox runs at 4× took 17,302 and 17,342 ms for the
+  new 67-second clock (ideal 16,750 ms). Both observed 255 bitmap changes
+  across 256 frames that reread one encrypted 249,633-byte synthetic JPEG.
+  Longest observed draw gaps were 268 and 258 ms. The opening holds are
+  250 ms each at this speed. These runs preceded the standalone rotation
+  change. They measure draw callbacks, exclude startup and cannot establish
+  presentation timing, diverse-image performance or battery cost. Pixel 7
+  TalkBack stayed off.
+- Android can now reopen a standalone day or activity player on rotation
+  in addition to periods and segments. It rebuilds the day range or
+  matches an activity from the new list. The short-lived request carries
+  navigation state only, expires after 30 seconds and is discarded on
+  user interaction or navigation away. The destination and scope must
+  match. Closing the restored standalone player returns to the timeline.
+  The underlying details sheet does not reopen. A new task or web reload
+  can still lose the bookmark.
+- The emulator recreated the Activity on orientation changes. The
+  45-minute activity's segment reopened paused at 2,350 ms in zoomed full
+  screen. The standalone activity and day cases both reopened paused at
+  5,350 ms with zoom. The fixture rebound an in-memory loopback connection
+  and invoked the restore path with synthetic scopes after recreation.
+  It rejected both a different destination and a different scope. This
+  leaves automatic lookup against a real journal, rotation during active
+  playback and process death unverified.
+- Passed 199 Android unit tests, assembly, lint, the emulator ownership
+  and period checks, web timeline tests and 20 Chromium cases. The
+  Chromium gap case initially missed the 250 ms picture after a skip.
+  It now observes the canvas on animation frames. Rust formatting,
+  clippy with warnings denied, tests (115 passed, one ignored) and audit
+  (six allowed warnings) passed. Human speech comprehension, mobile
+  Safari and VoiceOver, cellular connections and cold startup remain
+  outside these checks.

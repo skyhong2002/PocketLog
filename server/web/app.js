@@ -4098,9 +4098,10 @@ function replayTimeline(ats, reading = false) {
   let clock = 0;
   ats.forEach((at, i) => {
     starts.push(clock);
-    const hold = ats.length <= 4 ? 1000 : ats.length <= 12 ? 500 : 250;
-    const gap = i + 1 < ats.length ? ats[i + 1] - at : Math.max(10000, at - (ats[i - 1] ?? at));
-    clock += reading ? 2000 : Math.min(1000, Math.floor(Math.max(5000, Math.min(40000, gap)) * hold / 10000));
+    // Match ReplayTimeline. Appending captures cannot retime earlier
+    // pictures. Round up so inserting one cannot shorten the total.
+    const gap = i ? at - ats[i - 1] : 0;
+    clock += reading ? 2000 : i < 4 ? 1000 : Math.ceil(Math.max(5000, Math.min(40000, gap)) / 40);
   });
   // Match Android. Only actual captures are jump targets, including across idle gaps.
   const chapters = [];

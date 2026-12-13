@@ -209,7 +209,7 @@ async function check(browser, action) {
     assert(await menu.evaluate(node => node.clientHeight >= 42 && document.documentElement.scrollWidth <= innerWidth));
     await menu.selectOption("demo-45");
     await page.locator('.replay-stage canvas[data-position="45"]').waitFor();
-    assert.equal(await track.inputValue(), "33750");
+    assert.equal(await track.inputValue(), "34750");
     assert.equal(await play.getAttribute("data-state"), "play");
     await page.locator(".replay-speed").selectOption("慢讀");
     await menu.selectOption("demo-0");
@@ -227,7 +227,7 @@ async function check(browser, action) {
     await second.waitFor();
     await page.evaluate(() => { window.stopPlayer(); window.openClip("same-time"); });
     await second.waitFor();
-    assert.equal(await track.inputValue(), "500");
+    assert.equal(await track.inputValue(), "1000");
     await page.evaluate(() => { window.stopPlayer(); window.removeSecond(); window.openClip("same-time"); });
     await first.waitFor();
     assert.equal(await track.inputValue(), "0");
@@ -241,13 +241,13 @@ async function check(browser, action) {
     await speed.selectOption("2×");
     await page.locator(".replay-zoom").click();
     await play.click();
-    // At 2× each picture lasts only 125 ms. Check actual canvas advancement
+    // After the opening, 2× holds dense pictures for 125 ms. Check actual canvas advancement
     // on animation frames so a polling interval cannot miss that one picture.
     await page.waitForFunction(() => [...document.querySelectorAll(".replay-stage canvas")]
       .some(canvas => Number(canvas.dataset.position) >= 2 && canvas.getBoundingClientRect().width > 0));
     await play.click();
     assert(await page.locator(".replay-stage.is-zoomed").isVisible());
-    await track.evaluate(input => { input.value = 5700; input.dispatchEvent(new Event("input")); });
+    await track.evaluate(input => { input.value = 8700; input.dispatchEvent(new Event("input")); });
     await page.evaluate(() => { window.stopPlayer(); window.openClip("second"); });
     assert.equal(await speed.inputValue(), "2×");
     await speed.selectOption("慢讀");
@@ -258,7 +258,7 @@ async function check(browser, action) {
     assert.equal(await track.inputValue(), "45600");
     await speed.selectOption("1×");
     assert.equal(await page.locator(".replay-gap").textContent(), "縮時");
-    assert.equal(await track.inputValue(), "5700");
+    assert.equal(await track.inputValue(), "8700");
     await speed.selectOption("慢讀");
     await play.click();
     await page.locator('.replay-play[data-state="restart"]').waitFor();
@@ -301,13 +301,14 @@ async function check(browser, action) {
       await first.waitFor();
       disconnected = true;
       await play.click();
-      await page.locator('.replay-stage canvas[data-position="10"]').waitFor();
+      // Observe on animation frames. Picture 10 lasts just 250 ms.
+      await page.waitForFunction(() => document.querySelector('.replay-stage canvas[data-position="10"]'));
       assert.equal(await play.getAttribute("data-state"), "pause");
       assert.match(await page.locator(".replay-gap").textContent(), /^略過 [89] 張$/);
       await play.click();
       await seek(4);
       await page.locator(".replay-frame-error:visible").waitFor();
-      assert.equal(await track.inputValue(), "2000");
+      assert.equal(await track.inputValue(), "4000");
       assert.deepEqual(errors, []);
       await page.close();
       console.log("Passed", action);

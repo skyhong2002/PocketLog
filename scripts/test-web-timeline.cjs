@@ -610,10 +610,10 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
 
   // Replay plays on one continuous clock, the same rules as Android's ReplayTimeline.
   const tl = m.replayTimeline(Array.from({ length: 31 }, (_, i) => 1e6 + i * 10000));
-  assert.equal(tl.duration, 7750);
-  assert.equal(tl.frameAt(249), 0);
-  assert.equal(tl.frameAt(250), 1);
-  assert.equal(tl.startOf(12), 3000);
+  assert.equal(tl.duration, 10750);
+  assert.equal(tl.frameAt(999), 0);
+  assert.equal(tl.frameAt(1000), 1);
+  assert.equal(tl.startOf(12), 6000);
   assert.equal(tl.jumpMs, 1000);
   assert.equal(tl.holdAt(30), 250);
   assert.equal(m.replayTimeline(Array.from({ length: 24 }, (_, i) => i * 50000)).duration, 24000);
@@ -657,9 +657,20 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
   assert.deepEqual(m.replayTimeline(long).chapters, [0, 135]);
   assert.deepEqual(m.replayTimeline(long, true).chapters, [0, 135]);
   assert.deepEqual(m.replayTimeline([...long, 7200000]).chapters, [0, 135, 271]);
-  const gaps = m.replayTimeline([0, 2000, 1802000, 1812000]);
-  assert.deepEqual([0, 1, 2, 3].map(gaps.startOf), [0, 500, 1500, 2500]);
-  assert.equal(gaps.duration, 3500);
+  const gaps = m.replayTimeline([0, 10000, 20000, 30000, 32000, 1832000, 1842000]);
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map(gaps.startOf), [0, 1000, 2000, 3000, 4000, 4125, 5125]);
+  assert.equal(gaps.duration, 5375);
+  for (let n = 1; n <= 256; n++) {
+    const before = m.replayTimeline(long.slice(0, n - 1)), after = m.replayTimeline(long.slice(0, n));
+    assert.equal(after.startOf(n - 1), before.duration);
+    for (let i = 0; i < n - 1; i++) assert.equal(after.startOf(i), before.startOf(i));
+  }
+  assert.equal(m.replayTimeline(long.slice(0, 5)).duration, 4250);
+  assert.equal(m.replayTimeline(long.slice(0, 13)).duration, 6250);
+  const mixed = [0, 1, 2, 3, 10004, 30005, 60006, 500000];
+  for (const at of [...mixed, 15005, 45007, 400000]) {
+    assert(m.replayTimeline([...mixed, at].sort((a, b) => a - b)).duration >= m.replayTimeline(mixed).duration);
+  }
   assert.equal(m.replayTimeline([]).frameAt(0), -1);
   assert.equal(m.replayClock(31400), '0:31');
   assert.equal(m.replayClock(3723000), '1:02:03');

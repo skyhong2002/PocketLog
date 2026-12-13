@@ -184,8 +184,8 @@ internal class LocalReplay @JvmOverloads constructor(private val files: JournalF
         var poster = preview
         val moments = mutableListOf<ReplayMoment>()
         // Enable controls on the first match. Even a short clip may be followed
-        // by many unrelated legacy envelopes. Grow geometrically after the
-        // clock changes pace at five and thirteen pictures.
+        // by many unrelated legacy envelopes. Publish the first few
+        // individually, then grow the batches geometrically.
         var batch = 1
         for (i in order) {
             if (Thread.currentThread().isInterrupted) throw InterruptedException()
