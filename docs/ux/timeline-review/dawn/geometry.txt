@@ -1,0 +1,353 @@
+320 home {"overview":165.390625,"overflow":0,"first":469.390625,"axe":[]}
+date controls [
+  [ 'day-prev', 53, 67 ],
+  [ 'day-date', 178, 249 ],
+  [ 'day-next', 53, 306 ]
+]
+320 expand {"overview":66.390625,"overflow":0,"first":611.15625,"axe":[]}
+320 slow {"overview":165.390625,"overflow":0,"skeleton":473.171875,"axe":[]}
+320 true undefined [
+  '分類明細開合、日期按鍵範圍及寬螢幕詳情返回',
+  '首卡跳轉保留焦點且位於日期列下方',
+  '時間表首卡焦點框避開固定標頭、說明列及底部導覽，標題區可直接點擊',
+  '摘要原本展開時切至對照，兩區回到相同高度，摘要欄名完整可見',
+  '長文首尾各新增六字，檢查兩處獨立標示，分別跳到文末與開頭並核對游標和草稿',
+  '長文原稿與編輯欄首段、中段及文末整行對齊，取消後回到原卡',
+  '放大時第七張→八→七→八，另測末張的停用鍵及焦點，回卡內保留影格',
+  '放大檢視可用高度超過六成，四角可達，縮回後焦點回到放大鍵',
+  '找到固定活動→展開回放→解碼全部12張截圖，末張放大再縮回保留影格',
+  '由命中卡進入時間軸，返回保留查詢與原卡焦點',
+  '日期往返與搜尋返回維持原閱讀位置',
+  '今天與舊日期真正送出命中／未命中搜尋，範圍明示且返回日期與位置不變',
+  '精簡週比較展開後保留無記錄說明，收合回復原高度',
+  '週回顧辨識部分載入與今天累積中→日期時間軸→返回週原位置並聚焦原列',
+  '空白日不等於零活動，仍可搜尋其他日',
+  '前七天皆空白時可選其他日期或週回顧，返回仍為原日期',
+  '切日至昨天並暫停回應，先載入今天，再送達昨天的回應，保留今天畫面'
+]
+320 sparse {"overview":165.390625,"overflow":0,"first":554.171875,"axe":[]}
+320 gaps {"overview":-770.609375,"overflow":0,"first":-381.828125,"axe":[]}
+320 overlap {"overview":-770.609375,"overflow":0,"first":-297.046875,"axe":[]}
+320 attribution {"overview":66.390625,"overflow":0,"first":755.53125,"axe":[]}
+cross-day 320 記錄
+1 小時 30 分
+04:00 起算
+3 張
+明細
+工作
+55 分
+休息
+30 分
+學習
+5 分
+
+學習 45 分，扣除重疊 40 分，計入 5 分。
+
+如何計算重疊？
+跳至首張
+工作 55 分，休息 30 分，學習 5 分
+
+截圖只保留 24 小時，這天的卡片沒有回放
+320 grid {"overview":-263.609375,"overflow":0,"axe":[]}
+schedule jump 320 {
+  cover: 145.390625,
+  uncovered: true,
+  event: true,
+  top: 161.390625,
+  bottom: 423.390625,
+  limit: 743.8125,
+  active: 1
+}
+320 schedule-jump {"overview":-372.609375,"overflow":0,"axe":[]}
+320 schedule {"overview":-263.609375,"overflow":0,"axe":[]}
+320 replay {"overview":-445.609375,"overflow":0,"first":-141.609375,"axe":[]}
+320 scrub {"overview":-445.609375,"overflow":0,"first":-141.609375,"axe":[]}
+320 scrub bounds [
+  145.390625,
+  [ 166.546875, 360.65625 ],
+  [ 517.53125, 547.53125 ],
+  [ 555.53125, 675.53125 ],
+  [ 681.53125, 725.71875 ],
+  743.8125
+]
+320 viewer {"overview":-441.609375,"overflow":0,"first":-137.609375,"axe":[]}
+viewer dimensions 320 [ 304, 660, 728, 971 ]
+Escape kept seventh frame and zoom focus 320
+keyboard scrub 320 第 12 張，共 12 張，08:01:50 · Notes
+320 search {"overflow":0,"axe":[]}
+320 hits {"overflow":0,"first":380.078125,"axe":[]}
+320 query-scope {"overflow":0,"first":567.078125,"axe":[]}
+320 highlight 比較兩份 比較兩份 { bottom: 647.25, nav: 743.8125 }
+320 highlight org.example org.example { bottom: 724.03125, nav: 743.8125 }
+320 miss {"overflow":0,"axe":[]}
+search return 320 search-toggle
+320 day {"overflow":0,"axe":[]}
+320 week {"overflow":0,"axe":[]}
+320 week-end {"overflow":0,"axe":[]}
+320 settings {"overflow":0,"axe":[]}
+320 loading {"overview":165.390625,"overflow":0,"skeleton":473.1875,"axe":[]}
+status 320 - status:
+  - strong: 正在載入 12/13…
+320 error {"overflow":0,"axe":[]}
+320 retry {"overflow":0,"axe":[]}
+failure repeat 320 retry
+320 connection {"overflow":0,"axe":[]}
+retry help keyboard focus 320
+retry restored 320 [ '2026-12-13', 'day-date', 24 ]
+320 empty {"overflow":0,"axe":[]}
+nearest day 320 [ '2026-12-08', 5 ]
+320 no-history {"overflow":0,"axe":[]}
+no history week return 320
+jump 320 [ 'card-d0-c0-1797120000000', 294.390625, 145.390625 ]
+320 jump {"overview":-10.609375,"overflow":0,"first":293.390625,"axe":[]}
+320 long {"overview":-2907.609375,"overflow":0,"first":-2603.609375,"axe":[]}
+detail overflow 320 [ 282, 282 ]
+320 edit {"overview":-2907.609375,"overflow":0,"first":-2603.609375,"axe":[]}
+320 end-edit {"overview":-2907.609375,"overflow":0,"first":-2603.609375,"axe":[]}
+320 compare {"overview":-2907.609375,"overflow":0,"first":-2603.609375,"axe":[]}
+paired paragraphs 320 [ 133.265625, 339.265625, 440.15625, 646.15625, 736.15625 ]
+320 change {"overview":-2907.609375,"overflow":0,"first":-2603.609375,"axe":[]}
+320 separate {"overview":-2907.609375,"overflow":0,"first":-2603.609375,"axe":[]}
+cancel retained original 320
+detail return 320 card-d0-c12-1797132240000
+390 home {"overview":132,"overflow":0,"first":356.484375,"axe":[]}
+date controls [
+  [ 'day-prev', 88, 102 ],
+  [ 'day-date', 178, 284 ],
+  [ 'day-next', 88, 376 ]
+]
+390 expand {"overview":132,"overflow":0,"first":456.078125,"axe":[]}
+390 slow {"overview":132,"overflow":0,"skeleton":354.390625,"axe":[]}
+390 true undefined [
+  '分類明細開合、日期按鍵範圍及寬螢幕詳情返回',
+  '首卡跳轉保留焦點且位於日期列下方',
+  '時間表首卡焦點框避開固定標頭、說明列及底部導覽，標題區可直接點擊',
+  '摘要原本展開時切至對照，兩區回到相同高度，摘要欄名完整可見',
+  '長文首尾各新增六字，檢查兩處獨立標示，分別跳到文末與開頭並核對游標和草稿',
+  '長文原稿與編輯欄首段、中段及文末整行對齊，取消後回到原卡',
+  '放大時第七張→八→七→八，另測末張的停用鍵及焦點，回卡內保留影格',
+  '放大檢視可用高度超過六成，四角可達，縮回後焦點回到放大鍵',
+  '找到固定活動→展開回放→解碼全部12張截圖，末張放大再縮回保留影格',
+  '由命中卡進入時間軸，返回保留查詢與原卡焦點',
+  '日期往返與搜尋返回維持原閱讀位置',
+  '今天與舊日期真正送出命中／未命中搜尋，範圍明示且返回日期與位置不變',
+  '精簡週比較展開後保留無記錄說明，收合回復原高度',
+  '週回顧辨識部分載入與今天累積中→日期時間軸→返回週原位置並聚焦原列',
+  '空白日不等於零活動，仍可搜尋其他日',
+  '前七天皆空白時可選其他日期或週回顧，返回仍為原日期',
+  '切日至昨天並暫停回應，先載入今天，再送達昨天的回應，保留今天畫面'
+]
+390 sparse {"overview":132,"overflow":0,"first":391.234375,"axe":[]}
+390 gaps {"overview":50,"overflow":0,"first":309.234375,"axe":[]}
+390 overlap {"overview":50,"overflow":0,"first":343.984375,"axe":[]}
+390 attribution {"overview":50,"overflow":0,"first":447.578125,"axe":[]}
+cross-day 390 僅計記錄時段
+1 小時 30 分
+04:00 起算
+分類明細
+工作
+55 分
+休息
+30 分
+學習
+5 分
+
+學習 45 分，扣除重疊 40 分，計入 5 分。
+
+如何計算重疊？
+↓ 跳至首張 · 3 張
+工作 55 分，休息 30 分，學習 5 分
+
+截圖只保留 24 小時，這天的卡片沒有回放
+390 grid {"overview":-249,"overflow":0,"axe":[]}
+schedule jump 390 {
+  cover: 112,
+  uncovered: true,
+  event: true,
+  top: 127.828125,
+  bottom: 178.828125,
+  limit: 778.921875,
+  active: 1
+}
+390 schedule-jump {"overview":-283,"overflow":0,"axe":[]}
+390 schedule {"overview":-249,"overflow":0,"axe":[]}
+390 replay {"overview":-190,"overflow":0,"first":134.078125,"axe":[]}
+390 scrub {"overview":-190,"overflow":0,"first":134.078125,"axe":[]}
+390 scrub bounds [
+  112,
+  [ 315.140625, 517.6875 ],
+  [ 635.125, 655.515625 ],
+  [ 663.515625, 707.515625 ],
+  [ 713.515625, 757.515625 ],
+  778.921875
+]
+390 viewer {"overview":-190,"overflow":0,"first":134.078125,"axe":[]}
+viewer dimensions 390 [ 374, 700, 728, 971 ]
+Escape kept seventh frame and zoom focus 390
+keyboard scrub 390 第 12 張，共 12 張，08:01:50 · Notes
+390 search {"overflow":0,"axe":[]}
+390 hits {"overflow":0,"first":271.796875,"axe":[]}
+390 highlight 比較兩份 比較兩份 { bottom: 352.484375, nav: 778.921875 }
+390 highlight org.example org.example { bottom: 392.859375, nav: 778.921875 }
+390 miss {"overflow":0,"axe":[]}
+search return 390 search-toggle
+390 day {"overflow":0,"axe":[]}
+390 week {"overflow":0,"axe":[]}
+390 week-end {"overflow":0,"axe":[]}
+390 settings {"overflow":0,"axe":[]}
+390 loading {"overview":132,"overflow":0,"skeleton":354.390625,"axe":[]}
+status 390 - status:
+  - strong: 正在載入 12/13…
+390 error {"overflow":0,"axe":[]}
+390 retry {"overflow":0,"axe":[]}
+failure repeat 390 retry
+390 connection {"overflow":0,"axe":[]}
+retry help keyboard focus 390
+retry restored 390 [ '2026-12-13', 'day-date', 24 ]
+390 empty {"overflow":0,"axe":[]}
+nearest day 390 [ '2026-12-08', 5 ]
+390 no-history {"overflow":0,"axe":[]}
+no history week return 390
+jump 390 [ 'card-d0-c0-1797120000000', 181.078125, 112 ]
+390 jump {"overview":-144,"overflow":0,"first":180.078125,"axe":[]}
+390 long {"overview":-1264,"overflow":0,"first":-939.921875,"axe":[]}
+detail overflow 390 [ 352, 352 ]
+390 edit {"overview":-1264,"overflow":0,"first":-939.921875,"axe":[]}
+390 end-edit {"overview":-1264,"overflow":0,"first":-939.921875,"axe":[]}
+390 compare {"overview":-1264,"overflow":0,"first":-939.921875,"axe":[]}
+paired paragraphs 390 [ 251.171875, 380.671875, 449.609375, 579.109375, 649.109375 ]
+390 change {"overview":-1264,"overflow":0,"first":-939.921875,"axe":[]}
+390 separate {"overview":-1264,"overflow":0,"first":-939.921875,"axe":[]}
+cancel retained original 390
+detail return 390 card-d0-c12-1797132240000
+1366 home {"overview":100,"overflow":0,"first":156,"axe":[]}
+date controls [
+  [ 'day-prev', 88, 309 ],
+  [ 'day-date', 165, 478 ],
+  [ 'day-next', 88, 570 ]
+]
+1366 expand {"overview":100,"overflow":0,"first":156,"axe":[]}
+1366 slow {"overview":100,"overflow":0,"skeleton":158.390625,"axe":[]}
+1366 true undefined [
+  '桌機詳情展開全日分類明細，逐項核對分類及時長，收合後位置不變',
+  '分類明細開合、日期按鍵範圍及寬螢幕詳情返回',
+  '首卡跳轉保留焦點且位於日期列下方',
+  '時間表首卡焦點框避開固定標頭、說明列及底部導覽，標題區可直接點擊',
+  '長文跳至已選分類，右欄完整顯示選項，左欄位置不變，關閉後焦點回原卡',
+  '摘要原本展開時切至對照，兩區回到相同高度，摘要欄名完整可見',
+  '長文首尾各新增六字，檢查兩處獨立標示，分別跳到文末與開頭並核對游標和草稿',
+  '長文原稿與編輯欄首段、中段及文末整行對齊，取消後回到原卡',
+  '放大時第七張→八→七→八，另測末張的停用鍵及焦點，回卡內保留影格',
+  '放大檢視可用高度超過六成，四角可達，縮回後焦點回到放大鍵',
+  '找到固定活動→展開回放→解碼全部12張截圖，末張放大再縮回保留影格',
+  '由命中卡進入時間軸，返回保留查詢與原卡焦點',
+  '日期往返與搜尋返回維持原閱讀位置',
+  '今天與舊日期真正送出命中／未命中搜尋，範圍明示且返回日期與位置不變',
+  '週回顧辨識部分載入與今天累積中→日期時間軸→返回週原位置並聚焦原列',
+  '空白日不等於零活動，仍可搜尋其他日',
+  '前七天皆空白時可選其他日期或週回顧，返回仍為原日期',
+  '切日至昨天並暫停回應，先載入今天，再送達昨天的回應，保留今天畫面'
+]
+1366 sparse {"overview":100,"overflow":0,"first":156,"axe":[]}
+1366 gaps {"overview":100,"overflow":0,"first":156,"axe":[]}
+1366 overlap {"overview":100,"overflow":0,"first":156,"axe":[]}
+1366 attribution {"overview":100,"overflow":0,"first":156,"axe":[]}
+cross-day 1366 僅計記錄時段
+1 小時 30 分
+04:00 起算
+分類明細
+工作
+55 分
+休息
+30 分
+學習
+5 分
+
+學習 45 分，扣除重疊 40 分，計入 5 分。
+
+如何計算重疊？
+↓ 跳至首張 · 3 張
+工作 55 分，休息 30 分，學習 5 分
+
+截圖只保留 24 小時，這天的卡片沒有回放
+1366 inspect {"overview":0,"overflow":0,"first":156,"axe":[]}
+1366 distribution {"overview":0,"overflow":0,"first":156,"axe":[]}
+1366 grid {"overview":100,"overflow":0,"axe":[]}
+schedule jump 1366 {
+  cover: 108.5,
+  uncovered: true,
+  event: true,
+  top: 113.5,
+  bottom: 164.5,
+  limit: 900,
+  active: 1
+}
+1366 schedule-jump {"overview":72,"overflow":0,"axe":[]}
+1366 schedule {"overview":72,"overflow":0,"axe":[]}
+1366 replay {"overview":100,"overflow":0,"first":156,"axe":[]}
+1366 scrub {"overview":100,"overflow":0,"first":156,"axe":[]}
+1366 scrub bounds [
+  80,
+  [ 331.46875, 619.46875 ],
+  [ 736.90625, 757.296875 ],
+  [ 765.296875, 809.296875 ],
+  [ 815.296875, 859.296875 ],
+  0
+]
+1366 viewer {"overview":100,"overflow":0,"first":156,"axe":[]}
+viewer dimensions 1366 [ 1350, 828, 1350, 1035 ]
+Escape kept seventh frame and zoom focus 1366
+keyboard scrub 1366 第 12 張，共 12 張，08:01:50 · Notes
+1366 search {"overflow":0,"axe":[]}
+1366 hits {"overflow":0,"first":294,"axe":[]}
+1366 highlight 比較兩份 比較兩份 { bottom: 377.28125, nav: 0 }
+1366 highlight org.example org.example { bottom: 399.46875, nav: 0 }
+1366 miss {"overflow":0,"axe":[]}
+search return 1366 search-toggle
+1366 day {"overflow":0,"axe":[]}
+1366 week {"overflow":0,"axe":[]}
+1366 week-end {"overflow":0,"axe":[]}
+1366 settings {"overflow":0,"axe":[]}
+1366 loading {"overview":100,"overflow":0,"skeleton":158.390625,"axe":[]}
+status 1366 - status:
+  - strong: 正在載入 12月13日（週日）…
+1366 error {"overflow":0,"axe":[]}
+1366 retry {"overflow":0,"axe":[]}
+failure repeat 1366 retry
+1366 connection {"overflow":0,"axe":[]}
+retry help keyboard focus 1366
+retry restored 1366 [ '2026-12-13', 'day-date', 24 ]
+1366 empty {"overflow":0,"axe":[]}
+nearest day 1366 [ '2026-12-08', 5 ]
+1366 no-history {"overflow":0,"axe":[]}
+no history week return 1366
+jump 1366 [ 'card-d0-c0-1797120000000', 129, 64 ]
+1366 jump {"overview":72,"overflow":0,"first":128,"axe":[]}
+1366 long {"overview":0,"overflow":0,"first":-790,"axe":[]}
+detail overflow 1366 [ 288, 288 ]
+1366 edit {"overview":0,"overflow":0,"first":-790,"axe":[]}
+1366 end-edit {"overview":0,"overflow":0,"first":-790,"axe":[]}
+1366 compare {"overview":0,"overflow":0,"first":-790,"axe":[]}
+paired paragraphs 1366 [ 294.953125, 449.953125, 520.046875, 675.046875, 745.046875 ]
+1366 change {"overview":0,"overflow":0,"first":-790,"axe":[]}
+1366 separate {"overview":0,"overflow":0,"first":-790,"axe":[]}
+cancel retained original 1366
+detail return 1366 card-d0-c12-1797132240000
+320 long {"overflow":0,"first":-2603.609375,"axe":[]}
+detail overflow 320 [ 282, 282 ]
+category shortcut 320 [ 'pick-work', 'true', true ]
+page Y 320 3073 3073
+320 category {"overflow":0,"first":-2603.609375,"axe":[]}
+detail return 320 card-d0-c12-1797132240000
+390 long {"overflow":0,"first":-939.515625,"axe":[]}
+detail overflow 390 [ 352, 352 ]
+category shortcut 390 [ 'pick-work', 'true', true ]
+page Y 390 1296 1296
+390 category {"overflow":0,"first":-939.515625,"axe":[]}
+detail return 390 card-d0-c12-1797132240000
+1366 long {"overflow":0,"first":-790,"axe":[]}
+detail overflow 1366 [ 288, 288 ]
+category shortcut 1366 [ 'pick-work', 'true', true ]
+page Y 1366 946 946
+1366 category {"overflow":0,"first":-790,"axe":[]}
+detail return 1366 card-d0-c12-1797132240000

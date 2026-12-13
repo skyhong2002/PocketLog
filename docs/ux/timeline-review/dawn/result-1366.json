@@ -1,0 +1,223 @@
+{
+  "passed": true,
+  "width": 1366,
+  "checks": [
+    "桌機詳情展開全日分類明細，逐項核對分類及時長，收合後位置不變",
+    "分類明細開合、日期按鍵範圍及寬螢幕詳情返回",
+    "首卡跳轉保留焦點且位於日期列下方",
+    "時間表首卡焦點框避開固定標頭、說明列及底部導覽，標題區可直接點擊",
+    "長文跳至已選分類，右欄完整顯示選項，左欄位置不變，關閉後焦點回原卡",
+    "摘要原本展開時切至對照，兩區回到相同高度，摘要欄名完整可見",
+    "長文首尾各新增六字，檢查兩處獨立標示，分別跳到文末與開頭並核對游標和草稿",
+    "長文原稿與編輯欄首段、中段及文末整行對齊，取消後回到原卡",
+    "放大時第七張→八→七→八，另測末張的停用鍵及焦點，回卡內保留影格",
+    "放大檢視可用高度超過六成，四角可達，縮回後焦點回到放大鍵",
+    "找到固定活動→展開回放→解碼全部12張截圖，末張放大再縮回保留影格",
+    "由命中卡進入時間軸，返回保留查詢與原卡焦點",
+    "日期往返與搜尋返回維持原閱讀位置",
+    "今天與舊日期真正送出命中／未命中搜尋，範圍明示且返回日期與位置不變",
+    "週回顧辨識部分載入與今天累積中→日期時間軸→返回週原位置並聚焦原列",
+    "空白日不等於零活動，仍可搜尋其他日",
+    "前七天皆空白時可選其他日期或週回顧，返回仍為原日期",
+    "切日至昨天並暫停回應，先載入今天，再送達昨天的回應，保留今天畫面"
+  ],
+  "ticks": {
+    "initial": [
+      {
+        "time": "08:00",
+        "clearance": 10
+      },
+      {
+        "time": "09:00",
+        "clearance": 10
+      }
+    ],
+    "focused": [
+      {
+        "time": "08:00",
+        "clearance": 10
+      },
+      {
+        "time": "09:00",
+        "clearance": 10
+      }
+    ]
+  },
+  "scheduleJump": {
+    "covered": 108.5,
+    "top": 113.5,
+    "bottom": 164.5,
+    "limit": 900
+  },
+  "compare": [
+    {
+      "position": 0,
+      "draft": 0,
+      "source": 0,
+      "lines": 6
+    },
+    {
+      "position": 0.5,
+      "draft": 153,
+      "source": 153,
+      "lines": 6
+    },
+    {
+      "position": 1,
+      "draft": 306,
+      "source": 306,
+      "lines": 6
+    }
+  ],
+  "editedCompare": [
+    {
+      "position": 0,
+      "remove": false,
+      "draft": 0,
+      "source": 0,
+      "line": 25.5,
+      "start": 0,
+      "excerpt": "新增一行測試"
+    },
+    {
+      "position": 0,
+      "remove": true,
+      "draft": 0,
+      "source": 0,
+      "line": 25.5,
+      "start": 0,
+      "excerpt": "先比較兩份合"
+    },
+    {
+      "position": 0.5,
+      "remove": false,
+      "draft": 179,
+      "source": 179,
+      "line": 25.5,
+      "start": 181,
+      "excerpt": "新增一行測試"
+    },
+    {
+      "position": 0.5,
+      "remove": true,
+      "draft": 179,
+      "source": 179,
+      "line": 25.5,
+      "start": 178,
+      "excerpt": "：保留原文，"
+    },
+    {
+      "position": 1,
+      "remove": false,
+      "draft": 306,
+      "source": 306,
+      "line": 25.5,
+      "start": 362,
+      "excerpt": "新增一行測試"
+    },
+    {
+      "position": 1,
+      "remove": true,
+      "draft": 281,
+      "source": 306,
+      "line": 25.5,
+      "start": 356,
+      "excerpt": "後繼續閱讀。"
+    }
+  ],
+  "replay": {
+    "inline": true,
+    "decoded": 12,
+    "before": 946,
+    "after": 946,
+    "focusRestored": true
+  },
+  "datePosition": {
+    "before": 946,
+    "after": 946
+  },
+  "search": {
+    "query": "核對出貨",
+    "found": "核對出貨清單與下週排程",
+    "before": 946,
+    "after": 946,
+    "passed": true
+  },
+  "searchCases": [
+    {
+      "selectedDay": "2026-12-13",
+      "query": "核對出貨",
+      "count": 1,
+      "scope": {
+        "from_ms": 1796556600000,
+        "to_ms": 1797161400000,
+        "text": "以現在為準：2026/12/6 19:30 至 2026/12/13 19:30"
+      },
+      "before": 600,
+      "after": 600,
+      "returnedDay": "2026-12-13",
+      "passed": true
+    },
+    {
+      "selectedDay": "2026-12-13",
+      "query": "沒有這項合成活動",
+      "count": 0,
+      "scope": {
+        "from_ms": 1796556600000,
+        "to_ms": 1797161400000,
+        "text": "以現在為準：2026/12/6 19:30 至 2026/12/13 19:30"
+      },
+      "before": 600,
+      "after": 600,
+      "returnedDay": "2026-12-13",
+      "passed": true
+    },
+    {
+      "selectedDay": "2026-12-11",
+      "query": "核對出貨",
+      "count": 1,
+      "scope": {
+        "from_ms": 1796556600000,
+        "to_ms": 1797161400000,
+        "text": "以現在為準：2026/12/6 19:30 至 2026/12/13 19:30"
+      },
+      "before": 600,
+      "after": 600,
+      "returnedDay": "2026-12-11",
+      "passed": true
+    },
+    {
+      "selectedDay": "2026-12-11",
+      "query": "沒有這項合成活動",
+      "count": 0,
+      "scope": {
+        "from_ms": 1796556600000,
+        "to_ms": 1797161400000,
+        "text": "以現在為準：2026/12/6 19:30 至 2026/12/13 19:30"
+      },
+      "before": 600,
+      "after": 600,
+      "returnedDay": "2026-12-11",
+      "passed": true
+    }
+  ],
+  "weekPosition": {
+    "before": 15,
+    "after": 15,
+    "focusedRow": "week-day-2026-12-07"
+  },
+  "latestPosition": {
+    "before": 108,
+    "after": 108,
+    "focusedRow": "week-day-2026-12-13"
+  },
+  "slowLoad": "12月12日（週六） 載入中 可切換日期",
+  "slowBounds": {
+    "headerBottom": 80,
+    "top": 112,
+    "bottom": 131,
+    "width": 250,
+    "initialTop": 158.390625,
+    "slowTop": 158.390625
+  }
+}

@@ -28,6 +28,10 @@ class CategoryBarView(context: Context, private val segments: List<Pair<Int, Lon
         segments.forEach { (color, value) ->
             val w = width * value.toFloat() / total
             paint.color = color; canvas.drawRect(x, 0f, x + w, height.toFloat(), paint)
+            if (x > 0f && w > 1f) {
+                paint.color = Palette.PAPER
+                canvas.drawRect(x, 0f, x + minOf(w / 3, ui.dp(2).toFloat()), height.toFloat(), paint)
+            }
             x += w
         }
         canvas.restore()

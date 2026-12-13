@@ -23,6 +23,10 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
     private Bundle args;
     private Activity activity;
     private File folder;
+    private boolean retryOnce;
+    private int retryCount;
+    private int searchOriginY;
+    private final StringBuilder checks = new StringBuilder();
     @Override public void onCreate(Bundle arguments) { super.onCreate(arguments); args = arguments; start(); }
     private void seedLocalReplay() throws Exception {
         var context = getTargetContext();
@@ -129,6 +133,40 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
             waitForIdleSync();
             // Let the initial Keystore read deliver its result, without network or stored credentials.
             Thread.sleep(400); waitForIdleSync();
+            if ("yes".equals(args.getString("keyboardEditor"))) {
+                if (!getTargetContext().getPackageName().endsWith(".climb") ||
+                        !java.util.Set.of("ranchu", "goldfish").contains(android.os.Build.HARDWARE))
+                    throw new IllegalStateException("Editor test requires an isolated emulator");
+                runOnMainSync(() -> { try { renderFixture(24); } catch (Exception e) { throw new RuntimeException(e); } });
+                settle();
+                checkLongDetail();
+                result.putString("stream", "Synthetic keyboard editor passed.\n" + checks);
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
+            if ("yes".equals(args.getString("connectedJournal"))) {
+                result.putString("stream", new ConnectedJournalCheck(this, activity).run());
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
+            if ("yes".equals(args.getString("savedSearch"))) {
+                runOnMainSync(() -> { try { invoke("openSearch"); } catch (Exception e) { throw new RuntimeException(e); } });
+                settle();
+                String report = new SavedSearchCheck(this, activity).run();
+                settle(); capture("saved-search");
+                runOnMainSync(() -> {
+                    for (String key : new String[]{"search-interval", "search-category"}) {
+                        View v = activity.getWindow().getDecorView().findViewWithTag(key);
+                        var bounds = new android.graphics.Rect();
+                        if (v == null || !v.getGlobalVisibleRect(bounds) || bounds.height() < v.getHeight() - 1)
+                            throw new IllegalStateException("Saved search clipped " + key);
+                    }
+                });
+                report += "Saved search first interval and category visible.\n";
+                result.putString("stream", report);
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
             capture("first-run");
             if ("yes".equals(args.getString("setupHelp"))) {
                 runOnMainSync(() -> {
@@ -150,44 +188,879 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
             }
             runOnMainSync(() -> { try { invoke("settings"); } catch (Exception e) { throw new RuntimeException(e); } });
             settle(); capture("settings");
-            runOnMainSync(() -> { try { renderFixture(); } catch (Exception e) { throw new RuntimeException(e); } });
+            runOnMainSync(() -> { try { renderFixture(3); } catch (Exception e) { throw new RuntimeException(e); } });
             settle(); capture("timeline");
-            runOnMainSync(() -> { try { renderReviewFixture(); } catch (Exception e) { throw new RuntimeException(e); } });
+            runOnMainSync(() -> {
+                var controls = new java.util.ArrayList<View>();
+                activity.getWindow().getDecorView().findViewsWithText(controls, "展開分類明細", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                if (controls.isEmpty() || !controls.get(0).performClick()) throw new IllegalStateException("Missing breakdown");
+            });
+            settle(); capture("expanded");
+            runOnMainSync(() -> { try { renderFixture(0); } catch (Exception e) { throw new RuntimeException(e); } });
+            settle(); capture("empty");
+            if ("yes".equals(args.getString("navigation"))) checkEmptyExits();
+            runOnMainSync(() -> { try { renderFixture(24); renderTransient(true); } catch (Exception e) { throw new RuntimeException(e); } });
+            settle(); capture("loading");
+            int placeholderTop = windowTop("timeline-placeholder");
+            if ("yes".equals(args.getString("navigation"))) {
+                retryOnce = true;
+                LinearLayout page = (LinearLayout) field("page").get(activity);
+                if (page.getChildAt(0).getAccessibilityLiveRegion() != View.ACCESSIBILITY_LIVE_REGION_POLITE)
+                    throw new IllegalStateException("Missing loading announcement");
+                Thread.sleep(3600);
+                settle();
+                runOnMainSync(() -> {
+                    var notice = new java.util.ArrayList<View>();
+                    page.getChildAt(0).findViewsWithText(notice, "可切換日期", View.FIND_VIEWS_WITH_TEXT);
+                    if (notice.size() != 1 || !notice.get(0).isShown()
+                            || page.getChildAt(page.getChildCount() - 1).hasFocusable())
+                        throw new IllegalStateException("Slow loading state");
+                    var dates = new java.util.ArrayList<View>();
+                    activity.getWindow().getDecorView().findViewsWithText(dates, "選擇日期", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                    if (dates.stream().noneMatch(v -> v.isShown() && v.isEnabled() && v.isClickable()))
+                        throw new IllegalStateException("Cannot choose date during loading");
+                    checks.append("Slow load: single polite date prompt, date picker enabled, no focusable placeholders.\n");
+                });
+            }
+            runOnMainSync(() -> { try { renderTransient(false); } catch (Exception e) { throw new RuntimeException(e); } });
+            settle(); capture("error");
+            runOnMainSync(() -> {
+                var controls = new java.util.ArrayList<View>();
+                activity.getWindow().getDecorView().findViewsWithText(controls, "重試", View.FIND_VIEWS_WITH_TEXT);
+                if (controls.isEmpty() || !controls.get(0).requestFocusFromTouch()) throw new IllegalStateException("Retry focus unavailable");
+            });
+            runOnMainSync(() -> {
+                View retry = activity.getWindow().getDecorView().findFocus();
+                inspectAction(retry, "retry");
+                if (retry == null || !retry.performClick()) throw new IllegalStateException("Cannot retry");
+            });
+            if ("yes".equals(args.getString("navigation"))) {
+                settle(); capture("retry");
+                runOnMainSync(() -> {
+                    var root = activity.getWindow().getDecorView();
+                    if (!root.findFocus().getContentDescription().toString().contains("重試載入")
+                            || !root.findViewWithTag("connection-help").performClick()) throw new IllegalStateException("No retry help");
+                });
+                settle(); capture("connection");
+                runOnMainSync(() -> {
+                    View back = activity.getWindow().getDecorView().findViewWithTag("connection-help");
+                    if (!back.isShown() || !back.performClick()) throw new IllegalStateException("Retry help unavailable");
+                    checks.append("Connection steps opened and closed, retry date label present.\n");
+                });
+                settle();
+                runOnMainSync(() -> {
+                    var controls = new java.util.ArrayList<View>();
+                    activity.getWindow().getDecorView().findViewsWithText(controls, "重試", View.FIND_VIEWS_WITH_TEXT);
+                    controls.removeIf(v -> !v.isClickable());
+                    var messages = new java.util.ArrayList<View>();
+                    activity.getWindow().getDecorView().findViewsWithText(messages, "重試失敗", View.FIND_VIEWS_WITH_TEXT);
+                    if (messages.isEmpty()) throw new IllegalStateException("No repeated failure message");
+                    if (controls.isEmpty() || !controls.get(0).isFocused())
+                        throw new IllegalStateException("Retry focus after repeat failure");
+                    var root = activity.getWindow().getDecorView();
+                    root.findViewWithTag("connection-help").performClick();
+                    root.findViewWithTag("retry-after-help").requestFocusFromTouch();
+                });
+                settle();
+                runOnMainSync(() -> {
+                    View last = activity.getWindow().getDecorView().findViewWithTag("retry-after-help");
+                    if (!last.isFocused() || !last.performClick() || retryCount != 2)
+                        throw new IllegalStateException("Retry at end of help");
+                    checks.append("Header and end of connection help each invoked retry once.\n");
+                });
+            }
+            runOnMainSync(() -> {
+                try { ((ScrollView) field("scroll").get(activity)).scrollTo(0, 0); }
+                catch (Exception e) { throw new RuntimeException(e); }
+            });
+            settle(); capture("dense");
+            int loadedTop = windowTop("card:synthetic-0");
+            float density = activity.getResources().getDisplayMetrics().density;
+            checks.append("First placeholder and same-day first card after retry (dp): ")
+                    .append(Math.round(placeholderTop / density)).append(" -> ").append(Math.round(loadedTop / density)).append('\n');
+            runOnMainSync(() -> {
+                View first = activity.getWindow().getDecorView().findViewWithTag("card:synthetic-0");
+                if (first == null || !first.isFocusable() || first.getContentDescription() == null)
+                    throw new IllegalStateException("Missing accessible activity after retry");
+            });
+            if ("yes".equals(args.getString("inlineFrames"))) {
+                runOnMainSync(() -> {
+                    var jump = new java.util.ArrayList<View>();
+                    activity.getWindow().getDecorView().findViewsWithText(jump, "跳至第一張", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                    if (jump.isEmpty() || !jump.get(0).performClick()) throw new IllegalStateException("Jump unavailable");
+                });
+                checkFocus("card:synthetic-0", "jump");
+                checkInlineFrames();
+                checkLongDetail();
+            }
+            searchOriginY = ((ScrollView) field("scroll").get(activity)).getScrollY();
+            runOnMainSync(() -> { try { invoke("openSearch"); } catch (Exception e) { throw new RuntimeException(e); } });
+            settle(); capture("search");
+            if ("yes".equals(args.getString("navigation"))) checkSearchReturn();
+            runOnMainSync(() -> { try { renderReviewFixture(false); } catch (Exception e) { throw new RuntimeException(e); } });
             settle(); capture("review");
-            result.putString("stream", "Synthetic emulator view snapshots of the three tabs saved.\n");
+            runOnMainSync(() -> { try { renderReviewFixture(true); } catch (Exception e) { throw new RuntimeException(e); } });
+            settle(); capture("week");
+            if ("yes".equals(args.getString("navigation"))) checkWeekReturn();
+            result.putString("stream", "Synthetic emulator view snapshots of the three tabs saved.\n" + checks);
             finish(Activity.RESULT_OK, result);
         } catch (Throwable error) {
-            result.putString("stream", "Snapshot failure: " + error.getClass().getSimpleName() + (("yes".equals(args.getString("galleryPinch")) || "yes".equals(args.getString("galleryTalkBack")) || "yes".equals(args.getString("rejectedConnection")) || "yes".equals(args.getString("ruleAppPicker")) || "yes".equals(args.getString("classificationFocus")) || "yes".equals(args.getString("capture")) || "yes".equals(args.getString("appPicker")) || "yes".equals(args.getString("replayOwnership")) || "yes".equals(args.getString("exportLifecycle")) || "yes".equals(args.getString("keyboardTraversal"))) ? " " + error.getMessage() + (error.getCause() != null ? " cause: " + error.getCause() : "") : "") + "\n");
+            result.putString("stream", "Snapshot failure: " + error.getClass().getSimpleName() + (("yes".equals(args.getString("navigation")) || "yes".equals(args.getString("galleryPinch")) || "yes".equals(args.getString("galleryTalkBack")) || "yes".equals(args.getString("rejectedConnection")) || "yes".equals(args.getString("ruleAppPicker")) || "yes".equals(args.getString("classificationFocus")) || "yes".equals(args.getString("capture")) || "yes".equals(args.getString("appPicker")) || "yes".equals(args.getString("replayOwnership")) || "yes".equals(args.getString("exportLifecycle")) || "yes".equals(args.getString("keyboardTraversal"))) ? " " + error.getMessage() + (error.getCause() != null ? " cause: " + error.getCause() : "") : "") + "\n");
             finish(Activity.RESULT_CANCELED, result);
         } finally { if (activity != null) runOnMainSync(() -> activity.finish()); }
     }
     private Field field(String name) throws Exception { Field f = MainActivity.class.getDeclaredField(name); f.setAccessible(true); return f; }
     private void invoke(String name) throws Exception { Method m = MainActivity.class.getDeclaredMethod(name); m.setAccessible(true); m.invoke(activity); }
     private void settle() throws Exception { waitForIdleSync(); Thread.sleep(250); waitForIdleSync(); }
-    private void renderFixture() throws Exception {
-        LocalDate day = TimelineMath.INSTANCE.journalDay(java.time.ZonedDateTime.now()).minusDays(1);
-        field("day").set(activity, day);
-        invoke("home");
+    /** Drive production loading/error views and the retry button without a real network request. */
+    private void renderTransient(boolean loading) throws Exception {
+        LinearLayout page = (LinearLayout) field("page").get(activity);
+        LinearLayout banner = (LinearLayout) page.getChildAt(0);
+        LinearLayout slot = (LinearLayout) page.getChildAt(page.getChildCount() - 1);
+        slot.removeAllViews();
+        LocalDate date = (LocalDate) field("day").get(activity);
+        kotlin.jvm.functions.Function0<kotlin.Unit> retry = () -> {
+            try {
+                retryCount++;
+                if (retryOnce) {
+                    retryOnce = false;
+                    renderTransient(false);
+                } else {
+                    renderFixture(24);
+                    if (!date.equals(field("day").get(activity))) throw new IllegalStateException("Retry changed date");
+                }
+            } catch (Exception e) { throw new RuntimeException(e); }
+            return kotlin.Unit.INSTANCE;
+        };
+        Method status = MainActivity.class.getDeclaredMethod("statusBanner", LinearLayout.class,
+                TimelineReading.BannerState.class, kotlin.jvm.functions.Function0.class);
+        status.setAccessible(true);
+        status.invoke(activity, banner, loading ? new TimelineReading.BannerState(TimelineReading.Banner.LOADING,
+                "正在載入 " + TimelineReading.INSTANCE.unbreakable(date.getMonthValue() + "/" + date.getDayOfMonth()) + "…", null, null) : null, retry);
+        if (loading) {
+            Method render = MainActivity.class.getDeclaredMethod("skeletons", LinearLayout.class);
+            render.setAccessible(true);
+            render.invoke(activity, slot);
+        } else {
+            Method render = MainActivity.class.getDeclaredMethod("errorPage", LinearLayout.class, LocalDate.class,
+                    String.class, kotlin.jvm.functions.Function0.class);
+            render.setAccessible(true);
+            render.invoke(activity, slot, date, "伺服器沒有回應", retry);
+        }
+    }
+    private int windowTop(String tag) {
+        int[] point = new int[2];
+        runOnMainSync(() -> activity.getWindow().getDecorView().findViewWithTag(tag).getLocationInWindow(point));
+        return point[1];
+    }
+    private void checkFocus(String tag, String name) throws Exception {
+        // Focus restoration follows a layout pass and can span multiple frames on the emulator.
+        var focused = new java.util.concurrent.atomic.AtomicReference<View>();
+        for (int attempt = 0; attempt < 8 && focused.get() == null; attempt++) {
+            settle();
+            runOnMainSync(() -> {
+                View card = activity.getWindow().getDecorView().findViewWithTag(tag);
+                if (card != null && card.isFocused() && card.getGlobalVisibleRect(new android.graphics.Rect()))
+                    focused.set(card);
+            });
+        }
+        if (focused.get() == null) throw new IllegalStateException(name + " missing visible focus on " + tag);
+        runOnMainSync(() -> inspectAction(focused.get(), name));
+        capture(name);
+    }
+
+    /** Supply only the query response. Use the real card action, Back handler and focus restoration. */
+    private void renderSearchFixture(boolean match) throws Exception {
+        Class<?> result = Class.forName("tw.skyhong.pocketlog.MainActivity$SearchResult");
+        Class<?> state = Class.forName("tw.skyhong.pocketlog.MainActivity$SearchState");
+        var response = result.getDeclaredConstructor(java.util.List.class, int.class, TimelineSearch.Cursor.class,
+                boolean.class, int.class, boolean.class);
+        response.setAccessible(true);
+        var query = state.getDeclaredConstructor(String.class, long.class, String.class, long.class, long.class, result);
+        query.setAccessible(true);
+        var data = ((JSONObject) field("loaded").get(activity)).getJSONArray("cards");
+        var cards = new java.util.ArrayList<JSONObject>();
+        for (int i = 0; i < data.length(); i++) cards.add(data.getJSONObject(i));
+        long now = System.currentTimeMillis();
+        String term = match ? "整理專案" : "查無此項";
+        Method local = java.util.Arrays.stream(TimelineSearch.class.getDeclaredMethods())
+                .filter(m -> m.getName().startsWith("localPage$") && m.getParameterCount() == 5)
+                .findFirst().orElseThrow();
+        var page = (TimelineSearch.LocalPage) local.invoke(TimelineSearch.INSTANCE, cards, now - 7 * 86400000L,
+                now, new TimelineSearch.Request(term, null, null), 50);
+        if (page.getCards().isEmpty() == match || page.getCursor() != null) throw new IllegalStateException("Search fixture");
+        Object fixture = query.newInstance(term, 7L, null, now - 7 * 86400000L, now,
+                response.newInstance(page.getCards(), page.getScanned(), null, false, 0, false));
+        field("lastSearch").set(activity, fixture);
+        Method show = MainActivity.class.getDeclaredMethod("showSearch", state, String.class, boolean.class);
+        show.setAccessible(true);
+        show.invoke(activity, fixture, null, false);
+    }
+
+    private void checkSearchReturn() throws Exception {
+        runOnMainSync(() -> { try { renderSearchFixture(false); } catch (Exception e) { throw new RuntimeException(e); } });
+        settle(); capture("miss");
+        runOnMainSync(() -> { try { renderSearchFixture(true); } catch (Exception e) { throw new RuntimeException(e); } });
+        settle(); capture("hits");
+        runOnMainSync(() -> {
+            View root = activity.getWindow().getDecorView();
+            var bounds = new android.graphics.Rect();
+            for (String tag : new String[]{"search-interval", "search-category"}) {
+                View item = root.findViewWithTag(tag);
+                if (item == null || !item.getGlobalVisibleRect(bounds) || bounds.height() < item.getHeight() - 1)
+                    throw new IllegalStateException("First hit truncated " + tag);
+            }
+            checks.append("First search result interval and category visible before scrolling.\n");
+        });
+        if (activity.getResources().getConfiguration().fontScale > 2f) {
+            var options = new java.util.ArrayList<View>();
+            runOnMainSync(() -> {
+                activity.getWindow().getDecorView().findViewsWithText(options, "範圍與筆數", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                if (((android.widget.TextView) options.get(0)).getLineCount() != 1) throw new IllegalStateException("Wrapped search control");
+                if (!options.get(0).performClick()) throw new IllegalStateException("Cannot open search scope");
+            });
+            settle(); capture("scope");
+            runOnMainSync(() -> {
+                var info = new java.util.ArrayList<View>();
+                activity.getWindow().getDecorView().findViewsWithText(info, "檢查 24", View.FIND_VIEWS_WITH_TEXT);
+                if (info.stream().noneMatch(v -> v.getGlobalVisibleRect(new android.graphics.Rect())))
+                    throw new IllegalStateException("Search scope not in viewport");
+                options.get(0).performClick();
+            });
+            checks.append("Expanded search scope and checked completion status above the results.\n");
+        }
+        runOnMainSync(() -> activity.getWindow().getDecorView().findViewWithTag("card:synthetic-0").requestFocusFromTouch());
+        settle();
+        runOnMainSync(() -> {
+            View card = activity.getWindow().getDecorView().findViewWithTag("card:synthetic-0");
+            if (!card.performClick()) throw new IllegalStateException("Cannot open search result");
+            try { renderFixture(24, false); } catch (Exception e) { throw new RuntimeException(e); }
+        });
+        checkFocus("card:synthetic-0", "hit-timeline");
+        runOnMainSync(() -> { try { invoke("handleBack"); } catch (Exception e) { throw new RuntimeException(e); } });
+        checkFocus("card:synthetic-0", "hit-return");
+        runOnMainSync(() -> {
+            android.widget.TextView title = activity.getWindow().getDecorView().findViewWithTag("screen-title");
+            try {
+                LocalDate day = (LocalDate) field("day").get(activity);
+                String date = day.getMonthValue() + "/" + day.getDayOfMonth();
+                if (!title.getText().toString().startsWith(date) || !title.getText().toString().contains("整理專案")
+                        || title.getLayout().getEllipsisCount(title.getLineCount() - 1) != 0)
+                    throw new IllegalStateException("Missing return date in header");
+                checks.append("Search return header date: ").append(date).append('\n');
+            } catch (Exception e) { throw new RuntimeException(e); }
+            try {
+                invoke("handleBack");
+                renderFixture(24, false);
+            } catch (Exception e) { throw new RuntimeException(e); }
+        });
+        settle(); capture("search-return");
+        int returnedY = ((ScrollView) field("scroll").get(activity)).getScrollY();
+        checks.append("timeline Y before search ").append(searchOriginY).append(" after ").append(returnedY).append('\n');
+        if (Math.abs(returnedY - searchOriginY) > 2) throw new IllegalStateException("Search position " + searchOriginY + " to " + returnedY);
+    }
+
+    private void checkWeekReturn() throws Exception {
+        LocalDate origin = (LocalDate) field("day").get(activity);
+        LocalDate first = TimelineMath.INSTANCE.weekStart(origin);
+        if (activity.getResources().getConfiguration().fontScale > 2f) runOnMainSync(() -> {
+            View root = activity.getWindow().getDecorView();
+            for (int i = 0; i < 7; i++) {
+                View row = root.findViewWithTag("card:week:" + first.plusDays(i));
+                android.widget.TextView amount = row.findViewWithTag("week-duration");
+                if (amount == null) amount = row.findViewWithTag("week-partial");
+                if (amount == null || amount.getLineCount() != 1) throw new IllegalStateException("Broken duration on " + first.plusDays(i));
+            }
+            checks.append("All seven compact fixture durations fit on one line.\n");
+            for (String tag : new String[]{"week-ongoing", "week-partial"}) {
+                android.widget.TextView label = root.findViewWithTag(tag);
+                if (label == null) continue; // The day can be future, or today can itself be partial.
+                if (label.getLineCount() != 1) throw new IllegalStateException("Broken week label " + tag);
+                checks.append("Single-line week label: ").append(TimelineReading.INSTANCE.plain(label.getText().toString())).append('\n');
+            }
+        });
+        checkWeekDay(origin, first, "week-return");
+        runOnMainSync(() -> {
+            View last = activity.getWindow().getDecorView().findViewWithTag("card:week:" + origin);
+            last.requestRectangleOnScreen(new android.graphics.Rect(0, 0, last.getWidth(), last.getHeight() + 360), true);
+        });
+        settle(); capture("week-end");
+        checkWeekDay(origin, origin, "week-latest-return");
+    }
+
+    private void checkWeekDay(LocalDate origin, LocalDate selected, String name) throws Exception {
+        String tag = "card:week:" + selected;
+        runOnMainSync(() -> {
+            View row = activity.getWindow().getDecorView().findViewWithTag(tag);
+            if (!row.performClick()) throw new IllegalStateException("Cannot open week day");
+            try {
+                if (!selected.equals(field("day").get(activity))) throw new IllegalStateException("Wrong day");
+                invoke("handleBack");
+                if (!origin.equals(field("day").get(activity))) throw new IllegalStateException("Wrong week");
+                // Unpaired fixture supplies the review body normally obtained from the server.
+                renderReviewFixture(true);
+                invoke("restoreReadingPosition");
+            } catch (Exception e) { throw new RuntimeException(e); }
+        });
+        checkFocus(tag, name);
+        checks.append("Returned to ").append(selected).append(" in week of ").append(origin).append('\n');
+    }
+
+    private void checkLongDetail() throws Exception {
+        View root = activity.getWindow().getDecorView();
+        runOnMainSync(() -> {
+            View longCard = root.findViewWithTag("card:synthetic-1");
+            if (!longCard.requestFocusFromTouch() || !longCard.performClick())
+                throw new IllegalStateException("Long activity not actionable");
+        });
+        settle();
+        var dialog = (android.app.Dialog) field("activityDetail").get(activity);
+        if (dialog == null || !dialog.isShowing()) throw new IllegalStateException("Detail did not open");
+        capture("long");
+        runOnMainSync(() -> {
+            android.widget.TextView body = dialog.getWindow().getDecorView().findViewWithTag("detail-copy");
+            var bounds = new android.graphics.Rect();
+            int lines = 0;
+            if (body.getLocalVisibleRect(bounds)) {
+                var layout = body.getLayout();
+                while (lines < layout.getLineCount() && layout.getLineBottom(lines) + body.getTotalPaddingTop() <= bounds.bottom) lines++;
+            }
+            checks.append("Long detail complete lines before scrolling: ").append(lines).append('\n');
+            if (lines < 3) throw new IllegalStateException("Long detail showed only " + lines + " lines");
+            var options = new java.util.ArrayList<View>();
+            dialog.getWindow().getDecorView().findViewsWithText(options, "前往分類", View.FIND_VIEWS_WITH_TEXT | View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+            if (options.size() != 1 || !options.get(0).performClick()) throw new IllegalStateException("Category shortcut unavailable");
+        });
+        settle(); capture("category");
+        runOnMainSync(() -> {
+            View selected = dialog.getWindow().getDecorView().findViewWithTag("selected-category");
+            var visible = new android.graphics.Rect();
+            if (!selected.isSelected() || !selected.isFocused() || !selected.getLocalVisibleRect(visible)
+                    || visible.height() < selected.getHeight() - 1) throw new IllegalStateException("Category shortcut missed selection");
+            inspectAction(selected, "focused current category after jump");
+            var edits = new java.util.ArrayList<View>();
+            dialog.getWindow().getDecorView().findViewsWithText(edits, "修改文字", View.FIND_VIEWS_WITH_TEXT | View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+            edits.get(0).requestFocusFromTouch();
+        });
+        settle();
+        runOnMainSync(() -> {
+            var edits = new java.util.ArrayList<View>();
+            dialog.getWindow().getDecorView().findViewsWithText(edits, "修改文字", View.FIND_VIEWS_WITH_TEXT | View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+            if (edits.size() != 1) throw new IllegalStateException("Duplicate edit action");
+            inspectAction(edits.get(0), "edit text");
+            if (!edits.get(0).performClick()) throw new IllegalStateException("Edit action failed");
+        });
+        settle(); capture("edit");
+        var editor = (android.app.AlertDialog) field("activityDetail").get(activity);
+        var original = ((JSONObject) field("loaded").get(activity)).getJSONArray("cards").getJSONObject(1);
+        String title = original.getString("title");
+        runOnMainSync(() -> {
+            var input = (android.widget.EditText) editor.getCurrentFocus();
+            if (input == null || !title.contentEquals(input.getText()) || !input.getGlobalVisibleRect(new android.graphics.Rect()))
+                throw new IllegalStateException("Editor missed title");
+            input.setText("僅作測試，取消後應移除");
+            var resize = new java.util.ArrayList<View>();
+            editor.getWindow().getDecorView().findViewsWithText(resize, "展開摘要欄", View.FIND_VIEWS_WITH_TEXT);
+            if (!resize.get(0).performClick()) throw new IllegalStateException("Cannot expand summary");
+        });
+        settle();
+        runOnMainSync(() -> {
+            var summary = (android.widget.EditText) editor.getCurrentFocus();
+            if (summary.length() < 200 || !original.optString("summary").contentEquals(summary.getText()))
+                throw new IllegalStateException("Expected full synthetic summary");
+            summary.getWindowInsetsController().show(android.view.WindowInsets.Type.ime());
+            summary.append("測試文末");
+            summary.setSelection(summary.length());
+        });
+        if ("yes".equals(args.getString("keyboardEditor"))) {
+            // Wait for IME startup and the dialog resize, without moving the cursor for the app.
+            var ready = new java.util.concurrent.atomic.AtomicBoolean();
+            for (int i = 0; i < 50 && !ready.get(); i++) {
+                Thread.sleep(100);
+                runOnMainSync(() -> {
+                    View decor = editor.getWindow().getDecorView();
+                    var usable = new android.graphics.Rect();
+                    decor.getWindowVisibleDisplayFrame(usable);
+                    ready.set(decor.getRootWindowInsets().isVisible(android.view.WindowInsets.Type.ime())
+                            && decor.getHeight() <= usable.height());
+                });
+            }
+        }
+        settle(); settle(); capture("edit-end");
+        runOnMainSync(() -> {
+            var summary = (android.widget.EditText) editor.getCurrentFocus();
+            var visible = new android.graphics.Rect();
+            int last = summary.getLayout().getLineForOffset(summary.length());
+            int baseline = summary.getLayout().getLineBaseline(last) + summary.getTotalPaddingTop();
+            if (!summary.getLocalVisibleRect(visible) || baseline < visible.top || baseline > visible.bottom)
+                throw new IllegalStateException("Summary cursor outside viewport " + baseline + " vs " + visible);
+            checks.append("Expanded summary, last line visible, IME visible: ").append(summary.getRootWindowInsets().isVisible(android.view.WindowInsets.Type.ime())).append('\n');
+            var cancel = editor.getButton(android.app.AlertDialog.BUTTON_NEGATIVE);
+            inspectAction(cancel, "cancel edit");
+            var save = editor.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
+            inspectAction(save, "save edit");
+            var rect = new android.graphics.Rect();
+            var screen = new android.graphics.Rect();
+            summary.getWindowVisibleDisplayFrame(screen);
+            int[] xy = new int[2];
+            summary.getLocationOnScreen(xy);
+            int cursorY = xy[1] + baseline - summary.getScrollY();
+            boolean keyboard = summary.getRootWindowInsets().isVisible(android.view.WindowInsets.Type.ime());
+            if ("yes".equals(args.getString("keyboardEditor")) && !keyboard) throw new IllegalStateException("No soft keyboard");
+            checks.append("Available screen ").append(screen).append(", cursor Y ").append(cursorY).append(", button bottoms");
+            if (cursorY > screen.bottom || cursorY < screen.top) throw new IllegalStateException("Cursor outside " + screen + " at " + cursorY);
+            for (View button : new View[]{cancel, save}) {
+                button.getLocationOnScreen(xy);
+                checks.append(" ").append(xy[1] + button.getHeight());
+                if (xy[1] + button.getHeight() > screen.bottom || xy[1] < screen.top)
+                    throw new IllegalStateException("Button outside " + screen + " at " + (xy[1] + button.getHeight()));
+                if (!button.getGlobalVisibleRect(rect) || rect.height() < button.getHeight() - 1)
+                    throw new IllegalStateException("Edit action clipped");
+            }
+            checks.append('\n');
+            summary.getWindowInsetsController().hide(android.view.WindowInsets.Type.ime());
+        });
+        Thread.sleep(400); settle();
+        runOnMainSync(() -> {
+            var summary = (android.widget.EditText) editor.getCurrentFocus();
+            if (!summary.getText().toString().endsWith("測試文末")) throw new IllegalStateException("Lost draft");
+            checks.append("Both editor actions visible, draft retained after IME hide request.\n");
+            summary.getText().insert(0, "新增開頭");
+            if (!editor.getWindow().getDecorView().findViewWithTag("compare-summary").performClick())
+                throw new IllegalStateException("Comparison missing");
+        });
+        settle(); settle(); capture("edit-compare");
+        runOnMainSync(() -> {
+            android.widget.TextView heading = editor.getWindow().getDecorView().findViewWithTag("editor-heading");
+            if (heading.getLineCount() != 1 || !heading.getText().toString().contains("摘要"))
+                throw new IllegalStateException("Split editor heading");
+            for (String key : new String[]{"change-count", "locate-0", "next-change"}) {
+                View v = editor.getWindow().getDecorView().findViewWithTag(key);
+                var visible = new android.graphics.Rect();
+                if (v == null || !v.getGlobalVisibleRect(visible) || visible.height() < v.getHeight() - 1)
+                    throw new IllegalStateException("Changes outside editor viewport: " + key);
+            }
+            checks.append("Summary changes heading and first location button fully visible.\n");
+        });
+        for (int index : new int[]{1, 0}) {
+            runOnMainSync(() -> {
+                var rootView = editor.getWindow().getDecorView();
+                android.widget.TextView count = rootView.findViewWithTag("change-count");
+                View next = rootView.findViewWithTag("next-change");
+                var bounds = new android.graphics.Rect();
+                if (count == null || !count.getText().toString().contains("2 處")
+                        || !next.getGlobalVisibleRect(bounds) || bounds.height() < next.getHeight() - 1
+                        || !next.performClick())
+                    throw new IllegalStateException("Missing separate summary edits");
+            });
+            settle();
+            if (index == 1) capture("edit-location");
+            runOnMainSync(() -> {
+                var dialogRoot = editor.getWindow().getDecorView();
+                android.widget.TextView next = dialogRoot.findViewWithTag("next-change");
+                android.widget.TextView snippet = dialogRoot.findViewWithTag("source-snippet");
+                if (!next.getText().toString().startsWith((index + 1) + "/2") || !snippet.isShown()
+                        || !snippet.getText().toString().startsWith("原文")) throw new IllegalStateException("Change context");
+                var input = (android.widget.EditText) editor.getCurrentFocus();
+                int target = index == 0 ? 0 : input.length() - "測試文末".length();
+                if (input.getSelectionStart() != target || !input.getText().toString().endsWith("測試文末"))
+                    throw new IllegalStateException("Draft navigation mismatch");
+            });
+        }
+        runOnMainSync(() -> {
+            checks.append("Two separate long summary edits, jumped to end and beginning without changing draft.\n");
+            var field = (android.widget.EditText) editor.getCurrentFocus();
+            field.getText().delete(0, "新增開頭".length());
+        });
+        settle(); settle();
+        runOnMainSync(() -> {
+            var dialogRoot = editor.getWindow().getDecorView();
+            android.widget.TextView count = dialogRoot.findViewWithTag("change-count");
+            View toggle = dialogRoot.findViewWithTag("compare-summary");
+            if (!"已展開".equals(toggle.getStateDescription()) || count == null || !count.isShown()
+                    || !count.getText().toString().equals("1 處變更")
+                    || dialogRoot.findViewWithTag("next-change").isShown()
+                    || dialogRoot.findViewWithTag("source-snippet").isShown()
+                    || !(editor.getCurrentFocus() instanceof android.widget.EditText))
+                throw new IllegalStateException("Typing collapsed the comparison or left stale changes");
+            checks.append("Comparison stayed open after typing with updated count, focus and no stale location.\n");
+            if (!editor.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick()) throw new IllegalStateException("Cannot cancel");
+        });
+        settle();
+        if (editor.isShowing() || !title.equals(original.getString("title")) || original.optString("summary").endsWith("測試文末")) throw new IllegalStateException("Cancel changed card");
+        checks.append("One edit action, title focused, cancel kept original title\n");
+        checkFocus("card:synthetic-1", "long-return");
+    }
+
+    /** A disposable emulator can exercise the local player with generated, numbered frames. */
+    private void checkInlineFrames() throws Exception {
+        runOnMainSync(() -> {
+            var intercepted = new java.util.concurrent.atomic.AtomicBoolean();
+            var host = new LinearLayout(activity) {
+                @Override public void requestDisallowInterceptTouchEvent(boolean disallow) {
+                    intercepted.set(disallow);
+                }
+            };
+            var canvas = new ScreenshotCanvas(activity, i -> kotlin.Unit.INSTANCE, zoom -> kotlin.Unit.INSTANCE);
+            host.addView(canvas);
+            canvas.layout(0, 0, 80, 80);
+            canvas.show(Bitmap.createBitmap(80, 80, Bitmap.Config.ARGB_8888), false);
+            canvas.toggleZoom(40f, 40f);
+            for (int end : new int[]{android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL}) {
+                long start = android.os.SystemClock.uptimeMillis();
+                for (int action : new int[]{android.view.MotionEvent.ACTION_DOWN, end}) {
+                    var event = android.view.MotionEvent.obtain(start, android.os.SystemClock.uptimeMillis(), action, 40f, 40f, 0);
+                    canvas.onTouchEvent(event);
+                    event.recycle();
+                    if (intercepted.get() != (action == android.view.MotionEvent.ACTION_DOWN))
+                        throw new IllegalStateException("Unexpected parent interception after " + action);
+                }
+            }
+            checks.append("Zoomed gestures released parent interception on up and cancel.\n");
+        });
+        var context = getTargetContext();
+        var settings = new RecordingSettings(context);
+        var files = new PrivateFiles(context);
+        if (!java.util.Set.of("ranchu", "goldfish").contains(android.os.Build.HARDWARE)
+                || settings.getHasUsageGrant() || settings.getHasContextGrant()
+                || !files.names("preview_").isEmpty() || !files.names("q_").isEmpty()
+                || !files.names("r_").isEmpty()) throw new IllegalStateException("Empty emulator required");
+        var replay = new LocalReplay(files);
+        boolean wasEnabled = settings.getLocalReplay();
+        var data = (JSONObject) field("loaded").get(activity);
+        long start = data.getJSONArray("cards").getJSONObject(0).getLong("start_ms");
+        var actions = new java.util.ArrayList<View>();
+        var root = activity.getWindow().getDecorView();
+        try {
+            for (int i=0; i<12; i++) {
+                long at = start + i * 10000L;
+                var bitmap = Bitmap.createBitmap(360, 480, Bitmap.Config.ARGB_8888);
+                var canvas = new Canvas(bitmap);
+                var paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                canvas.drawColor(0xfff8f7f2);
+                paint.setColor(0xff214c3e);
+                canvas.drawRect(0,0,360,110,paint);
+                paint.setColor(0xffffffff);
+                paint.setTextSize(30);
+                canvas.drawText("旅程筆記  ·  " + (i+1), 24, 68, paint);
+                paint.setColor(0xff214c3e);
+                canvas.drawText("週末健行計畫", 24, 170, paint);
+                for(int j=0; j<4; j++) {
+                    paint.setColor(0xffdbe6d9);
+                    canvas.drawRoundRect(24,215+j*54,330,252+j*54,8,8,paint);
+                    paint.setColor(0xff31634f);
+                    canvas.drawRoundRect(24,215+j*54,70+((i+j)*61)%256,252+j*54,8,8,paint);
+                }
+                var body = new JSONObject().put("at_ms", at).put("app", "org.example.notes")
+                        .put("image_consent", true).put("screenshot", ContextImage.INSTANCE.encode(bitmap));
+                bitmap.recycle();
+                replay.save("q_" + at + "_sample_" + at + "_ctx",
+                        new JSONObject().put("destination","local").put("body",body));
+            }
+            settings.setLocalReplay(true);
+            runOnMainSync(() -> {
+                View first = root.findViewWithTag("card:synthetic-0");
+                first.findViewsWithText(actions, "回放", View.FIND_VIEWS_WITH_TEXT);
+                inspectAction(actions.get(0), "open replay");
+                if (!actions.get(0).performClick()) throw new IllegalStateException("Player did not open");
+            });
+            settle(); Thread.sleep(750); settle();
+            capture("replay");
+            runOnMainSync(() -> {
+                var sliders = new java.util.ArrayList<View>();
+                root.findViewsWithText(sliders, "回放進度", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                sliders.get(0).requestFocusFromTouch();
+            });
+            sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_LEFT);
+            settle();
+            runOnMainSync(() -> {
+                var sliders = new java.util.ArrayList<View>();
+                root.findViewsWithText(sliders, "回放進度", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                var slider = (android.widget.SeekBar) sliders.get(0);
+                var node = slider.createAccessibilityNodeInfo();
+                if (slider.getMax()!=11 || node.getRangeInfo() == null || node.getRangeInfo().getMax() != 11
+                        || !node.getActionList().contains(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS))
+                    throw new IllegalStateException("Missing slider semantics");
+                checks.append("slider: range 0-11 and ACTION_SET_PROGRESS\n");
+                var progress = new Bundle();
+                progress.putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,6f);
+                if (!slider.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId(),progress))
+                    throw new IllegalStateException("Cannot scrub with accessibility");
+            });
+            boolean ready = false;
+            for (int i = 0; i < 24 && !ready; i++) {
+                settle();
+                var available = new java.util.concurrent.atomic.AtomicBoolean();
+                runOnMainSync(() -> {
+                    var controls = new java.util.ArrayList<View>();
+                    root.findViewsWithText(controls, "放大", View.FIND_VIEWS_WITH_TEXT);
+                    available.set(controls.stream().anyMatch(v -> v.isShown() && v.isEnabled()));
+                });
+                ready = available.get();
+            }
+            if (!ready) throw new IllegalStateException("Frame never became available");
+            runOnMainSync(() -> {
+                View range = root.findViewWithTag("replay-range");
+                var visible = new android.graphics.Rect();
+                boolean fullyVisible = range.getGlobalVisibleRect(visible) && visible.height() >= range.getHeight() - 1;
+                checks.append("Both replay endpoints visible immediately after scrub: ").append(fullyVisible).append('\n');
+                var collapse = new java.util.ArrayList<View>();
+                root.findViewsWithText(collapse, "收合時段回放", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                View exit = collapse.get(0);
+                checks.append("Top collapse button fully visible after scrub: ")
+                        .append(exit.getGlobalVisibleRect(visible) && visible.height() >= exit.getHeight() - 1).append('\n');
+            });
+            capture("scrub");
+            runOnMainSync(() -> {
+                var buttons = new java.util.ArrayList<View>();
+                root.findViewsWithText(buttons, "放大", View.FIND_VIEWS_WITH_TEXT);
+                if (buttons.stream().noneMatch(v -> v.isShown() && v.isEnabled() && v.performClick())) throw new IllegalStateException("Zoom");
+            });
+            settle(); capture("zoom");
+            runOnMainSync(() -> {
+                var hint = new java.util.ArrayList<View>();
+                root.findViewsWithText(hint, "拖曳查看細節", View.FIND_VIEWS_WITH_TEXT);
+                if (hint.stream().noneMatch(v -> v.isShown() && v.getAccessibilityLiveRegion() == View.ACCESSIBILITY_LIVE_REGION_POLITE))
+                    throw new IllegalStateException("No pan hint");
+            });
+            Thread.sleep(2300);
+            settle();
+            runOnMainSync(() -> {
+                var hint = new java.util.ArrayList<View>();
+                root.findViewsWithText(hint, "拖曳查看細節", View.FIND_VIEWS_WITH_TEXT);
+                if (hint.stream().anyMatch(View::isShown)) throw new IllegalStateException("Pan hint stayed on image");
+                checks.append("Polite pan hint appeared and cleared before corner checks.\n");
+                var images = new java.util.ArrayList<View>();
+                root.findViewsWithText(images, "截圖影像，已放大", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                if (images.isEmpty()) throw new IllegalStateException("Zoom did not enlarge image");
+                var image = (android.widget.ImageView) images.get(0);
+                var area = new android.graphics.Rect();
+                if (!image.getGlobalVisibleRect(area) || area.height() < .60 * root.getHeight()) throw new IllegalStateException("Zoom too small: " + area);
+                checks.append("Zoom image visible height / window in pixels: ").append(area.height()).append("/").append(root.getHeight()).append('\n');
+                int[] location = new int[2];
+                image.getLocationInWindow(location);
+                for (int dx : new int[]{1, -1}) for (int dy : new int[]{1, -1}) {
+                    long now = android.os.SystemClock.uptimeMillis();
+                    for (int i = 0; i < 3; i++) {
+                        int action = i == 0 ? android.view.MotionEvent.ACTION_DOWN
+                                : i == 1 ? android.view.MotionEvent.ACTION_MOVE : android.view.MotionEvent.ACTION_UP;
+                        var event = android.view.MotionEvent.obtain(now, now + 60L * i, action,
+                                location[0] + image.getWidth() * (i == 0 ? .5f : dx * 4f), location[1] + image.getHeight() * (i == 0 ? .5f : dy * 4f), 0);
+                        try { activity.dispatchTouchEvent(event); } finally { event.recycle(); }
+                    }
+                    var bounds = new android.graphics.RectF(0, 0, image.getDrawable().getIntrinsicWidth(), image.getDrawable().getIntrinsicHeight());
+                    image.getImageMatrix().mapRect(bounds);
+                    if ((dx > 0 ? bounds.left < -1 : bounds.right > image.getWidth() + 1)
+                            || (dy > 0 ? bounds.top < -1 : bounds.bottom > image.getHeight() + 1))
+                        throw new IllegalStateException("Cannot pan to corner");
+                }
+            });
+            runOnMainSync(() -> {
+                var images = new java.util.ArrayList<View>();
+                root.findViewsWithText(images, "截圖影像，已放大", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                var image = (android.widget.ImageView) images.get(0);
+                for (String label : new String[]{"中央", "左上", "右上", "左下", "右下"}) {
+                    View control = root.findViewWithTag("align-" + label);
+                    var visible = new android.graphics.Rect();
+                    inspectAction(control, "align-" + label);
+                    if (!control.getGlobalVisibleRect(visible) || visible.height() < control.getHeight() - 1
+                            || !control.requestFocusFromTouch() || !control.performClick())
+                        throw new IllegalStateException("Pan control clipped " + label);
+                    var bounds = new android.graphics.RectF(0, 0, image.getDrawable().getIntrinsicWidth(), image.getDrawable().getIntrinsicHeight());
+                    image.getImageMatrix().mapRect(bounds);
+                    if ("中央".equals(label)) {
+                        if (Math.abs(bounds.centerX() - image.getWidth()/2f) > 1 || Math.abs(bounds.centerY() - image.getHeight()/2f) > 1)
+                            throw new IllegalStateException("Zoom centre off");
+                    } else if ((label.startsWith("左") ? bounds.left < -1 : bounds.right > image.getWidth() + 1)
+                            || (label.endsWith("上") ? bounds.top < -1 : bounds.bottom > image.getHeight() + 1))
+                        throw new IllegalStateException("Cannot align " + label);
+                }
+                checks.append("Focused and activated five alignment controls, verified image matrix at centre and four corners.\n");
+            });
+            settle(); capture("align");
+            Thread.sleep(1850);
+            for (int number : new int[]{8, 7}) {
+                var matrix = new android.graphics.Matrix();
+                runOnMainSync(() -> {
+                    var controls = new java.util.ArrayList<View>();
+                    var images = new java.util.ArrayList<View>();
+                    root.findViewsWithText(images, "截圖影像，已放大", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                    matrix.set(((android.widget.ImageView) images.get(0)).getImageMatrix());
+                    root.findViewsWithText(controls, number == 8 ? "下一張" : "上一張",
+                            View.FIND_VIEWS_WITH_TEXT | View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                    if (controls.stream().noneMatch(v -> v.isShown() && v.isEnabled() && v.performClick()))
+                        throw new IllegalStateException("Missing frame action");
+                });
+                settle();
+                runOnMainSync(() -> {
+                    var labels = new java.util.ArrayList<View>();
+                    var images = new java.util.ArrayList<View>();
+                    root.findViewsWithText(labels, "第 " + number + " 張", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                    root.findViewsWithText(images, "截圖影像，已放大", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                    var image = (android.widget.ImageView) images.get(0);
+                    if (labels.isEmpty() || image.getDrawable() == null || !image.getImageMatrix().equals(matrix)
+                            || root.findViewWithTag("replay-range").isShown())
+                        throw new IllegalStateException("Lost zoom while switching frames");
+                    checks.append("Same zoom and pan on frame ").append(number).append('\n');
+                });
+                if (number == 8) capture("zoom-next");
+            }
+            runOnMainSync(() -> {
+                var buttons = new java.util.ArrayList<View>();
+                root.findViewsWithText(buttons, "顯示全圖", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                if (buttons.stream().noneMatch(v -> v.isShown() && v.performClick())) throw new IllegalStateException("Reset zoom");
+            });
+            runOnMainSync(() -> {
+                var ends = new java.util.ArrayList<View>();
+                root.findViewsWithText(ends, "可回放時段", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                View range = ((View) ends.get(0).getParent()).findViewWithTag("replay-range");
+                range.requestRectangleOnScreen(new android.graphics.Rect(0, 0, range.getWidth(), range.getHeight()), true);
+            });
+            settle(); capture("coverage");
+            for (boolean enlarged : new boolean[]{true, false}) {
+                runOnMainSync(() -> {
+                    var images = new java.util.ArrayList<View>();
+                    root.findViewsWithText(images, "截圖影像", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                    if (!images.get(0).performClick()) throw new IllegalStateException("Preview click unavailable");
+                });
+                settle();
+                runOnMainSync(() -> {
+                    var labels = new java.util.ArrayList<View>();
+                    var images = new java.util.ArrayList<View>();
+                    root.findViewsWithText(labels, "第 7 張", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                    root.findViewsWithText(images, "截圖影像，已放大", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                    if (labels.isEmpty() || images.isEmpty() == enlarged) throw new IllegalStateException("Preview zoom failed");
+                });
+            }
+            checks.append("Preview click toggled zoom twice on frame seven.\n");
+            runOnMainSync(() -> {
+                try {
+                    for (String name : new String[]{"header", "timelineDateBar", "navBar"})
+                        if (!((View) field(name).get(activity)).isShown()) throw new IllegalStateException("Missing " + name);
+                    checks.append("Zoom reset restored header, date and navigation.\n");
+                } catch (Exception e) { throw new RuntimeException(e); }
+            });
+            runOnMainSync(() -> {
+                var range = (android.view.ViewGroup) root.findViewWithTag("replay-range");
+                var visible = new android.graphics.Rect();
+                if (range == null || !range.getGlobalVisibleRect(visible) || visible.height() < range.getHeight() - 1
+                        || range.getChildCount() != 2) throw new IllegalStateException("Missing visible replay endpoints");
+                checks.append("Both replay endpoints visible after scrolling\n");
+                var labels = new java.util.ArrayList<View>();
+                root.findViewsWithText(labels, "第 7 張", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                if (labels.isEmpty()) throw new IllegalStateException("No seventh frame");
+                var collapse = new java.util.ArrayList<View>();
+                root.findViewsWithText(collapse,"收合時段回放",View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                if (collapse.stream().noneMatch(v-> v.isShown() && v.performClick())) throw new IllegalStateException("Cannot collapse");
+            });
+            settle();
+            runOnMainSync(() -> {
+                if (!actions.get(0).isFocused()) throw new IllegalStateException("Missing restored focus");
+            });
+        } finally {
+            settings.setLocalReplay(wasEnabled);
+            for(int i=0;i<12;i++) {
+                long at = start + i * 10000L;
+                files.remove("preview_" + at + "_sample_" + at + "_ctx");
+            }
+        }
+    }
+
+    private View emptyAction(String label) {
+        var matches = new java.util.ArrayList<View>();
+        activity.getWindow().getDecorView().findViewsWithText(matches, label, View.FIND_VIEWS_WITH_TEXT);
+        return matches.stream().filter(v -> v.isShown() && v.isEnabled() && v.isClickable()).findFirst().orElseThrow();
+    }
+
+    private void checkEmptyExits() throws Exception {
+        var day = field("day").get(activity);
+        runOnMainSync(() -> {
+            View dates = emptyAction("查看其他日期");
+            dates.requestFocusFromTouch();
+            if (!dates.performClick()) throw new IllegalStateException("Open calendar");
+        });
+        settle();
+        runOnMainSync(() -> {
+            var popup = android.view.inspector.WindowInspector.getGlobalWindowViews().stream()
+                    .filter(v -> v.hasWindowFocus() && v != activity.getWindow().getDecorView()).findFirst().orElseThrow();
+            View cancel = popup.findViewById(android.R.id.button2);
+            if (cancel == null || !cancel.performClick()) throw new IllegalStateException("Cancel calendar");
+        });
+        settle();
+        runOnMainSync(() -> {
+            try {
+                if (!day.equals(field("day").get(activity)) || !emptyAction("查看其他日期").isFocused())
+                    throw new IllegalStateException("Calendar lost origin");
+                if (!emptyAction("檢查記錄設定").performClick()) throw new IllegalStateException("Open settings");
+            } catch (Exception e) { throw new RuntimeException(e); }
+        });
+        settle();
+        runOnMainSync(() -> {
+            try {
+                if (!"SETTINGS".equals(field("tab").get(activity).toString())) throw new IllegalStateException("Wrong tab");
+                invoke("handleBack");
+            } catch (Exception e) { throw new RuntimeException(e); }
+        });
+        settle();
+        runOnMainSync(() -> {
+            try {
+                if (!"TIMELINE".equals(field("tab").get(activity).toString()) || !day.equals(field("day").get(activity))
+                        || !emptyAction("檢查記錄設定").isFocused()) throw new IllegalStateException("Settings lost origin");
+            } catch (Exception e) { throw new RuntimeException(e); }
+        });
+        checks.append("Empty day: calendar cancel and settings Back restored date, tab and respective focus.\n");
+    }
+
+    private void renderFixture(int count) throws Exception { renderFixture(count, true); }
+
+    private void renderFixture(int count, boolean open) throws Exception {
+        boolean dense = count > 3;
+        LocalDate day = TimelineMath.INSTANCE.journalDay(java.time.ZonedDateTime.now()).minusDays(dense ? 0 : 1);
+        if (open) {
+            field("breakdownOpen").setBoolean(activity, false);
+            field("day").set(activity, day);
+            invoke("home");
+        } else if (!day.equals(field("day").get(activity))) throw new IllegalStateException("Search date changed");
         // Reject the intentionally unconnected async read; use the actual production render callback.
         Field generation = field("generation"); generation.setInt(activity, generation.getInt(activity) + 1);
         LinearLayout page = (LinearLayout) field("page").get(activity);
-        LinearLayout slot = (LinearLayout) page.getChildAt(2); slot.removeAllViews();
+        LinearLayout slot = (LinearLayout) page.getChildAt(page.getChildCount() - 1); slot.removeAllViews();
         long start = day.atTime(8, 30).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
         JSONArray cards = new JSONArray();
         String[] titles = {"整理專案與今天的計畫", "研究資料與閱讀筆記：較長的繁體中文活動標題", "午間散步與休息"};
         String[] categories = {"work", "learning", "rest"};
         long[] offsets = {0, 15 * 60000L, 90 * 60000L};
         long[] durations = {55 * 60000L, 45 * 60000L, 30 * 60000L};
-        for (int i = 0; i < titles.length; i++) cards.put(new JSONObject().put("id", "synthetic-" + i).put("start_ms", start + offsets[i]).put("end_ms", start + offsets[i] + durations[i]).put("title", titles[i]).put("category", categories[i]).put("source", i == 0 ? "ai" : "app_only").put("summary", "僅用於介面驗證的合成資料。").put("pending_context", i == 1).put("protected_screen", i == 2));
+        for (int i = 0; i < count; i++) {
+            int index = i % titles.length;
+            long at = start + (dense ? i * 17 * 60000L : offsets[index]);
+            cards.put(new JSONObject().put("id", "synthetic-" + i).put("start_ms", at)
+                    .put("end_ms", at + (dense ? 12 * 60000L : durations[index]))
+                    .put("title", titles[index]).put("app", "org.example.notes").put("category", categories[index])
+                    .put("source", dense || i == 0 ? "ai" : "app_only")
+                    .put("summary", "僅用於介面驗證的合成資料。".repeat(i == 1 ? 22 : 1))
+                    .put("pending_context", !dense && i == 1).put("protected_screen", !dense && i == 2));
+        }
         JSONObject fixture = new JSONObject().put("cards", cards).put("checkins", new JSONArray()).put("reflections", new JSONArray());
         Method render = MainActivity.class.getDeclaredMethod("renderTimeline", LinearLayout.class, JSONObject.class); render.setAccessible(true); render.invoke(activity, slot, fixture);
     }
     /** 回顧 rendered from synthetic overview data through the production render path; no server. */
-    private void renderReviewFixture() throws Exception {
-        invoke("review");
-        Field generation = field("generation"); generation.setInt(activity, generation.getInt(activity) + 1);
-        LinearLayout page = (LinearLayout) field("page").get(activity);
-        LinearLayout slot = (LinearLayout) page.getChildAt(3); slot.removeAllViews();
+    private void renderReviewFixture(boolean weekly) throws Exception {
+        LocalDate day = (LocalDate) field("day").get(activity);
+        LocalDate first = weekly ? TimelineMath.INSTANCE.weekStart(day) : day;
+        field("reviewWeekly").setBoolean(activity, weekly);
+        Method body = MainActivity.class.getDeclaredMethod("reviewBody", boolean.class, LocalDate.class);
+        body.setAccessible(true);
+        LinearLayout slot = (LinearLayout) body.invoke(activity, weekly, first);
+        var days = new java.util.ArrayList<kotlin.Pair<LocalDate, JSONObject>>();
+        for (int i = 0; i < (weekly ? 7 : 1); i++) {
+            LocalDate date = first.plusDays(i);
+            long at = TimelineMath.INSTANCE.dayStart(date, ZoneId.systemDefault());
+            var card = new JSONObject().put("id", "sample-" + i).put("start_ms", at)
+                    .put("end_ms", at + (weekly ? 1 + i % 4 : 5) * 3600000L).put("category", "work");
+            days.add(new kotlin.Pair<>(date, new JSONObject().put("cards", new JSONArray().put(card))
+                    .put("truncated", weekly && i == 1 && "yes".equals(args.getString("navigation")))));
+        }
         JSONObject overview = new JSONObject()
             .put("categories", new JSONArray().put(new JSONObject().put("category", "work").put("duration_ms", 3 * 3600000L)).put(new JSONObject().put("category", "learning").put("duration_ms", 5400000L)).put(new JSONObject().put("category", "rest").put("duration_ms", 1800000L)))
             .put("apps", new JSONArray().put(new JSONObject().put("app", "org.example.reader").put("duration_ms", 5400000L)).put(new JSONObject().put("app", "org.example.notes").put("duration_ms", 3600000L)))
@@ -196,10 +1069,23 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
         JSONObject briefs = new JSONObject().put("briefs", new JSONArray().put(new JSONObject().put("id", "synthetic").put("kind", "daily").put("text", "合成回顧：上午整理專案，下午閱讀資料。")));
         Class<?> data = Class.forName("tw.skyhong.pocketlog.MainActivity$ReviewData");
         var constructor = data.getDeclaredConstructor(JSONObject.class, JSONObject.class, JSONObject.class, java.util.List.class, JSONObject.class); constructor.setAccessible(true);
-        Object fixture = constructor.newInstance(overview, ai, briefs, null, null);
+        Object fixture = constructor.newInstance(overview, ai, briefs, days, null);
         Method render = MainActivity.class.getDeclaredMethod("renderReview", LinearLayout.class, data, boolean.class, long.class, long.class, String.class); render.setAccessible(true);
-        render.invoke(activity, slot, fixture, false, 0L, 1L, "d:synthetic");
+        render.invoke(activity, slot, fixture, weekly, 0L, 1L, "d:synthetic");
     }
+    private void inspectAction(View target, String label) {
+        var node = target.createAccessibilityNodeInfo();
+        var name = node.getContentDescription() != null ? node.getContentDescription() : node.getText();
+        if (name == null || name.toString().isBlank() || !node.isFocusable() || !node.isEnabled()
+                || !node.getActionList().contains(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK))
+            throw new IllegalStateException("Missing accessible action " + label);
+        float dp = target.getResources().getDisplayMetrics().density;
+        if (target.getWidth() < (int)(48 * dp) || target.getHeight() < (int)(48 * dp))
+            throw new IllegalStateException("Target below 48 dp " + label + " " + target.getWidth() + "x" + target.getHeight() + " density " + dp);
+        checks.append(label).append(" named, enabled, focusable, ACTION_CLICK, dp ")
+                .append(Math.round(target.getWidth()/dp)).append("x").append(Math.round(target.getHeight()/dp)).append('\n');
+    }
+
     private void capture(String name) throws Exception {
         String variant = args.getString("variant", "phone");
         if (!variant.matches("[a-z0-9-]{1,40}")) throw new IllegalArgumentException("Bad variant");
@@ -207,7 +1093,10 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
         runOnMainSync(() -> {
             Bitmap bitmap = null;
             try {
-                View view = activity.getWindow().getDecorView();
+                View view = ("long".equals(name) || "category".equals(name) || name.startsWith("edit"))
+                        ? ((android.app.Dialog) field("activityDetail").get(activity)).getWindow().getDecorView()
+                        : activity.getWindow().getDecorView();
+                if (!view.isAttachedToWindow() || activity.isDestroyed()) throw new IllegalStateException("Stale fixture");
                 bitmap = Bitmap.createBitmap(view.getWidth(), view.getHeight(), Bitmap.Config.ARGB_8888);
                 view.draw(new Canvas(bitmap));
                 try (FileOutputStream out = new FileOutputStream(new File(folder, variant + "-" + name + ".png"))) {

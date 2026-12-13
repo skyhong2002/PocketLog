@@ -1,0 +1,2 @@
+Connected synthetic journal passed: slow prompt, previous day during delayed response, yesterday card with no stale target, return to today, timeline search, title match, open focused result, invalid empty title, corrected save, queue acknowledgement, match removed, two returns, original timeline Y 350 restored. Date changed in 8ms, previous card observed at 2884ms after switch. No capture grants.
+Confirmed changed title in synthetic SQLite, id d0-c12.

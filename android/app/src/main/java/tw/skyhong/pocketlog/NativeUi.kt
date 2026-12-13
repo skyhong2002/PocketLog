@@ -3,6 +3,11 @@ package tw.skyhong.pocketlog
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Shader
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Outline
@@ -30,15 +35,15 @@ import android.widget.TextView
 
 /** PocketLog sage/paper palette from docs/UI_GUIDELINES.md. Text pairs meet WCAG AA on paper. */
 object Palette {
-    const val CANVAS = 0xFFF2F5EF.toInt()
-    const val PAPER = 0xFFFCFDF9.toInt()
-    const val ACCENT = 0xFF52765F.toInt()
-    const val ACCENT_DARK = 0xFF3B5A47.toInt()
-    const val ACCENT_SOFT = 0xFFDDE8DA.toInt()
-    const val INK = 0xFF303A32.toInt()
-    const val MUTED = 0xFF4E5A50.toInt()
-    const val BORDER = 0xFFD8E0D3.toInt()
-    const val HAIRLINE = 0xFFE6EBE2.toInt()
+    const val CANVAS = 0xFFF8F7F2.toInt()
+    const val PAPER = 0xFFFFFEFA.toInt()
+    const val ACCENT = 0xFF31634F.toInt()
+    const val ACCENT_DARK = 0xFF214C3E.toInt()
+    const val ACCENT_SOFT = 0xFFE0EEE5.toInt()
+    const val INK = 0xFF243930.toInt()
+    const val MUTED = 0xFF506058.toInt()
+    const val BORDER = 0xFFE3E4DA.toInt()
+    const val HAIRLINE = 0xFFEBECE3.toInt()
     const val DANGER = 0xFFA3352C.toInt()
     const val DANGER_SOFT = 0xFFFAE9E6.toInt()
     const val WARN_SOFT = 0xFFFAF0D9.toInt()
@@ -77,7 +82,12 @@ class Ui(val context: Context) {
         if (stroke != null) setStroke(dp(strokeWidth).coerceAtLeast(1), stroke)
     }
     fun ripple(content: Drawable?, radius: Float = 16f): Drawable =
-        RippleDrawable(ColorStateList.valueOf(0x22303A32), content, shape(Color.BLACK, radius))
+        RippleDrawable(ColorStateList.valueOf(0x22243930), content, shape(Color.BLACK, radius))
+
+    fun cardRipple(surface: Drawable, radius: Float): Drawable = ripple(StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_focused), shape(Palette.PAPER, radius, Palette.ACCENT, 3f))
+        addState(intArrayOf(), surface)
+    }, radius)
 
     fun lp(width: Int = ViewGroup.LayoutParams.MATCH_PARENT, height: Int = ViewGroup.LayoutParams.WRAP_CONTENT, top: Int = 0, bottom: Int = 0, weight: Float = 0f) =
         LinearLayout.LayoutParams(width, height, weight).apply { topMargin = dp(top); bottomMargin = dp(bottom) }
@@ -95,7 +105,7 @@ class Ui(val context: Context) {
 
     fun text(parent: ViewGroup?, value: CharSequence, size: Float = 15f, color: Int = Palette.INK, bold: Boolean = false, top: Int = 0, bottom: Int = 0): TextView =
         TextView(context).apply {
-            text = value; textSize = size; setTextColor(color); setLineSpacing(0f, 1.18f)
+            text = value; textSize = size; setTextColor(color); setLineSpacing(0f, if (resources.configuration.fontScale > 2f) 1.03f else 1.18f)
             if (bold) typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             parent?.addView(this, lp(top = top, bottom = bottom))
         }
@@ -112,6 +122,80 @@ class Ui(val context: Context) {
         orientation = LinearLayout.VERTICAL; background = shape(fill, 18f, Palette.BORDER)
         setPadding(dp(padding), dp(padding), dp(padding), dp(padding))
         parent.addView(this, lp(bottom = bottom))
+    }
+
+    private val landscapeArt by lazy(LazyThreadSafetyMode.NONE) {
+        BitmapFactory.decodeResource(context.resources, R.drawable.dawn)
+    }
+
+    /** Keep text in the light half of the landscape, including when font scaling adds lines. */
+    fun landscape(parent: ViewGroup, label: String, title: String, detail: String? = null) {
+        if (context.resources.configuration.fontScale > 1.3f) {
+            val copy = card(parent, fill = 0xFFFFF4DF.toInt(), padding = 12, bottom = 4)
+            text(copy, listOfNotNull(label, detail).joinToString(" · "), 13f, Palette.ACCENT_DARK)
+            text(copy, title.replace(" 小時", "\u00a0小時").replace(" 分", "\u00a0分"), 18f,
+                bold = true).isAccessibilityHeading = true
+            return
+        }
+        val row = object : LinearLayout(context) {
+            private val art = landscapeArt
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                shader = BitmapShader(art, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            }
+            private val radius = dp(18).toFloat()
+
+            init {
+                setWillNotDraw(false)
+                minimumHeight = dp(88)
+                gravity = Gravity.CENTER_VERTICAL
+            }
+
+            override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+                // Fit to the bottom right. Extend the sky and paper edges when text grows.
+                val scale = minOf(w.toFloat() / art.width, h.toFloat() / art.height)
+                paint.shader.setLocalMatrix(Matrix().apply {
+                    setScale(scale, scale)
+                    postTranslate(w - art.width * scale, h - art.height * scale)
+                })
+            }
+
+            override fun onDraw(canvas: Canvas) {
+                canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), radius, radius, paint)
+            }
+        }
+        val copy = column(row).apply {
+            layoutParams = lp(0, weight = .56f)
+            setPadding(dp(16), dp(8), 0, dp(8))
+        }
+        row.addView(View(context), lp(0, 1, weight = .44f))
+        text(copy, label, 13f, Palette.ACCENT_DARK, bold = true)
+        val size = if (context.resources.configuration.screenWidthDp < 360) 21f else 24f
+        text(copy, TimelineReading.unbreakable(title), size, bold = true, top = 3).isAccessibilityHeading = true
+        if (detail != null) text(copy, detail, 13f, Palette.ACCENT_DARK, top = 3)
+        parent.addView(row, lp(bottom = 4))
+    }
+
+    /** The marker is decorative. The card still announces its time and category as one unit. */
+    fun timelineRow(parent: LinearLayout, card: View, color: Int, first: Boolean, last: Boolean) {
+        val rail = object : View(context) {
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            override fun onDraw(canvas: Canvas) {
+                val x = dp(6).toFloat()
+                val y = dp(23).toFloat()
+                paint.color = Palette.BORDER
+                paint.strokeWidth = dp(2).toFloat()
+                canvas.drawLine(x, if (first) y else 0f, x, if (last) y else height.toFloat(), paint)
+                paint.color = Palette.CANVAS
+                canvas.drawCircle(x, y, dp(8).toFloat(), paint)
+                paint.color = color
+                canvas.drawCircle(x, y, dp(5).toFloat(), paint)
+            }
+        }
+        horizontal(parent, 0).apply {
+            gravity = Gravity.TOP
+            addView(rail, lp(dp(21), ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(card, lp(0, weight = 1f, bottom = 10))
+        }
     }
 
     fun button(parent: ViewGroup?, label: String, tone: Tone = Tone.PRIMARY, weight: Float = 0f, onClick: (View) -> Unit): Button = Button(context).apply {
@@ -273,7 +357,7 @@ class Ui(val context: Context) {
     fun segmented(parent: ViewGroup, options: List<String>, selected: Int, description: String, onSelect: (Int) -> Unit = {}): () -> Int {
         var current = selected
         val bar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL; background = shape(Palette.HAIRLINE, 24f); setPadding(dp(4), dp(4), dp(4), dp(4))
+            orientation = LinearLayout.HORIZONTAL; background = shape(Palette.HAIRLINE, 16f); setPadding(dp(4), dp(4), dp(4), dp(4))
         }
         val segments = options.map { option ->
             TextView(context).apply {
@@ -284,10 +368,9 @@ class Ui(val context: Context) {
         }
         fun paint() = segments.forEachIndexed { index, view ->
             val on = index == current
-            // Soft style: the selected segment is a white pill on the muted track.
-            view.setTextColor(if (on) Palette.INK else Palette.MUTED)
+            view.setTextColor(if (on) Color.WHITE else Palette.MUTED)
             view.typeface = Typeface.create(Typeface.DEFAULT, if (on) Typeface.BOLD else Typeface.NORMAL)
-            view.background = ripple(if (on) shape(Palette.PAPER, 20f, Palette.BORDER) else null, 20f)
+            view.background = ripple(if (on) shape(Palette.ACCENT, 13f) else null, 13f)
             view.isSelected = on
             view.contentDescription = "$description：${options[index]}${if (on) "，已選取" else ""}"
         }

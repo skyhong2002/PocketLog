@@ -281,7 +281,7 @@ object TimelineReading {
         var best: android.view.View? = null
         fun walk(view: android.view.View) {
             if (view.visibility != android.view.View.VISIBLE) return
-            if (view is android.widget.Button && plain(view.text?.toString().orEmpty()) in setOf("放大", "顯示全圖")) best = view
+            if (view is android.widget.Button && (view.contentDescription ?: plain(view.text?.toString().orEmpty())) in setOf("放大", "顯示全圖")) best = view
             if (view is android.view.ViewGroup) for (i in 0 until view.childCount) walk(view.getChildAt(i))
         }
         walk(root)

@@ -1,25 +1,27 @@
 # PocketLog interface guidelines
 
-PocketLog should feel like a warm personal notebook: a rounded sewn pocket-and-phone
-brand mark, sage green accents, quiet green-tinted paper surfaces, readable colored activity
-cards and enough information to understand a day. Use the existing logo assets;
-do not replace them with an unrelated minimal mark or copy Dayflow artwork.
+PocketLog is a private activity journal. Keep the original pocket-and-phone mark.
+Use the sunrise landscape for the recorded duration, with the text on the light
+side. At large text sizes, give the duration the full width. The two implementations
+use the same original artwork in SVG and WebP.
 
-- Navigation has exactly three destinations: 時間軸, 回顧 and 設定
-  ([simplified product](ux/SIMPLIFIED_IA.md)). The website already follows it;
-  Android still shows its older tabs until its own simplification. Desktop web uses
-  a narrow left rail, a flexible timeline and a card inspector; small screens use a
-  three-item bottom bar. Native Android keeps platform controls and accessible card actions.
-- Day begins at 04:00 in each client's system timezone; make this visible. Use actual
-  start/end times and proportional interval cards. Never fill empty hours with
-  invented activity. Overlapping intervals remain distinct selectable cards.
-- The web uses a sage canvas (#f2f5ef), paper panels (#fcfdf9), green accent
-  (#52765f), dark text (#303a32), and restrained pastel category colors. Category
-  names accompany color; focus/distraction roles are explicit, editable choices.
-- The selected web direction C uses self-hosted Noto Sans + Noto Sans TC, with
+- Both clients have three destinations, 時間軸, 回顧 and 設定
+  ([product scope](ux/SIMPLIFIED_IA.md)). Android uses platform controls. Desktop
+  web uses a left navigation rail and a reading column. At 1100 px and above,
+  the summary and activity inspector share a second column so opening a card
+  preserves the width of the list. Phones have a three-item bottom bar.
+- A day begins at 04:00 in each client's system timezone. Keep this visible.
+  The list is chronological. Its markers show category and order, with no time
+  scale. Use the schedule for proportional intervals. Keep true start and end
+  times and never fill unrecorded gaps. Overlaps remain selectable.
+- Use warm paper (#f8f7f2), panels (#fffefa), green actions (#31634f) and dark
+  text (#243930). Accompany category colors with names. Keep total duration
+  independent of category filtering. Offer the breakdown on demand. In reviews,
+  put recorded data before AI actions. See the [0.4.50 design review](ux/timeline-review/dawn/README.md).
+- The web uses self-hosted Noto Sans + Noto Sans TC, with
   real lowercase and regular 400 weight for the wordmark and primary headings.
   Use 26–30 px page titles, 16–21 px section titles and 14–16 px body text.
-  Native Android uses the same sage palette and retains platform typography.
+  Native Android uses the same paper palette and retains platform typography.
   Hour labels and metadata may be smaller in dense timelines. Labels,
   keyboard focus indicators and an accessible activity list matter more than icons.
 - Onboarding has at most three skippable steps: the promise and what is / is never
@@ -54,10 +56,15 @@ selected Noto Sans 400 glyphs so the font does not depend on the viewer's system
 Activity category colors remain distinct and user-editable; red still identifies
 destructive actions rather than serving as a brand accent.
 
-### Web phone presentation
+### Timeline presentation
 
-On initial load at860px or narrower, prefer the activity list: its full-size
-cards keep short events readable and touchable. Desktop opens the proportional
-grid. Both presentations remain explicitly selectable; resizing or changing pages
-must retain the current selection within the tab. The opt-in dense grid still has
-small short-event targets, so it is not the default phone reading experience.
+Both clients start with a chronological list. The web keeps the selected view
+while navigating and resizing in the same tab. In the schedule the left color
+strip shows actual recorded time. Short events reserve space for text and
+dense groups open the list. Show overlapping time deducted from the total
+even when the breakdown is closed. Keep the full category allocation available
+inside the breakdown.
+
+Keep the current phone status separate from historical totals. On large text,
+place the play controls near the frame, keep clock values whole and offer
+a jump to the first activity. Use one shared horizontal scale across the seven tappable weekly rows on Android and Web. Keep partially loaded and missing days distinct.

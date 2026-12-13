@@ -29,7 +29,9 @@
     }
     range.value = '6'; range.dispatchEvent(new Event('input')); await host.querySelector('img').decode();
     evidence.replay = { decoded: 12, selected: 7, label: range.getAttribute('aria-valuetext'), before: originalY };
-    host.querySelector('.replay-collapse').click();
+    const collapse = [...host.querySelectorAll('.replay-collapse, .bottom-collapse')].filter(button => button.offsetHeight);
+    assert(collapse.length === 1, 'Missing unique visible replay collapse action');
+    collapse[0].click();
     evidence.replay.after = scrollY; evidence.replay.focusRestored = document.activeElement === inline;
     assert(Math.abs(scrollY - originalY) < 2 && document.activeElement === inline, 'Replay return context lost');
     await date(shift(fixture.day, -1)); await date(fixture.day);
