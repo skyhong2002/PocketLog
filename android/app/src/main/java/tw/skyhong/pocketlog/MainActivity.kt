@@ -2178,6 +2178,7 @@ class MainActivity : Activity() {
         val host = ui.column(null)
         val actionLabel = card.contentDescription
         var refreshParts: (() -> Unit)? = null
+        var selectedPart: Int? = null
         var active: ReplayPlayer? = null
         // Reading position before the first open, so collapsing returns to where the reader started.
         var originY = -1
@@ -2260,6 +2261,8 @@ class MainActivity : Activity() {
             if (restored != null) browser.reopen(restored)
             replayDialog?.dismiss()
             active = browser
+            selectedPart = selected.takeIf { it in parts.indices }
+            refreshParts?.invoke()
             replayDialog = browser
             inlineReplay = browser
             updateBackHandler()
@@ -2277,13 +2280,15 @@ class MainActivity : Activity() {
                     if (token == generation && host.isAttachedToWindow && active == null) {
                         originY = -1
                         scroll.scrollTo(0, returnY)
-                        trigger.requestFocusFromTouch()
+                        val origin = if (trigger.isShown) trigger else card
+                        origin.requestFocusFromTouch()
                         refreshAfterReplay()
                         // The collapse and any deferred timeline refresh both change the view tree.
                         // Restore accessibility focus on the laid-out card, including its replacement.
                         if (returnAccessibilityFocus) scroll.postOnAnimation {
                             if (token == generation && inlineReplay == null) {
-                                val target = if (trigger.isAttachedToWindow) trigger else scroll.findViewWithTag<View>(trigger.tag) ?: scroll.findViewWithTag<View>(card.tag)
+                                val target = if (origin.isShown) origin else scroll.findViewWithTag<View>(origin.tag)
+                                    ?.takeIf { it.isShown } ?: scroll.findViewWithTag<View>(card.tag)
                                 target?.let(::announceHeading)
                             }
                         }
@@ -2412,91 +2417,63 @@ class MainActivity : Activity() {
         if (initial.isNotEmpty() || unresolved.isNotEmpty()) {
             val row = ui.flow(card, 6)
             fun rangeLabel(i: Int) = "${clock(parts[i].start)}–${clock(parts[i].end)}"
-            val compact = initial.isNotEmpty() && initial.size + unresolved.size > 2
-            fun playButton(onClick: (View) -> Unit) = ui.button(row, "", Tone.CHIP, onClick = onClick).apply {
+            fun connectionHint(i: Int) = if (i in phone) "" else " · 需連線"
+            val primary = ui.button(row, "", Tone.CHIP, onClick = ::openPrimary).apply {
+                tag = "${card.tag}:primary"
                 setCompoundDrawablesRelative(scaled(R.drawable.ic_play, 14, Palette.ACCENT_DARK), null, null, null)
                 compoundDrawablePadding = ui.dp(4)
             }
-            val primaryButton = if (compact) playButton(::openPrimary).apply { tag = "${card.tag}:primary" } else null
-            val buttons = if (compact) emptyMap() else initial.associateWith { i ->
-                playButton { trigger -> open(partRange(i), trigger) }.apply {
-                    if (reopenPeriod != null) restoreIfMatching(partRange(i), this)
-                    tag = "${card.tag}:part:$i"
+            val chooser = ui.button(row, "選擇時段 ▾", Tone.CHIP) { trigger ->
+                // Keep explicit selection separate from automatic recovery.
+                // Even a provisional card offers every recent range here.
+                val at = System.currentTimeMillis()
+                val current = available(at - RecordingRules.RAW_TTL)
+                val last = select(at, current).last
+                val ranges = (current + unresolved).sorted()
+                val choices = ranges.map { i ->
+                    if (i in unresolved) "查找 ${rangeLabel(i)}"
+                    else (if (i == last) "上次 " else "") + rangeLabel(i) + connectionHint(i)
+                } + "完整回放"
+                val picker = dialog().setTitle("選擇時段").setItems(choices.toTypedArray()) { _, which ->
+                    // The menu may have stayed open past the server cutoff.
+                    // A phone match or unfinished scan can still find queued captures.
+                    val index = ranges.getOrNull(which)
+                    val range = index?.let(::partRange) ?: scope
+                    val checkPhone = scanning || (if (index == null) phone.isNotEmpty() else index in phone)
+                    val ttl = if (checkPhone) RecordingRules.CONTEXT_TTL else RecordingRules.RAW_TTL
+                    if (range.getLong("end_ms") <= System.currentTimeMillis() - ttl) {
+                        refreshParts?.invoke()
+                        notice("這個時段已超過回放保存期限。", Kind.INFO)
+                    } else open(range, trigger)
+                }.setNegativeButton("取消", null).showSecure()
+                partPicker = picker
+                picker.setOnDismissListener {
+                    if (partPicker === picker) {
+                        partPicker = null
+                        refreshAfterReplay()
+                    }
                 }
-            }
-            fun connectionHint(i: Int) = if (i in phone) "" else " · 需連線"
+            }.apply { tag = "${card.tag}:choose" }
             refreshParts = {
                 val at = System.currentTimeMillis()
                 val current = available(at - RecordingRules.RAW_TTL)
                 val choice = select(at, current)
+                val target = choice.target?.takeIf { active == null && it in current }
+                primary.visibility = if (target == null) View.GONE else View.VISIBLE
                 if (active == null) card.contentDescription = actionLabel
-                val visible = if (primaryButton == null) buttons else {
-                    val target = choice.target?.takeIf { it in current }
-                    primaryButton.visibility = if (target == null) View.GONE else View.VISIBLE
-                    if (target == null) emptyMap() else mapOf(target to primaryButton)
+                if (target != null) {
+                    val action = if (choice.resume) "續播" else "播放"
+                    val label = "$action ${rangeLabel(target)}"
+                    primary.text = label + connectionHint(target)
+                    primary.contentDescription = "$label 時段回放" + if (target in phone) "" else "，需連線"
+                    card.contentDescription = actionLabel.toString().removeSuffix("播放時段回放") + primary.contentDescription
                 }
-                for ((i, button) in visible) {
-                    button.visibility = if (i in current) View.VISIBLE else View.GONE
-                    val label = rangeLabel(i)
-                    val needsConnection = i !in phone
-                    val primary = i == choice.target
-                    val resume = if (primary) choice.resume else i == choice.last
-                    val action = if (resume) "續播" else "播放"
-                    val prefix = when {
-                        primary -> "$action "
-                        resume -> "上次 "
-                        else -> ""
-                    }
-                    button.text = prefix + label + connectionHint(i)
-                    val spoken = "$action $label 時段回放" + if (needsConnection) "，需連線" else ""
-                    button.contentDescription = if (!primary && resume) "上次觀看，$spoken" else spoken
-                    if (primary && active == null)
-                        card.contentDescription = actionLabel.toString().removeSuffix("播放時段回放") + spoken
-                }
+                val selected = if (active == null) null else selectedPart?.let(::rangeLabel) ?: "完整回放"
+                chooser.text = "${selected ?: "選擇時段"} ▾"
+                chooser.contentDescription = if (selected == null) "選擇時段" else "選擇時段，目前為$selected"
             }
             refreshParts()
-            if (!compact && unresolved.size <= 2) {
-                for (i in unresolved) {
-                    ui.button(row, "查找 ${rangeLabel(i)}", Tone.CHIP) { trigger -> open(partRange(i), trigger) }.apply {
-                        tag = "${card.tag}:part:$i"
-                        contentDescription = "查找並播放 ${rangeLabel(i)} 時段回放"
-                        if (reopenPeriod != null) restoreIfMatching(partRange(i), this)
-                    }
-                }
-            } else {
-                ui.button(row, if (compact) "選擇時段 ▾" else "查找其他時段 ▾", Tone.CHIP) { trigger ->
-                    // Recheck the ranges when the picker opens. Keep the
-                    // displayed order fixed until this dialog is dismissed.
-                    val at = System.currentTimeMillis()
-                    val current = available(at - RecordingRules.RAW_TTL)
-                    val last = select(at, current).last
-                    val ranges = if (compact) (current + unresolved).sorted() else unresolved
-                    val choices = ranges.map { i ->
-                        if (i in unresolved) "查找 ${rangeLabel(i)}"
-                        else (if (i == last) "上次 " else "") + rangeLabel(i) + connectionHint(i)
-                    } + if (compact) listOf("完整回放") else emptyList()
-                    val picker = dialog().setTitle(if (compact) "選擇時段" else "查找時段回放").setItems(choices.toTypedArray()) { _, which ->
-                        open(ranges.getOrNull(which)?.let(::partRange) ?: scope, trigger)
-                    }.setNegativeButton("取消", null).showSecure()
-                    partPicker = picker
-                    picker.setOnDismissListener {
-                        if (partPicker === picker) {
-                            partPicker = null
-                            refreshAfterReplay()
-                        }
-                    }
-                }.apply {
-                    tag = if (compact) "${card.tag}:choose" else "${card.tag}:search"
-                    if (reopenPeriod != null) {
-                        for (i in unresolved) restoreIfMatching(partRange(i), this)
-                        if (compact) for (i in initial) restoreIfMatching(partRange(i), this)
-                    }
-                }
-            }
-            if (!compact) ui.button(row, if (initial.isEmpty()) "查找整段" else "完整回放", Tone.CHIP) { trigger -> open(scope, trigger) }.apply {
-                tag = "${card.tag}:whole"
-                contentDescription = if (initial.isEmpty()) "查找整段活動回放" else "播放整段活動回放"
-            }
+            if (reopenPeriod != null) for (i in initial + unresolved) restoreIfMatching(partRange(i), chooser)
         }
         card.addView(host, ui.lp())
         restoreIfMatching(scope, card)

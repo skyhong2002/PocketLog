@@ -2665,7 +2665,7 @@ function cardFace(b, c, category = styleFor(c.category)) {
   return add(b, el("strong", cardTitle(c), "activity-title"), cardMeta(c, category),
     summary ? el("span", summary, "activity-summary") : null);
 }
-// One editable activity, with one-tap entry to each portion with replay evidence.
+// Keep the activity intact when choosing a shorter playback range.
 function replayParts(c, now = Date.now()) {
   const length = c.end_ms - c.start_ms;
   const count = Math.ceil(length / 1800000);
@@ -2674,23 +2674,6 @@ function replayParts(c, now = Date.now()) {
   return c.replay_parts.filter(n => Number.isInteger(n) && n >= 0 && n < count)
     .map(n => ({ ...c, start_ms: edge(n), end_ms: edge(n + 1), replay_part: true, replay_part_index: n, replay_part_origin: c.start_ms }))
     .filter(part => replayAvailable(part, now));
-}
-function labelReplayPart(jump, part, action = "") {
-  const label = cardTimes(part);
-  jump.querySelector("span").textContent = action ? `${action} ${label}` : label;
-  jump.setAttribute("aria-label", `${action || "播放"} ${label} 時段回放`);
-}
-function replayPartButton(c, part) {
-  const jump = keyed(el("button"), part === c ? `whole-${cardKey(c)}` : `replay-part-${cardKey(part)}`);
-  jump.type = "button";
-  if (part === c) {
-    jump.textContent = "完整回放";
-    jump.setAttribute("aria-label", "播放整段活動回放");
-  } else {
-    add(jump, icon("play"), el("span"));
-    labelReplayPart(jump, part);
-  }
-  return jump;
 }
 // Keep a long visit's current range and the picture near the top of
 // the card. A native picker reaches every range and the entire visit.
@@ -2706,11 +2689,14 @@ function replayPartPicker(card, parts, choose) {
   const update = () => {
     const now = Date.now();
     parts.forEach((part, i) => { picker.options[i + 1].disabled = !replayAvailable(part, now); });
+    picker.options[parts.length + 1].disabled = !replayAvailable(card, now);
   };
   picker.onfocus = picker.onpointerdown = update;
   picker.onchange = () => {
     const clip = picker.value === "whole" ? card : parts[picker.selectedIndex - 1];
-    picker.selectedIndex = 0;
+    // An option can expire while the native picker is open. Keep
+    // showing the playing range until a new selection is accepted.
+    picker.value = picker.dataset.current ?? "";
     if (clip && replayAvailable(clip)) choose(clip, picker);
     else update();
   };
@@ -2761,8 +2747,7 @@ function activityList(parent, cards) {
       detail.setAttribute("aria-label", `活動詳情，${cardTimes(c)}`);
       let collapse = () => {};
       const portions = replayParts(c);
-      const jumps = new Map();
-      let primary = null;
+      let primary, picker;
       function showResume() {
         // An open list can outlive a segment. Recheck at activation as well as render.
         const now = Date.now();
@@ -2770,15 +2755,15 @@ function activityList(parent, cards) {
         const last = rememberedReplayPart(current, now);
         const target = last ?? current[0];
         const action = last ? "續播" : "播放";
+        const label = target ? `${action} ${cardTimes(target)}` : null;
+        const description = label ? `${label} 時段回放` : "播放時段回放";
         if (primary) {
           primary.hidden = !target;
-          if (target) labelReplayPart(primary, target, action);
+          primary.querySelector("span").textContent = label;
+          primary.setAttribute("aria-label", description);
+          delete picker.dataset.current;
+          picker.selectedIndex = 0;
         }
-        for (const [part, jump] of jumps) {
-          jump.hidden = !current.includes(part);
-          labelReplayPart(jump, part, part === target ? action : "");
-        }
-        const description = target ? `${action} ${cardTimes(target)} 時段回放` : "播放時段回放";
         toggle.setAttribute("aria-label", `${eventLabel(c)}，${description}`);
         return target ?? c;
       }
@@ -2811,9 +2796,13 @@ function activityList(parent, cards) {
         // Keep the header actions away from the seek track.
         const close = keyed(iconBtn("close", "收合時段回放", () => collapse(true), "quiet-icon replay-collapse"), `collapse-${cardKey(c)}`);
         close.id = `replay-collapse-${c.id}`;
-        const source = el("span", clip.replay_part ? cardTimes(clip) : "時段回放", "replay-source");
-        const heading = add(el("div", null, "replay-heading"), close, source);
-        if (!clip.replay_part) heading.classList.add("replay-period-heading");
+        if (picker) {
+          primary.hidden = true;
+          picker.dataset.current = clip === c ? "whole" : String(portions.indexOf(clip));
+          picker.value = picker.dataset.current;
+        }
+        const heading = add(el("div", null, "replay-heading replay-period-heading"), close,
+          el("span", "時段回放", "replay-source"));
         replay = cardReplay(clip, () => seq === renderSeq && !host.hidden && host.isConnected && host.contains(replay), heading);
         host.hidden = false;
         item.classList.add("is-replaying");
@@ -2846,22 +2835,14 @@ function activityList(parent, cards) {
       toggle.onclick = () => openRange(host.hidden ? showResume() : c, toggle);
       if (portions.length) {
         const row = el("div", null, "activity-replay-parts");
-        if (portions.length > 2) {
-          primary = keyed(replayPartButton(c, portions[0]), `primary-${cardKey(c)}`);
-          primary.onclick = () => openRange(showResume(), primary);
-          primary.setAttribute("aria-controls", host.id);
-          primary.setAttribute("aria-expanded", "false");
-          const picker = replayPartPicker(c, portions, openRange);
-          picker.setAttribute("aria-controls", host.id);
-          row.append(primary, picker);
-        } else for (const part of [...portions, c]) {
-          const jump = replayPartButton(c, part);
-          jump.setAttribute("aria-controls", host.id);
-          jump.setAttribute("aria-expanded", "false");
-          jump.onclick = () => openRange(part, jump);
-          if (part !== c) jumps.set(part, jump);
-          row.append(jump);
-        }
+        primary = keyed(add(el("button"), icon("play"), el("span")), `primary-${cardKey(c)}`);
+        primary.type = "button";
+        primary.onclick = () => openRange(showResume(), primary);
+        primary.setAttribute("aria-controls", host.id);
+        primary.setAttribute("aria-expanded", "false");
+        picker = replayPartPicker(c, portions, openRange);
+        picker.setAttribute("aria-controls", host.id);
+        row.append(primary, picker);
         item.append(detail, row);
       } else item.append(detail);
       host.addEventListener("keydown", event => {
@@ -2913,8 +2894,7 @@ function detailReplay(c, current) {
   if (!parts.length) return cardReplay(c, current);
   const host = el("div");
   const choices = el("div", null, "activity-replay-parts");
-  const clips = [...parts, c];
-  let movie, selected, primary;
+  let movie, selected;
   function choose(clip) {
     if (clip === selected) return;
     selected = clip;
@@ -2925,10 +2905,8 @@ function detailReplay(c, current) {
       previous.stop();
       previous.replaceWith(movie);
     } else host.append(movie);
-    if (primary) {
-      primary.textContent = clip === c ? "完整回放" : cardTimes(clip);
-      primary.setAttribute("aria-label", clip === c ? "播放完整回放" : `播放 ${primary.textContent} 時段回放`);
-    } else clips.forEach((item, i) => choices.children[i].setAttribute("aria-pressed", String(item === clip)));
+    primary.textContent = clip === c ? "完整回放" : cardTimes(clip);
+    primary.setAttribute("aria-label", clip === c ? "播放完整回放" : `播放 ${primary.textContent} 時段回放`);
   }
   function playClip(clip) {
     choose(clip);
@@ -2952,14 +2930,8 @@ function detailReplay(c, current) {
     playClip(target);
     movie.querySelector("summary").focus({ preventScroll: true });
   });
-  if (parts.length > 2) {
-    primary = btn("", () => playClip(currentClip()));
-    choices.append(primary, replayPartPicker(c, parts, playClip));
-  } else for (const clip of clips) {
-    const button = replayPartButton(c, clip);
-    button.onclick = () => playClip(clip);
-    choices.append(button);
-  }
+  const primary = btn("", () => playClip(currentClip()));
+  choices.append(primary, replayPartPicker(c, parts, playClip));
   host.append(choices);
   choose(rememberedReplayPart(parts) ?? parts[0]);
   return host;

@@ -2388,8 +2388,8 @@ next valid position displayed its image.
 | What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
 | Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
 | What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
-| Where will a tap on a long visit start? | [A compact picker](#choosing-among-many-ranges) keeps other ranges and the full activity available. The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. [Checking for a readable phone picture](#checking-for-a-readable-phone-picture) and [late continuations](#late-continuations-with-pan-or-chapter-controls) |
-| How much of a busy day appears in the first preview? | A [tap during the lookup](#opening-a-period-while-android-is-checking-the-day) starts a scoped search. [Search another part](#searching-one-part-before-the-day-scan-finishes) even after a first hit. Android checks [up to twelve period starts](#previewing-several-periods-in-one-batch) and [additional periods and misses](#finding-more-periods-before-the-full-scan) within 48 candidate checks in total. |
+| Where will a tap on a long visit start? | [One range picker](#one-range-picker-for-long-visits) keeps other ranges and the full activity available. The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. [Checking for a readable phone picture](#checking-for-a-readable-phone-picture) and [late continuations](#late-continuations-with-pan-or-chapter-controls) |
+| How much of a busy day appears in the first preview? | A [tap during the lookup](#opening-a-period-while-android-is-checking-the-day) starts a scoped search. Use 選擇時段 to [search another part](#searching-one-part-before-the-day-scan-finishes) even after a first hit. Android checks [up to twelve period starts](#previewing-several-periods-in-one-batch) and [additional periods and misses](#finding-more-periods-before-the-full-scan) within 48 candidate checks in total. |
 | What fits on a phone? | [Centered playback controls](#centered-playback-controls), [full-screen dimensions](#more-room-for-the-picture-in-full-screen), [landscape pan controls](#landscape-pan-controls-and-full-screen-titles) and the [current synthetic examples](#0451-period-player-validation-android-16-and-chromium). |
 | What happens after a fast scrub? | The [next tap uses native browser activation](#native-taps-after-a-fast-scrub). Vertical swipes on an unzoomed inline picture still scroll the page. |
 | What has been tested? | [Keyboard and accessibility checks](#retrying-a-list-without-interrupting-playback) and [landscape reading](#reading-a-paused-picture-in-landscape). Human listening and mobile Safari with VoiceOver remain unverified. |
@@ -5758,3 +5758,65 @@ and sandbox builds and lint passed. The Chromium suite passed all
 measure physical device performance, battery use, cellular networks,
 storage after reboot, human screen reader comprehension or mobile
 Safari with VoiceOver.
+
+### One range picker for long visits
+
+A 45-minute visit now uses the same controls as a four-hour visit.
+Tap the card or its 播放 or 續播 button to start. The time on the
+button is the default range. 選擇時段 contains the other ranges and
+完整回放. Selecting a different range or the whole activity takes one
+extra tap on a two-part card. A normal 15–30 minute visit still opens
+directly with no picker.
+
+During inline playback, the picker displays the current range.
+It stays available for switching while the redundant play button
+is hidden. A provisional Android card with no verified picture has
+only the picker and its existing card action. The individual 查找
+actions, 上次 marker and 需連線 labels for alternatives are in the
+menu. The primary button can still say 需連線 when necessary.
+
+For a synthetic 45-minute list card in Chromium, the previous build
+showed two time buttons and a complete replay button. The new build
+shows two controls when collapsed and one while playing. At both
+320 and 390 CSS pixels wide and 740 high, the selection row shrank
+from 102 to 52 pixels. Moving the close button into the player
+toolbar also saved a separate heading. The picture began 126 pixels
+closer to the top of the card, and its height grew from 436 to about
+474 pixels. The measurements used the isolated fixture and the same
+paused picture. They exclude the full timeline's sticky headers.
+
+Chromium checked focus return after selecting the second half and
+verified that an expired menu choice kept the active range without
+requesting a new list. The schedule inspector and dialog reused the
+remembered segment. All 43 scenarios passed, including 12 full-page
+axe checks.
+
+The Android 16 emulator checked a two-part visit, including switching
+from the current range to 完整回放 while open, an unresolved part
+during a day scan, and an explicit choice of a damaged first half.
+The test checks the displayed and spoken range against the actual
+player window. The provisional three-part menu stayed open across
+a deferred timeline update, and the eight-part menu still marked
+seven server-only choices 需連線.
+
+A separate two-part card had only server pictures. We opened its
+Android picker before the first range reached 24 hours and chose
+that range just after the cutoff. The first test reproduced the
+bug by opening a player for the expired range. With the fix, the
+same test found the expiry message, no new player and a primary
+button for the second range. A phone match or an unfinished phone
+scan still allows the normal queue lookup within 72 hours. The
+player checks the eligibility of each picture before displaying it.
+
+Two runs during development reported an assertion failure. One
+lacked a line number. The other failed the resume check after
+selecting a single-picture range at 2×. The test previously waited
+for an idle queue after selection and could close on a poster or
+after the half-second clip ended. It now checks for an enabled
+picture and a playhead short of the end before closing in the same
+UI turn. The original failure did not record which state it saw.
+Two consecutive runs passed after this change, including a run
+alongside the Android build. All 221 unit tests, debug and sandbox
+builds and lint passed. These synthetic checks do not measure
+real-world selection speed, physical touch, human screen reader
+comprehension, battery use, cold storage or cellular performance.

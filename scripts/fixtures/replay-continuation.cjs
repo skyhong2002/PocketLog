@@ -116,7 +116,8 @@ async function check(browser, action) {
     const second = [start + 1350000, start + 2700000, "garden"];
     const latest = () => requests.filter(Array.isArray).at(-1);
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.locator(".activity-replay-parts button").nth(1).click();
+    const picker = page.getByRole("combobox", { name: "選擇時段" });
+    await picker.selectOption({ label: "09:22–09:45" });
     const pause = page.locator('.replay-play[data-state="pause"]');
     await pause.click();
     assert.deepEqual(latest(), second);
@@ -132,11 +133,11 @@ async function check(browser, action) {
       assert.equal(await track.getAttribute("max"), "27000");
       assert(Number(await track.inputValue()) >= 5000);
       assert(await page.getByText("修改文字", { exact: true }).isVisible());
-      const chosen = page.locator('.activity-replay-parts button[aria-pressed="true"]');
+      const chosen = page.locator(".activity-replay-parts button");
       assert.equal(await chosen.textContent(), "09:22–09:45");
       await chosen.click();
       await pause.click();
-      await page.getByRole("button", { name: "播放整段活動回放" }).click();
+      await picker.selectOption({ label: "完整回放" });
       await pause.click();
       assert.deepEqual(latest(), [start, start + 2700000, "garden"]);
       assert.equal(await track.getAttribute("max"), "54000");
@@ -556,7 +557,17 @@ async function check(browser, action) {
     await primary.click();
     await page.locator(".replay-stage canvas").waitFor();
     assert.deepEqual(latest(), [start + 1800000, start + 3600000, "four"]);
-    assert.equal(await primary.textContent(), "播放 05:30–06:00");
+    assert(await primary.isHidden());
+    assert.equal(await picker.locator("option:checked").textContent(), "05:30–06:00");
+    // The first choice went stale while the picker was open.
+    const beforeStaleChoice = requests.filter(Array.isArray).length;
+    await picker.evaluate(node => {
+      node.selectedIndex = 1;
+      node.dispatchEvent(new Event("change"));
+    });
+    assert.equal(await picker.locator("option:checked").textContent(), "05:30–06:00");
+    assert(await picker.locator("option").nth(1).isDisabled());
+    assert.equal(requests.filter(Array.isArray).length, beforeStaleChoice);
     await page.locator(".replay-collapse").click();
     assert(await primary.evaluate(node => node === document.activeElement));
     // With no surviving range the detail must not fetch an expired
@@ -586,16 +597,20 @@ async function check(browser, action) {
         app: "org.example.notes", title: "合成資料", summary: "安排週末的播種工作", source: "user", replay_linked: true, has_replay: true, replay_parts: [0, 1] }]);
       window.longVisit(2700000);
     }, from);
-    const parts = page.locator(".activity-replay-parts button");
-    assert.equal(await parts.count(), 3);
+    const primary = page.locator(".activity-replay-parts button");
+    const picker = page.getByRole("combobox", { name: "選擇時段" });
+    assert.equal(await primary.count(), 1);
+    assert.equal(await picker.locator("option").count(), 4);
+    assert((await page.locator(".activity-replay-parts").boundingBox()).height <= 52);
     const resume = page.getByRole("button", { name: /^續播 .* 時段回放$/ });
     assert.equal(await resume.count(), 0);
     assert.equal(requests.length, 0);
     const mainCard = page.locator(".activity-replay-toggle");
     async function checkTarget(index, label) {
-      assert.equal(await parts.nth(index).textContent(), label);
+      assert.equal(await primary.textContent(), label);
+      assert.equal(await picker.locator("option").nth(index + 1).textContent(), label.slice(3));
       assert((await mainCard.getAttribute("aria-label")).endsWith(`，${label} 時段回放`));
-      assert.equal(await parts.nth(index).getAttribute("aria-label"), `${label} 時段回放`);
+      assert.equal(await primary.getAttribute("aria-label"), `${label} 時段回放`);
     }
     await checkTarget(0, "播放 09:00–09:22");
     await mainCard.click();
@@ -604,11 +619,11 @@ async function check(browser, action) {
     assert.deepEqual(requests[0], [from, from + 1350000, "long"]);
     await page.locator(".replay-collapse").click();
     assert(await mainCard.evaluate(node => node === document.activeElement));
-    await page.getByRole("button", { name: "播放整段活動回放" }).click();
+    await picker.selectOption({ label: "完整回放" });
     await page.locator(".replay-stage canvas").waitFor();
     assert.deepEqual(requests.filter(Array.isArray).at(-1), [from, from + 2700000, "long"]);
     await page.locator(".replay-collapse").click();
-    await parts.nth(1).click();
+    await picker.selectOption({ label: "09:22–09:45" });
     await page.locator(".replay-stage canvas").waitFor();
     assert.equal(await page.locator(".replay-play").getAttribute("data-state"), "pause");
     await page.locator(".replay-play").click();
@@ -626,7 +641,9 @@ async function check(browser, action) {
     await page.locator(".replay-zoom").tap();
     await page.setViewportSize({ width: 320, height: 740 });
     assert.deepEqual(requests.filter(Array.isArray).at(-1), [from + 1350000, from + 2700000, "long"]);
-    assert.equal(await parts.nth(1).getAttribute("aria-expanded"), "true");
+    assert(await primary.isHidden());
+    assert.equal(await picker.locator("option:checked").textContent(), "09:22–09:45");
+    assert(await page.locator(".replay-period-heading").isHidden());
     const remove = page.getByRole("button", { name: "刪除這張回放畫面" });
     assert.equal(await remove.count(), 0);
     const read = page.getByRole("button", { name: "朗讀畫面資訊" });
@@ -647,7 +664,7 @@ async function check(browser, action) {
     assert(await page.locator(".replay-stamp").evaluate(node => node.scrollWidth <= node.offsetWidth));
     await page.getByRole("status").filter({ hasText: "09:22:30，Notes。活動說明，合成資料，安排週末的播種工作" }).waitFor({ state: "attached" });
     assert(await read.evaluate(node => node.getBoundingClientRect().width >= 44 && document.documentElement.scrollWidth <= innerWidth));
-    assert(await parts.nth(1).evaluate(node => node.offsetHeight >= 44 && document.documentElement.scrollWidth <= innerWidth));
+    assert(await picker.evaluate(node => node.offsetHeight >= 44 && document.documentElement.scrollWidth <= innerWidth));
     await auditPlayer();
     await read.press("Enter");
     assert.equal(await read.getAttribute("aria-expanded"), "false");
@@ -679,7 +696,7 @@ async function check(browser, action) {
     assert.equal(await progress.inputValue(), "1000");
     assert(await page.locator(".replay-full").evaluate(node => node === document.activeElement));
     await page.locator(".replay-collapse").click();
-    assert(await parts.nth(1).evaluate(node => node === document.activeElement));
+    assert(await picker.evaluate(node => node === document.activeElement && node.selectedIndex === 0));
     assert.equal(await resume.textContent(), "續播 09:22–09:45");
     await page.evaluate(() => {
       document.body.replaceChildren();
@@ -706,7 +723,7 @@ async function check(browser, action) {
     await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
     assert.deepEqual(requests.filter(Array.isArray).at(-1), [from + 1380000, from + 2760000, "long"]);
     await page.locator(".replay-collapse").click();
-    await parts.nth(0).click();
+    await picker.selectOption({ label: "09:00–09:23" });
     await page.locator(".replay-stage canvas").waitFor();
     await page.locator(".replay-collapse").click();
     assert.equal(await resume.textContent(), "續播 09:00–09:23");
@@ -722,7 +739,8 @@ async function check(browser, action) {
     await page.locator(".replay-stage canvas").waitFor();
     assert.deepEqual(requests.filter(Array.isArray).at(-1), [from + 1380000, from + 2760000, "long"]);
     await page.locator(".replay-collapse").click();
-    assert(await parts.nth(0).isHidden());
+    await picker.focus();
+    assert(await picker.locator("option").nth(1).isDisabled());
     await checkTarget(1, "續播 09:23–09:46");
     assert.deepEqual(errors, []);
     await page.close();

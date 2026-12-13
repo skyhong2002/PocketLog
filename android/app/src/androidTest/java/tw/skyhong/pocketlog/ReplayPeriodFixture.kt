@@ -738,13 +738,24 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             // loopback destination is unavailable. Only part one is local.
             long.put("has_replay", true).put("replay_parts", org.json.JSONArray().put(0))
             fun rebuild(previous: View, checking: Boolean = false, firstPartOnly: Boolean = false,
-                        extended: Boolean = false, many: Boolean = false, damaged: Boolean = false) = main {
+                        extended: Boolean = false, many: Boolean = false, damaged: Boolean = false,
+                        expiringAt: Long? = null) = main {
                 val page = previous.parent as LinearLayout
                 page.removeView(previous)
                 val method = MainActivity::class.java.getDeclaredMethod("timelineBlock", List::class.java).apply { isAccessible = true }
                 val loaded = MainActivity::class.java.getDeclaredField("loaded").apply { isAccessible = true }
                 val before = loaded.get(activity)
-                val input = if (damaged) JSONObject(long.toString()).apply {
+                val input = if (expiringAt != null) JSONObject(long.toString()).apply {
+                    val split = expiringAt - RecordingRules.RAW_TTL
+                    put("id", "expiring")
+                    put("start_ms", split - 1_350_000L)
+                    put("end_ms", split + 1_350_000L)
+                    put("replay_parts", org.json.JSONArray(listOf(0, 1)))
+                    remove("phone_parts")
+                    remove("phone_replay")
+                    remove("phone_first_ms")
+                    remove("phone_last_ms")
+                } else if (damaged) JSONObject(long.toString()).apply {
                     put("id", "damaged")
                     put("start_ms", end - 7_200_000L)
                     put("phone_parts", org.json.JSONArray(listOf(0, 1, 2, 3)))
@@ -771,15 +782,43 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 page.addView(fresh, Ui(activity).lp())
                 fresh
             }
+            // A remote-only part crosses its retention cutoff with
+            // the picker still open. It must not open an empty player.
+            val expires = System.currentTimeMillis() + 2500L
+            val expiring = rebuild(completeCard, expiringAt = expires)
+            test.waitForIdleSync()
+            fun expiringPrimary() = views(expiring).single { it.tag == "card:expiring:primary" } as TextView
+            val beforeExpiry = main {
+                check(views(expiring).single { it.tag == "card:expiring:choose" }.performClick())
+                expiringPrimary().text.toString()
+            }
+            test.waitForIdleSync()
+            val idleMenu = main {
+                windows().filterIsInstance<android.widget.ListView>().single { it.isShown }.also {
+                    check(it.count == 3 && beforeExpiry == "播放 ${it.getItemAtPosition(0)}")
+                }
+            }
+            SystemClock.sleep((expires - System.currentTimeMillis() + 10L).coerceAtLeast(0L))
+            main {
+                val nextLabel = idleMenu.getItemAtPosition(1)
+                check(idleMenu.performItemClick(idleMenu.getChildAt(0), 0, idleMenu.getItemIdAtPosition(0)))
+                check(views(expiring).none { it is ScreenshotCanvas }) { "Expired part opened a player" }
+                check(expiringPrimary().isShown && expiringPrimary().text == "播放 $nextLabel")
+                check(windows().filterIsInstance<TextView>().any { it.isShown && it.text == "這個時段已超過回放保存期限。" })
+            }
+            test.waitForIdleSync()
             // A late day scan must not detach a three-range picker or
             // steal the selected part while its player is open.
-            val searching = rebuild(completeCard, checking = true, extended = true)
+            val searching = rebuild(expiring, checking = true, extended = true)
             test.waitForIdleSync()
-            main { check(views(searching).single { it.tag == "card:long:search" }.performClick()) }
+            main {
+                check(!views(searching).single { it.tag == "card:long:primary" }.isShown)
+                check(views(searching).single { it.tag == "card:long:choose" }.performClick())
+            }
             test.waitForIdleSync()
             main {
                 val choices = windows().filterIsInstance<android.widget.ListView>().single { it.isShown }
-                check(choices.count == 3)
+                check(choices.count == 4 && choices.getItemAtPosition(3) == "完整回放")
                 MainActivity::class.java.getDeclaredMethod("replaceTimeline", LinearLayout::class.java,
                     JSONObject::class.java, Function0::class.java).apply { isAccessible = true }
                     .invoke(activity, slot, snapshot, {})
@@ -860,25 +899,57 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             damaged.forEach(replay::delete)
             var longCard = rebuild(fourParts)
             test.waitForIdleSync()
-            fun resumePart(lastNeedsConnection: Boolean = false) = main {
-                val buttons = views(longCard).filterIsInstance<android.widget.Button>()
-                    .filter { (it.tag as? String)?.startsWith("card:long:part:") == true }.toList()
-                val primary = buttons.single { it.text.startsWith("播放 ") || it.text.startsWith("續播 ") }
-                check(primary.contentDescription == "${primary.text} 時段回放")
-                check(longCard.contentDescription.endsWith("，${primary.contentDescription}"))
-                val previous = buttons.filter { it.text.startsWith("上次 ") }
-                if (lastNeedsConnection) {
-                    val remote = previous.single()
-                    check(remote.tag == "card:long:part:0" && remote.text.endsWith(" · 需連線"))
-                    val label = remote.text.removePrefix("上次 ").removeSuffix(" · 需連線")
-                    check(remote.contentDescription == "上次觀看，續播 $label 時段回放，需連線")
-                } else check(previous.isEmpty())
-                buttons.filter { it.text.startsWith("續播 ") }.map { it.tag }
+            fun primary() = views(longCard).single { it.tag == "card:long:primary" } as TextView
+            fun chooser() = views(longCard).single { it.tag == "card:long:choose" } as TextView
+            fun rangeLabel(i: Int): String {
+                fun time(at: Long) = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault())
+                    .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                val left = end - (2 - i) * 1_350_000L
+                return "${time(left)}–${time(left + 1_350_000L)}"
             }
-            check(resumePart().isEmpty())
-            fun openLong(tag: String, from: Long, to: Long = end) {
+            fun menu(index: Int? = null): List<String> {
+                main { check(chooser().isShown && chooser().performClick()) }
+                test.waitForIdleSync()
+                return main {
+                    val list = windows().filterIsInstance<android.widget.ListView>().single { it.isShown }
+                    val items = List(list.count) { list.getItemAtPosition(it).toString() }
+                    check(items.last() == "完整回放")
+                    if (index == null) {
+                        check(windows().filterIsInstance<android.widget.Button>().single { it.isShown && it.text == "取消" }.performClick())
+                    } else {
+                        val pos = if (index < 0) items.lastIndex else index
+                        check(list.performItemClick(list.getChildAt(pos), pos, list.getItemIdAtPosition(pos)))
+                    }
+                    items
+                }.also {
+                    // At 2× a one-picture range can finish before the
+                    // main queue becomes idle after dismissing the picker.
+                    if (index == null) test.waitForIdleSync()
+                }
+            }
+            fun resumePart(lastNeedsConnection: Boolean = false): Int? {
+                if (lastNeedsConnection) check(menu().first() == "上次 ${rangeLabel(0)} · 需連線")
+                return main {
+                    val button = primary()
+                    check(button.visibility == View.VISIBLE && chooser().text == "選擇時段 ▾")
+                    check(button.contentDescription == "${button.text} 時段回放")
+                    check(longCard.contentDescription.endsWith("，${button.contentDescription}"))
+                    if (button.text.startsWith("續播 ")) (0..1).single { button.text == "續播 ${rangeLabel(it)}" }
+                    else null
+                }
+            }
+            check(resumePart() == null)
+            fun openLong(from: Long, to: Long = end, selection: Int? = null) {
+                if (selection != null) menu(selection)
                 main {
-                    check(views(longCard).single { it.tag == tag }.performClick())
+                    if (selection == null) check(longCard.performClick())
+                    val label = when {
+                        selection == -1 -> "完整回放"
+                        from == end - 2_700_000L -> rangeLabel(0)
+                        else -> rangeLabel(1)
+                    }
+                    check(!primary().isShown && chooser().text == "$label ▾")
+                    check(chooser().contentDescription == "選擇時段，目前為$label")
                     val player = MainActivity::class.java.getDeclaredField("inlineReplay").apply {
                         isAccessible = true
                     }.get(activity) as ReplayPlayer
@@ -889,41 +960,52 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     check(longCard.contentDescription.startsWith("收合時段回放"))
                 }
                 val until = SystemClock.uptimeMillis() + 5000
-                while (!main { views(longCard).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null } }) {
-                    check(SystemClock.uptimeMillis() < until) { "No picture from $tag" }
-                    SystemClock.sleep(50)
+                // Close on an indexed picture, in the same UI turn as
+                // the check. A poster alone cannot create a resume point.
+                while (!main {
+                    if (views(longCard).filterIsInstance<ScreenshotCanvas>().none { it.drawable != null && it.isEnabled })
+                        return@main false
+                    val seek = views(longCard).filterIsInstance<SeekBar>().single()
+                    check(seek.isEnabled && seek.progress < seek.max) { "Range ended before collapse" }
+                    check(longCard.performClick())
+                    true
+                }) {
+                    check(SystemClock.uptimeMillis() < until) { "No playable picture for selected range $selection" }
+                    SystemClock.sleep(25)
                 }
-                main { check(views(longCard).single { it.tag == "card:long" }.performClick()) }
+                test.waitForIdleSync()
             }
             main {
-                val remote = checkNotNull(views(longCard).singleOrNull { it.tag == "card:long:part:0" }) { "Missing server segment" }
-                check((remote as TextView).text.endsWith(" · 需連線"))
-                check(remote.contentDescription.endsWith("時段回放，需連線"))
-                val local = views(longCard).single { it.tag == "card:long:part:1" } as TextView
-                check(local.text.startsWith("播放 ") && !local.text.contains("需連線") && !local.contentDescription.contains("需連線"))
-                check(remote.performClick())
-                check(longCard.performClick())
+                check(primary().text == "播放 ${rangeLabel(1)}")
+                check(chooser().height >= Ui(activity).dp(48))
             }
-            check(resumePart().isEmpty()) // An unavailable request never started.
+            check(menu(0).first() == "${rangeLabel(0)} · 需連線")
+            main { check(longCard.performClick()) }
+            check(resumePart() == null) // An unavailable request never started.
             // Start without a bookmark or hints. The first half is empty,
             // so the first visible picture must come from the second half.
             longCard = rebuild(longCard, checking = true)
             test.waitForIdleSync()
-            openLong("card:long", end - 2_700_000L, end - 1_350_000L)
+            openLong(end - 2_700_000L, end - 1_350_000L)
             longCard = rebuild(longCard)
             test.waitForIdleSync()
-            check(resumePart() == listOf("card:long:part:1"))
-            openLong("card:long", end - 1_350_000L)
-            check(resumePart() == listOf("card:long:part:1"))
+            check(resumePart() == 1)
+            openLong(end - 1_350_000L)
+            check(resumePart() == 1)
             // A provisional card without part hints reuses the same segment
             // window and bookmark. It must not default to all 45 minutes.
             longCard = rebuild(longCard, checking = true)
             test.waitForIdleSync()
             main { check(longCard.contentDescription.contains("查找並播放")) }
-            openLong("card:long", end - 1_350_000L)
+            openLong(end - 1_350_000L)
             longCard = rebuild(longCard)
             test.waitForIdleSync()
-            openLong("card:long:whole", end - 2_700_000L)
+            // Switch to the entire activity without collapsing the player.
+            main {
+                check(primary().performClick())
+                check(!primary().isShown && chooser().text == "${rangeLabel(1)} ▾")
+            }
+            openLong(end - 2_700_000L, selection = -1)
             // Both parts are now on the phone. Rebuilding must retain the
             // second part's position even with an earlier playable choice.
             val earlier = end - 2_000_000L
@@ -938,35 +1020,32 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             // part can already be searched directly, without claiming a hit.
             longCard = rebuild(longCard, checking = true, firstPartOnly = true)
             test.waitForIdleSync()
-            main {
-                val part = views(longCard).single { it.tag == "card:long:part:1" } as TextView
-                check(part.isShown && part.text.startsWith("查找 ") && part.contentDescription.startsWith("查找並播放 "))
-                check((views(longCard).single { it.tag == "card:long:part:0" } as TextView).text.startsWith("播放 "))
-            }
-            openLong("card:long:part:1", end - 1_350_000L)
+            main { check(primary().text == "播放 ${rangeLabel(0)}") }
+            check(menu()[1] == "查找 ${rangeLabel(1)}")
+            openLong(end - 1_350_000L, selection = 1)
             // The scan still advertises only part zero. Evict its one
             // picture without refreshing. Only the unverified half can play.
             replay.delete(LocalReplay.Ref(extra.replaceFirst("q_", "preview_"), earlier, archive = true))
-            openLong("card:long", end - 2_700_000L, end - 1_350_000L)
+            openLong(end - 2_700_000L, end - 1_350_000L)
             replay.save(extra, JSONObject().put("destination", destination).put("body", body))
             longCard = rebuild(longCard)
             test.waitForIdleSync()
-            check(resumePart() == listOf("card:long:part:1"))
-            openLong("card:long", end - 1_350_000L)
-            openLong("card:long:part:0", end - 2_700_000L, end - 1_350_000L)
-            check(resumePart() == listOf("card:long:part:0"))
+            check(resumePart() == 1)
+            openLong(end - 1_350_000L)
+            openLong(end - 2_700_000L, end - 1_350_000L, selection = 0)
+            check(resumePart() == 0)
             // A readable header does not guarantee the pixels will decode.
             // The card may recover once without another tap. Choosing a
             // labeled range directly must instead wait for an explicit switch.
             fun breakFirst() = files.write(extra.replaceFirst("q_", "preview_"), byteArrayOf(1, 2))
             breakFirst()
-            openLong("card:long", end - 2_700_000L, end - 1_350_000L)
-            check(resumePart() == listOf("card:long:part:1"))
+            openLong(end - 2_700_000L, end - 1_350_000L)
+            check(resumePart() == 1)
             replay.save(extra, JSONObject().put("destination", destination).put("body", body))
-            openLong("card:long:part:0", end - 2_700_000L, end - 1_350_000L)
-            check(resumePart() == listOf("card:long:part:0"))
+            openLong(end - 2_700_000L, end - 1_350_000L, selection = 0)
+            check(resumePart() == 0)
             breakFirst()
-            main { check(views(longCard).single { it.tag == "card:long:part:0" }.performClick()) }
+            menu(0)
             val offerBy = SystemClock.uptimeMillis() + 5000
             fun alternative() = views(longCard).filterIsInstance<android.widget.Button>()
                 .singleOrNull { it.isShown && it.text.startsWith("改播 ") }
@@ -984,10 +1063,10 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 SystemClock.sleep(40)
             }
             main { check(longCard.performClick()) }
-            check(resumePart() == listOf("card:long:part:1"))
+            check(resumePart() == 1)
             replay.save(extra, JSONObject().put("destination", destination).put("body", body))
-            openLong("card:long:part:0", end - 2_700_000L, end - 1_350_000L)
-            check(resumePart() == listOf("card:long:part:0"))
+            openLong(end - 2_700_000L, end - 1_350_000L, selection = 0)
+            check(resumePart() == 0)
             // Evict the last watched picture. Its time button still identifies
             // the advertised server part, but the main card must not wait for it.
             replay.delete(LocalReplay.Ref(extra.replaceFirst("q_", "preview_"), earlier, archive = true))
@@ -1000,23 +1079,24 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 SystemClock.sleep(40)
             }
             main {
-                check((views(longCard).single { it.tag == "card:long:part:0" } as TextView).text.endsWith(" · 需連線"))
+                check(!primary().isShown && chooser().text == "${rangeLabel(1)} ▾")
                 check(longCard.performClick())
             }
-            check(resumePart() == listOf("card:long:part:1"))
+            check(resumePart() == 1)
+            check(menu().first().endsWith(" · 需連線"))
             // Repeat with an explicit time and a rebuilt list. Explicit
             // choices still go to their requested window.
             replay.save(extra, JSONObject().put("destination", destination).put("body", body))
-            openLong("card:long:part:0", end - 2_700_000L, end - 1_350_000L)
-            check(resumePart(lastNeedsConnection = true) == listOf("card:long:part:1"))
+            openLong(end - 2_700_000L, end - 1_350_000L, selection = 0)
+            check(resumePart(lastNeedsConnection = true) == 1)
             replay.delete(LocalReplay.Ref(extra.replaceFirst("q_", "preview_"), earlier, archive = true))
             LocalTimeline(files).render(end - 2_700_000L, end, longerDay, destination = destination)
             check(long.getJSONArray("phone_parts").toString() == "[1]")
             longCard = rebuild(longCard)
             test.waitForIdleSync()
-            check(resumePart(lastNeedsConnection = true) == listOf("card:long:part:1"))
-            openLong("card:long", end - 1_350_000L)
-            check(resumePart() == listOf("card:long:part:1"))
+            check(resumePart(lastNeedsConnection = true) == 1)
+            openLong(end - 1_350_000L)
+            check(resumePart() == 1)
             // Two fresh captures near the end of this part are still queued
             // through rotation. Neither replaces the paused reading position.
             repeat(2) { i ->
@@ -1029,7 +1109,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             }
             check(pending().size == 2 && replay.candidates(start, end, System.currentTimeMillis()).size == 25)
             main {
-                val jump = views(longCard).single { it.tag == "card:long:part:1" }
+                val jump = primary()
                 check(jump.isShown && jump.height >= Ui(activity).dp(48))
                 check(jump.performClick())
             }
@@ -1295,6 +1375,9 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 }
             }
             return "Rotated standalone activity and day players at 5350 ms with zoom and pause. Rotated paused part to landscape at 2350 ms in zoomed full screen. Long card default period, whole activity, direct jump, cached preview and two live upload handoffs passed. Zoomed playback and speed on reopen passed. Full-screen zoom and pan round trip passed. 20-minute card opened, 22 saved + 2 queued. Reading mode 24s to 48s and back preserved the paused picture and playhead."
+        } catch (failure: IllegalStateException) {
+            val where = failure.stackTrace.firstOrNull { it.fileName == "ReplayPeriodFixture.kt" }
+            throw IllegalStateException("Period check line ${where?.lineNumber}", failure)
         } finally {
             main { (replacement ?: activity).finish() }
             pending().forEach(queue::acknowledge)
