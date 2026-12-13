@@ -102,6 +102,7 @@ async function check(browser, action) {
         return route.fulfill({ status: 404 });
       }
       if (action === "dayAccessibility" && url.pathname.endsWith("/garden-16/image")) await gate;
+      if (action === "dayAccessibility" && url.pathname.endsWith("/garden-23/image")) await holdPicture;
       if (action === "readiness") await gate;
       if (action === "blockedWindow" && /demo-[123]\/image$/.test(url.pathname)) await gate;
       if (action === "scrub" && url.pathname.endsWith("/demo-2/image")) {
@@ -263,8 +264,19 @@ async function check(browser, action) {
     await page.keyboard.press("Escape");
     assert.equal(await cue.textContent(), "本頁續播 · 上次 09:13");
     assert.match(await card.getAttribute("aria-label"), /上次停在 09:13，已播 \d+%$/);
+    let releaseTail;
+    holdPicture = new Promise(resolve => { releaseTail = resolve; });
     await card.press("Enter");
     await page.locator('.replay-stage canvas[data-position="15"]').waitFor();
+    await track.press("End");
+    await page.keyboard.press("Escape");
+    assert.equal(await cue.textContent(), "本頁從 09:19 續播");
+    assert.equal(await cue.evaluate(node => getComputedStyle(node, "::after").content), "none");
+    releaseTail();
+    await card.press("Enter");
+    await page.locator('.replay-stage canvas[data-position="22"]').waitFor();
+    await page.locator('.replay-play[data-state="pause"]').press("Space");
+    assert(Number(await track.inputValue()) >= 44000);
     await track.press("End");
     await page.keyboard.press("Escape");
     assert.equal(await cue.count(), 0);

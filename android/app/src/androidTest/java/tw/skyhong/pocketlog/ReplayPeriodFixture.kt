@@ -701,16 +701,21 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             test.waitForIdleSync()
             fun checkRetryNotice(root: View, expected: Boolean) {
                 val info = views(root).single { it.contentDescription == "查看畫面資訊" } as android.widget.ImageButton
-                val notice = if (expected) "尚未確認是否有其他畫面，可重試載入" else null
-                check(info.createAccessibilityNodeInfo().stateDescription == notice)
-                check((info.drawable is android.graphics.drawable.LayerDrawable) == expected)
                 val paused = views(root).any { it.isShown && it.contentDescription == "播放" }
-                val caption = views(root).filterIsInstance<TextView>().singleOrNull { it.isShown && it.text == "重載清單" }
-                check((caption != null) == (expected && paused))
-                if (caption != null) {
-                    check(caption.lineCount == 1 && !caption.isClickable && caption.layout.getEllipsisCount(0) == 0)
-                    check(caption.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO)
-                    check(caption.parent === info.parent && caption.bottom <= info.height)
+                val dot = expected && !paused
+                val notice = if (dot) "尚未確認是否有其他畫面，可重試載入" else null
+                check(info.createAccessibilityNodeInfo().stateDescription == notice)
+                check((info.drawable is android.graphics.drawable.LayerDrawable) == dot)
+                val retry = views(root).filterIsInstance<android.widget.ImageButton>().singleOrNull {
+                    it.isShown && it.contentDescription == "重試載入其他回放畫面"
+                }
+                check((retry != null) == (expected && paused))
+                if (retry != null) {
+                    check(retry.tooltipText == retry.contentDescription && retry.isClickable)
+                    check(retry.width >= Ui(activity).dp(48) && retry.height >= Ui(activity).dp(48))
+                    check(retry.parent === info.parent && retry.right <= info.left && retry.top == info.top)
+                    check(info.paddingTop == info.paddingBottom && retry.paddingTop == retry.paddingBottom)
+                    check(info.height == retry.height && info.bottom == retry.bottom)
                 }
             }
             fun retryFromInfo() {
@@ -820,7 +825,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                         "caption focus=${views(root).single { it.contentDescription == "跳至時間" }.hasFocus()}\n")
                 })
                 check(views(root).none { it.contentDescription == "刪除這張回放畫面" })
-                check(views(root).none { it.isShown && it.contentDescription == "重試載入其他回放畫面" })
+                check(views(root).none { it is android.widget.Button && it.isShown && it.contentDescription == "重試載入其他回放畫面" })
                 checkRetryNotice(root, true)
                 val output = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
                 root.draw(Canvas(output))
@@ -833,10 +838,9 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             }.let { (before, bounds) ->
                 val progressBeforeRetry = main {
                     val root = windows().single { it.contentDescription == "結束全螢幕" }.rootView
-                    check(views(root).single { it.contentDescription == "查看畫面資訊" }.performClick())
+                    check(views(root).single { it.isShown && it.contentDescription == "重試載入其他回放畫面" }.performClick())
                     views(root).filterIsInstance<SeekBar>().single().progress
                 }
-                retryFromInfo()
                 val retryDeadline = SystemClock.uptimeMillis() + 5000
                 while (!main {
                     val root = windows().single { it.contentDescription == "結束全螢幕" }.rootView
@@ -959,6 +963,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             val settled = SystemClock.uptimeMillis() + 5000
             while (!main {
                 views(completeCard).filterIsInstance<SeekBar>().any { it.max == 23_000 } &&
+                    views(completeCard).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null } &&
                     views(completeCard).filterIsInstance<TextView>().any { it.text == "1 處空檔" }
             }) {
                 check(SystemClock.uptimeMillis() < settled) { "Missing offline gap after upload" }
@@ -1505,7 +1510,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val stage = views(window).filterIsInstance<ScreenshotCanvas>().single()
                 check(window.width > window.height && stage.height >= window.height * .8f)
                 val info = views(window).single { it.contentDescription == "查看畫面資訊" }
-                check(window.isInTouchMode && views(window).none { it.isShown && it.contentDescription == "重試載入其他回放畫面" }) {
+                check(window.isInTouchMode && views(window).none { it is android.widget.Button && it.isShown && it.contentDescription == "重試載入其他回放畫面" }) {
                     "Landscape retry, touch=${window.isInTouchMode}, focus=${window.findFocus()?.javaClass?.simpleName}, info=${info.tooltipText}"
                 }
                 checkRetryNotice(window, true)

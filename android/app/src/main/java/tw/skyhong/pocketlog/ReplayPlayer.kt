@@ -230,7 +230,7 @@ internal class ReplayPlayer(
     private lateinit var panToggle: android.widget.Button
     private var panExpanded = false
     private lateinit var details: ImageButton
-    private var retryCaption: TextView? = null
+    private var retryButton: ImageButton? = null
     private var pictureInfo: AlertDialog? = null
     private lateinit var zoom: ImageButton
     private lateinit var bar: LinearLayout
@@ -282,6 +282,7 @@ internal class ReplayPlayer(
     private var fullButton: ImageButton? = null
     private lateinit var refresh: android.widget.Button
     private var retryIndex: ((Boolean) -> Unit)? = null
+    private var offlineIndex = false
     private var retryOnReturn: (() -> Unit)? = null
     private var nextReturnCheck = 0L
     private var retryAction: (() -> Unit)? = null
@@ -350,6 +351,7 @@ internal class ReplayPlayer(
         if (!indexed || loading || awaitingIndex || frames.isEmpty() || frames.any { !it.onPhone }) return null
         return when {
             frames.all { it.key in failed && it.key !in missingLocal && it.key !in inflight } -> PhoneResult.UNREADABLE
+            !announcedReady -> null
             timeline.gapCount > 0 -> PhoneResult.GAP
             else -> PhoneResult.CONTINUOUS
         }
@@ -451,31 +453,32 @@ internal class ReplayPlayer(
         // A failed read must not replace a previous bookmark or create a
         // resume cue for a picture that the viewer never saw. Pending seeks
         // still survive rotation, even before the first decode completes.
-        if (source.pendingBookmark == null &&
-            source.frames[source.timeline.frameAt(source.position)].key in source.failed) return
-        if (source.pendingBookmark == null && source.position >= source.timeline.duration) {
+        val index = source.timeline.frameAt(source.position)
+        val frame = source.frames[index]
+        val displayed = source.shown == index && source.shownBitmap != null && !source.showingPreview()
+        val atEnd = source.position >= source.timeline.duration
+        if (source.pendingBookmark == null && frame.key in source.failed) return
+        if (source.pendingBookmark == null && atEnd && displayed) {
             positions.remove(memoryKey)
             if (periodDay != null) ReplayPeriodDay.clear()
             checkpoint?.invoke(null, null)
             return
         }
         val point = source.pendingBookmark ?: run {
-            val index = source.timeline.frameAt(source.position)
-            val frame = source.frames[index]
             val tied = source.frames.getOrNull(index - 1)?.at == frame.at || source.frames.getOrNull(index + 1)?.at == frame.at
             // Preserve the requested position through a slow seek, but only
             // credit progress for the actual picture on the stage.
-            val percent = if (source.shown == index && source.shownBitmap != null && !source.showingPreview())
+            val percent = if (displayed)
                 (100 * source.position / source.timeline.duration).toInt().coerceIn(0, 99) else null
             Bookmark(frame.at, if (tied) frame.moment?.bookmarkDigest() else null,
-                source.timeline.fractionAt(source.position), percent)
+                // A seek to the end can finish before the last picture arrives.
+                // Give that picture its full hold when the viewer comes back.
+                if (atEnd) 0.0 else source.timeline.fractionAt(source.position), percent)
         }
         val offset = point.time - rangeStart
         positions.put(memoryKey, point.copy(time = offset))
         if (periodDay != null && (source.pendingBookmark != null || source.dragging)) ReplayPeriodDay.clear()
         if (source.pendingBookmark == null && !source.dragging) {
-            val index = source.timeline.frameAt(source.position)
-            val frame = source.frames[index]
             periodDay?.remember(frame.moment?.takeIf { point.playedPercent != null }, point.fraction)
             checkpoint?.invoke(ReplayCheckpoint.Point(memoryKey, offset, point.fraction, point.digest), frame.moment)
         }
@@ -670,35 +673,22 @@ internal class ReplayPlayer(
             layoutParams = ui.lp(-2)
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
         }
-        details = icon(actions, R.drawable.ic_replay_info, "查看畫面資訊", ink) { showPictureInfo() }.apply {
-            tooltipText = contentDescription
-        }
-        if (onExitFullscreen != null) {
-            // Name the list so this cannot be mistaken for an upload retry.
-            // Keep the same touch target and Zoom position on refresh.
-            val hint = TextView(activity).apply {
-                text = "重載清單"
-                textSize = 12f
-                setTextColor(ink)
-                includeFontPadding = false
-                gravity = Gravity.CENTER
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        // Keep information and zoom in fixed positions. The retry target
+        // appears to their left only when another lookup could help.
+        if (onExitFullscreen != null && refresh.paint.fontSpacing <= ui.dp(22)) {
+            retryButton = icon(actions, R.drawable.ic_refresh_list, "重試載入其他回放畫面", ink) { retryLoading() }.apply {
+                tooltipText = contentDescription
                 visibility = View.GONE
             }
-            if (hint.paint.measureText(hint.text.toString()) <= ui.dp(52) && hint.lineHeight <= ui.dp(20)) {
-                actions.removeView(details)
-                val slot = FrameLayout(activity)
-                actions.addView(slot, ui.lp(ui.dp(56), ui.dp(48)))
-                slot.addView(details, FrameLayout.LayoutParams(-1, -1))
-                slot.addView(hint, FrameLayout.LayoutParams(-1, ui.dp(20), Gravity.BOTTOM))
-                retryCaption = hint
-            }
+        }
+        details = icon(actions, R.drawable.ic_replay_info, "查看畫面資訊", ink) { showPictureInfo() }.apply {
+            tooltipText = contentDescription
         }
         zoom = icon(actions, R.drawable.ic_replay_zoom_in, "放大畫面", ink) {
             tapUndo = null
             canvas.toggleZoom()
         }.apply { tooltipText = contentDescription }
-        val actionWidth = ui.dp(48) + ui.dp(if (retryCaption == null) 48 else 56)
+        val actionWidth = ui.dp(if (retryButton == null) 96 else 144)
         val config = activity.resources.configuration
         val landscape = dark && config.screenWidthDp >= 560 && config.screenHeightDp <= 500 && config.screenWidthDp > config.screenHeightDp
         if (inline || (onExitFullscreen != null && !landscape)) {
@@ -1166,7 +1156,7 @@ internal class ReplayPlayer(
                 if (matches.isNotEmpty()) {
                     val current = deferredIndex?.frames ?: frames
                     val merged = (current + matches).distinctBy { it.key }.sortedBy { it.at }
-                    if (validating.isEmpty()) offerRetry(null)
+                    if (validating.isEmpty()) offerRetry(action = null)
                     extend(merged)
                 }
                 scheduleVerification()
@@ -1209,7 +1199,7 @@ internal class ReplayPlayer(
                     expireFrames(previous.key, pending)
                     if (pending && onExitFullscreen == null && !loading) {
                         offerRetry {
-                            offerRetry(null)
+                            offerRetry(action = null)
                             restoreStage()
                             start()
                         }
@@ -1235,7 +1225,7 @@ internal class ReplayPlayer(
         loading = true
         if (frames.isEmpty()) {
             // A full-screen snapshot inherits the owner's retry action and budget.
-            if (onExitFullscreen == null) offerRetry(null)
+            if (onExitFullscreen == null) offerRetry(action = null)
             indexed = false
             status("正在載入回放…", loading = true)
             updateControls()
@@ -1278,7 +1268,7 @@ internal class ReplayPlayer(
                     else loaded(list.filterNot { it.key in removedKeys })
                     applyDeferredIndex()
                     if (validating.isNotEmpty()) {
-                        offerRetry { manual -> offerRetry(null); restoreStage(); start(manual) }
+                        offerRetry { manual -> offerRetry(action = null); restoreStage(); start(manual) }
                         scheduleVerification()
                     } else if (verifiedUploads != null && list.isNotEmpty()) {
                         // A different device may upload more pictures after a successful read.
@@ -1289,8 +1279,8 @@ internal class ReplayPlayer(
                     }
                 }.onFailure {
                     if (indexed && frames.isNotEmpty()) {
-                        finishLocalPlayback(manualRetry)
                         val failure = if (it is java.util.concurrent.ExecutionException) it.cause ?: it else it
+                        finishLocalPlayback(manualRetry, offline = failure is ReplayOffline)
                         if (ReplayUpload.interruptedLookup(failure)) {
                             retryOnReturn = ::refreshOnReturn
                             fullscreen?.retryOnReturn = retryOnReturn
@@ -1318,11 +1308,12 @@ internal class ReplayPlayer(
         retryIndex?.invoke(false) ?: start()
     }
 
-    private fun offerRetry(action: ((Boolean) -> Unit)?) {
+    private fun offerRetry(offline: Boolean = false, action: ((Boolean) -> Unit)?) {
+        offlineIndex = offline
         retryOnReturn = null
         retryIndex = action
         if (::refresh.isInitialized) updateRetry()
-        fullscreen?.offerRetry(action)
+        fullscreen?.offerRetry(offline, action)
     }
 
     private fun retryLoading() {
@@ -1339,7 +1330,9 @@ internal class ReplayPlayer(
     private fun updateRetry() {
         val inInfo = retryIndex != null && retryInInfo()
         val direct = retryIndex != null && (assisted() || shownBitmap == null ||
-            (!playing && (!inInfo || retryCaption == null)))
+            (!playing && (!inInfo || (!offlineIndex && retryButton == null))))
+        val quickRetry = inInfo && !offlineIndex && !direct && !playing && !dragging
+        retryButton?.visibility = if (quickRetry) View.VISIBLE else View.GONE
         refresh.visibility = if (direct) View.VISIBLE else View.GONE
         pictureInfo?.getButton(AlertDialog.BUTTON_NEGATIVE)?.visibility = if (inInfo) View.VISIBLE else View.GONE
         if (::details.isInitialized) {
@@ -1348,22 +1341,22 @@ internal class ReplayPlayer(
                 details.tooltipText = hint
                 pictureInfo?.let { dialog -> frames.getOrNull(shown)?.let { dialog.setMessage(pictureDetails(it)) } }
             }
-            val notice = if (inInfo && !direct) "尚未確認是否有其他畫面，可重試載入" else null
-            val caption = notice != null && !playing && !dragging && retryCaption != null
-            retryCaption?.visibility = if (caption) View.VISIBLE else View.GONE
-            val inset = if (caption) ui.dp(18) else 0
-            if (details.paddingBottom != inset) details.setPadding(0, 0, 0, inset)
+            val notice = when {
+                !inInfo || direct || quickRetry -> null
+                offlineIndex -> "目前離線，連線後可重試載入其他畫面"
+                else -> "尚未確認是否有其他畫面，可重試載入"
+            }
             if (details.stateDescription != notice) {
                 details.stateDescription = notice
-                details.setImageResource(if (notice == null) R.drawable.ic_replay_info else R.drawable.ic_replay_info_notice)
+                details.setImageResource(if (notice == null || offlineIndex) R.drawable.ic_replay_info else R.drawable.ic_replay_info_notice)
             }
         }
     }
 
-    private fun finishLocalPlayback(manualRetry: Boolean) {
-        fullscreen?.finishLocalPlayback(manualRetry)
-        offerRetry { manual ->
-            offerRetry(null)
+    private fun finishLocalPlayback(manualRetry: Boolean, offline: Boolean) {
+        fullscreen?.finishLocalPlayback(manualRetry, offline)
+        offerRetry(offline) { manual ->
+            offerRetry(action = null)
             start(manual)
         }
         // A failed fetch says nothing about a server-only bookmark. Retry or reopen
@@ -1695,7 +1688,7 @@ internal class ReplayPlayer(
             frames.first().at / 60_000 != frames.last().at / 60_000
         labels.apply {
             if (minutes) setOnClickListener {
-                pause()
+                pause(keepBookmark = true)
                 chooseChapter(byMinute = true)
             } else setOnClickListener(null)
             isClickable = minutes
@@ -2009,13 +2002,17 @@ internal class ReplayPlayer(
         main.postAtTime({ if (usable() && opening.target === start) pump() }, start.deadline)
     }
 
-    // Limit recovery to the same small window as forward prefetch. Never
-    // spend a request on a server-only picture to fill an offline preview.
-    private fun priorPhonePicture(decoded: Boolean): Int? =
-        (wanted - 1 downTo maxOf(0, wanted - PREFETCH)).firstOrNull { i ->
+    // Only the last capture has no forward fallback. After the grace
+    // period try earlier phone pictures within the initial recovery budget.
+    // Never request a server picture or move the bookmark for this preview.
+    private fun priorPhonePicture(decoded: Boolean): Int? {
+        val start = opening.target ?: return null
+        val limit = if (SystemClock.uptimeMillis() < start.deadline) PREFETCH else ReplayOpening.INITIAL
+        return (wanted - 1 downTo maxOf(0, wanted - limit)).firstOrNull { i ->
             val frame = frames[i]
             local(frame) && frame.key !in failed && (!decoded || cache.get(frame.key) != null)
         }
+    }
 
     /** Only during initial loading. An explicit seek always waits at its requested position. */
     private fun openingPreview() {
@@ -2443,7 +2440,11 @@ internal class ReplayPlayer(
         else "收合後可在這次使用期間續播。重新開啟 App 可能會從頭播放。"
         val pace = if (speed == ReplaySpeed.READING) "慢讀時每張停留 2 秒。" else
             "縮時播放會跳過空檔。點倍速選「慢讀」，每張可看 2 秒。"
-        val notice = if (retryIndex != null && retryInInfo()) "回放清單未更新。點「重試載入」可查詢其他畫面，不會重新上傳截圖。\n\n" else ""
+        val notice = when {
+            retryIndex == null || !retryInInfo() -> ""
+            offlineIndex -> "目前離線。連線後點「重試載入」可查詢其他畫面。\n\n"
+            else -> "回放清單未更新。點「重試載入」可查詢其他畫面，不會重新上傳截圖。\n\n"
+        }
         val gaps = timeline.longestGap?.let { i ->
             "進度條下的三角形標示相隔至少一分鐘的畫面。共${gapSummary()}（${frames[i - 1].time}–${frames[i].time}）。\n\n"
         }.orEmpty()
@@ -2452,7 +2453,8 @@ internal class ReplayPlayer(
     }
 
     private fun showPictureInfo() {
-        pause()
+        // Looking up an unavailable bookmark through this dialog is not a seek.
+        pause(keepBookmark = true)
         val frame = frames.getOrNull(shown) ?: return
         if (frame.expiresAt <= System.currentTimeMillis()) return checkExpiry()
         val builder = AlertDialog.Builder(activity).setTitle("畫面資訊").setMessage(pictureDetails(frame))
@@ -2787,7 +2789,7 @@ internal class ReplayPlayer(
         if (start != null) view.opening.follow(start, start.key in localReads)
         view.restoreView = frames.getOrNull(shown)?.let { it.key to canvas.readingPoint }
         view.pendingBookmark = bookmark
-        view.offerRetry(retryIndex)
+        view.offerRetry(offlineIndex, retryIndex)
         view.retryOnReturn = retryOnReturn
         view.continuationKey = continuationKey
         view.timedOutTail = endedOn

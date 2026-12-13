@@ -4015,12 +4015,15 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
     if (!disposed && memoryKey !== null && current()) {
       const index = timeline.frameAt(position);
       const { id, at_ms: at } = images[index];
-      if (position >= timeline.duration) {
+      const displayed = shown === index && onStage;
+      const atEnd = position >= timeline.duration;
+      if (atEnd && displayed) {
         replayMemory.delete(memoryKey);
         if (periodDay) lastPeriod = null;
       } else {
         let point = replayMemory.get(memoryKey);
-        const fraction = (position - timeline.startOf(index)) / timeline.holdAt(index);
+        // Reopen an unseen end seek at the start of the last picture.
+        const fraction = atEnd ? 0 : (position - timeline.startOf(index)) / timeline.holdAt(index);
         if (!point || point.id !== id || point.at !== at) {
           point = { id, at };
           replayMemory.delete(memoryKey);
@@ -4030,10 +4033,10 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
         point.fraction = fraction;
         // A seek can outlive its request. Keep the target, but only show
         // progress on the card after its picture has reached the stage.
-        point.playedPercent = shown === index && onStage
+        point.playedPercent = displayed
           ? Math.min(99, Math.floor(position * 100 / timeline.duration)) : null;
         if (periodDay) {
-          if (shown !== index || !onStage || !id || !images[index].app) lastPeriod = null;
+          if (!displayed || !id || !images[index].app) lastPeriod = null;
           else if (lastPeriod?.point !== point) lastPeriod = { day: periodDay, key: memoryKey, app: images[index].app, point };
         }
       }

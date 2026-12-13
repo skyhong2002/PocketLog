@@ -69,8 +69,10 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         try {
             checkChaptersAndPoster()
             checkTailResume()
+            checkTailResume(end = true)
             checkTailResume(slow = true)
-            checkTailResume(slow = true, brokenPrior = true)
+            checkTailResume(slow = true, broken = 1)
+            checkTailResume(slow = true, broken = 5)
             checkSimultaneousResume()
             checkRegroupedResume()
             checkMiddleBookmark(seekAway = false)
@@ -243,6 +245,17 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                             views(root).any { it.contentDescription == "播放" }
                     } == true
                 }
+                // Inspecting a substitute on the phone must not select it
+                // in place of the original, still-unavailable bookmark.
+                main { check(views(checkNotNull(window())).single { it.contentDescription == "查看畫面資訊" }.performClick()) }
+                test.waitForIdleSync()
+                main {
+                    val dialog = android.view.inspector.WindowInspector.getGlobalWindowViews().single {
+                        it.findViewById<View>(android.R.id.button2)?.isShown == true
+                    }
+                    check(dialog.findViewById<View>(android.R.id.button1).performClick())
+                }
+                test.waitForIdleSync()
                 main { check(views(checkNotNull(window())).single { it.contentDescription == "結束全螢幕" }.performClick()) }
                 waitFor("Reopened player lost retry") { window() == null }
                 main { check(views(host).single { it.isShown && it.contentDescription == "重試載入其他回放畫面" }.performClick()) }
@@ -347,7 +360,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
-    private fun checkTailResume(slow: Boolean = false, brokenPrior: Boolean = false) {
+    private fun checkTailResume(slow: Boolean = false, broken: Int = 0, end: Boolean = false) {
         val lastRead = CountDownLatch(if (slow) 1 else 0)
         val prior = Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
         val last = Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
@@ -359,8 +372,9 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             ReplayFrame("tail-$i", from + i * 50_000, "09:00", if (i == 23) "Target" else "Preview", onPhone = slow) {
                 if (i == 0) check(firstRead.await(8, TimeUnit.SECONDS))
                 when (i) {
-                    21 -> if (brokenPrior) prior else error("Unnecessary earlier read")
-                    22 -> if (brokenPrior) null else prior
+                    22 - broken -> prior
+                    in 23 - broken..22 -> null
+                    in 2 until 22 - broken -> error("Unnecessary earlier read")
                     23 -> { check(lastRead.await(8, TimeUnit.SECONDS)); last }
                     else -> Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
                 }
@@ -377,11 +391,12 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 val seek = views(host).filterIsInstance<SeekBar>().single()
                 check(seek.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id,
                     android.os.Bundle().apply {
-                        putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 23_700f)
+                        putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, if (end) 24_000f else 23_700f)
                     }))
                 check(player.currentAt() == frames.last().at)
                 firstRead.countDown()
                 player.dismiss()
+                if (slow) check(player.phoneResult() == null) { "Closing before any picture cleared a previous failure" }
                 val cue = checkNotNull(ReplayPlayer.cardResume(from, from + 1_200_000, 0) { key })
                 check(cue.at == frames.last().at && cue.playedPercent == null)
                 val state = android.os.Bundle()
@@ -392,8 +407,9 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 ReplayPlayer.restoreNavigation(state)
             }
             player = open()
+            val expected = if (end) 23_000 else 23_700
             waitFor("Last picture fraction not restored") {
-                player.currentAt() == frames.last().at && views(host).filterIsInstance<SeekBar>().single().progress == 23_700
+                player.currentAt() == frames.last().at && views(host).filterIsInstance<SeekBar>().single().progress == expected
             }
             if (slow) {
                 fun visible() = (views(host).filterIsInstance<ScreenshotCanvas>().single().drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
@@ -431,12 +447,14 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                     views(host).filterIsInstance<SeekBar>().single().progress == 23_700 })
                 main {
                     player.pauseForDetails()
+                    check(player.phoneResult() == null)
                     check(checkNotNull(ReplayPlayer.cardResume(from, from + 1_200_000, 0) { key }).playedPercent == null)
                 }
                 lastRead.countDown()
                 waitFor("Readiness did not follow the restored picture") { visible() === last && ready() && !previewLabel() }
                 main {
                     player.pauseForDetails()
+                    check(player.phoneResult() == ReplayPlayer.PhoneResult.CONTINUOUS)
                     check(ReplayPlayer.cardResume(from, from + 1_200_000, 0) { key }?.playedPercent == 98)
                 }
             }
@@ -909,20 +927,37 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
         try {
             val seek = main { views(host).filterIsInstance<SeekBar>().single() }
-            fun retry(root: View = host) = views(root).single { it.contentDescription == "重試載入其他回放畫面" }
+            fun retry(root: View = host) = views(root).filterIsInstance<android.widget.Button>().single { it.contentDescription == "重試載入其他回放畫面" }
             waitFor("Interrupted first read did not offer retry") { seek.max == 1000 && retry().isShown }
             if (fullScreen) {
+                test.setInTouchMode(true)
                 main { check(views(host).single { it.contentDescription == "全螢幕" }.performClick()) }
                 fun window() = android.view.inspector.WindowInspector.getGlobalWindowViews().asSequence().flatMap(::views)
                     .singleOrNull { it.contentDescription == "結束全螢幕" }?.rootView
                 waitFor("Missing full-screen controls") { window()?.let { root ->
-                    views(root).any { it.contentDescription == "播放" && it.isEnabled && it.isShown }
+                    views(root).any { it.contentDescription == "播放" && it.isEnabled && it.isShown } &&
+                        views(root).filterIsInstance<ScreenshotCanvas>().single().drawable != null
                 } == true }
                 main {
                     val root = checkNotNull(window())
                     val info = views(root).single { it.contentDescription == "查看畫面資訊" }
-                    check(retry(root).isShown || info.tooltipText.toString().contains("重試載入"))
-                    check(views(root).single { it.contentDescription == "播放" }.performClick())
+                    check(views(root).none { it.isShown && it.contentDescription == "重試載入其他回放畫面" })
+                    check(info.tooltipText.toString().contains("重試載入") && info.stateDescription.toString().contains("離線"))
+                    check((info as android.widget.ImageButton).drawable !is android.graphics.drawable.LayerDrawable)
+                    check(info.performClick())
+                }
+                test.waitForIdleSync()
+                main {
+                    val dialog = android.view.inspector.WindowInspector.getGlobalWindowViews().single {
+                        it.findViewById<View>(android.R.id.button2)?.isShown == true
+                    }
+                    check(dialog.findViewById<android.widget.TextView>(android.R.id.message).text.contains("目前離線"))
+                    check(dialog.findViewById<View>(android.R.id.button2).contentDescription == "重試載入其他回放畫面")
+                    check(dialog.findViewById<View>(android.R.id.button1).performClick())
+                }
+                test.waitForIdleSync()
+                main {
+                    check(views(checkNotNull(window())).single { it.contentDescription == "播放" }.performClick())
                 }
                 waitFor("Full-screen play did not recover the index") {
                     window()?.let { views(it).filterIsInstance<SeekBar>().single().max == 1750 } == true
