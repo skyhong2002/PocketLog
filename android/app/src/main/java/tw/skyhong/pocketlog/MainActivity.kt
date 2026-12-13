@@ -130,6 +130,7 @@ class MainActivity : Activity() {
     private var inlineReplay: ReplayPlayer? = null
     @Volatile private var legacyIndex = LocalReplay.LegacyIndex()
     private var reopenPeriod: ReplayPlayer.Reopen? = null
+    private var partPicker: AlertDialog? = null
     private var afterReplay: (() -> Unit)? = null
     private var albumDialog: AlertDialog? = null
     private var activityDetail: android.app.Dialog? = null
@@ -436,6 +437,7 @@ class MainActivity : Activity() {
         // A restored period can only belong to the first timeline after boot.
         if (restoreTab != Tab.TIMELINE) reopenPeriod = null
         generation++
+        partPicker?.dismiss(); partPicker = null
         afterReplay = null
         timelineBanner = null; captureStatus = null
         timelineWatch?.close(); timelineWatch = null
@@ -1822,9 +1824,16 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun refreshAfterReplay() {
+        if (inlineReplay != null || partPicker != null) return
+        val refresh = afterReplay
+        afterReplay = null
+        refresh?.invoke()
+    }
+
     private fun replaceTimeline(slot: LinearLayout, data: JSONObject, watch: () -> Unit) {
-        if (inlineReplay != null && slot.isAttachedToWindow) {
-            // Keep the mounted player alive until the reader closes it. A local refresh must
+        if ((inlineReplay != null || partPicker != null) && slot.isAttachedToWindow) {
+            // Keep the picker or player attached to its current card. A local refresh must
             // never overwrite an already arrived server snapshot while both are deferred.
             if (afterReplay == null || !data.optBoolean("local_preview")) {
                 afterReplay = { replaceTimeline(slot, data, watch) }
@@ -2072,8 +2081,9 @@ class MainActivity : Activity() {
         // Only an in-progress phone pass can offer this action. A tap runs
         // the normal scoped lookup immediately, without claiming a match or
         // disclosing any unverified queue filename or destination.
-        val checking = !phoneReplay && loaded?.opt("phone_scan_complete") == false &&
+        val scanning = loaded?.opt("phone_scan_complete") == false &&
             end > System.currentTimeMillis() - RecordingRules.CONTEXT_TTL && cards.any { !it.optBoolean("protected_screen") }
+        val checking = !phoneReplay && scanning
         val firstPicture = cards.minOf { it.optLong("phone_first_ms", Long.MAX_VALUE) }
         val lastPicture = cards.maxOf { it.optLong("phone_last_ms", Long.MIN_VALUE) }
         // Only a completed local lookup has both bounds. A provisional first hit
@@ -2156,12 +2166,12 @@ class MainActivity : Activity() {
                     setPadding(ui.dp(8), 0, ui.dp(8), 0)
                     contentDescription = "活動詳情，${clock(start)} 至 ${clock(end)}"
                 }
-                bindPeriodReplay(this, scope, remoteReplay, preview, checking)
+                bindPeriodReplay(this, scope, remoteReplay, preview, scanning)
             } else setOnClickListener { details() }
         }
     }
 
-    private fun bindPeriodReplay(card: LinearLayout, scope: JSONObject, includeRemote: Boolean, preview: List<View>, checking: Boolean) {
+    private fun bindPeriodReplay(card: LinearLayout, scope: JSONObject, includeRemote: Boolean, preview: List<View>, scanning: Boolean) {
         val host = ui.column(null)
         val actionLabel = card.contentDescription
         var refreshParts: (() -> Unit)? = null
@@ -2230,11 +2240,7 @@ class MainActivity : Activity() {
                         originY = -1
                         scroll.scrollTo(0, returnY)
                         trigger.requestFocusFromTouch()
-                        if (inlineReplay == null) {
-                            val refresh = afterReplay
-                            afterReplay = null
-                            refresh?.invoke()
-                        }
+                        refreshAfterReplay()
                         // The collapse and any deferred timeline refresh both change the view tree.
                         // Restore accessibility focus on the laid-out card, including its replacement.
                         if (returnAccessibilityFocus) scroll.postOnAnimation {
@@ -2333,10 +2339,10 @@ class MainActivity : Activity() {
         data class Selection(val target: Int?, val resume: Boolean, val last: Int?, val alternatives: List<Int>)
         fun select(current: List<Int>, cutoff: Long): Selection {
             fun remembered(choices: List<Int>) = ReplayPlayer.rememberedPart(scope.getLong("start_ms"), parts, choices,
-                eligible = { i, at -> checking || i in phone || at > cutoff }) { i ->
+                eligible = { i, at -> i in phone || at > cutoff || (scanning && current.isEmpty()) }) { i ->
                 replayKey(parts[i].start, parts[i].end, partRange(i))
             }
-            if (checking && current.isEmpty() && parts.isNotEmpty()) {
+            if (scanning && current.isEmpty() && parts.isNotEmpty()) {
                 // Preserve the segment key even before a phone match. The
                 // ordinary local miss path verifies siblings before switching.
                 val oldest = System.currentTimeMillis() - RecordingRules.CONTEXT_TTL
@@ -2351,9 +2357,17 @@ class MainActivity : Activity() {
             val target = resume ?: local.firstOrNull() ?: current.firstOrNull()
             return Selection(target, resume != null, last, local.filter { it != target })
         }
-        val initial = available(System.currentTimeMillis() - RecordingRules.RAW_TTL)
-        if (initial.isNotEmpty()) {
+        val now = System.currentTimeMillis()
+        val initial = available(now - RecordingRules.RAW_TTL)
+        // A hit in one part does not finish the phone scan for its
+        // siblings. Offer an explicit, scoped search without claiming
+        // that any particular unverified range contains a picture.
+        val unresolved = if (scanning) parts.indices.filter {
+            it !in initial && parts[it].end > now - RecordingRules.CONTEXT_TTL
+        } else emptyList()
+        if (initial.isNotEmpty() || unresolved.isNotEmpty()) {
             val row = ui.flow(card, 6)
+            fun rangeLabel(i: Int) = "${clock(parts[i].start)}–${clock(parts[i].end)}"
             val buttons = initial.associateWith { i ->
                 ui.button(row, "", Tone.CHIP) { trigger -> open(partRange(i), trigger) }.apply {
                     if (reopenPeriod != null) restoreIfMatching(partRange(i), this)
@@ -2369,7 +2383,7 @@ class MainActivity : Activity() {
                 if (active == null) card.contentDescription = actionLabel
                 for ((i, button) in buttons) {
                     button.visibility = if (i in current) View.VISIBLE else View.GONE
-                    val label = "${clock(parts[i].start)}–${clock(parts[i].end)}"
+                    val label = rangeLabel(i)
                     val needsConnection = i !in phone
                     val primary = i == choice.target
                     val resume = if (primary) choice.resume else i == choice.last
@@ -2387,9 +2401,35 @@ class MainActivity : Activity() {
                 }
             }
             refreshParts()
-            ui.button(row, "完整回放", Tone.CHIP) { trigger -> open(scope, trigger) }.apply {
+            if (unresolved.size <= 2) {
+                for (i in unresolved) {
+                    ui.button(row, "查找 ${rangeLabel(i)}", Tone.CHIP) { trigger -> open(partRange(i), trigger) }.apply {
+                        tag = "${card.tag}:part:$i"
+                        contentDescription = "查找並播放 ${rangeLabel(i)} 時段回放"
+                        if (reopenPeriod != null) restoreIfMatching(partRange(i), this)
+                    }
+                }
+            } else {
+                ui.button(row, "查找其他時段 ▾", Tone.CHIP) { trigger ->
+                    val choices = unresolved.map(::rangeLabel).toTypedArray()
+                    val picker = dialog().setTitle("查找時段回放").setItems(choices) { _, which ->
+                        open(partRange(unresolved[which]), trigger)
+                    }.setNegativeButton("取消", null).showSecure()
+                    partPicker = picker
+                    picker.setOnDismissListener {
+                        if (partPicker === picker) {
+                            partPicker = null
+                            refreshAfterReplay()
+                        }
+                    }
+                }.apply {
+                    tag = "${card.tag}:search"
+                    if (reopenPeriod != null) for (i in unresolved) restoreIfMatching(partRange(i), this)
+                }
+            }
+            ui.button(row, if (initial.isEmpty()) "查找整段" else "完整回放", Tone.CHIP) { trigger -> open(scope, trigger) }.apply {
                 tag = "${card.tag}:whole"
-                contentDescription = "播放整段活動回放"
+                contentDescription = if (initial.isEmpty()) "查找整段活動回放" else "播放整段活動回放"
             }
         }
         card.addView(host, ui.lp())
@@ -4591,6 +4631,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         timelineWatch?.close(); timelineWatch = null
         albumDialog?.dismiss(); albumDialog = null
+        partPicker?.dismiss(); partPicker = null
         replayDialog?.dismiss(); replayDialog = null
         activityDetail?.dismiss(); activityDetail = null
         handler.removeCallbacksAndMessages(null)

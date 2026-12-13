@@ -3390,7 +3390,10 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const scrubTime = el("span", "", "replay-scrub-time");
   scrubTime.setAttribute("aria-hidden", "true");
   scrubTime.hidden = true;
-  const stageWrap = add(el("div", null, "replay-stage-wrap"), stage, scrubTime, frameError);
+  // With a chapter or pan control in the clock row, show status on
+  // the picture without changing the control's visible name.
+  const stageNotice = el("span", "", "replay-notice");
+  const stageWrap = add(el("div", null, "replay-stage-wrap"), stage, stageNotice, scrubTime, frameError);
   const minutes = el("select", null, "replay-minutes");
   minutes.setAttribute("aria-label", "跳至時間");
   const chapters = el("select", null, "replay-chapters");
@@ -3446,15 +3449,13 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   let gapTimer;
   const showGap = text => {
     gapHint.textContent = text;
-    panToggle.textContent = text;
-    chapters.options[0].text = text;
+    stageNotice.textContent = text;
     clearTimeout(gapTimer);
     gapTimer = setTimeout(clearGap, 1100);
   };
   const clearGap = () => {
     gapHint.textContent = waiting ? "確認後續" : speedBtn.value === "慢讀" ? "每張 2 秒" : "縮時播放";
-    panToggle.textContent = waiting ? "確認後續" : panToggle.getAttribute("aria-expanded") === "true" ? "平移 ▴" : "平移 ▾";
-    chapters.options[0].text = waiting ? "確認後續" : "跳至時段";
+    stageNotice.textContent = waiting ? "確認後續" : "";
   };
   const announcer = el("p", "", "sr-only");
   announcer.setAttribute("role", "status");
@@ -4266,7 +4267,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   player.addEventListener("pointermove", (event) => { if (event.pointerType === "mouse") wake(); });
   // A tap only wakes hidden controls. Let the picture capture the
   // original contact so the same gesture can still scrub, pinch or pan.
-  const transport = new Set([play, back, ahead, previousPicture, nextPicture]);
+  const transport = new Set([play, back, ahead, previousPicture, nextPicture, zoom, full, speedBtn]);
+  const actionState = control => control.dataset.state ?? control.getAttribute("aria-label");
   let swallow = false, quickTap = null;
   player.addEventListener("pointerdown", (event) => {
     if (event.isPrimary) swallow = false;
@@ -4274,9 +4276,9 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     // contact. Limit recovery to a tap on the same playback control.
     quickTap = null;
     if (event.isPrimary && event.pointerType === "touch" && event.timeStamp - touchScrubEnd < 350) {
-      const button = event.target.closest("button");
+      const button = event.target.closest("button, select");
       if (transport.has(button) && !button.disabled && button.getAttribute("aria-disabled") !== "true")
-        quickTap = { button, down: event, state: button.dataset.state };
+        quickTap = { button, down: event, state: actionState(button) };
     }
     touchScrubEnd = -Infinity;
     if (!player.classList.contains("is-idle")) { wake(); return; }
@@ -4294,10 +4296,15 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     const { button, down, state } = quickTap;
     quickTap = null;
     if (event.pointerId !== down.pointerId || event.timeStamp - down.timeStamp > 350 ||
-        distance([down, event]) >= 8 || state !== button.dataset.state ||
+        distance([down, event]) >= 8 || state !== actionState(button) ||
         !button.contains(document.elementFromPoint(event.clientX, event.clientY))) return;
+    if (button === speedBtn) {
+      // A synthetic click cannot open a native picker. If the browser
+      // declines the request, leave the ordinary click path intact.
+      if (!speedBtn.showPicker) return;
+      try { speedBtn.showPicker(); } catch { return; }
+    } else button.click();
     swallow = true; // Consume the matching physical click if it also arrives.
-    button.click();
   });
   player.addEventListener("click", (event) => {
     if (!swallow || !event.detail) return;

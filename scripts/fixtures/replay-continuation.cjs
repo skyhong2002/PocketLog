@@ -103,7 +103,7 @@ async function check(browser, action) {
     }
     return route.abort();
   });
-  if (action === "readiness" || action === "indexTimeout" || action === "blockedWindow" || action === "stall" || action === "pausedStall" || action === "pausedFailure" || action === "late" || action === "reconnect" || action === "manualRetry" || action === "deleteRefresh") {
+  if (action === "panNotice" || action === "chapterNotice" || action === "readiness" || action === "indexTimeout" || action === "blockedWindow" || action === "stall" || action === "pausedStall" || action === "pausedFailure" || action === "late" || action === "reconnect" || action === "manualRetry" || action === "deleteRefresh") {
     await page.clock.install({ time: new Date("2026-01-01T09:09:00Z") });
     await page.clock.pauseAt(new Date("2026-01-01T09:10:00Z"));
   } else if (action === "expiry" || action === "poster") {
@@ -633,6 +633,14 @@ async function check(browser, action) {
       periodDay,
       memoryKey: key, current: () => true, setStop: stop => { window.stopPlayer = stop; },
     }));
+    if (action === "panNotice" || action === "chapterNotice") {
+      Object.defineProperty(document, "fullscreenEnabled", { value: false });
+      images[0].at_ms = images[1].at_ms - (action === "panNotice" ? 2 : 45) * 60000;
+      document.body.append(...replayPlayer(images.slice(0, 2), {
+        current: () => true, setStop: stop => { window.stopPlayer = stop; }, refreshIndex: () => gate,
+      }));
+      return;
+    }
     if (action === "deleteRefresh") {
       window.checks = 0;
       const inlineHeading = el("div", null, "replay-heading");
@@ -696,6 +704,37 @@ async function check(browser, action) {
     return;
   }
   await first.waitFor();
+  if (action === "panNotice" || action === "chapterNotice") {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.locator(".replay-full").press("Enter");
+    await page.locator(".replay-zoom").press("Enter");
+    const notice = page.locator(".replay-notice");
+    const pan = action === "panNotice";
+    const control = pan ? page.getByRole("button", { name: "展開平移按鈕" }) :
+      page.getByRole("combobox", { name: "跳至時段" });
+    const checkControl = async () => {
+      assert(await control.isVisible());
+      assert.equal(await (pan ? control : control.locator("option:checked")).textContent(), pan ? "平移 ▾" : "跳至時段");
+    };
+    await checkControl();
+    await play.press("Enter");
+    await page.clock.runFor(1250);
+    await notice.waitFor();
+    assert.match(await notice.textContent(), /^跳過 /);
+    await checkControl();
+    await page.clock.runFor(1000);
+    assert.equal(await play.getAttribute("aria-label"), "取消續播");
+    assert(await notice.isVisible());
+    assert.equal(await notice.textContent(), "確認後續");
+    await checkControl();
+    await play.press("Enter");
+    assert(await notice.isHidden());
+    await checkControl();
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
   if (action === "zoomPlayback") {
     const stage = page.locator(".replay-stage");
     const zoom = page.locator(".replay-zoom");
@@ -1365,6 +1404,28 @@ async function check(browser, action) {
         assert.equal(await play.getAttribute("data-state"), "play");
       }
     }
+    const flingAndTap = async control => {
+      await track.press("Home");
+      await drag("touchStart", 110);
+      await drag("touchMove", 310);
+      await page.locator(".replay-scrub-time").waitFor();
+      await drag("touchEnd");
+      await page.locator(".replay-scrub-time").waitFor({ state: "hidden" });
+      await control.tap();
+    };
+    const zoomAfterDrag = page.locator(".replay-zoom");
+    await flingAndTap(zoomAfterDrag);
+    assert.equal(await zoomAfterDrag.getAttribute("aria-label"), "縮回全圖");
+    await zoomAfterDrag.tap();
+    await flingAndTap(full);
+    await modal.waitFor({ state: "detached" });
+    await full.click();
+    await modal.waitFor();
+    const picker = page.locator(".replay-speed");
+    await flingAndTap(picker);
+    assert(await picker.evaluate(node => node.matches(":open")));
+    await page.keyboard.press("Escape");
+    await modal.waitFor();
     await track.press("Home");
     await first.waitFor();
     await page.setViewportSize({ width: 320, height: 740 });
@@ -1615,6 +1676,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["gridParts", "dayAccessibility", "explicitPlay", "zoomPlayback", "viewport", "indexTimeout", "toolbar", "deleteRefresh", "scrub", "readiness", "fineScrub", "poster", "parts", "late", "reconnect", "manualRetry", "tail", "missingTail", "chapters", "resume", "regroup", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "blockedWindow", "stall", "pausedStall", "pausedFailure", "evict", "fullscreen", "fallback"]) await check(browser, action);
+    for (const action of ["panNotice", "chapterNotice", "gridParts", "dayAccessibility", "explicitPlay", "zoomPlayback", "viewport", "indexTimeout", "toolbar", "deleteRefresh", "scrub", "readiness", "fineScrub", "poster", "parts", "late", "reconnect", "manualRetry", "tail", "missingTail", "chapters", "resume", "regroup", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "blockedWindow", "stall", "pausedStall", "pausedFailure", "evict", "fullscreen", "fallback"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

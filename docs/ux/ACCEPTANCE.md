@@ -2389,7 +2389,7 @@ next valid position displayed its image.
 | Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
 | What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
 | Where will a tap on a long visit start? | The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. |
-| How much of a busy day appears in the first preview? | A [tap during the lookup](#opening-a-period-while-android-is-checking-the-day) starts a scoped search. Android checks [up to twelve period starts](#previewing-several-periods-in-one-batch) and [additional periods and misses](#finding-more-periods-before-the-full-scan) within 48 candidate checks in total. |
+| How much of a busy day appears in the first preview? | A [tap during the lookup](#opening-a-period-while-android-is-checking-the-day) starts a scoped search. [Search another part](#searching-one-part-before-the-day-scan-finishes) even after a first hit. Android checks [up to twelve period starts](#previewing-several-periods-in-one-batch) and [additional periods and misses](#finding-more-periods-before-the-full-scan) within 48 candidate checks in total. |
 | What fits on a phone? | [Centered playback controls](#centered-playback-controls), [full-screen dimensions](#more-room-for-the-picture-in-full-screen), [landscape pan controls](#landscape-pan-controls-and-full-screen-titles) and the [current synthetic examples](#0451-period-player-validation-android-16-and-chromium). |
 | What has been tested? | [Keyboard and accessibility checks](#retrying-a-list-without-interrupting-playback) and [landscape reading](#reading-a-paused-picture-in-landscape). Human listening and mobile Safari with VoiceOver remain unverified. |
 
@@ -5391,3 +5391,81 @@ passed. This round used synthetic pictures. It did not measure
 battery use, cellular playback or cold caches after reboot. A
 physical phone, human listening and Safari with VoiceOver remain
 outside this round.
+
+### Stable control labels during playback
+
+The 平移 button and 跳至時段 selector keep their action labels while
+a message is visible. If a control occupies the middle of the clock
+row, a non-interactive label at the top of the picture shows the
+message. The bottom of the picture remains available for seek times.
+With the clock row free, the message still appears between the clocks.
+
+In landscape on Android 16, the synthetic loopback retry failed while
+the picture was enlarged. The fixture found 重試失敗 on a separate
+non-clickable view and tapped 平移 ▾ while it was still labelled
+展開平移按鈕. In Chromium at 844 × 390 CSS pixels, two pictures were
+two minutes apart in the pan test and 45 minutes apart in the chapter
+test. Both controls retained their visible and accessible names across
+the gap, while waiting for a later index and after cancelling the wait.
+
+### Zoom, full screen and speed after a fling
+
+Separate Chromium traces reproduced the suppressed click on three
+more controls. A 200 CSS pixel drag lasted 50–51 ms. The next touch
+started 66 ms later on zoom and 83 ms later on the full-screen or
+speed control. Each sent pointer down and up without a click. Zoom
+stayed off, the full-screen dialog stayed open and the speed picker
+stayed closed.
+
+The same timing and movement checks used for playback buttons now
+cover zoom, full screen and speed. The speed selector uses the
+browser's native showPicker when available. A browser that declines
+the request can still handle its ordinary click. Chromium verified
+the zoom label changed to 縮回全圖, the fallback dialog closed and the
+native speed selector opened. The retry, deletion and confirmation
+controls remain outside this handling.
+
+### Searching one part before the day scan finishes
+
+A verified start in a long activity can arrive before the scan finds
+pictures in another part. Android now offers 查找 for the remaining
+recent ranges. These choices depend only on the activity times and
+the scan state. They expose no candidate filenames or counts. An
+explicit search stays in the selected range and runs the same checks
+as opening any other part. Three or more unresolved ranges share a
+picker to bound the number of buttons.
+
+The Android 16 emulator opened the second half of a synthetic
+45-minute activity from a provisional card that advertised only
+the first half. A separate 90-minute activity offered three choices.
+A completed day update arrived while the picker was open. Selecting
+the third range still showed a picture from that range, and closing
+the player applied the deferred day update.
+
+### Retaining a picture after a temporary write failure
+
+A synthetic storage test injected a failed write and a missing
+destination file after a write returned. Each recovered on the
+second local attempt with the original compressed bytes. Removing the
+reservation on failure prevented the second write. A missing optional
+lookup header still allowed the authenticated image record to supply
+metadata and pixels. Each retained copy rejected a different destination.
+
+A persistent failure made exactly two image write attempts and counted
+one drop. The queue entry remained present during the attempts and
+was released after acknowledgement in every case. This protects
+against a temporary error. It cannot make a full disk writable. The
+test used an in-memory file adapter and did not simulate a power loss.
+
+The period and ownership fixtures passed on the Android 16 emulator,
+including the gated index, stalled reads, full-screen return, dismissal
+and recreation. The local end waits one to four seconds for additional
+pictures. This limit applies after playback starts. A request with
+no local match can still take the network timeout. The tests did not
+use a captive portal or a cellular network.
+
+All 219 Android unit tests, debug and sandbox builds, lint and 41
+Chromium scenarios including 12 full-page axe scans passed. The
+earlier Pixel 7 and muted TalkBack measurements remain historical.
+This round used no physical phone and did not test human listening,
+mobile Safari with VoiceOver, battery use or cold caches after reboot.

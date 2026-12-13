@@ -125,9 +125,12 @@ internal class ReplayPlayer(
     private data class IndexUpdate(val frames: List<ReplayFrame>, val partial: Boolean)
     private var deferredIndex: IndexUpdate? = null
     private lateinit var gapHint: TextView
+    private lateinit var stageNotice: TextView
+    private var transientNotice: String? = null
     private lateinit var chapters: android.widget.Button
     private fun showingPreview() = openingKey != null && shownBitmap != null && shown in frames.indices && shown != wanted
     private val clearGap = Runnable {
+        transientNotice = null
         gapHint.text = when {
             showingPreview() -> "預覽"
             resumeAfterIndex -> "確認後續"
@@ -136,11 +139,6 @@ internal class ReplayPlayer(
             else -> "縮時播放"
         }
         updatePanControls()
-        chapters.text = when {
-            showingPreview() -> "預覽 ▾"
-            resumeAfterIndex -> "確認後續"
-            else -> "跳至時段 ▾"
-        }
     }
     private lateinit var pending: TextView
     private var awaitingIndex = false
@@ -496,8 +494,7 @@ internal class ReplayPlayer(
             visibility = View.GONE
         }
         stage.addView(fade, FrameLayout.LayoutParams(-1, -1))
-        // Show the requested capture time even when decoding trails the user's finger.
-        scrubTime = TextView(activity).apply {
+        fun stageLabel() = TextView(activity).apply {
             gravity = Gravity.CENTER
             textSize = 15f
             setTextColor(Color.WHITE)
@@ -506,6 +503,13 @@ internal class ReplayPlayer(
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             visibility = View.GONE
         }
+        // Keep status out of the names of the chapter and pan controls.
+        stageNotice = stageLabel().apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES }
+        stage.addView(stageNotice, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = ui.dp(8)
+        })
+        // Keep the requested capture time separate, even if decoding trails the finger.
+        scrubTime = stageLabel()
         stage.addView(scrubTime, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             bottomMargin = ui.dp(8)
         })
@@ -1594,6 +1598,7 @@ internal class ReplayPlayer(
             !showingPreview() && !resumeAfterIndex && !awaitingIndex
         panToggle.visibility = if (compact) View.VISIBLE else View.GONE
         gapHint.visibility = if (!compact && chapters.visibility == View.GONE) View.VISIBLE else View.GONE
+        updateStageNotice()
         directions.visibility = if (canvas.enlarged && (!compact || panExpanded) &&
             (!chromeHidden || sidePanel != null)) View.VISIBLE else View.GONE
         if (compact) {
@@ -1614,10 +1619,21 @@ internal class ReplayPlayer(
         zoom.tooltipText = zoom.contentDescription
     }
 
+    private fun updateStageNotice() {
+        val notice = transientNotice ?: when {
+            showingPreview() -> "預覽"
+            resumeAfterIndex -> "確認後續"
+            else -> null
+        }
+        val visible = notice != null && gapHint.visibility != View.VISIBLE
+        if (visible) stageNotice.text = notice
+        stageNotice.visibility = if (visible) View.VISIBLE else View.GONE
+    }
+
     private fun showGap(message: String) {
+        transientNotice = message
         gapHint.text = message
-        chapters.text = message
-        panToggle.text = message
+        updateStageNotice()
         main.removeCallbacks(clearGap)
         main.postDelayed(clearGap, 1_100)
     }

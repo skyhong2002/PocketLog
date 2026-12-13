@@ -791,6 +791,57 @@ class RecordingTest {
         assertTrue(files.data.isEmpty())
     }
 
+    @Test fun acknowledgedPictureRetriesLocalIoOnlyWhileReserved() {
+        val now = System.currentTimeMillis()
+        val owner = Credentials("https://example.com", "a".repeat(64))
+        val body = JSONObject().put("id", "sample").put("app", "reader").put("at_ms", now)
+            .put("image_consent", true).put("jpeg_base64", "AQID")
+        fun checkWrite(fault: String, writes: Int, retained: Boolean, losses: Int) {
+            val disk = MemoryFiles()
+            var attempts = 0
+            var drops = 0
+            val files = object : JournalFiles by disk {
+                override fun write(name: String, clear: ByteArray) {
+                    if (name.startsWith("preview_") && name.endsWith("_ctx")) {
+                        attempts++
+                        assertEquals(1, disk.names("q_").size)
+                        if (fault == "revoked") LocalReplay(disk).clearCopies()
+                        if (fault == "rename" && attempts == 1) return
+                        if (fault == "persistent" || (attempts == 1 && fault in listOf("once", "revoked")))
+                            throw java.io.IOException()
+                    }
+                    if (fault == "index" && name.endsWith("_ctxmeta")) throw java.io.IOException()
+                    disk.write(name, clear)
+                }
+            }
+            val queue = JournalQueue(files) { drops++ }
+            queue.enqueue(owner, "/v1/observations", body, now, saveLocalReplay = true)
+            val entry = queue.entries(owner).single()
+            queue.acknowledge(entry, allowSavedCopy = true)
+            assertEquals(fault, writes, attempts)
+            assertEquals(fault, losses, drops)
+            assertTrue(queue.pendingNames().isEmpty())
+            assertEquals(0L, disk.size(LocalReplay.reservation(entry.name)))
+            val replay = LocalReplay(files)
+            val ref = replay.candidates(now, now + 1, now).singleOrNull()
+            assertEquals(fault, retained, ref != null)
+            if (ref != null) {
+                assertEquals(fault != "index", replay.hasIndex(ref))
+                val target = JournalQueue.destination(owner)
+                assertEquals("reader", replay.moment(ref, target, now, now + 1, null, now)?.app)
+                assertNull(replay.moment(ref, "other", now, now + 1, null, now))
+                assertArrayEquals(byteArrayOf(1, 2, 3), replay.withFrame(ref, target, now, now + 1, null, now) {
+                    _, bytes, offset -> bytes.copyOfRange(offset, bytes.size)
+                })
+            }
+        }
+        checkWrite("once", 2, true, 0)
+        checkWrite("rename", 2, true, 0)
+        checkWrite("index", 1, true, 0)
+        checkWrite("revoked", 1, false, 0)
+        checkWrite("persistent", 2, false, 1)
+    }
+
     @Test fun reservationsCompeteWithArchivesForTheSameSlotsAndExpireFromCapture() {
         val files = MemoryFiles()
         val replay = LocalReplay(files)

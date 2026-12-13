@@ -718,7 +718,8 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             // The old server list advertises part zero even though the
             // loopback destination is unavailable. Only part one is local.
             long.put("has_replay", true).put("replay_parts", org.json.JSONArray().put(0))
-            fun rebuild(previous: View, checking: Boolean = false) = main {
+            fun rebuild(previous: View, checking: Boolean = false, firstPartOnly: Boolean = false,
+                        extended: Boolean = false) = main {
                 val page = previous.parent as LinearLayout
                 page.removeView(previous)
                 val method = MainActivity::class.java.getDeclaredMethod("timelineBlock", List::class.java).apply { isAccessible = true }
@@ -729,6 +730,11 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     remove("phone_replay")
                     remove("phone_first_ms")
                     remove("phone_last_ms")
+                    if (extended) put("start_ms", end - 5_400_000L)
+                    if (firstPartOnly) {
+                        put("phone_replay", true)
+                        put("phone_parts", org.json.JSONArray().put(0))
+                    }
                 } else long
                 loaded.set(activity, JSONObject().put("offline", checking).put("local_preview", checking)
                     .put("phone_scan_complete", !checking))
@@ -736,7 +742,34 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 page.addView(fresh, Ui(activity).lp())
                 fresh
             }
-            var longCard = rebuild(completeCard)
+            // A late day scan must not detach a three-range picker or
+            // steal the selected part while its player is open.
+            val searching = rebuild(completeCard, checking = true, extended = true)
+            test.waitForIdleSync()
+            main { check(views(searching).single { it.tag == "card:long:search" }.performClick()) }
+            test.waitForIdleSync()
+            main {
+                val choices = windows().filterIsInstance<android.widget.ListView>().single { it.isShown }
+                check(choices.count == 3)
+                MainActivity::class.java.getDeclaredMethod("replaceTimeline", LinearLayout::class.java,
+                    JSONObject::class.java, Function0::class.java).apply { isAccessible = true }
+                    .invoke(activity, slot, snapshot, {})
+                check(searching.isAttachedToWindow)
+                check(choices.performItemClick(choices.getChildAt(2), 2, choices.getItemIdAtPosition(2)))
+            }
+            test.waitForIdleSync()
+            val pickerBy = SystemClock.uptimeMillis() + 5000
+            while (!main { views(searching).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null } }) {
+                check(SystemClock.uptimeMillis() < pickerBy) { "Selected part lost during timeline refresh" }
+                SystemClock.sleep(40)
+            }
+            main { check(searching.performClick()) }
+            test.waitForIdleSync()
+            val afterSearch = main {
+                check(!searching.isAttachedToWindow)
+                views(slot).single { it.tag == "card:garden" }
+            }
+            var longCard = rebuild(afterSearch)
             test.waitForIdleSync()
             fun resumePart(lastNeedsConnection: Boolean = false) = main {
                 val buttons = views(longCard).filterIsInstance<android.widget.Button>()
@@ -812,6 +845,16 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             replay.save(extra, JSONObject().put("destination", destination).put("body", body))
             LocalTimeline(files).render(end - 2_700_000L, end, longerDay, destination = destination)
             check(long.getJSONArray("phone_parts").length() == 2)
+            // The scan has only published part zero so far. The other
+            // part can already be searched directly, without claiming a hit.
+            longCard = rebuild(longCard, checking = true, firstPartOnly = true)
+            test.waitForIdleSync()
+            main {
+                val part = views(longCard).single { it.tag == "card:long:part:1" } as TextView
+                check(part.isShown && part.text.startsWith("查找 ") && part.contentDescription.startsWith("查找並播放 "))
+                check((views(longCard).single { it.tag == "card:long:part:0" } as TextView).text.startsWith("播放 "))
+            }
+            openLong("card:long:part:1", end - 1_350_000L)
             longCard = rebuild(longCard)
             test.waitForIdleSync()
             check(resumePart() == listOf("card:long:part:1"))
@@ -965,6 +1008,18 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val root = windows().single { it.contentDescription == "結束全螢幕" }.rootView
                 check(views(root).none { it.isShown && it.contentDescription == "向下查看" })
                 checkNotNull(views(root).filterIsInstance<ScreenshotCanvas>().single().viewport())
+            }
+            // The failed loopback retry must not rename the pan action.
+            tapControl(panControl("重試載入其他回放畫面"))
+            val retryBy = SystemClock.uptimeMillis() + 5000
+            while (!main {
+                val window = windows().single { it.contentDescription == "結束全螢幕" }.rootView
+                val labels = views(window).filterIsInstance<TextView>()
+                labels.any { it.isShown && !it.isClickable && it.text == "重試失敗" } &&
+                    labels.any { it.isShown && it.text == "平移 ▾" && it.contentDescription == "展開平移按鈕" }
+            }) {
+                check(SystemClock.uptimeMillis() < retryBy) { "Retry notice replaced the pan control" }
+                SystemClock.sleep(30)
             }
             tapControl(panControl("展開平移按鈕"))
             panControl("向下查看")

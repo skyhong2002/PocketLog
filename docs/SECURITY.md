@@ -118,8 +118,12 @@ report suspected vulnerabilities privately through the repository owner.
   reserves one of 256 slots at capture time. Pending and quarantined pictures
   use the existing encrypted queue payload. On upload acknowledgement the
   phone checks the marker and the setting. If both permit retention, it
-  writes a destination-scoped replay copy before removing the queue entry. Reservations
-  and copies share the 24-hour limit from capture and the same slot cap.
+  writes a destination-scoped replay copy before removing the queue entry.
+  A local image write that fails with an I/O error gets one more attempt
+  after the phone rechecks the reservation and expiry. A persistent
+  failure counts as a drop. The phone releases the acknowledged queue
+  entry even on failure. It never repeats the upload to save a copy.
+  Reservations and copies share the 24-hour limit from capture and the same slot cap.
   Clearing copies revokes outstanding reservations. The original WebP or JPEG
   bytes, app, capture time and observation ID share one authenticated record
   with a separately encrypted lookup header.

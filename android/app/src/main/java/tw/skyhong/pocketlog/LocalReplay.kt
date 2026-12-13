@@ -1,6 +1,7 @@
 package tw.skyhong.pocketlog
 
 import org.json.JSONObject
+import java.io.IOException
 import java.util.Base64
 
 /**
@@ -41,8 +42,20 @@ internal class LocalReplay @JvmOverloads constructor(private val files: JournalF
         val prefix = (header.put("format", format).toString() + "\n").toByteArray()
         val bytes = prefix + pixels
         pixels.fill(0)
-        try { files.write(name, bytes) } finally { bytes.fill(0) }
-        try { files.write(name + META, prefix) } finally { prefix.fill(0) }
+        try {
+            files.write(name, bytes)
+            // AtomicFile can report a failed rename only through the missing file.
+            if (files.size(name) == 0L) throw IOException()
+            try {
+                files.write(name + META, prefix)
+            } catch (_: IOException) {
+                // The authenticated record contains this same header. A
+                // missing optional index must not trigger another image write.
+            }
+        } finally {
+            bytes.fill(0)
+            prefix.fill(0)
+        }
     }
 
     private fun metadata(entry: JSONObject): JSONObject {
@@ -63,9 +76,18 @@ internal class LocalReplay @JvmOverloads constructor(private val files: JournalF
 
     fun finishUpload(name: String, entry: JSONObject, now: Long) {
         val marker = reservation(name)
-        if (files.size(marker) == 0L || timestamp(name) <= now - RecordingRules.RAW_TTL ||
-            entry.getJSONObject("body").getLong("at_ms") <= now - RecordingRules.RAW_TTL) return
-        if (files.read(marker)?.singleOrNull() == 1.toByte()) save(name, entry)
+        fun reserved(at: Long) = files.size(marker) > 0L && timestamp(name) > at - RecordingRules.RAW_TTL &&
+            entry.getJSONObject("body").getLong("at_ms") > at - RecordingRules.RAW_TTL &&
+            files.read(marker)?.singleOrNull() == 1.toByte()
+        if (!reserved(now)) return
+        try {
+            save(name, entry)
+        } catch (failure: IOException) {
+            // Retry only local I/O, once, before the acknowledged queue
+            // entry is released. Clearing the reservation cancels the retry.
+            if (Thread.currentThread().isInterrupted) throw failure
+            if (reserved(System.currentTimeMillis())) save(name, entry)
+        }
     }
 
     fun release(name: String) = files.remove(reservation(name))
