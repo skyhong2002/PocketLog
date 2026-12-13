@@ -825,6 +825,8 @@ internal class ReplayPlayer(
         scrubTime.visibility = View.GONE
         applyDeferredIndex()
         if (resumeAfterDrag && position < timeline.duration) resume() else {
+            // A long stationary drag can outlast the delayed loading hint.
+            if (spinner.visibility == View.VISIBLE && !ready(wanted)) offerWhileWaiting(wanted)
             updatePictureSteps()
             describe()
         }
@@ -1369,7 +1371,9 @@ internal class ReplayPlayer(
                 if (!playing) {
                     status()
                     main.postDelayed({
-                        if (usable() && !playing && index == wanted && !ready(index)) status("", loading = true)
+                        if (!usable() || playing || index != wanted || frames.getOrNull(index)?.key != frame.key || ready(index)) return@postDelayed
+                        status("", loading = true)
+                        if (!dragging) offerWhileWaiting(index)
                     }, BUFFER_HINT_MS)
                 }
             }
@@ -1587,18 +1591,33 @@ internal class ReplayPlayer(
             status("正在載入…", loading = true)
             want(wanted)
         })
-        val cached = visible ?: frames.take(index).lastOrNull { cache.get(it.key) != null }
-            ?: frames.drop(index + 1).firstOrNull { cache.get(it.key) != null }
-        if (cached != null) {
-            buffered.text = "查看已載入的 ${cached.time}"
-            buffered.visibility = View.VISIBLE
-            buffered.setOnClickListener {
-                val target = frames.indexOfFirst { it.key == cached.key }
-                if (target >= 0) seekTo(timeline.startOf(target), announce = true)
-                checkExpiry()
-            }
-        }
+        offerPicture(index, visible)
         updateControls()
+    }
+
+    private fun offerWhileWaiting(index: Int) {
+        val frame = frames.getOrNull(index) ?: return
+        if (openingKey != null || local(frame)) return
+        status("${frame.time} 載入中", loading = true)
+        offerPicture(index)
+    }
+
+    // A paused seek never moves on its own. Offer a way past a missing
+    // picture even when the next phone copy is outside the decode window.
+    private fun offerPicture(index: Int, visible: ReplayFrame? = null) {
+        fun available(i: Int): ReplayFrame? = frames[i].takeIf {
+            it.key !in failed && (local(it) || cache.get(it.key) != null)
+        }
+        val choice = visible ?: (index + 1..frames.lastIndex).firstNotNullOfOrNull(::available)
+            ?: (index - 1 downTo 0).firstNotNullOfOrNull(::available) ?: return
+        buffered.text = if (visible != null || cache.get(choice.key) != null) "查看已載入的 ${choice.time}" else "跳至 ${choice.time}"
+        buffered.visibility = View.VISIBLE
+        overlay.background = ui.shape(Palette.PAPER, 12f, Palette.BORDER)
+        buffered.setOnClickListener {
+            checkExpiry()
+            val target = frames.indexOfFirst { it.key == choice.key }
+            if (target >= 0 && !playing && usable()) seekTo(timeline.startOf(target), announce = true)
+        }
     }
 
     private fun prepareOpening(first: ReplayFrame) {
@@ -1732,7 +1751,7 @@ internal class ReplayPlayer(
             return
         }
         if (target != shown && !ready(target) && !local(frames[target]) && bufferingSince != 0L &&
-            SystemClock.uptimeMillis() - bufferingSince >= LOCAL_FALLBACK_MS) {
+            SystemClock.uptimeMillis() - bufferingSince >= timeline.stallMs(target, speed.rate)) {
             // If a connection stalls mid-clip, continue on the first reachable picture.
             // Do not invalidate the pending reads: scrubbing back can still show them.
             val following = (target + 1..frames.lastIndex).firstOrNull {
@@ -1913,6 +1932,7 @@ internal class ReplayPlayer(
         playWhenReady = false
         if (position >= timeline.duration) seekTo(0, announce = false)
         playing = true
+        if (buffered.visibility == View.VISIBLE || spinner.visibility == View.VISIBLE) status()
         frames.getOrNull(shown)?.let { updateCaption(it) }
         lastTick = SystemClock.uptimeMillis()
         canvas.contentDescription = "回放畫面，播放中"
@@ -1937,6 +1957,7 @@ internal class ReplayPlayer(
         main.removeCallbacks(tick)
         if (overlay.visibility == View.VISIBLE && retryAction == null && message.text.isEmpty()) status()
         if (was && frames.getOrNull(wanted)?.key in failed) unavailable(wanted, keepLast = wanted == frames.lastIndex && !dragging)
+        else if (was && !dragging && indexed && !ready(wanted)) want(wanted)
         // Paused, the caption shows the real capture time of the picture on screen.
         frames.getOrNull(shown)?.let {
             canvas.contentDescription = spoken(it)
@@ -2261,13 +2282,13 @@ internal class ReplayPlayer(
         // Inspect in recency order without promoting every part on a list
         // rebuild. A growing visit can move the old capture outside its part.
         fun rememberedPart(origin: Long, parts: List<TimelineMath.Interval>, choices: List<Int>,
-                           key: (Int) -> String): Int? {
+                           eligible: (Int, Long) -> Boolean, key: (Int) -> String): Int? {
             if (choices.isEmpty()) return null
             val keys = mutableMapOf<Int, String>()
             for ((digest, point) in positions.snapshot().entries.toList().asReversed()) {
                 val at = origin + point.time
                 val part = choices.firstOrNull { at in parts[it].start until parts[it].end } ?: continue
-                if (keys.getOrPut(part) { key(part) } == digest) return part
+                if (eligible(part, at) && keys.getOrPut(part) { key(part) } == digest) return part
             }
             return null
         }

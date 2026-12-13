@@ -2156,8 +2156,8 @@ class MainActivity : Activity() {
         val phone = indices("phone_parts").toMutableSet()
         val remote = if (includeRemote) indices("replay_parts") else emptySet()
         val parts = CardCapture.replayParts(scope)
-        val available = parts.indices.filter { i ->
-            i in phone || (i in remote && parts[i].end > System.currentTimeMillis() - RecordingRules.RAW_TTL)
+        fun available(cutoff: Long) = parts.indices.filter { i ->
+            i in phone || (i in remote && parts[i].end > cutoff)
         }
         fun partRange(i: Int) = JSONObject(scope.toString()).put("start_ms", parts[i].start).put("end_ms", parts[i].end)
             .put("replay_part_index", i).put("replay_part_origin", scope.getLong("start_ms"))
@@ -2310,12 +2310,24 @@ class MainActivity : Activity() {
                     open(range, trigger, state)
             }
         }
-        fun remembered(choices: List<Int>) = ReplayPlayer.rememberedPart(scope.getLong("start_ms"), parts, choices) { i ->
-            replayKey(parts[i].start, parts[i].end, partRange(i))
+        // A network connection cannot prove the journal is reachable. Show the
+        // same immediate choice on the card that tapping it will actually open.
+        data class Selection(val target: Int?, val resume: Boolean, val last: Int?, val alternatives: List<Int>)
+        fun select(current: List<Int>, cutoff: Long): Selection {
+            fun remembered(choices: List<Int>) = ReplayPlayer.rememberedPart(scope.getLong("start_ms"), parts, choices,
+                eligible = { i, at -> i in phone || at > cutoff }) { i ->
+                replayKey(parts[i].start, parts[i].end, partRange(i))
+            }
+            val local = current.filter { it in phone }
+            val last = remembered(current)
+            val resume = if (local.isEmpty() || last == null || last in phone) last else remembered(local)
+            val target = resume ?: local.firstOrNull() ?: current.firstOrNull()
+            return Selection(target, resume != null, last, local.filter { it != target })
         }
-        if (available.isNotEmpty()) {
+        val initial = available(System.currentTimeMillis() - RecordingRules.RAW_TTL)
+        if (initial.isNotEmpty()) {
             val row = ui.flow(card, 6)
-            val buttons = available.associateWith { i ->
+            val buttons = initial.associateWith { i ->
                 ui.button(row, "", Tone.CHIP) { trigger -> open(partRange(i), trigger) }.apply {
                     if (reopenPeriod != null) restoreIfMatching(partRange(i), this)
                     tag = "${card.tag}:part:$i"
@@ -2323,18 +2335,28 @@ class MainActivity : Activity() {
                     compoundDrawablePadding = ui.dp(4)
                 }
             }
-            // Show the last watched part even when the main card must choose
-            // a different part to start immediately from the phone.
             refreshParts = {
-                val last = remembered(available)
+                val cutoff = System.currentTimeMillis() - RecordingRules.RAW_TTL
+                val current = available(cutoff)
+                val choice = select(current, cutoff)
+                if (active == null) card.contentDescription = actionLabel
                 for ((i, button) in buttons) {
+                    button.visibility = if (i in current) View.VISIBLE else View.GONE
                     val label = "${clock(parts[i].start)}–${clock(parts[i].end)}"
                     val needsConnection = i !in phone
-                    button.visibility = if (needsConnection && i !in remote) View.GONE else View.VISIBLE
-                    val prefix = if (i == last) "續播 " else ""
+                    val primary = i == choice.target
+                    val resume = if (primary) choice.resume else i == choice.last
+                    val action = if (resume) "續播" else "播放"
+                    val prefix = when {
+                        primary -> "$action "
+                        resume -> "上次 "
+                        else -> ""
+                    }
                     button.text = prefix + label + if (needsConnection) " · 需連線" else ""
-                    val action = if (i == last) "續播" else "播放"
-                    button.contentDescription = "$action $label 時段回放" + if (needsConnection) "，需連線" else ""
+                    val spoken = "$action $label 時段回放" + if (needsConnection) "，需連線" else ""
+                    button.contentDescription = if (!primary && resume) "上次觀看，$spoken" else spoken
+                    if (primary && active == null)
+                        card.contentDescription = actionLabel.toString().removeSuffix("播放時段回放") + spoken
                 }
             }
             refreshParts()
@@ -2351,13 +2373,9 @@ class MainActivity : Activity() {
                 player.dismiss()
                 return@setOnClickListener
             }
-            // Network capabilities cannot tell us if this journal is reachable.
-            // The main card always chooses among phone parts when present.
-            // Explicit time buttons can still select any listed part.
-            val choices = available.filter { it in phone }.ifEmpty { available.filter { it in remote } }
-            val part = remembered(choices) ?: choices.firstOrNull()
-            val alternatives = if (part in phone) choices.filter { it != part } else emptyList()
-            open(part?.let(::partRange) ?: scope, card, alternatives = alternatives)
+            val cutoff = System.currentTimeMillis() - RecordingRules.RAW_TTL
+            val choice = select(available(cutoff), cutoff)
+            open(choice.target?.let(::partRange) ?: scope, card, alternatives = choice.alternatives)
         }
     }
 

@@ -2385,8 +2385,11 @@ next valid position displayed its image.
 | What plays offline? | Android plays eligible queued pictures and opted-in saved copies. The latter share 256 slots with reservations and expire within 24 hours. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
 | How soon can I see a picture? | In six [Pixel 7 trials](#offline-startup-from-touch-to-frame-submission), 181–218 ms from injected tap release to frame submission. The [emulator backlog trial](#sparse-local-days-and-queued-captures) used 2,169 queued pictures. |
 | How do I find a particular minute? | Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. The ± buttons move by playback seconds. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
+| What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay). A paused seek stays at its selected time until the reader chooses a different one. |
 | Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
 | What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
+| Where will a tap on a long visit start? | The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. |
+| How much of a busy day appears in the first preview? | Android checks [up to twelve period starts](#previewing-several-periods-in-one-batch) across a long indexed day. |
 | What fits on a phone? | [Full-screen dimensions](#more-room-for-the-picture-in-full-screen) and the [current synthetic examples](#0451-period-player-validation-android-16-and-chromium). |
 | What has been tested? | [Keyboard and accessibility checks](#retrying-a-list-without-interrupting-playback) and [landscape reading](#reading-a-paused-picture-in-landscape). Human listening and mobile Safari with VoiceOver remain unverified. |
 
@@ -4503,8 +4506,10 @@ Each Android segment without a known phone picture shows 需連線
 beside its time range and in its accessible name. The 45-minute
 fixture checked this before any playback, with both parts saved,
 and after evicting the bookmarked first part's only phone picture.
-In the last case the first part carried both 續播 and 需連線. A tap on the main card still played the second part
-immediately and moved the marker there without the hint.
+In that build the first part carried both 續播 and 需連線. A tap on the
+main card still played the second part immediately. [The revised
+labels](#the-range-behind-a-tap-on-a-long-visit) make this choice visible
+before the tap.
 
 An unpaired phone now counts queued pictures in the preview and player.
 The emulator displayed 1 個尚未上傳 with a synthetic queued picture at
@@ -4705,3 +4710,118 @@ with warnings denied, tests (115 passed, one ignored) and audit (six
 allowed warnings) passed. These layout checks used synthetic data.
 Human listening, mobile Safari with VoiceOver, battery use and cellular
 performance remain unverified.
+
+### The range behind a tap on a long visit
+
+On a collapsed card, 播放 or 續播 marks the time button that the main
+card will open. The card's accessible name includes that action and
+range. Opening the player changes the card action to 收合時段回放.
+
+Both clients prefer the most recently watched eligible part and otherwise
+start with the first eligible one. Android considers parts with phone
+pictures first so a tap does not wait for a server. If the most recently
+watched part requires a connection and another part is on the phone,
+上次 … · 需連線 keeps the earlier choice visible. Its button still requests
+that part and can resume it. Each part has its own position. A stale
+list can still require a fallback if a picture disappears before opening.
+
+The Android emulator checked that the main card's spoken action and
+range matched its primary time button, and that the actual playback
+window matched the chosen range. In the 45-minute fixture the first
+part was watched and then evicted. With the old list, a tap recovered
+to the second part. With a rebuilt list, the first button indicated
+上次 and 需連線 while the second showed 續播. A direct selection still
+opened the requested part. The loopback journal was unreachable.
+
+The Web list and schedule already used the most recent valid position.
+Chromium checked the list button labels against the requested intervals
+in a 45-minute visit, after it grew to 46 minutes, and after the first
+23 minutes expired with the list still open. The main card rechecked
+the window, opened the second part and removed the expired shortcut.
+
+### Previewing several periods in one batch
+
+For indexed phone pictures spanning over 30 minutes, Android tries
+the first candidate in each display group or long-visit part. If more
+than twelve starts are available, it samples across them including the
+first and last. The full pass reuses verified metadata. Missing indexes
+keep their existing lookup path. A missing or rejected candidate can
+leave a period unavailable until the full pass.
+
+A unit test built six hours of ten-second observations as 2,160 queued
+records and 2,160 matching visit intervals. The first preview read twelve
+metadata records. Ten of the twelve half-hour periods were immediately
+playable, including the last one. A different destination and an app
+mismatch disqualified the other two proposed starts. The completed pass
+read each metadata record once in total and enabled the later valid
+visits in both periods. The fixture used memory-backed storage and read
+no picture bodies. These counts do not measure encryption, rendering
+or elapsed time on a device.
+
+A separate Android 16 emulator check used the dedicated startup package
+with 2,169 encrypted queued pictures from `seedBacklog`. The `periods`
+action supplied twelve 30-minute visits over the last 2,160 pictures.
+An initial test window ended a millisecond before the seeded visit
+finished and failed its check. Moving the window forward one sample
+covered the full visit. In three new instrumentation processes:
+
+| From entering the day lookup | First | Second | Third |
+| --- | ---: | ---: | ---: |
+| All twelve starts verified, 12 metadata reads | 124 ms | 129 ms | 90 ms |
+| All twelve ranges complete, 24 reads total | 137 ms | 143 ms | 100 ms |
+
+The older entries reuse one compressed synthetic picture in distinct
+encrypted envelopes. All starts matched. Unlike the unit case there
+were only twelve visits to check, so each needed just its first and
+last picture. These are warm-cache lookup measurements. After a stall
+under memory pressure, emulator executable files had been read into
+the host cache. The timer excludes process startup, app lookup, UI
+layout, image decoding and display. The test removed its records and
+both dedicated packages afterward.
+
+The emulator passed replay ownership, period and muted TalkBack checks
+with accessibility restored to off. The two longer-range checks used
+synthetic data. The six example images still illustrate a short visit
+where there is no segment choice. Physical cold-cache timing, cellular
+performance, power use, human listening and mobile Safari with VoiceOver
+remain unverified.
+
+### Crossing a gap in a mixed replay
+
+The 900 ms wait in earlier playback checks now applies as an upper
+bound. During playback Android and Web allow one picture's duration at
+the chosen speed, bounded to 250–900 ms, for a stalled request. Once
+that time passes, Android can continue with a later phone picture or
+a decoded picture. Web can continue within its in-memory buffer. Both
+announce skipped pictures. The original request can still finish.
+The separate allowance for the initial Android preview is unchanged.
+
+For a dense sequence of ten-second captures, both timeline tests check
+750 ms for the second picture at 1× and 250 ms after the opening ramp.
+At that point 0.5× waits 500 ms and 4× waits 250 ms. Slow reading waits
+900 ms. These are thresholds. A later picture can still take time to
+decode and playback can still stop when nothing else is available.
+
+In Chromium's virtual clock test the middle of three pictures remained
+blocked. The first was still visible at 1,600 ms. By 1,840 ms playback
+had reached the third. An explicit seek back to 1,100 ms waited for
+the requested picture and stayed paused when the request completed.
+
+On Android a paused seek can offer a jump after the 400 ms loading
+hint, even if the next phone picture has not been decoded. The user
+must choose it. The player checks expiry and resolves the selected
+picture again when tapped. The existing return to the last displayed
+picture at an interrupted tail remains available.
+
+The emulator blocked both network readers at 09:00:20 and 09:00:30.
+A paused step stayed at 09:00:20 until the test tapped 跳至 09:00:40.
+The position remained at 09:00:40 and paused after both requests
+completed. The playback cases also covered local files disappearing
+after upload and a return to the last loaded picture at an offline tail.
+
+Android passed 215 unit tests, debug and sandbox assembly and lint,
+the emulator ownership and period checks, and the muted TalkBack run.
+The emulator ended with accessibility off. Web timeline checks and
+all 33 Chromium scenarios passed, including the twelve full-page axe
+scans. Rust formatting, clippy with warnings denied, tests (115 passed,
+one ignored) and audit (six allowed warnings) passed.

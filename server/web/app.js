@@ -2674,10 +2674,10 @@ function replayParts(c, now = Date.now()) {
     .map(n => ({ ...c, start_ms: edge(n), end_ms: edge(n + 1), replay_part: true, replay_part_index: n, replay_part_origin: c.start_ms }))
     .filter(part => replayAvailable(part, now));
 }
-function labelReplayPart(jump, part, resume) {
+function labelReplayPart(jump, part, action = "") {
   const label = cardTimes(part);
-  jump.querySelector("span").textContent = resume ? `續播 ${label}` : label;
-  jump.setAttribute("aria-label", `${resume ? "續播" : "播放"} ${label} 時段回放`);
+  jump.querySelector("span").textContent = action ? `${action} ${label}` : label;
+  jump.setAttribute("aria-label", `${action || "播放"} ${label} 時段回放`);
 }
 function replayPartButton(c, part) {
   const jump = keyed(el("button"), part === c ? `whole-${cardKey(c)}` : `replay-part-${cardKey(part)}`);
@@ -2687,7 +2687,7 @@ function replayPartButton(c, part) {
     jump.setAttribute("aria-label", "播放整段活動回放");
   } else {
     add(jump, icon("play"), el("span"));
-    labelReplayPart(jump, part, false);
+    labelReplayPart(jump, part);
   }
   return jump;
 }
@@ -2738,8 +2738,19 @@ function activityList(parent, cards) {
       const portions = replayParts(c);
       const jumps = new Map();
       function showResume() {
-        const last = rememberedReplayPart(portions);
-        for (const [part, jump] of jumps) labelReplayPart(jump, part, part === last);
+        // An open list can outlive a segment. Recheck at activation as well as render.
+        const now = Date.now();
+        const current = portions.filter(part => replayAvailable(part, now));
+        const last = rememberedReplayPart(current, now);
+        const target = last ?? current[0];
+        const action = last ? "續播" : "播放";
+        for (const [part, jump] of jumps) {
+          jump.hidden = !current.includes(part);
+          labelReplayPart(jump, part, part === target ? action : "");
+        }
+        const description = target ? `${action} ${cardTimes(target)} 時段回放` : "播放時段回放";
+        toggle.setAttribute("aria-label", `${eventLabel(c)}，${description}`);
+        return target ?? c;
       }
       // This local disclosure must stay enabled so collapse can restore focus to it.
       const openRange = (clip, trigger) => safe(() => {
@@ -2757,10 +2768,9 @@ function activityList(parent, cards) {
           host.replaceChildren(); host.hidden = true;
           toggle.setAttribute("aria-expanded", "false");
           trigger.setAttribute("aria-expanded", "false");
-          toggle.setAttribute("aria-label", `${eventLabel(c)}，播放時段回放`);
           if (closeReplay === collapse) closeReplay = null;
           if (restore) {
-            trigger.focus({ preventScroll: true });
+            (trigger.hidden ? toggle : trigger).focus({ preventScroll: true });
             const header = document.querySelector('.main-timeline .top');
             const safeTop = header && getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().bottom + 8 : 0;
             const reflowed = Math.abs((header?.getBoundingClientRect().height || 0) - returnHeaderHeight) > 1;
@@ -2803,7 +2813,7 @@ function activityList(parent, cards) {
           alignedAt = window.scrollY;
         };
       }, trigger);
-      toggle.onclick = () => openRange(rememberedReplayPart(portions) ?? portions[0] ?? c, toggle);
+      toggle.onclick = () => openRange(host.hidden ? showResume() : c, toggle);
       if (portions.length) {
         const row = el("div", null, "activity-replay-parts");
         for (const part of [...portions, c]) {
@@ -2814,7 +2824,6 @@ function activityList(parent, cards) {
           if (part !== c) jumps.set(part, jump);
           row.append(jump);
         }
-        showResume();
         item.append(detail, row);
       } else item.append(detail);
       host.addEventListener("keydown", event => {
@@ -2822,7 +2831,7 @@ function activityList(parent, cards) {
         event.preventDefault();
         if (!event.repeat) collapse(true);
       });
-      toggle.setAttribute("aria-label", `${eventLabel(c)}，播放時段回放`);
+      showResume();
       toggle.setAttribute("aria-controls", host.id);
       toggle.setAttribute("aria-expanded", "false");
       item.append(host);
@@ -3217,12 +3226,12 @@ const replayMemory = new Map(); // Page lifetime only. An ID distinguishes simul
 let lastPeriod = null;
 // Use the most recently watched part after a list rebuild. The time
 // must still be inside that part after a growing visit is rebalanced.
-function rememberedReplayPart(parts) {
+function rememberedReplayPart(parts, now = Date.now()) {
   if (!parts.length) return null;
   const keys = new Map(parts.map(part => [replayBookmarkKey(part), part]));
   for (const [key, point] of [...replayMemory].reverse()) {
     const part = keys.get(key);
-    if (part && point.at >= part.start_ms && point.at < part.end_ms) return part;
+    if (part && point.at > now - REPLAY_WINDOW_MS && point.at >= part.start_ms && point.at < part.end_ms) return part;
   }
   return null;
 }
@@ -3774,7 +3783,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     // As on Android, a stalled response must not hold up decoded pictures.
     // A paused seek still waits for the exact frame the reader selected.
     const disconnected = decoded.get(images[target].id) === "disconnected";
-    if (target !== shown && (disconnected || (!ready(target) && bufferingSince && now - bufferingSince >= 900))) {
+    if (target !== shown && (disconnected || (!ready(target) && bufferingSince && now - bufferingSince >= timeline.stallMs(target, speed)))) {
       const following = nextBuffered(target);
       if (following >= 0) {
         target = following;
@@ -4519,11 +4528,13 @@ function replayTimeline(ats, reading = false) {
       first = end;
     }
   }
+  const holdAt = i => (starts[i + 1] ?? clock) - starts[i];
   return {
     chapters,
     duration: clock,
     jumpMs: clock < 15000 ? 1000 : 5000,
-    holdAt: (i) => (starts[i + 1] ?? clock) - starts[i],
+    holdAt,
+    stallMs: (i, speed) => Math.max(250, Math.min(900, Math.floor(holdAt(i) / speed))),
     startOf: (i) => starts[Math.max(0, Math.min(starts.length - 1, i))] ?? 0,
     frameAt(position) {
       if (!starts.length) return -1;

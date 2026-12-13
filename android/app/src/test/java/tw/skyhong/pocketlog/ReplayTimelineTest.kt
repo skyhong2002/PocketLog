@@ -30,6 +30,11 @@ class ReplayTimelineTest {
         assertEquals(listOf(1000L, 750L, 550L, 400L, 300L, 250L),
             (0..5).map { clip.startOf(it + 1) - clip.startOf(it) })
         assertEquals(32_000, clip.duration)
+        assertEquals(750L, clip.stallMs(1, 1f))
+        assertEquals(250L, clip.stallMs(5, 1f))
+        assertEquals(250L, clip.stallMs(5, 4f))
+        assertEquals(500L, clip.stallMs(5, .5f))
+        assertEquals(900L, ReplayTimeline(listOf(1L), reading = true).stallMs(0, 1f))
     }
 
     @Test fun gapsAreCompressedAndBurstsStayVisible() {

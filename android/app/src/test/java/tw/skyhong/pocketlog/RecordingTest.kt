@@ -402,6 +402,44 @@ class RecordingTest {
         }
     }
 
+    @Test fun firstIndexedPreviewSpansTheDayAndVerifiesEachProposedPeriod() {
+        val files = MemoryFiles()
+        val store = LocalReplay(files)
+        val now = System.currentTimeMillis()
+        val from = now - 6 * 3_600_000L
+        val visits = List(2160) { i ->
+            val at = from + i * 10_000L
+            val name = "q_${at}_demo_${at}_ctx"
+            val body = JSONObject().put("at_ms", at).put("app", "notes").put("image_consent", true).put("jpeg_base64", "test")
+            val entry = JSONObject().put("destination", if (i == 180) "other" else "local").put("body", body)
+            files.write(name, entry.toString().toByteArray())
+            store.indexQueued(name, entry)
+            JSONObject().put("id", "card-$i").put("app", if (i == 360) "other" else "notes")
+                .put("start_ms", at).put("end_ms", at + 10_000L).put("phone_replay", true)
+        }
+        var reads = 0
+        val timeline = LocalTimeline(object : JournalFiles by files {
+            override fun read(name: String): ByteArray? {
+                if (name.startsWith("queuedmeta_")) reads++
+                check(!name.startsWith("q_"))
+                return files.read(name)
+            }
+        })
+        var previews = 0
+        timeline.render(from, now, JSONObject().put("cards", JSONArray(visits))) { snapshot ->
+            previews++
+            assertEquals(12, reads)
+            val cards = snapshot.getJSONArray("cards")
+            val playable = visits.indices.filter { cards.getJSONObject(it).getBoolean("phone_replay") }
+            assertEquals((0 until 2160 step 180).toList() - setOf(180, 360), playable)
+            assertEquals(now - 1_800_000L, cards.getJSONObject(1980).getLong("phone_probe_ms"))
+            assertFalse(cards.getJSONObject(1980).has("phone_last_ms"))
+        }
+        assertEquals(1, previews)
+        assertEquals(2160, reads)
+        assertEquals(listOf(180, 360), visits.indices.filterNot { visits[it].getBoolean("phone_replay") })
+    }
+
     @Test fun indexedTailProbesStayBoundedAndCannotEnableAnUnrelatedVisit() {
         val now = System.currentTimeMillis()
         val from = now - 1_200_000L

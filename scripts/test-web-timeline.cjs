@@ -626,6 +626,11 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
   assert.equal(m.replayAvailable(empty, 5000), false);
   assert.equal(m.pastDayReplayNote([empty], 5000), false);
   assert.equal(m.replayAvailable(m.replayPeriods([empty, {start_ms: 2000, end_ms: 3000, has_replay: true}])[0], 5000), true);
+  assert.equal(tl.stallMs(1, 1), 750);
+  assert.equal(tl.stallMs(5, 1), 250);
+  assert.equal(tl.stallMs(5, 4), 250);
+  assert.equal(tl.stallMs(5, .5), 500);
+  assert.equal(reading.stallMs(0, 1), 900);
   assert.equal(m.replayTimeline(Array.from({ length: 60 }, (_, i) => i * 10000)).jumpMs, 5000);
   const picture = { app: "org.example.notes", at_ms: 1500 };
   const note = { ...empty, app: picture.app, title: "花園筆記", summary: "播種工作" };

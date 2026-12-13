@@ -55,6 +55,10 @@ internal class ReplayTimeline(ats: List<Long>, reading: Boolean = false) {
         return updated.startOf(target) + offset * updated.holdAt(target) / holdAt(index)
     }
 
+    // Wait one picture at the current speed before bypassing a stalled
+    // request during playback. Explicit seeks keep their exact target.
+    fun stallMs(index: Int, rate: Float) = (holdAt(index) / rate).toLong().coerceIn(250L, 900L)
+
     private fun holdAt(index: Int) = (starts.getOrNull(index + 1) ?: duration) - starts[index]
 
     /** The frame on screen at playback position [position]; clamps to the first and last frame. */

@@ -120,6 +120,20 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
             if (onPlayable != null) {
                 val (indexed, legacy) = refs.partition(store::hasIndex)
                 previewIndexed = legacy.size <= 1
+                // A batch of consecutive reads can all belong to one morning
+                // period. On longer days try a first candidate per displayed
+                // period, including both ends, within the same read budget.
+                if (legacy.isEmpty() && indexed.size > PREVIEW_BATCH &&
+                    indexed.last().at - indexed.first().at > 30 * 60_000L) {
+                    val starts = periodStarts(cards, indexed)
+                    if (starts.size > 1) {
+                        checkCards(cards, starts, ::moment, ranges = false)
+                        if (cards.any { it.optBoolean("phone_replay") }) {
+                            onPlayable(JSONObject(result.toString()))
+                            previewIndexed = false
+                        }
+                    }
+                }
                 val timesWithFiles = legacy.mapTo(hashSetOf()) { it.at }
                 val observations = capturesByApp.mapValues { (_, rows) ->
                     rows.map { it.getLong("start_ms") }.filter { it in timesWithFiles }
@@ -210,6 +224,22 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
             checkCards(cards, refs, ::rangeMoment, ranges = true) { matched = true }
         }
         return result
+    }
+
+    private fun periodStarts(cards: List<JSONObject>, refs: List<LocalReplay.Ref>): List<LocalReplay.Ref> {
+        val entries = cards.map(CardCapture::timelineEntry)
+        val candidates = TimelineMath.displayGroups(entries).flatMap { group ->
+            val parts = if (group.size == 1) CardCapture.replayParts(cards[group.first()]) else emptyList()
+            val windows = parts.ifEmpty {
+                listOf(TimelineMath.Interval(entries[group.first()].interval.start, group.maxOf { entries[it].interval.end }))
+            }
+            windows.mapNotNull { span ->
+                val start = refs.binarySearchBy(span.start) { it.at }.let { if (it < 0) it.inv() else it }
+                refs.getOrNull(start)?.takeIf { it.at < span.end }
+            }
+        }.distinct()
+        if (candidates.size <= PREVIEW_BATCH) return candidates
+        return List(PREVIEW_BATCH) { candidates[it * candidates.lastIndex / (PREVIEW_BATCH - 1)] }
     }
 
     private fun checkCards(cards: List<JSONObject>, refs: List<LocalReplay.Ref>,

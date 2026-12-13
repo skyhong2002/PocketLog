@@ -333,6 +333,45 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         val from = files.read(marker)?.let { String(it).toLong() }
         if (action == "clean" && from == null) return "No synthetic startup records."
         checkNotNull(from)
+        if (action == "periods") {
+            check(dedicated && files.names("q_").size == 2169)
+            // Reuse seedBacklog, now with a six-hour timeline covering 2,160
+            // captures. No package lookup, view creation or image decode here.
+            val end = from + 121 * 10_000L
+            val start = end - 6 * 3_600_000L
+            val spans = org.json.JSONArray()
+            repeat(12) { i ->
+                val at = start + i * 1_800_000L
+                spans.put(org.json.JSONObject().put("id", "visit-$i").put("app", app)
+                    .put("start_ms", at).put("end_ms", at + 1_800_000L))
+            }
+            var reads = 0
+            val day = LocalTimeline(object : JournalFiles by files {
+                override fun read(name: String): ByteArray? {
+                    if (name.startsWith("queuedmeta_")) reads++
+                    check(!name.startsWith("q_"))
+                    return files.read(name)
+                }
+            })
+            val began = SystemClock.uptimeMillis()
+            var first = 0L
+            day.render(start, end, org.json.JSONObject().put("cards", spans)) { snapshot ->
+                first = SystemClock.uptimeMillis() - began
+                val cards = snapshot.getJSONArray("cards")
+                check(reads == 12 && cards.length() == 12) { "$reads reads for ${cards.length()} synthetic periods" }
+                repeat(12) { i ->
+                    val card = cards.getJSONObject(i)
+                    check(card.getBoolean("phone_replay") && card.getLong("phone_probe_ms") == card.getLong("start_ms"))
+                }
+            }
+            val elapsed = SystemClock.uptimeMillis() - began
+            check(first > 0 && reads == 24)
+            repeat(12) { i ->
+                val card = spans.getJSONObject(i)
+                check(card.getLong("phone_last_ms") == card.getLong("end_ms") - 10_000L)
+            }
+            return "All 12 synthetic periods playable in ${first}ms (12 metadata reads), ranges in ${elapsed}ms (24 total)."
+        }
         val stamp = from + 570_000L
         val pending = "q_${stamp}_startup_${stamp}_ctx"
         val name = "local_timeline_" + from / 300_000L

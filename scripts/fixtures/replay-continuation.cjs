@@ -452,7 +452,14 @@ async function check(browser, action) {
     assert.equal(await resume.count(), 0);
     assert.equal(requests.length, 0);
     const mainCard = page.locator(".activity-replay-toggle");
+    async function checkTarget(index, label) {
+      assert.equal(await parts.nth(index).textContent(), label);
+      assert((await mainCard.getAttribute("aria-label")).endsWith(`，${label} 時段回放`));
+      assert.equal(await parts.nth(index).getAttribute("aria-label"), `${label} 時段回放`);
+    }
+    await checkTarget(0, "播放 09:00–09:22");
     await mainCard.click();
+    assert.match(await mainCard.getAttribute("aria-label"), /，收合時段回放$/);
     await page.locator(".replay-stage canvas").waitFor();
     assert.deepEqual(requests[0], [from, from + 1350000, "long"]);
     await page.locator(".replay-collapse").click();
@@ -547,6 +554,7 @@ async function check(browser, action) {
       observer.observe(document.body, { childList: true, subtree: true });
     });
     assert.equal(await resume.textContent(), "續播 09:23–09:46");
+    await checkTarget(1, "續播 09:23–09:46");
     await mainCard.click();
     await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
     assert.equal(await page.locator(".replay-play").getAttribute("data-state"), "pause");
@@ -567,6 +575,15 @@ async function check(browser, action) {
     await page.locator(".replay-stage canvas").waitFor();
     assert.deepEqual(requests.filter(Array.isArray).at(-1), [from, from + 1380000, "long"]);
     await page.locator(".replay-collapse").click();
+    await checkTarget(0, "續播 09:00–09:23");
+    // Let just the first segment expire without refreshing the list.
+    await page.clock.setFixedTime(new Date("2026-01-02T09:23:00Z"));
+    await mainCard.click();
+    await page.locator(".replay-stage canvas").waitFor();
+    assert.deepEqual(requests.filter(Array.isArray).at(-1), [from + 1380000, from + 2760000, "long"]);
+    await page.locator(".replay-collapse").click();
+    assert(await parts.nth(0).isHidden());
+    await checkTarget(1, "續播 09:23–09:46");
     assert.deepEqual(errors, []);
     await page.close();
     console.log("Passed", action);
@@ -1211,7 +1228,7 @@ async function check(browser, action) {
   if (action === "stall") {
     await play.click();
     const stage = page.locator(".replay-stage");
-    // Inspect the gap between the 400 ms spinner and 900 ms skip without
+    // Inspect the gap between the 400 ms spinner and 750 ms skip without
     // racing the test runner or a delayed announcement under load.
     await page.clock.runFor(1600);
     assert(await page.locator(".replay-spinner").isVisible());
@@ -1223,7 +1240,7 @@ async function check(browser, action) {
     await track.focus();
     assert.match(await track.getAttribute("aria-valuetext"), /09:00:10，Notes/);
     const third = page.locator('.replay-stage canvas[data-position="2"]');
-    await page.clock.runFor(500);
+    await page.clock.runFor(160);
     await third.waitFor({ timeout: 3500 });
     await play.click();
     assert.equal(await play.getAttribute("data-state"), "play");

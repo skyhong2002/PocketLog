@@ -73,6 +73,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkOfflineTail()
             checkStalledConnection(false)
             checkStalledConnection(true)
+            checkStalledConnection(false, paused = true)
             main { resources.updateConfiguration(Configuration(original).apply { fontScale = 2f }, null) }
             checkIndex(append = true, paused = false)
             checkIndex(append = false, paused = false)
@@ -887,7 +888,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
-    private fun checkStalledConnection(lostLocal: Boolean) {
+    private fun checkStalledConnection(lostLocal: Boolean, paused: Boolean = false) {
         val gate = CountDownLatch(1)
         val blocked = CountDownLatch(2)
         fun remote(): Bitmap {
@@ -895,7 +896,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             check(gate.await(8, TimeUnit.SECONDS))
             return Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
         }
-        fun frame(i: Int, phone: Boolean) = ReplayFrame("stall-$i", i * 10_000L, "09:00", "Synthetic",
+        fun frame(i: Int, phone: Boolean) = ReplayFrame("stall-$i", i * 10_000L, "09:00:${i * 10}", "Synthetic",
             onPhone = phone || lostLocal, remoteFallback = if (!phone && lostLocal) { _ -> remote() } else null) {
             when {
                 phone -> Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
@@ -907,16 +908,33 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         val player = main {
             ReplayPlayer(activity, "合成資料", { true }, { _, _ ->
                 listOf(frame(1, true), frame(2, false), frame(3, false), frame(4, true))
-            }, "無回放", startPlaying = true, readers = 2).also { it.showIn(host) {} }
+            }, "無回放", startPlaying = !paused, readers = 2).also { it.showIn(host) {} }
         }
         try {
+            if (paused) {
+                waitFor("Initial paused picture missing") {
+                    views(host).filterIsInstance<ScreenshotCanvas>().single().drawable != null
+                }
+                main { check(views(host).single { it.contentDescription == "下一張" }.performClick()) }
+                fun skip() = views(host).filterIsInstance<android.widget.Button>()
+                    .singleOrNull { it.isShown && it.text == "跳至 09:00:40" }
+                waitFor("No way past a stalled paused seek") { skip() != null }
+                main {
+                    check(!player.isPlaying() && player.currentAt() == 20_000L)
+                    check(skip()!!.performClick())
+                }
+            }
             check(blocked.await(3, TimeUnit.SECONDS))
             val start = SystemClock.uptimeMillis()
             waitFor("Stalled requests blocked the next phone picture") {
                 player.currentAt() == 40_000L && views(host).filterIsInstance<ScreenshotCanvas>().single().drawable != null
             }
             check(SystemClock.uptimeMillis() - start < 3000 && gate.count == 1L)
-            check(main { views(host).filterIsInstance<android.widget.TextView>().any { it.isShown && it.text == "略過 2 張" } })
+            if (paused) {
+                gate.countDown()
+                SystemClock.sleep(200)
+                check(main { !player.isPlaying() && player.currentAt() == 40_000L })
+            } else check(main { views(host).filterIsInstance<android.widget.TextView>().any { it.isShown && it.text == "略過 2 張" } })
         } finally {
             gate.countDown()
             main {

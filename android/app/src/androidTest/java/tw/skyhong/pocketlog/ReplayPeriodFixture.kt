@@ -624,14 +624,20 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             }
             var longCard = rebuild(card)
             test.waitForIdleSync()
-            fun resumePart(needsConnection: Boolean = false) = main {
-                views(longCard).filterIsInstance<android.widget.Button>()
-                    .filter { it.text.startsWith("續播 ") }.map {
-                        check(it.text.endsWith(" · 需連線") == needsConnection)
-                        val label = it.text.removeSuffix(" · 需連線")
-                        check(it.contentDescription == "$label 時段回放" + if (needsConnection) "，需連線" else "")
-                        it.tag
-                    }.toList()
+            fun resumePart(lastNeedsConnection: Boolean = false) = main {
+                val buttons = views(longCard).filterIsInstance<android.widget.Button>()
+                    .filter { (it.tag as? String)?.startsWith("card:long:part:") == true }.toList()
+                val primary = buttons.single { it.text.startsWith("播放 ") || it.text.startsWith("續播 ") }
+                check(primary.contentDescription == "${primary.text} 時段回放")
+                check(longCard.contentDescription.endsWith("，${primary.contentDescription}"))
+                val previous = buttons.filter { it.text.startsWith("上次 ") }
+                if (lastNeedsConnection) {
+                    val remote = previous.single()
+                    check(remote.tag == "card:long:part:0" && remote.text.endsWith(" · 需連線"))
+                    val label = remote.text.removePrefix("上次 ").removeSuffix(" · 需連線")
+                    check(remote.contentDescription == "上次觀看，續播 $label 時段回放，需連線")
+                } else check(previous.isEmpty())
+                buttons.filter { it.text.startsWith("續播 ") }.map { it.tag }
             }
             check(resumePart().isEmpty())
             fun openLong(tag: String, from: Long, to: Long = end) {
@@ -644,6 +650,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                         isAccessible = true
                     }.get(player)
                     check(window == (from until to))
+                    check(longCard.contentDescription.startsWith("收合時段回放"))
                 }
                 val until = SystemClock.uptimeMillis() + 5000
                 while (!main { views(longCard).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null } }) {
@@ -657,7 +664,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check((remote as TextView).text.endsWith(" · 需連線"))
                 check(remote.contentDescription.endsWith("時段回放，需連線"))
                 val local = views(longCard).single { it.tag == "card:long:part:1" } as TextView
-                check(!local.text.contains("需連線") && !local.contentDescription.contains("需連線"))
+                check(local.text.startsWith("播放 ") && !local.text.contains("需連線") && !local.contentDescription.contains("需連線"))
                 check(remote.performClick())
                 check(longCard.performClick())
             }
@@ -701,13 +708,13 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             // choices still go to their requested window.
             replay.save(extra, JSONObject().put("destination", destination).put("body", body))
             openLong("card:long:part:0", end - 2_700_000L, end - 1_350_000L)
-            check(resumePart(needsConnection = true) == listOf("card:long:part:0"))
+            check(resumePart(lastNeedsConnection = true) == listOf("card:long:part:1"))
             replay.delete(LocalReplay.Ref(extra.replaceFirst("q_", "preview_"), earlier, archive = true))
             LocalTimeline(files).render(end - 2_700_000L, end, longerDay, destination = destination)
             check(long.getJSONArray("phone_parts").toString() == "[1]")
             longCard = rebuild(longCard)
             test.waitForIdleSync()
-            check(resumePart(needsConnection = true) == listOf("card:long:part:0"))
+            check(resumePart(lastNeedsConnection = true) == listOf("card:long:part:1"))
             openLong("card:long", end - 1_350_000L)
             check(resumePart() == listOf("card:long:part:1"))
             main {
