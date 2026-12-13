@@ -2389,13 +2389,14 @@ screenshots. Android and the web now use one player for both sources:
 - tap a period to play directly. Day and detail entries show 「播放回放」 and the replay length.
 
 There is one replay per range, not a phone one and a server one. Android merges the
-phone's saved or pending captures with the server's copies by capture time (a moment
-held by both appears once and plays from the phone copy), reads the server list in
+phone's saved or pending captures with the server's copies by ID, app and capture
+time. It prefers the phone when both copies match, reads the server list in
 parallel and starts playback as soon as the phone index is ready. Late arrivals
 extend the playing index at its current capture and offset. A failed request leaves
 local playback available with a retry action. The entry and the caption row show a quiet
-「N 個尚未上傳」 when uploads are pending, including during playback. Deleting
-a moment removes every copy of it. The phone setting that keeps copies for offline
+「N 個尚未上傳」 when uploads are pending, including during playback. Deleting an identified
+moment removes its matching copies. For an old phone copy without a capture
+ID the confirmation specifies that deletion applies only to the phone. The phone setting that keeps copies for offline
 use is called 「離線回放」.
 
 Earlier clock measurements, before the move to time-lapse playback, used a Pixel 7
@@ -2406,7 +2407,7 @@ With the server unreachable the same entry read 1:30 (the phone's 100 moments)
 within 0.6 s, without an error. Captures still waiting to upload are always part
 of the replay, whether or not 離線回放 keeps saved copies; with five such captures
 queued, the entry read 「播放回放 · 1:41 · 5 個畫面尚未上傳」, their caption read
-a time and app followed by 「尚未上傳」 and 刪除 stayed in place but disabled for them. A moment
+a time and app followed by 「尚未上傳」 and 刪除 stayed in place but disabled for them. An identified moment
 deleted while the server cannot be reached is remembered and its server copy is
 hidden until automatic sync retries deletion on the original destination.
 
@@ -3703,3 +3704,56 @@ online event retries a disconnected picture and keeps playback paused.
   (115 passed, one ignored) and audit (six allowed warnings) passed.
   Mobile Safari and VoiceOver, cellular conditions, battery impact
   and a physical-device cold start remain unverified.
+
+
+### Exact deletion targets, held previews and short screens
+
+- Two old phone pictures A and B can have the same time and app while
+  a scoped server index lists only B. Previously A could acquire B’s
+  remote ID and deletion target. The merge now needs a matching ID as
+  well as time and app. Legacy A and B stay playable, even if that
+  means seeing B twice. Confirmation on an unidentified local copy
+  explicitly offers to delete only that copy. Its removal never queues
+  a server request. Existing marks without valid string IDs cannot
+  suppress pictures or trigger a lookup or deletion. Unit cases cover
+  both local orders with an identified B, one or two unidentified
+  copies, a single server candidate, malformed IDs and marker expiry.
+  No real pictures were deleted as part of this check.
+- Android and Web use the main picture for the preview while a finger
+  is down. The capture time reads 尋找 … until the requested picture
+  occupies the stage. An error replaces the hint when a frame is
+  unavailable. This uses the same picture read and decode as playback.
+  In Chromium a simulated touch dragged across three moments with the
+  last response held back. The old picture remained during 尋找 09:00:20…
+  and the target pixel turned blue before release. The server fixture
+  received one request for that image. On the emulator, the seek bar
+  crossed an unavailable middle picture (no old pixels), reached the
+  blue third picture before release and returned to the first on tap.
+- A drag locks its initial direction. In the Android period fixture a
+  vertical move followed by sideways drift scrolled the surrounding
+  list with the clock still at 12 seconds. A horizontal drag followed
+  by vertical drift moved it to 18 seconds without scrolling. Chromium
+  tested vertical-first pointer motion and horizontal touch. These
+  scripted events cannot measure how a gesture feels in the hand.
+- The two buttons read 上一張 and 下一張. They move together below the
+  clocks on narrow panels. At 260 dp with 200% text the Android check
+  required each label on one line without ellipsis and at least 48 dp
+  of button width. Both clients size the inline picture around the
+  actual control rows, keeping the existing 57% ceiling and allowing
+  scrolling when there is too little room. The Android fixture checked
+  the full visible height of collapse, picture and transport in the
+  list. Chromium checked the panel inside a 320 × 568 CSS pixel window
+  before and after zoom, including the pan controls. The six synthetic
+  images show the updated controls. The portrait card images show the
+  whole item, which includes the activity above the player.
+- Passed 205 Android unit tests, debug and sandbox assembly and lint,
+  emulator ownership and period fixtures, Web timeline tests, 23
+  Chromium cases with player-scoped axe checks, Rust formatting,
+  clippy with warnings denied, tests (115 passed, one ignored) and
+  audit (six allowed warnings). The new browser test initially tried
+  to sample a bitmap-renderer canvas as a 2D canvas. It now samples a
+  pixel through a separate test-only 2D context. The muted emulator
+  passed TalkBack actions and focus return and was restored to off.
+  Pixel 7 TalkBack remained off. Human listening, mobile Safari,
+  VoiceOver, cellular service, battery impact and cold starts on
+  physical phones remain unverified.

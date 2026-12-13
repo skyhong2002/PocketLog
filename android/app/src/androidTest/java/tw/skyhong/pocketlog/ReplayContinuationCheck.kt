@@ -759,6 +759,10 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 check(buttons.size == 5)
                 val pictureActions = views(host).filter { it.contentDescription in listOf("查看畫面資訊", "放大畫面", "上一張", "下一張") }.toList()
                 check(pictureActions.size == 4)
+                for (button in pictureActions.filter { it.contentDescription in listOf("上一張", "下一張") }) {
+                    check(button is android.widget.Button && button.text == button.contentDescription)
+                    check(button.lineCount == 1 && button.layout.getEllipsisCount(0) == 0)
+                }
                 for (button in buttons + pictureActions) {
                     val bounds = android.graphics.Rect()
                     button.getDrawingRect(bounds)

@@ -157,8 +157,6 @@ const icons = {
   play: "M8 5.5v13l10.5-6.5z",
   pause: "M8.5 5.5v13M15.5 5.5v13",
   back: "M19.5 12h-14M11 5.5L4.5 12l6.5 6.5",
-  previousPicture: "M19 5v14L9 12zM7 5H5v14h2z",
-  nextPicture: "M5 5v14l10-7zM17 5h2v14h-2z",
   rewind: "M11.5 6.5L5 12l6.5 5.5zM19 6.5L12.5 12l6.5 5.5z",
   forward: "M5 6.5l6.5 5.5L5 17.5zM12.5 6.5L19 12l-6.5 5.5z",
   fullscreen: "M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15",
@@ -849,6 +847,23 @@ function searchOrder(cards) {
 const REPLAY_WINDOW_MS = 24 * 3600000;
 function replayAvailable(c, now = Date.now()) {
   return c.has_replay !== false && Math.min(c.end_ms, now) > Math.max(c.start_ms, now - REPLAY_WINDOW_MS);
+}
+// Size the inline stage around the actual controls, including wrapped captions and pan buttons.
+// When even a small preview cannot fit, keep it legible and let the page scroll.
+function fitReplayPanel(host) {
+  const header = document.querySelector('.main-timeline .top');
+  const compact = document.querySelector('.compact-bar.is-shown');
+  const safeTop = compact ? compact.getBoundingClientRect().bottom + 8
+    : header && getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().bottom + 8 : 0;
+  const nav = document.querySelector('nav');
+  const limit = nav && nav.getBoundingClientRect().top > innerHeight / 2 ? nav.getBoundingClientRect().top - 8 : innerHeight - 8;
+  const stage = host.querySelector(".replay-stage");
+  if (stage && !stage.closest(":fullscreen, .is-filling")) {
+    const chrome = host.getBoundingClientRect().height - stage.getBoundingClientRect().height;
+    const height = Math.max(160, Math.floor(limit - safeTop - chrome));
+    stage.style.setProperty("--inline-room", height + "px");
+  }
+  return { safeTop, limit };
 }
 /* How far to scroll after a replay panel opens (positive = down), from viewport boxes.
    The whole card when it fits between the bars; else the whole panel; else at least
@@ -2744,12 +2759,7 @@ function activityList(parent, cards) {
         // between the sticky date bar and the phone tab bar; 收合 restores returnTop.
         replay.onready = () => {
           if (host.hidden || !host.isConnected) return;
-          const header = document.querySelector('.main-timeline .top');
-          const compact = document.querySelector('.compact-bar.is-shown');
-          const safeTop = compact ? compact.getBoundingClientRect().bottom + 8
-            : header && getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().bottom + 8 : 0;
-          const nav = document.querySelector('nav');
-          const limit = nav && nav.getBoundingClientRect().top > innerHeight / 2 ? nav.getBoundingClientRect().top - 8 : innerHeight - 8;
+          const { safeTop, limit } = fitReplayPanel(host);
           window.scrollBy(0, replayScroll({
             card: item.getBoundingClientRect(), panel: host.getBoundingClientRect(),
             // The control row and the open-original link under it clear the tab bar together.
@@ -3242,14 +3252,16 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   progress.replayStarts = images.map((_, i) => timeline.startOf(i));
   const elapsed = el("span", "0:00"), total = el("span", replayClock(timeline.duration));
   elapsed.setAttribute("aria-hidden", "true"); total.setAttribute("aria-hidden", "true");
-  const pictureStep = (icon, label, delta) => {
-    const button = iconBtn(icon, label, () => {
+  const pictureStep = (label, delta) => {
+    const button = el("button", label, "replay-picture-step");
+    button.type = "button";
+    button.onclick = () => {
       if (button.getAttribute("aria-disabled") !== "true") stepPicture(delta);
-    }, "replay-picture-step");
+    };
     return button;
   };
-  const previousPicture = pictureStep("previousPicture", "上一張", -1);
-  const nextPicture = pictureStep("nextPicture", "下一張", 1);
+  const previousPicture = pictureStep("上一張", -1);
+  const nextPicture = pictureStep("下一張", 1);
   const slider = add(el("div", null, "replay-progress"), progress,
     add(el("div", null, "replay-ends"), elapsed, previousPicture, gapHint, chapters, nextPicture, total));
   // Short clips use one-second jumps so the controls don't skip the whole movie.
@@ -3488,7 +3500,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const sync = () => {
     if (!images.length) return;
     const seeking = dragging || (pan?.moved && !pan.zoomed);
-    scrubTime.hidden = !seeking;
+    scrubTime.hidden = !seeking || !frameError.hidden;
     stamp.hidden = shown < 0;
     readPicture.disabled = shown < 0;
     if (shown < 0 && stamp.classList.contains("is-expanded")) {
@@ -3498,9 +3510,11 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       readPicture.setAttribute("aria-expanded", "false");
     }
     zoom.disabled = shown < 0 || shown !== wanted;
-    if (seeking) {
-      const time = sourceTime(images[timeline.frameAt(position)].at_ms);
-      if (scrubTime.textContent !== time) scrubTime.textContent = time;
+    if (!scrubTime.hidden) {
+      const target = timeline.frameAt(position);
+      const time = sourceTime(images[target].at_ms);
+      const label = shown === target && onStage ? time : `尋找 ${time}…`;
+      if (scrubTime.textContent !== label) scrubTime.textContent = label;
     }
     if (memoryKey !== null && current()) {
       const index = timeline.frameAt(position);
@@ -3641,6 +3655,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const dispose = () => {
     detach.disconnect();
     stageSize.disconnect();
+    cancelAnimationFrame(resizePanel);
     for (const controller of loading.values()) controller.abort();
     loading.clear();
     encoded.clear();
@@ -3662,7 +3677,22 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const stageSize = new ResizeObserver(() => {
     if (scale > 1) placeZoom(parseFloat(stage.style.getPropertyValue("--zoom-x")), parseFloat(stage.style.getPropertyValue("--zoom-y")));
   });
+  let resizePanel = 0;
   stageSize.observe(stage);
+  if (inlineHeading) {
+    const fit = () => {
+      cancelAnimationFrame(resizePanel);
+      resizePanel = requestAnimationFrame(() => {
+        const host = inlineHeading.closest(".inline-card-replay");
+        if (host && current() && host.contains(player)) fitReplayPanel(host);
+      });
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(inlineHeading);
+    observer.observe(player);
+    listeners.signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+    window.addEventListener("resize", fit, { signal: listeners.signal });
+  }
   detach.observe(document.body, { childList: true, subtree: true });
   setStop(dispose);
   const toggle = () => {
@@ -3769,7 +3799,11 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     const dx = event.clientX - pan.x, dy = event.clientY - pan.y;
     if (!pan.zoomed) {
       if (!pan.moved) {
-        if (Math.abs(dx) < 8 || Math.abs(dy) > Math.abs(dx)) return;
+        if (pan.scrolling || Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+        if (Math.abs(dy) >= Math.abs(dx)) {
+          pan.scrolling = true;
+          return;
+        }
         pan.moved = true;
         pan.resume = playing;
         pause(false);
@@ -3890,7 +3924,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   stage.addEventListener("click", (event) => {
     if (event.detail >= 2 || pinch || (event.isPrimary === false && event.pointerType === "touch")) return;
     // A pointer double-click returns to fit. Assistive activation still performs the labelled action.
-    if (event.detail && (stage.classList.contains("is-zoomed") || pan?.moved)) return;
+    if (event.detail && (stage.classList.contains("is-zoomed") || pan?.moved || pan?.scrolling)) return;
     // Hidden full-screen controls come back first, like a video player.
     if (player.classList.contains("is-idle")) { wake(); return; }
     tapUndo = { t: performance.now(), position };

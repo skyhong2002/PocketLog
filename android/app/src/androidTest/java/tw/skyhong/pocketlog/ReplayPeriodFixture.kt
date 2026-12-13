@@ -219,11 +219,53 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             main {
                 val seek = views(card).filterIsInstance<SeekBar>().single()
                 check(seek.progress == 12000)
+                val transport = views(card).single { it.tag == ReplayPlayer.CONTROLS_TAG }
+                val collapse = views(card).single { it.contentDescription == "收合時段回放" }
+                for (view in listOf(collapse, picture, transport)) {
+                    val visible = android.graphics.Rect()
+                    check(view.getGlobalVisibleRect(visible) && visible.height() == view.height) {
+                        "Inline viewport clips ${view.javaClass.simpleName}: ${visible.height()} of ${view.height}"
+                    }
+                }
                 val output = Bitmap.createBitmap(card.width, card.height, Bitmap.Config.ARGB_8888)
                 card.draw(Canvas(output))
                 val file = File(ctx.getExternalFilesDir(null), "synthetic-period.png")
                 file.outputStream().use { check(output.compress(Bitmap.CompressFormat.PNG, 100, it)) }
                 output.recycle()
+            }
+            // A vertical drag that curves sideways should still scroll the surrounding list.
+            // Exercise the real parent, including its opportunity to intercept the first move.
+            main {
+                val scroll = generateSequence(picture.parent) { it.parent }.filterIsInstance<android.widget.ScrollView>().first()
+                val seek = views(card).filterIsInstance<SeekBar>().single()
+                val y = scroll.scrollY
+                val bounds = android.graphics.Rect()
+                check(picture.getGlobalVisibleRect(bounds))
+                val origin = IntArray(2)
+                scroll.getLocationOnScreen(origin)
+                val now = SystemClock.uptimeMillis()
+                fun move(action: Int, dx: Float, dy: Float) {
+                    val motion = MotionEvent.obtain(now, SystemClock.uptimeMillis(), action,
+                        bounds.exactCenterX() - origin[0] + dx * bounds.width(),
+                        bounds.exactCenterY() - origin[1] + dy * bounds.height(), 0)
+                    try { check(scroll.dispatchTouchEvent(motion)) } finally { motion.recycle() }
+                }
+                val sign = if (scroll.canScrollVertically(1)) -1f else 1f
+                move(MotionEvent.ACTION_DOWN, 0f, 0f)
+                move(MotionEvent.ACTION_MOVE, .02f, .08f * sign)
+                move(MotionEvent.ACTION_MOVE, .13f, .12f * sign)
+                move(MotionEvent.ACTION_MOVE, .22f, .21f * sign)
+                move(MotionEvent.ACTION_CANCEL, .22f, .21f * sign)
+                check(scroll.scrollY != y && seek.progress == 12000) { "List gesture moved playhead or failed to scroll" }
+                scroll.scrollTo(0, y)
+                move(MotionEvent.ACTION_DOWN, 0f, 0f)
+                move(MotionEvent.ACTION_MOVE, .16f, .06f)
+                move(MotionEvent.ACTION_MOVE, .25f, .16f)
+                check(scroll.scrollY == y && seek.progress in 17900..18100) { "Picture gesture lost to list" }
+                move(MotionEvent.ACTION_UP, .25f, .16f)
+                check(seek.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, android.os.Bundle().apply {
+                    putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 12000f)
+                }))
             }
             // A missed tap on the transport must not activate the enclosing card.
             main {

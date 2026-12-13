@@ -27,7 +27,7 @@ internal object ReplayFrames {
         val ranges = CardCapture.intervals(card)
         return (0 until minOf(256, rows.length())).mapNotNull(rows::optJSONObject).filter {
             val at = it.optLong("at_ms", -1)
-            validId.matches(it.optString("id")) && at in start until end &&
+            (it.opt("id") as? String)?.matches(validId) == true && at in start until end &&
                 (exact || ((crossApp || app.isBlank() || it.optString("app") == app) &&
                     ranges.any { range -> at in range.start until range.end }))
         }.distinctBy { it.getString("id") }.sortedBy { it.getLong("at_ms") }

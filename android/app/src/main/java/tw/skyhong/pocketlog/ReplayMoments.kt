@@ -24,6 +24,8 @@ internal class ReplayMoment(val at: Long, val app: String, val local: LocalRepla
         return ReplayMoment(at, app, saved, serverId, captureId)
     }
 
+    val deletionId get() = if (local != null) captureId else serverId
+
     /** A capture waiting to upload is not deletable on its own; any saved copy is. */
     val removable get() = local?.let { it.archive && !it.pending } ?: (serverId != null)
 }
@@ -38,12 +40,14 @@ internal object ReplayMoments {
         val merged = local.sortedBy { it.at }.mapNotNull { phone ->
             if (linked && !phone.unsynced && phone.captureId != null &&
                 links[phone.at to phone.app]?.none { it.serverId == phone.captureId } == true) return@mapNotNull null
-            // Older archives lack observation IDs. Avoid conflating simultaneous captures on two devices.
-            val match = remaining.singleOrNull { it.at == phone.at && it.app == phone.app &&
-                (phone.captureId == null || it.serverId == phone.captureId) }
+            // A scoped or truncated index can contain only B even when the phone has A and B.
+            // Never give an unidentified old copy a remote fallback or deletion target.
+            val match = phone.captureId?.let { id ->
+                remaining.singleOrNull { it.at == phone.at && it.app == phone.app && it.serverId == id }
+            }
             if (match == null) phone else {
                 remaining.remove(match)
-                ReplayMoment(phone.at, phone.app, phone.local, match.serverId)
+                ReplayMoment(phone.at, phone.app, phone.local, match.serverId, phone.captureId)
             }
         }
         return (merged + remaining).sortedBy { it.at }

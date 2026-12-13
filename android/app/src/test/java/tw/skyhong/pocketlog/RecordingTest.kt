@@ -117,7 +117,7 @@ class RecordingTest {
         val other = Credentials("https://example.com", "b".repeat(64))
         for (i in 0..120) {
             val at = from + i * 10_000
-            val body = JSONObject().put("app", "notes").put("at_ms", at)
+            val body = JSONObject().put("app", "notes").put("at_ms", at).put("id", "note-$at")
                 .put("image_consent", true).put("jpeg_base64", "test")
             queue.enqueue(if (i == 119) other else null, "/v1/observations", body, at)
         }
@@ -146,7 +146,7 @@ class RecordingTest {
             assertEquals((0 until list.size).map { from + it * 10_000 }, list.map { it.at })
         }, preview = null)
         assertEquals(listOf(1, 2, 3, 4, 5, 13, 52), batches)
-        val deleted = LocalReplay.Deletion(bookmark, "notes", null, "deleted")
+        val deleted = LocalReplay.Deletion(bookmark, "notes", "note-$bookmark", "deleted")
         previews.clear()
         replay.index(from, now + 1, now, null, null, listOf(deleted), bookmark) { previews.add(it.at) }
         assertEquals(listOf(now), previews)
@@ -159,7 +159,7 @@ class RecordingTest {
         }
         assertEquals(listOf(now), previews)
         assertEquals(moments.map { it.at }, missingTail.map { it.at })
-        val hidden = LocalReplay.Deletion(now, "notes", null, "deleted")
+        val hidden = LocalReplay.Deletion(now, "notes", "note-$now", "deleted")
         previews.clear()
         replay.index(from, now + 60_000, now, null, null, listOf(hidden), now + 30_000) { previews.add(it.at) }
         assertEquals(listOf(bookmark), previews)
@@ -481,6 +481,20 @@ class RecordingTest {
         assertEquals(encoded, readImage())
         files.write(saved.name, entry.data.toString().toByteArray())
         assertEquals(encoded, readImage())
+    }
+
+    @Test fun unidentifiedDeletionNeverResolvesToAnotherPictureDuringSync() {
+        val files = MemoryFiles()
+        val replay = LocalReplay(files)
+        val now = System.currentTimeMillis()
+        for ((i, id) in listOf(null, JSONObject.NULL, "", "bad/id").withIndex()) {
+            val mark = JSONObject().put("destination", "owner").put("app", "notes").put("at_ms", now).put("id", id)
+            files.write("replaydeleted_${now}_$i", mark.toString().toByteArray())
+        }
+        assertTrue(replay.deleted("owner", now).isEmpty())
+        replay.syncDeletes("owner", now) { _, _ -> error("Unidentified mark attempted remote lookup or delete") }
+        replay.prune(now + RecordingRules.RAW_TTL)
+        assertTrue(files.data.isEmpty())
     }
 
     @Test fun localPreviewNeverIncludesProtectedOrTextOnlyFramesAndCapsSavedCopies() {

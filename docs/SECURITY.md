@@ -150,9 +150,14 @@ report suspected vulnerabilities privately through the repository owner.
   the position never bypasses normal scope, consent and image checks.
   A queued or server-only picture is ineligible. No position goes to the
   server or browser storage.
-  Pending replay deletes are encrypted,
-  scoped to the original destination and pruned after the 24-hour replay window. Automatic
-  sync retries up to four per pass. The system photo picker
+  A phone copy can use a server picture as a fallback only when its
+  capture ID, capture time and app match that picture. For an older
+  phone copy without an ID the confirmation offers local deletion only.
+  An app and timestamp cannot authorize a remote deletion, even if the
+  current index contains only one candidate. Pending deletes require a
+  validated ID, are encrypted, scoped to the original destination and
+  pruned after the 24-hour replay window. Automatic sync retries up to
+  four per pass. Unaddressed older marks expire without a request. The system photo picker
   grants access to a user-selected photo or video for display only. PocketLog
   neither copies it to the journal nor uploads it. With explicit
   recording consent the phone can record before pairing. Those queued captures

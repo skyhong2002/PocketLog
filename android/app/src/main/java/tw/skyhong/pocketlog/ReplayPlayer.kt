@@ -223,8 +223,8 @@ internal class ReplayPlayer(
     private lateinit var play: ImageButton
     private lateinit var rewind: ImageButton
     private lateinit var forward: ImageButton
-    private lateinit var previousPicture: ImageButton
-    private lateinit var nextPicture: ImageButton
+    private lateinit var previousPicture: android.widget.Button
+    private lateinit var nextPicture: android.widget.Button
     private lateinit var speedButton: android.widget.Button
     private var fullButton: ImageButton? = null
     private var deleteButton: ImageButton? = null
@@ -358,6 +358,17 @@ internal class ReplayPlayer(
         inline = true
         inlineClosed = onClose
         build(dark = false)
+        // Leave room for the actual caption, progress and transport rows, including
+        // wrapping, zoom controls and the space outside the list occupied by navigation.
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (stage.layoutParams.height <= 0 || closed) return@addOnLayoutChangeListener
+            val list = generateSequence(root.parent) { it.parent }.filterIsInstance<android.widget.ScrollView>().firstOrNull()
+                ?: return@addOnLayoutChangeListener
+            if (list.height <= 0) return@addOnLayoutChangeListener
+            val room = list.height - ui.dp(24) - (root.height - stage.height)
+            val height = minOf(stageHeight(), maxOf(ui.dp(160), room))
+            if (height != stage.layoutParams.height) stage.layoutParams = stage.layoutParams.apply { this.height = height }
+        }
         root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {}
             override fun onViewDetachedFromWindow(v: View) {
@@ -600,38 +611,58 @@ internal class ReplayPlayer(
             }
         }
         root.addView(seek, ui.lp(height = ui.dp(48), top = 2))
-        times = ui.horizontal(root, 0).apply { setPadding(seek.paddingStart, 0, seek.paddingEnd, 0) }
-        val before = ui.horizontal(times, 0).apply { layoutParams = ui.lp(-2) }
-        elapsed = ui.text(before, "0:00", 13f, muted).apply { layoutParams = ui.lp(-2); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
-        previousPicture = icon(before, R.drawable.ic_step_picture, "上一張", ink) { stepPicture(-1) }.apply { rotation = 180f }
-        gapHint = ui.text(times, "縮時播放", 12f, muted).apply {
+        times = ui.column(root)
+        val clocks = ui.horizontal(times, 0)
+        val steps = ui.horizontal(times, 0).apply { visibility = View.GONE }
+        fun clock() = ui.text(clocks, "0:00", 13f, muted).apply {
+            layoutParams = ui.lp(-2)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        fun pictureButton(label: String, delta: Int) = ui.button(clocks, label, Ui.Tone.TEXT) { stepPicture(delta) }.apply {
+            layoutParams = ui.lp(-2)
+            contentDescription = label
+            textSize = 14f
+            setTextColor(ink)
+            setPadding(ui.dp(10), 0, ui.dp(10), 0)
+        }
+        elapsed = clock()
+        previousPicture = pictureButton("上一張", -1)
+        gapHint = ui.text(clocks, "縮時播放", 13f, muted).apply {
             layoutParams = ui.lp(0, weight = 1f)
             gravity = Gravity.CENTER
-            maxLines = 1
+            maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        chapters = ui.button(times, "跳至時段 ▾", Ui.Tone.TEXT) { chooseChapter() }.apply {
-            layoutParams = ui.lp(0, height = ui.dp(48), weight = 1f)
+        chapters = ui.button(clocks, "跳至時段 ▾", Ui.Tone.TEXT) { chooseChapter() }.apply {
+            layoutParams = ui.lp(0, weight = 1f)
             setPadding(0, 0, 0, 0)
             setTextColor(ink)
             contentDescription = "跳至時段"
-            isSingleLine = true
-            ellipsize = android.text.TextUtils.TruncateAt.END
             visibility = View.GONE
         }
-        val after = ui.horizontal(times, 0).apply { layoutParams = ui.lp(-2) }
-        nextPicture = icon(after, R.drawable.ic_step_picture, "下一張", ink) { stepPicture(1) }
-        total = ui.text(after, "0:00", 13f, muted).apply { layoutParams = ui.lp(-2); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
-        // Large text can put the clocks above their respective step buttons.
-        val clockRoom = 2 * (elapsed.paint.measureText("00:00") + ui.dp(48)) + chapters.paint.measureText("跳至時段 ▾")
+        nextPicture = pictureButton("下一張", 1)
+        total = clock()
+        // Move only the two actions together at narrow widths. A change of playback
+        // state must never move the control under a finger or accessibility focus.
+        val clockRoom = 2 * elapsed.paint.measureText("00:00") + chapters.paint.measureText("跳至時段 ▾")
+        val stepRoom = 2 * (previousPicture.paint.measureText("上一張") + ui.dp(22))
         times.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
-            val stack = right - left - times.paddingLeft - times.paddingRight < clockRoom
-            if (stack != (before.orientation == LinearLayout.VERTICAL)) {
-                before.orientation = if (stack) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-                after.orientation = before.orientation
-                after.gravity = Gravity.END or Gravity.CENTER_VERTICAL
-                after.removeView(total)
-                after.addView(total, if (stack) 0 else 1)
+            val width = right - left
+            val inset = if (width >= clockRoom + seek.paddingStart + seek.paddingEnd) seek.paddingStart else 0
+            if (clocks.paddingLeft != inset) clocks.setPadding(inset, 0, inset, 0)
+            val stack = width - 2 * inset < clockRoom + stepRoom
+            if (stack != (steps.visibility == View.VISIBLE)) {
+                val from = if (stack) clocks else steps
+                from.removeView(previousPicture)
+                from.removeView(nextPicture)
+                if (stack) {
+                    steps.addView(previousPicture, ui.lp(0, weight = 1f))
+                    steps.addView(nextPicture, ui.lp(0, weight = 1f))
+                } else {
+                    clocks.addView(previousPicture, 1, ui.lp(-2))
+                    clocks.addView(nextPicture, clocks.childCount - 1, ui.lp(-2))
+                }
+                steps.visibility = if (stack) View.VISIBLE else View.GONE
             }
         }
         // 4. Video controls: rewind, play/pause, forward, then speed and full screen.
@@ -1610,8 +1641,14 @@ internal class ReplayPlayer(
 
     private fun renderClock() {
         if (dragging) {
-            frames.getOrNull(timeline.frameAt(position))?.let { frame ->
-                if (scrubTime.text != frame.time) scrubTime.text = frame.time
+            val target = timeline.frameAt(position)
+            val frame = frames.getOrNull(target)
+            if (frame == null || frame.key in failed) {
+                scrubTime.visibility = View.GONE
+            } else {
+                // The stage itself is the preview. Never identify older pixels as the target.
+                val label = if (shown == target && shownBitmap != null) frame.time else "尋找 ${frame.time}…"
+                if (scrubTime.text != label) scrubTime.text = label
                 scrubTime.visibility = View.VISIBLE
             }
         } else seek.progress = position.toInt()
@@ -1813,6 +1850,7 @@ internal class ReplayPlayer(
         deleteButton?.alpha = if (deleteButton?.isEnabled == true) 1f else .45f
         if (ready) renderClock()
         if (!ready) {
+            scrubTime.visibility = View.GONE
             previousPicture.isEnabled = false
             nextPicture.isEnabled = false
             elapsed.text = "0:00"
@@ -1914,8 +1952,11 @@ internal class ReplayPlayer(
         val action = remove ?: return
         val frame = frames.getOrNull(shown)?.takeIf { it.removable } ?: return
         pause()
-        confirmation = AlertDialog.Builder(activity).setTitle("刪除這張回放畫面？")
-            .setMessage("刪除 ${frame.time} 的回放畫面，無法復原。")
+        val localOnly = frame.moment?.let { it.local != null && it.deletionId == null } == true
+        val warning = if (localOnly) "這張舊畫面沒有識別碼。只會刪除手機上 ${frame.time} 的副本，無法復原。"
+            else "刪除 ${frame.time} 的回放畫面，無法復原。"
+        confirmation = AlertDialog.Builder(activity).setTitle(if (localOnly) "刪除手機上的副本？" else "刪除這張回放畫面？")
+            .setMessage(warning)
             .setNegativeButton("取消", null).setPositiveButton("刪除") { _, _ ->
                 if (!usable()) return@setPositiveButton
                 indexWorker.execute {
@@ -1927,7 +1968,7 @@ internal class ReplayPlayer(
                         dropFrames(setOf(frame.key))
                         onRemoved()
                         if (frames.isNotEmpty()) seekTo(timeline.startOf(index), announce = true)
-                        announce("已刪除回放畫面")
+                        announce(if (localOnly) "已刪除手機上的副本" else "已刪除回放畫面")
                     }
                 }
             }.create().also {

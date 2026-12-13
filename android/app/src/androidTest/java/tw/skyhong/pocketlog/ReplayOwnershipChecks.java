@@ -45,6 +45,7 @@ final class ReplayOwnershipChecks {
             settle();
             new ReplayContinuationCheck(test, activity).run();
             Bitmap first=syntheticBitmap();
+            first.eraseColor(Color.BLUE);
             show(first); settle();
             ReplayPlayer preview=preview();
             if(!imageAttached(preview)) throw new IllegalStateException("Reader did not load fixture");
@@ -131,15 +132,17 @@ final class ReplayOwnershipChecks {
         touch(start, MotionEvent.ACTION_MOVE, track[1], track[2]);
         settle();
         test.runOnMainSync(() -> {
-            if (bar.getProgress() < 2000 || !imageAttached(dialog))
-                throw new IllegalStateException("Dragging did not preview the last moment before release");
+            if (bar.getProgress() < 2000 || !imageAttached(dialog) ||
+                    ((android.graphics.drawable.BitmapDrawable) canvas.getDrawable()).getBitmap().getPixel(0, 0) != Color.BLUE)
+                throw new IllegalStateException("Dragging did not preview the blue last moment before release");
         });
         touch(start, MotionEvent.ACTION_UP, track[1], track[2]);
         touch(start = SystemClock.uptimeMillis(), MotionEvent.ACTION_DOWN, track[0], track[2]);
         touch(start, MotionEvent.ACTION_UP, track[0], track[2]);
         settle();
         test.runOnMainSync(() -> {
-            if (bar.getProgress() >= 1000 || !imageAttached(dialog))
+            if (bar.getProgress() >= 1000 || !imageAttached(dialog) ||
+                    ((android.graphics.drawable.BitmapDrawable) canvas.getDrawable()).getBitmap().getPixel(0, 0) == Color.BLUE)
                 throw new IllegalStateException("Tap to seek did not restore the first moment");
         });
     }

@@ -48,7 +48,7 @@ internal class LocalReplay @JvmOverloads constructor(private val files: JournalF
     private fun metadata(entry: JSONObject): JSONObject {
         val body = entry.getJSONObject("body")
         return JSONObject().put("destination", entry.getString("destination"))
-            .put("at_ms", body.getLong("at_ms")).put("id", body.optString("id")).put("app", body.getString("app"))
+            .put("at_ms", body.getLong("at_ms")).put("id", body.opt("id") as? String).put("app", body.getString("app"))
     }
 
     fun indexQueued(name: String, entry: JSONObject) {
@@ -101,15 +101,15 @@ internal class LocalReplay @JvmOverloads constructor(private val files: JournalF
      * Remembers that the owner deleted the moment at [at] in [app] while the server could not be told,
      * so its server copy is deleted (and never shown) once the server is reachable again.
      */
-    fun markDeleted(target: String, at: Long, app: String, id: String?) {
+    fun markDeleted(target: String, at: Long, app: String, id: String) {
+        require(ReplayFrames.validId.matches(id))
         val bytes = JSONObject().put("at_ms", at).put("app", app).put("id", id).put("destination", target).toString().toByteArray()
         val key = RecordingRules.digest("$target\n$app\n$id")
         try { files.write("$DELETED${at}_$key", bytes) } finally { bytes.fill(0) }
     }
 
-    data class Deletion(val at: Long, val app: String, val id: String?, val name: String) {
-        fun matches(moment: ReplayMoment) = moment.at == at && moment.app == app &&
-            (id == null || id == (moment.serverId ?: moment.captureId))
+    data class Deletion(val at: Long, val app: String, val id: String, val name: String) {
+        fun matches(moment: ReplayMoment) = moment.at == at && moment.app == app && id == moment.deletionId
     }
 
     fun deleted(target: String, now: Long): List<Deletion> = files.names(DELETED).mapNotNull { name ->
@@ -119,7 +119,10 @@ internal class LocalReplay @JvmOverloads constructor(private val files: JournalF
             val at = mark.getLong("at_ms")
             if (at <= now - RecordingRules.RAW_TTL) { files.remove(name); return@mapNotNull null }
             if (mark.optString("destination") != target) return@mapNotNull null
-            Deletion(at, mark.getString("app"), mark.optString("id").takeIf(ReplayFrames.validId::matches), name)
+            // Older unaddressed marks expire normally. A time and an app cannot name a picture.
+            val id = mark.opt("id") as? String ?: return@mapNotNull null
+            if (!ReplayFrames.validId.matches(id)) return@mapNotNull null
+            Deletion(at, mark.getString("app"), id, name)
         } catch (_: Exception) { files.remove(name); null } finally { bytes.fill(0) }
     }
 
@@ -127,23 +130,9 @@ internal class LocalReplay @JvmOverloads constructor(private val files: JournalF
 
     /** Use the existing automatic sync, even if the owner never opens this range again. */
     fun syncDeletes(target: String, now: Long, request: (String, String) -> JSONObject) {
-        val marks = deleted(target, now)
-        if (marks.isEmpty()) return
-        val legacy = marks.filter { it.id == null }
-        val images = if (legacy.isEmpty()) emptyList() else {
-            val from = legacy.minOf { it.at }
-            val to = legacy.maxOf { it.at } + 1
-            val scope = JSONObject().put("start_ms", from).put("end_ms", to).put("screen_derived", true)
-            ReplayFrames.matching(request("/v1/replay?from_ms=$from&to_ms=$to", "GET"), scope)
-        }
-        var sent = 0
-        for (mark in marks) {
-            val id = mark.id ?: images.singleOrNull {
-                it.getLong("at_ms") == mark.at && it.optString("app") == mark.app
-            }?.getString("id") ?: continue
-            request("/v1/replay/$id", "DELETE")
+        for (mark in deleted(target, now).take(4)) {
+            request("/v1/replay/${mark.id}", "DELETE")
             forget(mark.name)
-            if (++sent >= 4) break
         }
     }
 
@@ -219,7 +208,7 @@ internal class LocalReplay @JvmOverloads constructor(private val files: JournalF
      */
     fun moment(ref: Ref, destination: String?, from: Long, to: Long, card: JSONObject?, now: Long): ReplayMoment? {
         fun index(at: Long, app: String, data: JSONObject) = ReplayMoment(at, app, ref, null,
-            data.optString("id").takeIf(ReplayFrames.validId::matches))
+            (data.opt("id") as? String)?.takeIf(ReplayFrames.validId::matches))
         val ttl = if (ref.archive) RecordingRules.RAW_TTL else RecordingRules.CONTEXT_TTL
         if (timestamp(ref.name) <= now - ttl) return null
         val bytes = runCatching { files.read(indexName(ref)) }.getOrNull()

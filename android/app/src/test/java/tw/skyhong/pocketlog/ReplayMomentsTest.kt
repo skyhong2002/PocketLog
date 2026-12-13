@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReplayMomentsTest {
-    private fun saved(at: Long, pending: Boolean = false) = ReplayMoment(at, "chat", LocalReplay.Ref("preview_$at", at, true, pending), null)
+    private fun saved(at: Long, pending: Boolean = false) = ReplayMoment(at, "chat", LocalReplay.Ref("preview_$at", at, true, pending), null, "id$at")
     private fun queued(at: Long) = ReplayMoment(at, "chat", LocalReplay.Ref("q_$at", at, false), null)
     private fun server(at: Long, app: String = "chat") = ReplayMoment(at, app, null, "id$at")
 
@@ -19,6 +19,25 @@ class ReplayMomentsTest {
         val both = merged[1]
         assertEquals("id20000", both.serverId)
         assertEquals("preview_20000", both.local?.name)
+    }
+
+    @Test fun oldArchiveCannotClaimAnotherCapturesServerIdEvenWithOnlyOneRemoteCandidate() {
+        fun legacy(name: String) = ReplayMoment(20, "chat", LocalReplay.Ref(name, 20, true), null)
+        val a = legacy("preview_a")
+        val b = legacy("preview_b")
+        val identified = saved(20)
+        val remote = server(20)
+        for (phone in listOf(listOf(a), listOf(a, b), listOf(a, identified), listOf(identified, a))) {
+            val merged = ReplayMoments.merge(phone, listOf(remote), linked = true)
+            assertEquals(phone.count { it.captureId == null } + 1, merged.size)
+            assertEquals(1, merged.count { it.deletionId == "id20" })
+            assertEquals(identified.local.takeIf { identified in phone }, merged.single { it.serverId == "id20" }.local)
+            for (old in merged.filter { it === a || it === b }) {
+                assertEquals(null, old.serverId)
+                assertEquals(null, old.deletionId)
+                assertFalse(LocalReplay.Deletion(20, "chat", "id20", "mark").matches(old))
+            }
+        }
     }
 
     @Test fun onlyCapturesWaitingToUploadAreMarked() {

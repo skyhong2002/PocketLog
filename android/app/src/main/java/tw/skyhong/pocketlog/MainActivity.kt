@@ -2712,14 +2712,14 @@ class MainActivity : Activity() {
             // After upload only recheck the scoped server index. No full
             // phone rescan, and no pixel request based on a receipt alone.
             verifiedUploads = connection?.let { { verifiedUploads(it) } },
-            // Deleting a moment removes every copy of it.
+            // Only an identified capture can authorize deleting a server copy.
             remove = { frame ->
                 val moment = frame.moment
                 if (moment != null) {
                     check(moment.removable && credentials == connection)
-                    val id = moment.serverId ?: moment.captureId
-                    if (connection != null) {
-                        val told = id != null && !networkDown() &&
+                    val id = moment.deletionId
+                    if (connection != null && id != null) {
+                        val told = !networkDown() &&
                             runCatching { PocketLogApi(connection).request("/v1/replay/$id", method = "DELETE") }.isSuccess
                         if (!told) store.markDeleted(JournalQueue.destination(connection), moment.at, moment.app, id)
                     }

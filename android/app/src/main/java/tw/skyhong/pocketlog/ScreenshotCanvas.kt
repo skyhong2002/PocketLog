@@ -39,6 +39,7 @@ internal class ScreenshotCanvas(
     }
 
     private var scrubbing = false
+    private var scrolling = false
     private var multiple = false
     private val pinch = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(detector: ScaleGestureDetector): Boolean {
@@ -60,10 +61,16 @@ internal class ScreenshotCanvas(
             if (zoom > 1 && !pinch.isInProgress) {
                 left -= dx; top -= dy; position()
                 parent?.requestDisallowInterceptTouchEvent(true)
-            } else if (!multiple && a != null && width > 0 && (scrubbing || kotlin.math.abs(dx) > kotlin.math.abs(dy))) {
-                scrubbing = true
-                parent?.requestDisallowInterceptTouchEvent(true)
-                onScrub((b.x - a.x) / width)
+            } else if (!multiple && !scrolling && a != null && width > 0) {
+                // Commit once, after GestureDetector has crossed the touch slop.
+                // A sideways drift during a list scroll must not seek the movie.
+                if (!scrubbing && kotlin.math.abs(b.y - a.y) >= kotlin.math.abs(b.x - a.x)) {
+                    scrolling = true
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                } else {
+                    scrubbing = true
+                    onScrub((b.x - a.x) / width)
+                }
             }
             return true
         }
@@ -77,7 +84,12 @@ internal class ScreenshotCanvas(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) multiple = false
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            multiple = false
+            scrolling = false
+            // Give the first diagonal move to the direction test above, even inside ScrollView.
+            parent?.requestDisallowInterceptTouchEvent(true)
+        }
         if (event.pointerCount > 1) {
             multiple = true
             parent?.requestDisallowInterceptTouchEvent(true)

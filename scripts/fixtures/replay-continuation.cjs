@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright-core");
 
 async function check(browser, action) {
-  const page = await browser.newPage({ hasTouch: action === "parts", viewport: { width: 390, height: 860 }, timezoneId: "UTC", reducedMotion: "reduce" });
+  const page = await browser.newPage({ hasTouch: action === "parts" || action === "scrub", viewport: { width: 390, height: 860 }, timezoneId: "UTC", reducedMotion: "reduce" });
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   page.setDefaultTimeout(5000);
@@ -33,6 +33,15 @@ async function check(browser, action) {
     return image.toDataURL().split(",")[1];
   });
   const payload = Buffer.from(picture, "base64");
+  const blue = action === "scrub" && Buffer.from(await page.evaluate(() => {
+    const image = document.createElement("canvas");
+    image.width = 120;
+    image.height = 240;
+    const context = image.getContext("2d");
+    context.fillStyle = "#0000ff";
+    context.fillRect(0, 0, 120, 240);
+    return image.toDataURL().split(",")[1];
+  }), "base64");
   // Padding after the PNG end marker exercises the real encoded-byte cap.
   const body = action === "capacity" ? Buffer.concat([payload], 300000) : payload;
   await page.route("**/*", async route => {
@@ -55,6 +64,10 @@ async function check(browser, action) {
     }
     if (url.pathname.endsWith("/image")) {
       requests.push(url.pathname);
+      if (action === "scrub" && url.pathname.endsWith("/demo-2/image")) {
+        await gate;
+        return route.fulfill({ contentType: "image/png", body: blue });
+      }
       if (action === "stall" && url.pathname.endsWith("/demo-1/image")) await gate;
       if (action === "tail" && url.pathname.endsWith("/demo-2/image")) return route.abort();
       if (disconnected) return route.abort();
@@ -88,7 +101,7 @@ async function check(browser, action) {
     return;
   }
   if (action === "parts") {
-    await page.setViewportSize({ width: 320, height: 740 });
+    await page.setViewportSize({ width: 320, height: 568 });
     const from = Date.UTC(2026, 0, 1, 9);
     await page.evaluate(from => {
       prefs = { categories: [{ id: "learning", name: "學習", color: "#425545" }] };
@@ -101,6 +114,19 @@ async function check(browser, action) {
     assert.equal(requests.length, 0);
     await parts.nth(1).click();
     await page.locator(".replay-stage canvas").waitFor();
+    const visiblePanel = async () => {
+      await page.waitForFunction(() => {
+        const box = document.querySelector(".inline-card-replay").getBoundingClientRect();
+        return box.top >= 0 && box.bottom <= innerHeight;
+      });
+      assert((await page.locator(".replay-stage").boundingBox()).height >= 160);
+    };
+    await visiblePanel();
+    await page.locator(".replay-zoom").tap();
+    await page.locator(".replay-pan").waitFor();
+    await visiblePanel();
+    await page.locator(".replay-zoom").tap();
+    await page.setViewportSize({ width: 320, height: 740 });
     assert.deepEqual(requests[0], [from + 1350000, from + 2700000, "long"]);
     assert.equal(await parts.nth(1).getAttribute("aria-expanded"), "true");
     const remove = page.getByRole("button", { name: "刪除這張回放畫面" });
@@ -133,6 +159,7 @@ async function check(browser, action) {
     const next = page.getByRole("button", { name: "下一張", exact: true });
     const previous = page.getByRole("button", { name: "上一張", exact: true });
     for (const step of [previous, next]) {
+      assert(["上一張", "下一張"].includes(await step.innerText()));
       const bounds = await step.boundingBox();
       assert(bounds.width >= 44 && bounds.height >= 44 && bounds.x >= 0 && bounds.x + bounds.width <= 320);
     }
@@ -166,7 +193,7 @@ async function check(browser, action) {
     return;
   }
   await page.evaluate(action => {
-    const total = { tail: 3, chapters: 91, offline: 32, capacity: 90, gap: 12, resume: 24, expiry: 2, stall: 3, fullscreen: 24, fallback: 24 }[action];
+    const total = { scrub: 3, tail: 3, chapters: 91, offline: 32, capacity: 90, gap: 12, resume: 24, expiry: 2, stall: 3, fullscreen: 24, fallback: 24 }[action];
     const images = Array.from({length: total || 4}, (_, i) => i).map(i => ({ id: "demo-" + i, at_ms: Date.UTC(2026, 0, 1, 9, 0, i * (action === "chapters" ? 30 : 10)), app: "org.example.notes" }));
     const replace = action === "replace" || action === "evict";
     const gate = new Promise(resolve => { window.releaseIndex = () => resolve(replace ? images.slice(1) : images.slice(0, 3)); });
@@ -204,6 +231,44 @@ async function check(browser, action) {
   const play = page.locator(".replay-play");
   const first = page.locator('.replay-stage canvas[data-position="0"]');
   await first.waitFor();
+  if (action === "scrub") {
+    const stage = page.locator(".replay-stage");
+    const box = await stage.boundingBox();
+    const x = box.x + box.width * .1, y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 4, y + 35);
+    await page.mouse.move(x + 180, y + 50);
+    await page.mouse.up();
+    assert.equal(await track.inputValue(), "0");
+    assert.equal(await play.getAttribute("data-state"), "play");
+    const touch = await page.context().newCDPSession(page);
+    const move = (type, dx, dy) => touch.send("Input.dispatchTouchEvent", {
+      type, touchPoints: type === "touchEnd" ? [] : [{ x: x + dx, y: y + dy }],
+    });
+    await move("touchStart", 0, 0);
+    await move("touchMove", box.width * .3, 10);
+    await move("touchMove", box.width * .8, 40);
+    const time = page.locator(".replay-scrub-time");
+    await time.filter({ hasText: "尋找 09:00:20…" }).waitFor();
+    assert(await first.isVisible());
+    release();
+    await time.filter({ hasText: /^09:00:20$/ }).waitFor();
+    const target = page.locator('.replay-stage canvas[data-position="2"]');
+    assert.deepEqual(await target.evaluate(node => {
+      const pixel = document.createElement("canvas").getContext("2d");
+      pixel.drawImage(node, 0, 0);
+      return [...pixel.getImageData(0, 0, 1, 1).data];
+    }), [0, 0, 255, 255]);
+    await move("touchEnd");
+    await time.waitFor({ state: "hidden" });
+    assert.equal(await play.getAttribute("data-state"), "play");
+    assert.equal(requests.filter(url => url.endsWith("/demo-2/image")).length, 1);
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
   if (action === "reconnect") {
     await track.press("ArrowRight");
     await page.clock.runFor(2000);
@@ -622,6 +687,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["poster", "parts", "late", "reconnect", "tail", "chapters", "resume", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen", "fallback"]) await check(browser, action);
+    for (const action of ["scrub", "poster", "parts", "late", "reconnect", "tail", "chapters", "resume", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen", "fallback"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
