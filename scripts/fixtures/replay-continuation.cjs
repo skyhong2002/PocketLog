@@ -180,7 +180,7 @@ async function check(browser, action) {
     const play = page.locator(".replay-play");
     await play.waitFor();
     await page.locator('.replay-play[data-state="pause"]').waitFor();
-    assert.deepEqual(await jumps.allTextContents(), ["倒退", "快轉"]);
+    assert.deepEqual(await jumps.allTextContents(), ["−5 秒", "+5 秒"]);
     assert.equal(await page.locator(".replay-step[data-minute]").count(), 2);
     assert.equal(await jumps.last().getAttribute("aria-description"), null);
     assert.equal(await jumps.last().getAttribute("aria-label"), "回放快轉 5 秒");
@@ -193,7 +193,7 @@ async function check(browser, action) {
     const durationLabels = page.locator(".replay-ends > span[aria-hidden=true]");
     assert.deepEqual(await durationLabels.allTextContents(), ["12 秒", "24 秒"]);
     const minutesShown = () => jumps.evaluateAll(nodes => nodes.map(node => getComputedStyle(node, "::before").content));
-    assert.deepEqual(await minutesShown(), ['"09:05"', '"09:14"']);
+    assert.deepEqual(await minutesShown(), ['"擷取 09:05"', '"擷取 09:14"']);
     assert.equal(await center(), playingCenter);
     assert(await jumps.evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth && node.offsetHeight >= 44)));
     const speed = page.getByRole("combobox", { name: "播放速度" });
@@ -202,7 +202,7 @@ async function check(browser, action) {
     await speed.press("Home");
     assert.equal(await speed.inputValue(), "慢讀");
     assert.deepEqual(await durationLabels.allTextContents(), ["24 秒", "48 秒"]);
-    assert.deepEqual(await minutesShown(), ['"09:07"', '"09:11"']);
+    assert.deepEqual(await minutesShown(), ['"擷取 09:07"', '"擷取 09:11"']);
     await track.press("Home");
     // The information action describes the visible picture. A seek can
     // return before the replacement for the previous picture is decoded.
@@ -1947,6 +1947,8 @@ async function check(browser, action) {
     await page.keyboard.press("Tab");
     assert(await close.evaluate(node => node === document.activeElement));
     await auditPlayer();
+    // Exercise the narrow full-screen layout even when axe is unavailable.
+    await page.setViewportSize({ width: 320, height: 740 });
     assert((await page.locator(".replay-stage").boundingBox()).height > 400);
     await page.locator(".replay-zoom").tap();
     const portrait = page.locator(".replay-stage.is-zoomed");

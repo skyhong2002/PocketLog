@@ -22,6 +22,7 @@
     const host = card.parentElement.querySelector('.inline-card-replay');
     await until(() => host.querySelector('input[type=range]'));
     const range = host.querySelector('input[type=range]');
+    host.querySelector('.replay-play[data-state="pause"]')?.click();
     const starts = range.replayStarts;
     assert(starts?.length === 12, 'Twelve screenshots required');
     for (const start of starts) {
@@ -31,7 +32,9 @@
     }
     range.value = String(starts[6]); range.dispatchEvent(new Event('input')); await until(() => host.querySelector('.replay-stage canvas[data-position="6"]')?.width > 0);
     evidence.replay = { decoded: 12, selected: 7, label: range.getAttribute('aria-valuetext'), before: originalY };
-    host.querySelector('.replay-collapse').click();
+    const collapse = [...host.querySelectorAll('.replay-collapse, .bottom-collapse')].filter(button => button.offsetHeight);
+    assert(collapse.length === 1, 'Missing unique visible replay collapse action');
+    collapse[0].click();
     evidence.replay.after = scrollY; evidence.replay.focusRestored = document.activeElement === inline;
     assert(Math.abs(scrollY - originalY) < 2 && document.activeElement === inline, 'Replay return context lost');
     await date(shift(fixture.day, -1)); await date(fixture.day);

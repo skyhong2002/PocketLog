@@ -1,8 +1,9 @@
-# Replay acceptance checklist for 0.4.51
+# Replay acceptance checklist for 0.4.52
 
 The Android tests use a sandbox with synthetic captures. The Web tests use a
-mock server in Chromium. The [test history](ACCEPTANCE.md#current-behavior-in-0451)
-includes earlier builds and measurements.
+mock server in Chromium. The [test history](ACCEPTANCE.md#current-behavior-in-0452)
+includes earlier builds and measurements. The linked screenshots predate the
+0.4.52 timeline integration and the new jump labels (+5 秒 above 擷取 HH:MM).
 
 ## What a viewer can verify
 

@@ -197,6 +197,7 @@ internal class ReplayPlayer(
             }
         }
     private var closed = false
+    private var inlineZoom: ((Boolean) -> Unit)? = null
     private var inlineClosed: (() -> Unit)? = null
     private var inline = false
     private var position = 0L
@@ -489,9 +490,10 @@ internal class ReplayPlayer(
     }
 
     /** Mount the player inside one expanded timeline period; collapsed cards read nothing. */
-    fun showIn(host: LinearLayout, onClose: () -> Unit) {
+    fun showIn(host: LinearLayout, onZoomMode: ((Boolean) -> Unit)? = null, onClose: () -> Unit) {
         inline = true
         inlineClosed = onClose
+        inlineZoom = onZoomMode
         build(dark = false)
         // Leave room for the actual caption, progress and transport rows, including
         // wrapping, zoom controls and the space outside the list occupied by navigation.
@@ -936,7 +938,10 @@ internal class ReplayPlayer(
             textSize = 14f
             setPadding(ui.dp(3), 0, ui.dp(3), 0)
             maxLines = 2
-            val width = listOf(-5L, -1L, 1L, 5L).maxOf { paint.measureText(jumpLabel(it)) }
+            val primary = listOf(-5L, -1L, 1L, 5L).maxOf { paint.measureText(jumpLabel(it)) }
+            val width = if (paint.fontSpacing * 2 <= ui.dp(42)) {
+                maxOf(primary, paint.measureText("擷取 00:00") * .86f)
+            } else primary
             layoutParams = ui.lp(maxOf(ui.dp(48), width.toInt() + ui.dp(7)), ui.dp(48))
             setOnKeyListener { _, code, event -> code != KeyEvent.KEYCODE_SPACE && key(code, event) }
         }
@@ -1819,6 +1824,7 @@ internal class ReplayPlayer(
     }
 
     private fun labelZoom(enlarged: Boolean) {
+        inlineZoom?.invoke(enlarged)
         if (!enlarged) panExpanded = false
         updatePanControls()
         if (!enlarged) {
@@ -2392,16 +2398,15 @@ internal class ReplayPlayer(
         // at least a minute. Keep the same button bounds at every text size.
         val showMinutes = ahead.at - back.at >= 60_000 &&
             rewind.paint.fontSpacing * 2 <= ui.dp(42) &&
-            rewind.paint.measureText("00:00") * .86f <= rewind.layoutParams.width - rewind.paddingLeft - rewind.paddingRight
+            rewind.paint.measureText("擷取 00:00") * .86f <= rewind.layoutParams.width - rewind.paddingLeft - rewind.paddingRight
         fun hint(button: android.widget.Button, delta: Long, frame: ReplayFrame) {
             button.isEnabled = if (delta < 0) position > 0 else position < timeline.duration
             button.alpha = if (button.isEnabled) 1f else .45f
-            val label = when {
-                !showMinutes -> jumpLabel(delta / 1000)
-                delta < 0 -> "倒退"
-                else -> "快轉"
-            }
-            val minute = if (showMinutes) frame.time.take(5) else null
+            // Keep the visible action in playback-time units. The destination
+            // capture time is a secondary label so it cannot be mistaken for
+            // the amount of time the movie moves.
+            val label = jumpLabel(delta / 1000)
+            val minute = if (showMinutes) "擷取 ${frame.time.take(5)}" else null
             val text = if (minute == null) label else "$label\n$minute"
             if (!button.text.contentEquals(text)) {
                 button.text = if (minute == null) label else android.text.SpannableString(text).apply {
@@ -2969,6 +2974,7 @@ internal class ReplayPlayer(
             val onClose = inlineClosed
             if (onClose != null) {
                 inlineClosed = null
+                inlineZoom = null
                 (root.parent as? ViewGroup)?.removeView(root)
                 onClose()
                 return

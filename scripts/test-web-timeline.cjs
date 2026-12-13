@@ -3,7 +3,24 @@
 // Every interval that shares visible time must occupy a different column.
 const assert = require('node:assert/strict');
 const { layoutLanes, fullDayBounds, timelineTicks } = require('../server/web/app.js');
-const { customOutputLanguage } = require('../server/web/app.js');
+const { customOutputLanguage, summaryChange, splitSummaryChanges } = require('../server/web/app.js');
+assert.deepEqual(summaryChange('摘要', '摘要'), { offset: 2, removed: '', added: '' });
+assert.deepEqual(summaryChange('🌄🌞南', '🌄🌛南'), { offset: 1, removed: '🌞', added: '🌛' });
+assert.deepEqual(summaryChange('摘要', '新摘要'), { offset: 0, removed: '', added: '新' });
+assert.deepEqual(summaryChange('摘要', '摘要末'), { offset: 2, removed: '', added: '末' });
+assert.deepEqual(summaryChange('新摘要', '摘要'), { offset: 0, removed: '新', added: '' });
+assert.deepEqual(summaryChange('摘要末', '摘要'), { offset: 2, removed: '末', added: '' });
+assert.deepEqual(summaryChange('甲乙丙丁戊', '甲一丙二戊'), { offset: 1, removed: '乙丙丁', added: '一丙二' });
+const middle = '段落'.repeat(160);
+assert.deepEqual(splitSummaryChanges('頭' + middle + '尾', '開' + middle + '末'), [
+  { offset: 0, draftOffset: 0, removed: '頭', added: '開' },
+  { offset: 321, draftOffset: 321, removed: '尾', added: '末' },
+]);
+assert.deepEqual(splitSummaryChanges('甲乙🌙', '甲🍎乙'), [
+  { offset: 1, draftOffset: 1, removed: '', added: '🍎' },
+  { offset: 2, draftOffset: 3, removed: '🌙', added: '' },
+]);
+assert.deepEqual(splitSummaryChanges('未改', '未改'), []);
 assert.equal(customOutputLanguage('  Spanish  '), 'Spanish');
 assert.throws(() => customOutputLanguage('  '), /請輸入語言名稱/);
 assert.throws(() => customOutputLanguage('Spanish\u0085Thai'), /控制字元/);
@@ -56,7 +73,13 @@ try {
 } finally { if (originalZone === undefined) delete process.env.TZ; else process.env.TZ=originalZone; }
 console.log('Web 04:00 DST labels, offsets and half-hour transition checks passed');
 
-const { metrics } = require('../server/web/app.js');
+const { metrics, attributedCategoryTotals } = require('../server/web/app.js');
+// The same 90-minute union as the Android sparse-day fixture. The 40 shared minutes
+// belong to the summary backed by context, leaving five for the app-only card.
+const sparseDay = [
+  [510,565,'work','ai'], [525,570,'learning','app_only'], [600,630,'rest','app_only'],
+].map(([start,end,category,source],id) => ({id:String(id),start_ms:start*60000,end_ms:end*60000,category,source}));
+assert.deepEqual(attributedCategoryTotals(sparseDay,0,86400000),{work:55*60000,learning:5*60000,rest:30*60000});
 const cards = [[0,60,'work'],[30,90,'learn'],[75,120,'rest'],[100,130,'social']]
   .map(([start_ms,end_ms,category])=>({start_ms,end_ms,category}));
 const before = JSON.stringify(cards);
@@ -586,8 +609,8 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
   assert.deepEqual(m.bannerState({ error: '伺服器沒有回應', offline: true, partial: true, label: '12月10日（週四）' }),
     { kind: 'error', text: '無法載入 12月10日（週四）', reason: '伺服器沒有回應', action: '重試' });
   assert.equal(m.bannerState({ offline: true, partial: true }).action, '重試連線');
-  assert.equal(m.bannerState({ partial: true, loading: true }).text, '這天只載入了一部分，統計是下限');
-  assert.equal(m.bannerState({ partial: true, scope: '這週' }).text, '這週只載入了一部分，統計是下限');
+  assert.equal(m.bannerState({ partial: true, loading: true }).text, '這天部分載入，統計為下限');
+  assert.equal(m.bannerState({ partial: true, scope: '這週' }).text, '這週部分載入，統計為下限');
   assert.equal(m.bannerState({ loading: true, label: '12月10日（週四）' }).text, '正在載入 12月10日（週四）…');
   assert.equal(m.bannerState({ pendingSync: 2 }).text, '2 項修改待同步');
   assert.equal(m.bannerState({}), null);
@@ -830,11 +853,13 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
   assert.equal(m.pastDayReplayNote([card('2026-12-08T09:00:00', '2026-12-08T10:00:00')], now), true);
   assert.equal(m.pastDayReplayNote([card('2026-12-09T09:00:00', '2026-12-09T10:00:00'), card('2026-12-09T20:00:00', '2026-12-09T21:00:00')], now), false, 'one replayable card → no note');
 
-  // Replay scroll: whole card, else whole panel (footer link), else the control row; never up.
+  // Replay scroll: clear an upper fixed bar, then the whole card/panel or control row.
   const box = (top, bottom) => ({ top, bottom });
+  assert.equal(m.replayScroll({ card: box(0, 600), panel: box(60, 600), controls: box(520, 560) }, 80, 760), -20, 'upper fixed bar clears the replay heading');
   assert.equal(m.replayScroll({ card: box(100, 600), panel: box(300, 600), controls: box(520, 560) }, 80, 760), 0);
   assert.equal(m.replayScroll({ card: box(200, 820), panel: box(400, 820), controls: box(700, 760) }, 80, 760), 60, 'whole card fits');
   assert.equal(m.replayScroll({ card: box(100, 900), panel: box(300, 900), controls: box(780, 840) }, 80, 760), 140, 'panel fits: its bottom clears the tab bar');
+  assert.equal(m.replayScroll({ card: box(0, 520), panel: box(89.4, 517), controls: box(403, 503) }, 89, 491), 0, 'short screen keeps the header clear when controls use the bottom margin');
   assert.equal(m.replayScroll({ card: box(100, 1500), panel: box(200, 1500), controls: box(900, 1000) }, 80, 760), 240, 'panel too tall: the control row clears');
   assert.equal(m.replayScroll({ card: box(100, 1500), panel: box(200, 1500), controls: box(300, 400) }, 80, 760), 0);
 

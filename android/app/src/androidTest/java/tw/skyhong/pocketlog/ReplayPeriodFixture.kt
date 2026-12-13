@@ -472,7 +472,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     val target = ((progress + delta) / 1000).coerceIn(0, 23)
                     val minute = java.time.Instant.ofEpochMilli(start + target * 50_000L).atZone(now.zone)
                         .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
-                    check(button.isShown && button.text.toString() == "$action\n$minute")
+                    check(button.isShown && button.text.toString() == "${if (delta < 0) "−5" else "+5"} 秒\n擷取 $minute")
                     check(button.stateDescription == null)
                 }
                 val collapse = views(card).single { it.contentDescription == "收合時段回放" }
@@ -538,7 +538,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                         .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
                     check(button.tooltipText == "$label，目標擷取時間 $time")
                     check(button.createAccessibilityNodeInfo().stateDescription == "目標擷取時間 $time")
-                    check((button as TextView).text.toString().endsWith("\n${time.take(5)}")) { "Jump minute missing from ${button.text}" }
+                    check((button as TextView).text.toString().endsWith("\n擷取 ${time.take(5)}")) { "Jump capture time missing from ${button.text}" }
                     check(button.performClick())
                     check(views(card).filterIsInstance<TextView>().single { it.text == "目標 $time" }.isShown)
                     check(views(card).filterIsInstance<SeekBar>().single().progress == index * 1000)
@@ -684,7 +684,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
                 val forward = views(card).single { it.contentDescription == "回放快轉 5 秒" }
                 check(forward.createAccessibilityNodeInfo().stateDescription == "目標擷取時間 $time")
-                check((forward as TextView).text.toString() == "快轉\n${time.take(5)}")
+                check((forward as TextView).text.toString() == "+5 秒\n擷取 ${time.take(5)}")
                 check(forward.lineCount == 2 && forward.layout.getLineWidth(1) <= forward.width - forward.paddingLeft - forward.paddingRight)
             }
             controls.selectSpeed("縮時 1×")

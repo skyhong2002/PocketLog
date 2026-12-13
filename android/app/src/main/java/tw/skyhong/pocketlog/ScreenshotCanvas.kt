@@ -115,6 +115,9 @@ internal class ScreenshotCanvas(
             fine = false
             onScrub(null, false)
         }
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            parent?.requestDisallowInterceptTouchEvent(false)
+        }
         return true
     }
 

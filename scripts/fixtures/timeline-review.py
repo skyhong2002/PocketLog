@@ -15,7 +15,7 @@ ROOT=args.web_root.resolve(); BASE=args.output.resolve(); BASE.mkdir(parents=Tru
 clock=BASE/'clock'; NOW=int(clock.read_text()) if clock.exists() else int(time.time()*1000); clock.write_text(str(NOW))
 zone=ZoneInfo('Asia/Taipei'); today=(datetime.fromtimestamp(NOW/1000,zone)-timedelta(hours=4)).date()
 def start(d): return int(datetime.combine(d,datetime.min.time(),zone).timestamp()*1000)+4*3600000
-cats=[dict(id=i,name=n,color=c,role=r) for i,n,c,r in [('work','工作','#c0d3bc','focus'),('learning','學習','#b8cfd9','focus'),('rest','休息','#e2d2b6','neutral'),('social','社交','#d6c4df','neutral'),('unsorted','未分類','#d6dacf','neutral')]]
+cats=[dict(id=i,name=n,color=c,role=r) for i,n,c,r in [('work','工作','#b9a4ed','focus'),('learning','學習','#87bcb4','focus'),('rest','休息','#80bda1','neutral'),('social','社交','#d6c4df','neutral'),('unsorted','未分類','#b1a797','neutral')]]
 workspace=dict(revision=1,onboarding_version=1,categories=cats,rules=[],apps=[],theme='light')
 allcards=[]
 for delta,count in [(0,24),(-1,3),(-2,12),(-3,8),(-5,5)]:
@@ -35,6 +35,13 @@ class Handler(BaseHTTPRequestHandler):
    if (mode in ('error','loading-error') and p in ('/v1/timeline','/v1/overview')) or (mode=='image-error' and p.startswith('/v1/replay/')):
     self.send_response(503);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(b'{}');return
    lo=int(q.get('from_ms',[0])[0]); hi=int(q.get('to_ms',[NOW+1])[0]); cards=[c for c in allcards if c['start_ms']<hi and c['end_ms']>lo]
+   # Match the native three-card overlap case without changing the default sparse fixture.
+   if mode=='overlap' and p=='/v1/timeline' and lo==start(today-timedelta(days=1)):
+    base=lo+(4*60+30)*60000
+    cards=[dict(card,start_ms=base+offset*60000,end_ms=base+(offset+length)*60000,
+                screen_derived=False,source='ai' if i==0 else 'app_only',
+                title=['整理專案與今天的計畫','研究資料與閱讀筆記：較長的繁體中文活動標題','午間散步與休息'][i])
+           for i,(card,offset,length) in enumerate(zip(cards,[0,15,90],[55,45,30]))]
    if p=='/v1/workspace': data=workspace
    elif p=='/v1/status': data=dict(schema_version=1,analysis='disabled',pending_context=0,api=dict(version=1,capabilities=['timeline']),status='ok')
    elif p=='/v1/ai': data=dict(enabled=False,automatic_summaries=False)

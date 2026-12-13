@@ -83,6 +83,15 @@ pub(super) fn routes() -> Router<AppState> {
             }),
         )
         .route(
+            "/dawn.svg",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "image/svg+xml")],
+                    include_str!("../web/dawn.svg"),
+                )
+            }),
+        )
+        .route(
             "/logo.png",
             get(|| async {
                 (

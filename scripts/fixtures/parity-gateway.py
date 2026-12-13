@@ -4,6 +4,8 @@ The disposable key is read from a private file, never a URL or request log.
 """
 import argparse
 import mimetypes
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -14,12 +16,15 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--backend-port', type=int, choices=[18792, 18794], required=True)
 parser.add_argument('--port', type=int, choices=[18796, 18798], required=True)
 parser.add_argument('--token-file', type=Path, required=True)
+parser.add_argument('--delay-first-day', action='store_true', help='Delay the first timeline response for the emulator navigation check')
 parser.add_argument('--web-root', type=Path, default=Path(__file__).resolve().parents[2] / 'server/web')
 args = parser.parse_args()
 root = args.web_root.resolve()
 key = args.token_file.read_text().strip()
 if len(key) != 64 or any(c not in '0123456789abcdef' for c in key):
     raise ValueError('Disposable dev key required')
+
+first_day = threading.Lock()
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
@@ -44,7 +49,10 @@ class Handler(BaseHTTPRequestHandler):
                           headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'})
         try:
             with urlopen(request, timeout=10) as response:
-                self.reply(response.status, response.read(), response.headers.get('Content-Type', 'application/json'))
+                data = response.read()
+                if args.delay_first_day and urlsplit(self.path).path == '/v1/timeline' and first_day.acquire(blocking=False):
+                    time.sleep(6)
+                self.reply(response.status, data, response.headers.get('Content-Type', 'application/json'))
         except HTTPError as error:
             self.reply(error.code, error.read(), 'application/json')
         except URLError:

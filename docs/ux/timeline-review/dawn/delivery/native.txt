@@ -1,0 +1,192 @@
+=== ginger ===
+Synthetic emulator view snapshots of the three tabs saved.
+Empty day: calendar cancel and settings Back restored date, tab and respective focus.
+Slow load: single polite date prompt, date picker enabled, no focusable placeholders.
+retry named, enabled, focusable, ACTION_CLICK, dp 108x48
+Connection steps opened and closed, retry date label present.
+Header and end of connection help each invoked retry once.
+First placeholder and same-day first card after retry (dp): 429 -> 430
+jump named, enabled, focusable, ACTION_CLICK, dp 358x111
+open replay named, enabled, focusable, ACTION_CLICK, dp 65x48
+slider: range 0-11 and ACTION_SET_PROGRESS
+Both replay endpoints visible immediately after scrub: true
+Top collapse button fully visible after scrub: true
+Polite pan hint appeared and cleared before corner checks.
+Zoom image visible height / window in pixels: 1796/2400
+align-中央 named, enabled, focusable, ACTION_CLICK, dp 48x48
+align-左上 named, enabled, focusable, ACTION_CLICK, dp 48x48
+align-右上 named, enabled, focusable, ACTION_CLICK, dp 48x48
+align-左下 named, enabled, focusable, ACTION_CLICK, dp 48x48
+align-右下 named, enabled, focusable, ACTION_CLICK, dp 48x48
+Focused and activated five alignment controls, verified image matrix at centre and four corners.
+Same zoom and pan on frame 8
+Same zoom and pan on frame 7
+Preview click toggled zoom twice on frame seven.
+Zoom reset restored header, date and navigation.
+Both replay endpoints visible after scrolling
+Long detail complete lines before scrolling: 12
+focused current category after jump named, enabled, focusable, ACTION_CLICK, dp 63x48
+edit text named, enabled, focusable, ACTION_CLICK, dp 94x48
+Expanded summary, last line visible, IME visible: false
+cancel edit named, enabled, focusable, ACTION_CLICK, dp 64x54
+save edit named, enabled, focusable, ACTION_CLICK, dp 64x54
+Available screen Rect(0, 136 - 1080, 2337), cursor Y 1683, button bottoms 2284 2284
+Both editor actions visible, draft retained after IME hide request.
+Summary changes heading and first location button fully visible.
+Two separate long summary edits, jumped to end and beginning without changing draft.
+One edit action, title focused, cancel kept original title
+long-return named, enabled, focusable, ACTION_CLICK, dp 358x136
+First search result interval and category visible before scrolling.
+hit-timeline named, enabled, focusable, ACTION_CLICK, dp 358x111
+hit-return named, enabled, focusable, ACTION_CLICK, dp 379x90
+Search return header date: 12/13
+timeline Y before search 698 after 698
+week-return named, enabled, focusable, ACTION_CLICK, dp 347x52
+Returned to 2026-12-07 in week of 2026-12-13
+week-latest-return named, enabled, focusable, ACTION_CLICK, dp 347x52
+Returned to 2026-12-13 in week of 2026-12-13
+Native View actions passed: empty editor search, validation, accessibility SET_TEXT, IME_ACTION_SEARCH, loopback unavailable, saved-only notice and summary match.
+Saved search first interval and category visible.
+Synthetic keyboard editor passed.
+Long detail complete lines before scrolling: 12
+focused current category after jump named, enabled, focusable, ACTION_CLICK, dp 63x48
+edit text named, enabled, focusable, ACTION_CLICK, dp 94x48
+Expanded summary, last line visible, IME visible: true
+cancel edit named, enabled, focusable, ACTION_CLICK, dp 64x54
+save edit named, enabled, focusable, ACTION_CLICK, dp 64x54
+Available screen Rect(0, 136 - 1080, 1517), cursor Y 1268, button bottoms 1464 1464
+Both editor actions visible, draft retained after IME hide request.
+Summary changes heading and first location button fully visible.
+Two separate long summary edits, jumped to end and beginning without changing draft.
+One edit action, title focused, cancel kept original title
+long-return named, enabled, focusable, ACTION_CLICK, dp 358x136
+=== ginger-med ===
+Synthetic emulator view snapshots of the three tabs saved.
+Empty day: calendar cancel and settings Back restored date, tab and respective focus.
+Slow load: single polite date prompt, date picker enabled, no focusable placeholders.
+retry named, enabled, focusable, ACTION_CLICK, dp 147x53
+Connection steps opened and closed, retry date label present.
+Header and end of connection help each invoked retry once.
+First placeholder and same-day first card after retry (dp): 363 -> 362
+jump named, enabled, focusable, ACTION_CLICK, dp 379x135
+open replay named, enabled, focusable, ACTION_CLICK, dp 81x48
+slider: range 0-11 and ACTION_SET_PROGRESS
+Both replay endpoints visible immediately after scrub: true
+Top collapse button fully visible after scrub: true
+Polite pan hint appeared and cleared before corner checks.
+Zoom image visible height / window in pixels: 1756/2400
+align-中央 named, enabled, focusable, ACTION_CLICK, dp 48x48
+align-左上 named, enabled, focusable, ACTION_CLICK, dp 48x48
+align-右上 named, enabled, focusable, ACTION_CLICK, dp 48x48
+align-左下 named, enabled, focusable, ACTION_CLICK, dp 48x48
+align-右下 named, enabled, focusable, ACTION_CLICK, dp 48x48
+Focused and activated five alignment controls, verified image matrix at centre and four corners.
+Same zoom and pan on frame 8
+Same zoom and pan on frame 7
+Preview click toggled zoom twice on frame seven.
+Zoom reset restored header, date and navigation.
+Both replay endpoints visible after scrolling
+Long detail complete lines before scrolling: 15
+focused current category after jump named, enabled, focusable, ACTION_CLICK, dp 85x48
+edit text named, enabled, focusable, ACTION_CLICK, dp 192x48
+Expanded summary, last line visible, IME visible: false
+cancel edit named, enabled, focusable, ACTION_CLICK, dp 68x54
+save edit named, enabled, focusable, ACTION_CLICK, dp 68x54
+Available screen Rect(0, 136 - 1080, 2337), cursor Y 2083, button bottoms 2284 2284
+Both editor actions visible, draft retained after IME hide request.
+Summary changes heading and first location button fully visible.
+Two separate long summary edits, jumped to end and beginning without changing draft.
+One edit action, title focused, cancel kept original title
+long-return named, enabled, focusable, ACTION_CLICK, dp 379x210
+First search result interval and category visible before scrolling.
+hit-timeline named, enabled, focusable, ACTION_CLICK, dp 379x135
+hit-return named, enabled, focusable, ACTION_CLICK, dp 379x120
+Search return header date: 12/13
+timeline Y before search 519 after 519
+week-return named, enabled, focusable, ACTION_CLICK, dp 347x90
+Returned to 2026-12-07 in week of 2026-12-13
+week-latest-return named, enabled, focusable, ACTION_CLICK, dp 347x90
+Returned to 2026-12-13 in week of 2026-12-13
+Native View actions passed: empty editor search, validation, accessibility SET_TEXT, IME_ACTION_SEARCH, loopback unavailable, saved-only notice and summary match.
+Saved search first interval and category visible.
+Synthetic keyboard editor passed.
+Long detail complete lines before scrolling: 15
+focused current category after jump named, enabled, focusable, ACTION_CLICK, dp 85x48
+edit text named, enabled, focusable, ACTION_CLICK, dp 192x48
+Expanded summary, last line visible, IME visible: true
+cancel edit named, enabled, focusable, ACTION_CLICK, dp 68x54
+save edit named, enabled, focusable, ACTION_CLICK, dp 68x54
+Available screen Rect(0, 136 - 1080, 1517), cursor Y 1263, button bottoms 1464 1464
+Both editor actions visible, draft retained after IME hide request.
+Summary changes heading and first location button fully visible.
+Two separate long summary edits, jumped to end and beginning without changing draft.
+One edit action, title focused, cancel kept original title
+long-return named, enabled, focusable, ACTION_CLICK, dp 379x210
+=== ginger-max ===
+Synthetic emulator view snapshots of the three tabs saved.
+Empty day: calendar cancel and settings Back restored date, tab and respective focus.
+Slow load: single polite date prompt, date picker enabled, no focusable placeholders.
+retry named, enabled, focusable, ACTION_CLICK, dp 271x90
+Connection steps opened and closed, retry date label present.
+Header and end of connection help each invoked retry once.
+First placeholder and same-day first card after retry (dp): 487 -> 491
+jump named, enabled, focusable, ACTION_CLICK, dp 379x434
+open replay named, enabled, focusable, ACTION_CLICK, dp 127x65
+slider: range 0-11 and ACTION_SET_PROGRESS
+Both replay endpoints visible immediately after scrub: true
+Top collapse button fully visible after scrub: true
+Polite pan hint appeared and cleared before corner checks.
+Zoom image visible height / window in pixels: 1660/2400
+align-中央 named, enabled, focusable, ACTION_CLICK, dp 48x48
+align-左上 named, enabled, focusable, ACTION_CLICK, dp 48x48
+align-右上 named, enabled, focusable, ACTION_CLICK, dp 48x48
+align-左下 named, enabled, focusable, ACTION_CLICK, dp 48x48
+align-右下 named, enabled, focusable, ACTION_CLICK, dp 48x48
+Focused and activated five alignment controls, verified image matrix at centre and four corners.
+Same zoom and pan on frame 8
+Same zoom and pan on frame 7
+Preview click toggled zoom twice on frame seven.
+Zoom reset restored header, date and navigation.
+Both replay endpoints visible after scrolling
+Long detail complete lines before scrolling: 5
+focused current category after jump named, enabled, focusable, ACTION_CLICK, dp 151x68
+edit text named, enabled, focusable, ACTION_CLICK, dp 192x81
+Expanded summary, last line visible, IME visible: false
+cancel edit named, enabled, focusable, ACTION_CLICK, dp 114x84
+save edit named, enabled, focusable, ACTION_CLICK, dp 114x73
+Available screen Rect(0, 136 - 1080, 2337), cursor Y 1982, button bottoms 2284 2269
+Both editor actions visible, draft retained after IME hide request.
+Summary changes heading and first location button fully visible.
+Two separate long summary edits, jumped to end and beginning without changing draft.
+One edit action, title focused, cancel kept original title
+long-return named, enabled, focusable, ACTION_CLICK, dp 379x434
+First search result interval and category visible before scrolling.
+Expanded search scope and checked completion status above the results.
+hit-timeline named, enabled, focusable, ACTION_CLICK, dp 379x434
+hit-return named, enabled, focusable, ACTION_CLICK, dp 379x427
+Search return header date: 12/13
+timeline Y before search 1534 after 1534
+All seven compact fixture durations fit on one line.
+Single-line week label: 12/13 今天
+Single-line week label: 至少 2 小時
+week-return named, enabled, focusable, ACTION_CLICK, dp 347x150
+Returned to 2026-12-07 in week of 2026-12-13
+week-latest-return named, enabled, focusable, ACTION_CLICK, dp 347x150
+Returned to 2026-12-13 in week of 2026-12-13
+Native View actions passed: empty editor search, validation, accessibility SET_TEXT, IME_ACTION_SEARCH, loopback unavailable, saved-only notice and summary match.
+Saved search first interval and category visible.
+Synthetic keyboard editor passed.
+Long detail complete lines before scrolling: 5
+focused current category after jump named, enabled, focusable, ACTION_CLICK, dp 151x68
+edit text named, enabled, focusable, ACTION_CLICK, dp 192x81
+Expanded summary, last line visible, IME visible: true
+cancel edit named, enabled, focusable, ACTION_CLICK, dp 114x84
+save edit named, enabled, focusable, ACTION_CLICK, dp 114x73
+Available screen Rect(0, 136 - 1080, 1517), cursor Y 1162, button bottoms 1464 1449
+Both editor actions visible, draft retained after IME hide request.
+Summary changes heading and first location button fully visible.
+Two separate long summary edits, jumped to end and beginning without changing draft.
+One edit action, title focused, cancel kept original title
+long-return named, enabled, focusable, ACTION_CLICK, dp 379x434
+Connected synthetic journal passed: slow prompt, previous day during delayed response, yesterday card with no stale target, return to today, timeline search, title match, open focused result, invalid empty title, corrected save, queue acknowledgement, match removed, two returns, original timeline Y 350 restored. Date changed in 9ms, previous card observed at 2543ms after switch. No capture grants.
+Confirmed changed title in synthetic SQLite, id d0-c12.
