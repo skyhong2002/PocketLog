@@ -129,7 +129,7 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
                             remove("phone_probe_ms")
                             remove("phone_first_ms")
                             remove("phone_last_ms")
-                            remove("phone_pair")
+                            remove("phone_sparse")
                         }
                         publish(snapshot)
                     }
@@ -382,10 +382,12 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
             card.put("phone_probe_ms", first.takeUnless { ranges })
             card.put("phone_first_ms", first.takeIf { ranges })
             card.put("phone_last_ms", last)
-            // Distinct verified bounds prove two matches. Only call them
-            // the whole set when there is no unchecked interior candidate.
-            val pair = ranges && possiblePictures == 2 && first != null && last != null && first != last
-            if (pair) card.put("phone_pair", true) else card.remove("phone_pair")
+            // The candidate count is an upper bound. Even if all decode,
+            // an average gap of a minute or more warrants a sparse hint.
+            // Match the player's gap cue without opening any more files.
+            val spanMs = (last ?: 0L) - (first ?: 0L)
+            val sparse = ranges && possiblePictures >= 2 && spanMs >= (possiblePictures - 1) * 60_000L
+            if (sparse) card.put("phone_sparse", true) else card.remove("phone_sparse")
         }
     }
 

@@ -1103,7 +1103,16 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                     fun window() = android.view.inspector.WindowInspector.getGlobalWindowViews().firstOrNull { root ->
                         views(root).any { it.contentDescription == "結束全螢幕" }
                     }
-                    waitFor("Full screen advanced past the opening preview") { window()?.let(::preview) == true }
+                    waitFor("Full screen advanced past the opening preview") {
+                        if (window()?.let(::preview) != true) return@waitFor false
+                        if (recoverFirst) {
+                            // Queue the successful read before the deadline, then
+                            // simulate a busy UI thread until the timer is due.
+                            gate.countDown()
+                            SystemClock.sleep(550)
+                        }
+                        true
+                    }
                     if (seekBack) {
                         main {
                             val seek = views(checkNotNull(window())).filterIsInstance<SeekBar>().single()
@@ -1137,8 +1146,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                         }
                         return
                     }
-                    if (recoverFirst) gate.countDown()
-                    waitFor("Full screen did not resolve the opening preview") {
+                    waitFor("Full screen did not resolve the opening preview (recoverFirst=$recoverFirst)") {
                         val root = window() ?: return@waitFor false
                         val seek = views(root).filterIsInstance<SeekBar>().single()
                         val canvas = views(root).filterIsInstance<ScreenshotCanvas>().single()

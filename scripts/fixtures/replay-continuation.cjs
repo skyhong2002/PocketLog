@@ -618,7 +618,60 @@ async function check(browser, action) {
     await page.setViewportSize({ width: 960, height: 800 });
     await render(true, true);
     await page.getByText("0:02 · 本頁續播 0:01", { exact: true }).waitFor();
+    // Enter full screen before the bookmarked picture returns 404.
     await page.setViewportSize({ width: 390, height: 860 });
+    holdMinute = 2;
+    for (const mode of ["native", "dialog", "exit", "pause", "nextRange", "nativeNext", "moveFocus"]) {
+      const nextRange = ["nextRange", "nativeNext", "moveFocus"].includes(mode);
+      failedMinutes = nextRange ? [1, 2] : [2];
+      await render(false, true);
+      let releaseBookmark;
+      holdPicture = new Promise(resolve => { releaseBookmark = resolve; });
+      const pending = page.waitForRequest("**/part-2/image");
+      await primary.click();
+      await pending;
+      const fallback = mode !== "native" && mode !== "nativeNext";
+      if (fallback) await page.locator(".replay-player").evaluate(node => {
+        node.requestFullscreen = () => Promise.reject(new Error("Denied"));
+      });
+      await page.locator(".replay-full").click();
+      const expanded = page.locator(fallback ? ".replay-player.is-filling" : ".replay-player:fullscreen");
+      await expanded.waitFor();
+      if (mode === "exit") await expanded.locator(".replay-close").click();
+      if (mode === "pause") await expanded.locator(".replay-play[data-state=pause]").click();
+      let continueLookup;
+      if (mode === "moveFocus") {
+        const gate = new Promise(resolve => { continueLookup = resolve; });
+        await page.route("**/v1/replay?*", async route => { await gate; await route.fallback(); }, { times: 1 });
+      }
+      releaseBookmark();
+      holdPicture = null;
+      if (mode === "moveFocus") {
+        await page.getByText("正在準備回放…", { exact: true }).waitFor();
+        await picker.focus();
+        continueLookup();
+      }
+      if (mode === "pause") await failure.waitFor();
+      else {
+        await page.locator(".replay-stage canvas[data-position='0']").waitFor();
+        if (mode === "moveFocus") assert(await picker.evaluate(node => node === document.activeElement));
+        await page.locator(".replay-play[data-state=pause]").click();
+        const expected = nextRange ? "part-35" : "part-1";
+        assert.equal(await page.evaluate(() => [...replayMemory.values()].at(-1).id), expected);
+      }
+      assert.deepEqual(lists(), nextRange ? [initial, second] : [initial]);
+      const fetched = mode === "pause" ? [2] : nextRange ? [2, 1, 35] : [2, 1];
+      assert.deepEqual(requests.filter(path => typeof path === "string"),
+        fetched.map(minute => `/v1/replay/part-${minute}/image`));
+      if (mode !== "exit" && mode !== "moveFocus") {
+        const window = nextRange ? page.locator("dialog.replay-window[open]") : expanded;
+        await window.locator(".replay-close").click();
+      }
+      await expanded.waitFor({ state: "detached" });
+      assert.equal(await page.locator("html.replay-filling, .replay-window").count(), 0);
+      await close.click();
+    }
+    holdMinute = 1;
     failedMinutes = [1];
     minutes = [1, 35];
     await render();

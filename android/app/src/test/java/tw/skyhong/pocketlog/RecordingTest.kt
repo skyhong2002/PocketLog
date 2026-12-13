@@ -420,7 +420,7 @@ class RecordingTest {
         assertEquals(48, checks)
     }
 
-    @Test fun offlinePairRequiresTwoVerifiedTimesAndNoOtherCandidates() {
+    @Test fun sparseHintRequiresVerifiedBoundsAndUsesOnlyAnUpperBoundOnDensity() {
         val files = MemoryFiles()
         val replay = LocalReplay(files)
         val now = System.currentTimeMillis()
@@ -442,17 +442,24 @@ class RecordingTest {
         save(now - 10_000L, "journal")
         day.render(from, now, data, destination = "journal")
         assertEquals(2, reads)
-        assertTrue(card.getBoolean("phone_pair"))
+        assertTrue(card.getBoolean("phone_sparse"))
         day.render(from, now, data, destination = "other")
-        assertFalse(card.has("phone_pair"))
+        assertFalse(card.has("phone_sparse"))
         assertEquals(from, card.getLong("phone_last_ms"))
         day.render(from, now, data, destination = "journal")
-        assertTrue(card.getBoolean("phone_pair"))
-        save(from + 600_000L, "local")
+        assertTrue(card.getBoolean("phone_sparse"))
+        // An unrelated or broken interior record cannot turn a sparse
+        // 20-minute visit into a dense one. Its pixels stay unopened.
+        save(from + 600_000L, "other")
         reads = 0
         day.render(from, now, data, destination = "journal")
         assertEquals(2, reads)
-        assertFalse(card.has("phone_pair"))
+        assertTrue(card.getBoolean("phone_sparse"))
+        for (i in 1..19) save(from + i * 50_000L, "local")
+        reads = 0
+        day.render(from, now, data, destination = "journal")
+        assertEquals(2, reads)
+        assertFalse(card.has("phone_sparse"))
     }
 
     @Test fun indexedDayPublishesVerifiedCardsBeforeFinishingALongRangeCheck() {
@@ -467,7 +474,7 @@ class RecordingTest {
                 val target = if (i == 1 || i < skipped || skipped > 12 && i > skipped) "other" else "local"
                 replay.save("q_${at}_demo_${at}_ctx", JSONObject().put("destination", target).put("body", body))
                 JSONObject().put("id", "card-$i").put("app", "notes").put("start_ms", at).put("end_ms", at + 10_000)
-                    .put("phone_replay", true).put("phone_last_ms", at).put("phone_pair", true)
+                    .put("phone_replay", true).put("phone_last_ms", at).put("phone_sparse", true)
             }
             var reads = 0
             val day = LocalTimeline(object : JournalFiles by files {
@@ -494,7 +501,7 @@ class RecordingTest {
                 repeat(count) { i ->
                     val card = rows.getJSONObject(i)
                     assertFalse(card.has("phone_replay") || card.has("phone_last_ms") || card.has("phone_probe_ms"))
-                    assertFalse(card.has("phone_pair"))
+                    assertFalse(card.has("phone_sparse"))
                 }
             }
             if (count == 4) assertTrue(previews.isEmpty()) else {
@@ -509,7 +516,7 @@ class RecordingTest {
                     }
                     assertEquals(expected, card.getBoolean("phone_replay"))
                     assertFalse(card.has("phone_last_ms"))
-                    assertFalse(card.has("phone_pair"))
+                    assertFalse(card.has("phone_sparse"))
                 }
             }
             assertFalse(visits[1].getBoolean("phone_replay"))

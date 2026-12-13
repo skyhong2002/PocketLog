@@ -2382,7 +2382,7 @@ next valid position displayed its image.
 
 | Question | Behavior and evidence |
 | --- | --- |
-| What plays offline? | Android plays [eligible queued pictures](#queued-picture-storage) and opted-in saved copies. [Offline labels](#offline-availability-on-a-period-card) identify periods with pictures. A [verified pair](#two-pictures-on-an-offline-card) has its own label. [Collapsed card example](screenshots/android-offline-card.png) Saved copies share 256 slots with reservations and expire within 24 hours. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
+| What plays offline? | Android plays [eligible queued pictures](#queued-picture-storage) and opted-in saved copies. [Offline labels](#offline-availability-on-a-period-card) identify periods with pictures. A [sparse period](#sparse-pictures-on-an-offline-card) has its own label. [Collapsed card example](screenshots/android-offline-card.png) Saved copies share 256 slots with reservations and expire within 24 hours. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
 | How soon can I see a picture? | In six [Pixel 7 trials](#offline-startup-from-touch-to-frame-submission), 181–218 ms from injected tap release to frame submission. The [emulator backlog trial](#sparse-local-days-and-queued-captures) used 2,169 queued pictures. |
 | How do I find a particular minute? | [Capture times above the track](#capture-times-above-the-track) show where to drag. Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. [Move up during a horizontal drag](#fine-seeking-on-the-picture) to make small adjustments. The ± buttons move by playback seconds. While paused, [check the destination minute](#previewing-a-jump-before-moving) under each jump label for longer jumps. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
 | What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). A [phone preview](#previewing-before-the-opening-deadline) keeps the original target and deadline in full screen. After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
@@ -6084,21 +6084,49 @@ nearby pictures. The Android emulator checked the two visible targets
 against the actual jumps, the full target time in the accessibility
 node and the updated forward minute in reading mode.
 
-### Two pictures on an offline card
+### Sparse pictures on an offline card
 
-A 20-minute unit fixture had one eligible picture in the first minute
-and one in the last. The completed scan marked the pair after two
-metadata reads. Switching destinations left one eligible picture and
-cleared the marker. Back on the original destination, adding a middle
-picture cleared it again, still with two reads. Provisional results
-discard stale markers. The scan uses the difference between the two
-index bounds and never counts unverified files as playable pictures.
+A single activity now says 離線畫面較少 when its first and last verified
+capture times are at least a minute apart on average, even counting
+every candidate between the activity bounds. The minute threshold
+matches the player's gap cue. The index cannot establish that each
+file will decode. Giving an exact count would overstate the evidence.
+An activity with enough unrelated files can still lack the hint.
+The player checks each picture when opening it.
 
-The emulator checked 離線僅 2 張 on the collapsed card and both capture
-times in its accessible name. This label requires one activity, two
-different verified times and no other candidates. An extra candidate
-can suppress the label even if its picture later proves unreadable.
-Opening the player still verifies the image itself.
+In the 20-minute unit fixture, the first and last minutes had one
+eligible entry each. Adding a middle entry for another destination
+kept the sparse cue. Adding 19 entries at 50-second intervals cleared
+it. Each scan read two metadata records. Switching destinations
+left only one eligible picture and cleared the cue. Provisional
+scans cleared stale hints. The Android 16 emulator checked the
+visible wording and the two times in the accessible name.
+
+### Full screen during opening recovery
+
+An Android emulator run failed to resolve the opening preview during
+concurrent builds. The first failure did not identify which picture
+won. A controlled test reproduced a race by releasing the original
+read and then keeping the UI thread busy for 550 ms. The card received
+the result before the deadline callback, but a second queued callback
+let the full-screen timeout advance to the next picture first. The
+card now notifies the dialog in the same UI turn after the usual
+checks. The test verified zero progress, the original bitmap in place
+of the preview and one read. The normal 900 ms deadline is unchanged.
+
+In Chromium, entering native full screen before a delayed 05:02
+bookmark returned 404 prevented recovery. The original test timed
+out after five seconds. Entering full screen now preserves automatic
+opening. Native full screen and the fallback dialog both showed
+05:01 and kept the new bookmark, with one list and one request for
+each picture. Leaving full screen before the failure also recovered.
+Pausing instead stopped the search. When both pictures failed,
+the next range opened at 05:35. Replacing the player ends native
+full screen, so the new player filled the window with a modal dialog
+in both cases. Browser chrome can remain visible. A separate test
+held the second list and moved focus to the range picker. Playback
+then continued inline without taking focus. Closing each expanded
+player cleared the modal and the document's scroll lock.
 
 Both Android 16 emulator suites passed, along with 224 unit tests,
 debug and sandbox builds and lint. All 44 Chromium scenarios passed,

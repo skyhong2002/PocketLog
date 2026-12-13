@@ -2027,44 +2027,46 @@ internal class ReplayPlayer(
                 inflight -= frame.key
                 if (phone) localReads.remove(frame.key)
                 if (slowPhoneRead == frame.key) slowPhoneRead = null
-                // Finish the card's normal expiry and cache checks before the
-                // dialog tries the shared result. A seek may have superseded it.
-                fullscreen?.takeIf { it.openingReadInCard == frame.key }?.let { view ->
-                    main.post { view.finishCardRead(frame.key) }
-                }
-                val bitmap = result.getOrNull()
-                if (!usable()) return@post
-                val index = frames.indexOfFirst { it.key == frame.key }
-                val now = System.currentTimeMillis()
-                if (frame.expiresAt <= now || index < 0 || beforeRecheck && frame.recheckAt <= now) {
-                    checkExpiry()
-                    pump()
-                    return@post
-                }
-                if (phone && bitmap == null && frames[index] !== frame && frames[index].moment?.local?.archive != false) {
-                    // The queue disappeared while this read was running. Retry
-                    // against the replacement already confirmed by the receipt.
-                    pump()
-                    return@post
-                }
-                if (phone && bitmap == null && frames[index].remoteFallback != null) {
-                    // Sync removed the local file. Queue the network retry against the remote
-                    // budget, leaving this slot available for the next phone picture.
-                    missingLocal += frame.key
-                    pump()
-                    return@post
-                }
-                if (bitmap == null) failed[frame.key] = result.isFailure else cache.put(frame.key, bitmap)
-                if (index == wanted) {
-                    if (bitmap != null) display(index, bitmap)
-                    else if (!playing && openingKey == null) unavailable(index, keepLast = retryingTail == frame.key)
-                } else if (bitmap != null && !playing && !dragging && spinner.isShown &&
-                    !buffered.isShown && !ready(wanted)) {
-                    offerWhileWaiting(wanted)
-                }
-                pump()
+                completeRead(frame, phone, beforeRecheck, result)
+                // Notify the dialog in the same main-thread turn. Posting
+                // again lets an overdue fallback overtake a timely decode.
+                fullscreen?.finishCardRead(frame.key)
             }
         }
+    }
+
+    private fun completeRead(frame: ReplayFrame, phone: Boolean, beforeRecheck: Boolean, result: Result<Bitmap?>) {
+        val bitmap = result.getOrNull()
+        if (!usable()) return
+        val index = frames.indexOfFirst { it.key == frame.key }
+        val now = System.currentTimeMillis()
+        if (frame.expiresAt <= now || index < 0 || beforeRecheck && frame.recheckAt <= now) {
+            checkExpiry()
+            pump()
+            return
+        }
+        if (phone && bitmap == null && frames[index] !== frame && frames[index].moment?.local?.archive != false) {
+            // The queue disappeared while this read was running. Retry
+            // against the replacement already confirmed by the receipt.
+            pump()
+            return
+        }
+        if (phone && bitmap == null && frames[index].remoteFallback != null) {
+            // Sync removed the local file. Queue the network retry against the remote
+            // budget, leaving this slot available for the next phone picture.
+            missingLocal += frame.key
+            pump()
+            return
+        }
+        if (bitmap == null) failed[frame.key] = result.isFailure else cache.put(frame.key, bitmap)
+        if (index == wanted) {
+            if (bitmap != null) display(index, bitmap)
+            else if (!playing && openingKey == null) unavailable(index, keepLast = retryingTail == frame.key)
+        } else if (bitmap != null && !playing && !dragging && spinner.isShown &&
+            !buffered.isShown && !ready(wanted)) {
+            offerWhileWaiting(wanted)
+        }
+        pump()
     }
 
     // ------------------------------------------------------------------ playback clock

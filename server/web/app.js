@@ -2680,7 +2680,7 @@ function replayRecovery(parts, selected, open) {
   const now = Date.now();
   const remaining = parts.filter(part => part !== selected && replayAvailable(part, now));
   let attempts = 1, imageRanges = 3;
-  return remaining.length ? function recover(empty = false) {
+  return remaining.length ? function recover(empty = false, fill = false) {
     if (!empty) imageRanges--;
     while (remaining.length && !replayAvailable(remaining[0])) remaining.shift();
     const next = remaining.shift();
@@ -2688,8 +2688,8 @@ function replayRecovery(parts, selected, open) {
     // Spend the last lookup on metadata for the remaining advertised
     // ranges. The player still receives only one range of this visit.
     if (++attempts === 3 && remaining.length) {
-      open(next, null, { parts: [next, ...remaining.splice(0)], open, imageRanges });
-    } else open(next, remaining.length ? recover : null);
+      open(next, null, { parts: [next, ...remaining.splice(0)], open, imageRanges, fill });
+    } else open(next, remaining.length ? recover : null, { fill });
     return true;
   } : null;
 }
@@ -2698,7 +2698,7 @@ function replayRecovery(parts, selected, open) {
 function replayListedRecovery({ parts, imageRanges, open }, listed, hasImages) {
   let left = imageRanges - (hasImages ? 1 : 0);
   const rest = parts.slice(1);
-  return left && rest.length ? function nextListed() {
+  return left && rest.length ? function nextListed(_empty, fill) {
     while (rest.length) {
       const part = rest.shift();
       const now = Date.now();
@@ -2707,7 +2707,7 @@ function replayListedRecovery({ parts, imageRanges, open }, listed, hasImages) {
         item.at_ms > now - REPLAY_WINDOW_MS);
       if (!images.length) continue;
       left--;
-      open(part, null, { images, recover: left && rest.length ? nextListed : null });
+      open(part, null, { images, fill, recover: left && rest.length ? nextListed : null });
       return true;
     }
     return false;
@@ -3158,6 +3158,7 @@ function cardReplay(c, current, inlineHeading = null, opening = null) {
   let reading = null, stop = () => {}, index = null, expires = 0, coverRevision = 0;
   let lookup = null;
   holder.stop = () => {
+    reading?.abort();
     reading = null;
     lookup?.abort();
     index = null;
@@ -3241,10 +3242,22 @@ function cardReplay(c, current, inlineHeading = null, opening = null) {
   });
   async function load(startPlaying) {
     if (reading || !current()) return;
-    const attempt = reading = {};
-    const cancelStart = () => { if (document.hidden) startPlaying = false; };
+    const attempt = reading = new AbortController();
+    // A new range replaces the old full-screen element. Only carry its
+    // window size through an uninterrupted automatic lookup.
+    let fill = startPlaying && opening?.fill;
+    const { signal } = attempt;
+    if (fill) for (const event of ["pointerdown", "keydown", "wheel", "focusin"]) {
+      document.addEventListener(event, () => { fill = false; }, { capture: true, once: true, signal });
+    }
+    const cancelStart = () => {
+      if (document.hidden) {
+        startPlaying = false;
+        fill = false;
+      }
+    };
     cancelStart();
-    document.addEventListener("visibilitychange", cancelStart);
+    document.addEventListener("visibilitychange", cancelStart, { signal });
     clearCover();
     // A detail may already be loading this same list for its poster.
     stop();
@@ -3277,7 +3290,7 @@ function cardReplay(c, current, inlineHeading = null, opening = null) {
         : discovery?.recover ?? holder.recoverOpening;
       results.replaceChildren();
       if (!images.length) {
-        if (startPlaying && recover?.(true)) return;
+        if (startPlaying && recover?.(true, fill)) return;
         if (!inlineHeading) cover(images);
         status.textContent = c.pending_context ? "目前沒有可回放的畫面。剛保存的畫面可能仍在處理。" : "這段時間沒有可回放的畫面。";
         retry.hidden = false;
@@ -3286,7 +3299,7 @@ function cardReplay(c, current, inlineHeading = null, opening = null) {
         status.hidden = true;
         add(results, ...replayPlayer(images, {
           current: () => current() && holder.open, inlineHeading, refreshIndex: listImages,
-          recoverOpening: recover,
+          recoverOpening: recover, restoreWindow: fill,
           onReady: () => holder.onready?.(), setStop: (fn) => {
             stop = () => {
               fn();
@@ -3316,7 +3329,7 @@ function cardReplay(c, current, inlineHeading = null, opening = null) {
         retry.hidden = false;
       }
     } finally {
-      document.removeEventListener("visibilitychange", cancelStart);
+      attempt.abort();
       if (reading === attempt) {
         reading = null;
         retry.removeAttribute("aria-disabled");
@@ -3371,7 +3384,7 @@ function replayResume(images, timeline, bookmark) {
   const index = next < 0 ? images.length - 1 : next;
   return { index, position: timeline.startOf(index) };
 }
-function replayPlayer(images, { current, refreshIndex = null, recoverOpening = null, inlineHeading = null, startId, onSelect, onReady, setStop, startPlaying = false, memoryKey = null, periodDay = null, onDelete = null, onEmpty = null, heading = "", activityDescription = () => "" }) {
+function replayPlayer(images, { current, refreshIndex = null, recoverOpening = null, restoreWindow = false, inlineHeading = null, startId, onSelect, onReady, setStop, startPlaying = false, memoryKey = null, periodDay = null, onDelete = null, onEmpty = null, heading = "", activityDescription = () => "" }) {
   let timeline = replayTimeline(images.map(i => i.at_ms), replaySpeed === "慢讀");
   // Only this open player holds compressed responses. No browser storage, object
   // URLs or HTTP caching. Retain a full typical period without keeping hundreds
@@ -4046,7 +4059,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
         showGap("從頭播放");
         say("續播位置無法讀取，從頭播放");
       } else {
-        if (exhausted && recoverOpening?.()) return;
+        if (exhausted && recoverOpening?.(false, filling())) return;
         // Keep the previous picture labelled for retry after playback began.
         interruptedId = images[target].id;
         position = timeline.startOf(target);
@@ -4493,7 +4506,8 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
     full.title = on ? "結束全螢幕" : "全螢幕";
   };
   const toggleFullscreen = () => {
-    openingStart = null;
+    // Changing the viewport keeps the opening target and its recovery.
+    // Pausing or seeking still cancels the automatic start.
     if (player.classList.contains("is-filling")) return exitFilling();
     if (fullscreenSupported) {
       if (document.fullscreenElement === player) document.exitFullscreen?.();
@@ -4828,6 +4842,11 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   describe();
   scheduleExpiry();
   if (startPlaying) resume();
+  // Native fullscreen needs a fresh user gesture. The existing dialog
+  // can continue at window size after the replacement player is attached.
+  if (restoreWindow) queueMicrotask(() => {
+    if (!disposed && current() && !document.hidden && playing) fillWindow();
+  });
   return [player];
 }
 

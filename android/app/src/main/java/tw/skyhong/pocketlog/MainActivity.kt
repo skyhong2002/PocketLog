@@ -2103,12 +2103,12 @@ class MainActivity : Activity() {
             firstPicture < lastPicture -> {
                 val firstTime = sourceClock(firstPicture)
                 val lastTime = sourceClock(lastPicture)
-                val pair = single && first.optBoolean("phone_pair")
-                val label = if (pair) "離線僅 2 張" else "離線畫面"
+                val sparse = single && first.optBoolean("phone_sparse")
+                val label = if (sparse) "離線畫面較少" else "離線畫面"
                 bounds = "$label，最早 $firstTime，最晚 $lastTime"
                 // Keep the capture times visible when the range is clipped.
                 if (firstPicture / 60_000 == start / 60_000 && lastPicture / 60_000 == (end - 1) / 60_000)
-                    if (pair) label else "有離線畫面"
+                    if (sparse) label else "有離線畫面"
                 else "$label ${TimelineReading.phoneReplaySpan(firstTime, lastTime)}"
             }
             !phoneReplay && loaded?.optBoolean("phone_scan_complete") == true &&
