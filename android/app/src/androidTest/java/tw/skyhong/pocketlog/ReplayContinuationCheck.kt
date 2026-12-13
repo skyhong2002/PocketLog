@@ -59,6 +59,8 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkMixedResolutionZoom()
             checkProgressivePlayback()
             checkScopedReplacement()
+            checkInterruptedReturn(fullScreen = false)
+            checkInterruptedReturn(fullScreen = true)
             checkValidationHandoff(verified = false)
             checkValidationHandoff(verified = true)
             checkValidationHandoff(verified = false, automatic = true)
@@ -441,6 +443,66 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             next.countDown()
             scan.countDown()
             server.countDown()
+            main { player.dismiss(); (host.parent as ViewGroup).removeView(host) }
+        }
+    }
+
+    private fun checkInterruptedReturn(fullScreen: Boolean) {
+        val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        fun frame(at: Long) = ReplayFrame(at.toString(), at, "09:41", "Synthetic") {
+            Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
+        }
+        val first = frame(20_000L)
+        val player = main {
+            ReplayPlayer(activity, "合成資料", { true }, { _, partial ->
+                partial(listOf(first))
+                val attempt = reads.incrementAndGet()
+                if (fullScreen && attempt == 1) throw ReplayOffline()
+                if (!fullScreen && attempt < 3) throw java.util.concurrent.ExecutionException(java.net.SocketTimeoutException())
+                listOf(first, frame(30_000L))
+            }, "無回放").also { it.showIn(host) {} }
+        }
+        try {
+            val seek = main { views(host).filterIsInstance<SeekBar>().single() }
+            fun retry(root: View = host) = views(root).single { it.contentDescription == "更新回放，重新檢查尚未載入的畫面" }
+            waitFor("Interrupted first read did not offer retry") { seek.max == 1000 && retry().isShown }
+            if (fullScreen) {
+                main { check(views(host).single { it.contentDescription == "全螢幕" }.performClick()) }
+                fun window() = android.view.inspector.WindowInspector.getGlobalWindowViews().asSequence().flatMap(::views)
+                    .singleOrNull { it.contentDescription == "結束全螢幕" }?.rootView
+                waitFor("Missing full-screen controls") { window()?.let { root ->
+                    views(root).any { it.contentDescription == "播放" && it.isEnabled && it.isShown }
+                } == true }
+                main {
+                    val root = checkNotNull(window())
+                    check(retry(root).isShown)
+                    check(views(root).single { it.contentDescription == "播放" }.performClick())
+                }
+                waitFor("Full-screen play did not recover the index") {
+                    window()?.let { views(it).filterIsInstance<SeekBar>().single().max == 1750 } == true
+                }
+                main {
+                    check(reads.get() == 2)
+                    check(views(checkNotNull(window())).single { it.contentDescription == "結束全螢幕" }.performClick())
+                    check(views(host).filterIsInstance<SeekBar>().single().max == 1750)
+                }
+                return
+            }
+            main { player.background(); player.foreground() }
+            waitFor("Returning did not recheck the interrupted index") { reads.get() == 2 && retry().isShown }
+            main {
+                check(!player.isPlaying() && seek.progress == 0)
+                player.background()
+                player.foreground()
+                check(views(host).single { it.contentDescription == "播放" }.performClick())
+                check(views(host).single { it.contentDescription == "暫停" }.performClick())
+                check(retry().isShown && reads.get() == 2)
+                check(retry().performClick())
+            }
+            waitFor("Explicit retry blocked by automatic cooldown") { seek.max == 1750 && !retry().isShown }
+            main { check(!player.isPlaying() && player.currentAt() == first.at && reads.get() == 3) }
+        } finally {
             main { player.dismiss(); (host.parent as ViewGroup).removeView(host) }
         }
     }

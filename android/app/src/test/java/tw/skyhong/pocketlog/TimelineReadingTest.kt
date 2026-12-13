@@ -259,10 +259,15 @@ class TimelineReadingTest {
         assertNull(TimelineReading.noReplayNote(cards = 0, replayable = 0))
     }
 
-    @Test fun recentOfflineNoteOnlyWhenNoPhonePlayback() {
-        assertTrue(TimelineReading.noReplayNote(5, 0, recentOffline = true)!!.contains("回放與相簿"))
-        assertNull(TimelineReading.noReplayNote(5, 1, recentOffline = true))
-        assertNull(TimelineReading.noReplayNote(0, 0, recentOffline = true))
+    @Test fun recentOfflineNoteExplainsTheActualSetting() {
+        assertTrue(TimelineReading.noPhoneReplay(false).contains("新截圖"))
+        assertTrue(TimelineReading.noPhoneReplay(true).contains("256 張"))
+    }
+
+    @Test fun shortOfflineRangesDoNotCollapseToAMinute() {
+        assertEquals("08:00:09", TimelineReading.phoneReplaySpan("08:00:09", "08:00:09"))
+        assertEquals("08:00:09–08:00:59", TimelineReading.phoneReplaySpan("08:00:09", "08:00:59"))
+        assertEquals("23:59–00:01", TimelineReading.phoneReplaySpan("23:59:55", "00:01:15"))
     }
 
     @Test fun searchResultsReadNewestFirst() {

@@ -75,7 +75,7 @@ async function check(browser, action) {
     }
     return route.abort();
   });
-  if (action === "stall" || action === "late" || action === "reconnect") {
+  if (action === "stall" || action === "late" || action === "reconnect" || action === "deleteRefresh") {
     await page.clock.install({ time: new Date("2026-01-01T09:09:00Z") });
     await page.clock.pauseAt(new Date("2026-01-01T09:10:00Z"));
   } else if (action === "expiry" || action === "poster") {
@@ -200,6 +200,16 @@ async function check(browser, action) {
     window.openClip = key => document.body.replaceChildren(...replayPlayer(images.slice(), {
       memoryKey: key, current: () => true, setStop: stop => { window.stopPlayer = stop; },
     }));
+    if (action === "deleteRefresh") {
+      window.checks = 0;
+      const inlineHeading = el("div", null, "replay-heading");
+      document.body.append(inlineHeading, ...replayPlayer(images.slice(0, 2), {
+        inlineHeading, current: () => true, setStop: stop => { window.stopPlayer = stop; },
+        onDelete: async item => { window.removed = item.id; },
+        refreshIndex: () => ++window.checks === 1 ? gate : Promise.resolve(images.slice()),
+      }));
+      return;
+    }
     if (action === "late" || action === "reconnect") {
       window.checks = 0;
       document.body.append(...replayPlayer(images.slice(0, 2), {
@@ -264,6 +274,34 @@ async function check(browser, action) {
     await time.waitFor({ state: "hidden" });
     assert.equal(await play.getAttribute("data-state"), "play");
     assert.equal(requests.filter(url => url.endsWith("/demo-2/image")).length, 1);
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
+  if (action === "deleteRefresh") {
+    // The first list request starts before deletion but completes afterwards.
+    // Both responses include the removed ID and a new, distinct capture.
+    await page.clock.runFor(1500);
+    assert.equal(await page.evaluate(() => window.checks), 1);
+    await page.getByRole("button", { name: "刪除這張回放畫面" }).click();
+    await page.locator(".replay-confirm-yes").click();
+    assert.equal(await page.evaluate(() => window.removed), "demo-0");
+    await page.locator('.replay-stage[aria-label*="09:00:10"]').waitFor();
+    assert.equal(await track.getAttribute("max"), "1000");
+    await page.evaluate(() => window.releaseIndex());
+    await page.clock.runFor(100);
+    assert.equal(await track.getAttribute("max"), "1750");
+    assert.equal(await track.inputValue(), "0");
+    await page.clock.runFor(12000);
+    assert.equal(await page.evaluate(() => window.checks), 2);
+    assert.equal(await track.getAttribute("max"), "2300");
+    assert.equal(await play.getAttribute("data-state"), "play");
+    await track.press("End");
+    await page.locator('.replay-stage[aria-label*="09:00:30"]').waitFor();
+    await track.press("Home");
+    await page.locator('.replay-stage[aria-label*="09:00:10"]').waitFor();
+    assert.equal(requests.filter(url => url.endsWith("/demo-0/image")).length, 1);
     assert.deepEqual(errors, []);
     await page.close();
     console.log("Passed", action);
@@ -373,7 +411,12 @@ async function check(browser, action) {
   }
   if (action === "resume") {
     const speed = page.locator(".replay-speed");
+    const steps = page.locator(".replay-picture-step:visible");
+    assert.equal(await steps.count(), 2);
+    const pausedHeight = (await page.locator(".replay-progress").boundingBox()).height;
     await play.click();
+    assert.equal(await steps.count(), 0);
+    assert((await page.locator(".replay-progress").boundingBox()).height < pausedHeight);
     for (let i = 1; i <= 8; i++) {
       await track.press("ArrowRight");
       await page.locator(`.replay-stage canvas[data-position="${i}"]`).waitFor();
@@ -381,6 +424,7 @@ async function check(browser, action) {
     }
     await track.press("ArrowLeft");
     assert.equal(await track.inputValue(), "3500");
+    assert.equal(await steps.count(), 2);
     const previous = page.getByRole("button", { name: "上一張", exact: true });
     const next = page.getByRole("button", { name: "下一張", exact: true });
     await next.click();
@@ -687,6 +731,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["scrub", "poster", "parts", "late", "reconnect", "tail", "chapters", "resume", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen", "fallback"]) await check(browser, action);
+    for (const action of ["deleteRefresh", "scrub", "poster", "parts", "late", "reconnect", "tail", "chapters", "resume", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen", "fallback"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

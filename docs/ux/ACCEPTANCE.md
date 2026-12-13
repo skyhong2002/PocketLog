@@ -2380,7 +2380,8 @@ next valid position displayed its image.
 
 The owner asked that a replay from the server and a replay from the phone's own
 saved captures behave exactly alike, and that neither should look like a set of
-screenshots. Android and the web now use one player for both sources:
+screenshots. Android combines both sources. Web uses the same controls for
+authorized server pictures:
 
 - a dark video stage with the capture time and app as a quiet caption;
 - one continuous progress bar with elapsed and total time (`0:12 / 2:06`);
@@ -2417,9 +2418,10 @@ picture. Returning to fit restores the horizontal scrub gesture.
 Android `ReplayTimeline` and web `replayTimeline` share these rules and their
 unit tests. Pictures load a few ahead of the playhead, the outgoing picture
 cross-fades over the next one (not with reduced motion), and an unreadable
-picture is skipped while playing like a dropped frame. The thumbnail grid,
-previous/next buttons and 「第 N / M 張」 counters were removed. No video file is
-encoded; the player gives the same operation without adding work on the phone.
+picture is skipped during playback. Pausing exposes 上一張 and 下一張 for
+precise positioning. Left and Right on the progress control also pause and
+step one picture. Pan arrows appear only when enlarged. There is no thumbnail
+grid, persistent picture counter or video encoding on the phone.
 
 Each saved phone copy now also stores a small encrypted time/app sidecar, so the
 phone index does not decrypt every picture. Copies saved before this change
@@ -2626,8 +2628,8 @@ Both clocks preserve capture identity when switching.
 - A unit test generated two hours of ten-second samples, pruned 720 saved
   copies to the newest 256 and checked four half-hour periods. Only the last
   two remained playable. The third period began 17 minutes 20 seconds before
-  the first retained capture. Offline cards show the available time range
-  when either edge is short by at least one minute. Expiry clears that range.
+  the first retained capture. Offline cards show the first and last
+  matching times after the lookup completes. Expiry clears that range.
 - An isolated development worker processed a disposable copy containing 12
   time-shifted, already analyzed images with no provider configured. Four AVIF
   conversions completed in 5.43 s and eight by 34.97 s, with zero skipped.
@@ -3666,7 +3668,7 @@ online event retries a disconnected picture and keeps playback paused.
   Android task. Web positions stay in page memory. A changed group of
   activities can have a different scope. Terminating a process before
   the asynchronous write finishes can still lose a position.
-- Both clients put one-picture controls next to the elapsed and total
+- When paused, both clients put one-picture controls next to the elapsed and total
   clocks. They pause on the selected picture. The double arrows retain
   the one- or five-second jumps. The clock row reads 縮時播放 or
   每張 2 秒 while the rate selector gives the multiplier. The inline
@@ -3678,7 +3680,7 @@ online event retries a disconnected picture and keeps playback paused.
   and kept keyboard focus on the previous-picture button when it
   reached the start. The two targets each measured at least 44 × 44
   CSS pixels. Android used programmatic clicks and checked widths of
-  at least 48 dp at 260 dp and 200% text. The six current synthetic
+  at least 48 dp at 260 dp and 200% text. The paused synthetic
   images show these controls. The inline samples show the complete
   cards, which can be taller than the visible viewport.
 - Web can check again when connectivity returns or the viewer presses
@@ -3735,7 +3737,7 @@ online event retries a disconnected picture and keeps playback paused.
   by vertical drift moved it to 18 seconds without scrolling. Chromium
   tested vertical-first pointer motion and horizontal touch. These
   scripted events cannot measure how a gesture feels in the hand.
-- The two buttons read 上一張 and 下一張. They move together below the
+- The two buttons shown on pause read 上一張 and 下一張. They move together below the
   clocks on narrow panels. At 260 dp with 200% text the Android check
   required each label on one line without ellipsis and at least 48 dp
   of button width. Both clients size the inline picture around the
@@ -3757,3 +3759,50 @@ online event retries a disconnected picture and keeps playback paused.
   Pixel 7 TalkBack remained off. Human listening, mobile Safari,
   VoiceOver, cellular service, battery impact and cold starts on
   physical phones remain unverified.
+
+### Offline coverage, playback controls and recovery after deletion
+
+- An offline Android card now reports the earliest and latest phone
+  pictures even when both fall within a minute of the activity edges.
+  A single time includes seconds, as do two distinct times in the same
+  minute. The range does not guarantee uninterrupted capture. The
+  provisional lookup still enables Play without claiming final bounds.
+  The period fixture checked the card’s accessible label. On a recent
+  offline day with activities and no playable pictures, the summary
+  now offers 設定離線回放 when retention is off. This opens the existing
+  confirmation for future captures. If retention is already enabled,
+  the summary explains the limits instead. The wording has unit tests.
+  The new shortcut itself was not tapped in the fixture.
+- The two inline samples show playback. The paused Android full-screen
+  and Web reading samples show the single-picture actions. During
+  ordinary playback the clock strip contracts. Touch exploration on
+  Android keeps the buttons available, and Web preserves focus on an
+  active step control. Scrubbing does not expand the controls during
+  the temporary pause. Android checked the visibility change on pause,
+  and Chromium checked the smaller height and keyboard stepping from
+  playback. The landscape samples show panning while zoomed.
+- Chromium started a list request for A and B, deleted A, then released
+  a delayed response listing A, B and C. Before the fix the player kept
+  B alone at 1,000 ms. With a set of removed IDs scoped to this player,
+  it kept B paused at zero and grew to 1,750 ms. The next response
+  included A again plus D. The player reached 2,300 ms, End showed D,
+  Home showed B and only one image request for A occurred in total.
+  No deletion list is stored in the browser.
+- With local pictures available and an active network, Android can
+  recheck an interrupted index on foreground return or Play. The
+  inline and full-screen players share a 15-second cooldown. HTTP,
+  TLS and validation failures do not trigger this path. In the emulator
+  two simulated timeouts left the first picture paused. Returning again
+  and pressing Play during the cooldown caused no third request. Manual
+  retry succeeded and kept the original picture paused. In a separate
+  case the first lookup reported offline. Pressing Play in full screen
+  extended both timelines from 1,000 to 1,750 ms in two requests total.
+  These callbacks simulated failures without switching real networks.
+- Passed 206 Android unit tests, debug and sandbox assembly and lint,
+  emulator ownership and period fixtures, Web timeline tests, 24
+  Chromium cases, Rust formatting, clippy with warnings denied, tests
+  (115 passed, one ignored) and audit (six allowed warnings). The
+  muted emulator passed TalkBack actions and focus return. Accessibility
+  was restored to off. Pixel 7 TalkBack stayed off. Human listening,
+  mobile Safari, VoiceOver, cellular service, battery impact and cold
+  starts on physical phones remain unverified.

@@ -3500,6 +3500,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const sync = () => {
     if (!images.length) return;
     const seeking = dragging || (pan?.moved && !pan.zoomed);
+    // A temporary pause for dragging must not change the stage under the pointer.
+    if (!seeking) slider.classList.toggle("is-playing", playing);
     scrubTime.hidden = !seeking || !frameError.hidden;
     stamp.hidden = shown < 0;
     readPicture.disabled = shown < 0;
@@ -3589,7 +3591,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (position >= timeline.duration) {
       position = timeline.duration;
       pause();
-      if (refreshPending && !deleted) {
+      if (refreshPending) {
         waiting = true;
         clearGap();
         stage.setAttribute("aria-label", "已播完，正在確認是否有後續畫面，按下取消續播");
@@ -3965,18 +3967,19 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   }
   // An early check catches uploads during startup. One later check
   // catches slower validation without extending the end-of-clip wait.
-  // Keep the picture, fractional hold, zoom and pause state. A deletion invalidates
-  // the response even when it completes before the older HTTP request.
-  let deleted = false, refreshPending = !!refreshIndex, deferredImages = null;
+  // A stale list can still contain an ID deleted in this player. Exclude
+  // only those IDs, including from responses held during confirmation.
+  const removedIds = new Set();
+  let refreshPending = !!refreshIndex, deferredImages = null;
   function stopWaiting() {
     if (!waiting) return;
     pause();
     say("播放結束");
   }
   function applyRefresh() {
-    if (!deferredImages || deleted || !current() || !player.isConnected || document.hidden ||
+    if (!deferredImages || !current() || !player.isConnected || document.hidden ||
         asked || dragging || contacts.size || pan?.moved) return;
-    const next = deferredImages.filter(item => item.at_ms > Date.now() - 86400000);
+    const next = deferredImages.filter(item => !removedIds.has(item.id) && item.at_ms > Date.now() - 86400000);
     deferredImages = null;
     replaceIndex(next);
   }
@@ -4038,13 +4041,13 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   }
   async function refresh(late = false) {
     refreshTimer = null;
-    if (!current() || !player.isConnected || deleted || document.hidden) { refreshPending = false; return; }
+    if (!current() || !player.isConnected || !images.length || document.hidden) { refreshPending = false; return; }
     checking = true;
     try { deferredImages = await refreshIndex(); failedCheck = false; }
     catch { failedCheck = true; if (current() && player.isConnected) stopWaiting(); return; }
     finally { lastCheck = performance.now(); checking = false; refreshPending = false; }
     applyRefresh();
-    if (!late && current() && player.isConnected && images.length && !deleted && !listeners.signal.aborted) {
+    if (!late && current() && player.isConnected && images.length && !listeners.signal.aborted) {
       refreshTimer = setTimeout(() => refresh(true), 12000);
     }
   }
@@ -4059,11 +4062,11 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     try { await onDelete(item); }
     catch { confirmDelete.disabled = false; say("刪除未完成，請稍後再試。"); return; }
     confirmDelete.disabled = false;
-    deleted = true;
-    deferredImages = null;
+    if (!current() || !player.isConnected) return;
+    removedIds.add(item.id);
     closeAsk();
     const index = images.findIndex((i) => i.id === item.id);
-    if (index < 0) return;
+    if (index < 0) return applyRefresh();
     // Removed in place: full screen and the moment around it stay.
     images.splice(index, 1);
     const node = pictures.get(item.id);
@@ -4083,6 +4086,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     seek(timeline.startOf(Math.min(index, images.length - 1)), true);
     progress.focus({ preventScroll: true });
     say("已刪除");
+    applyRefresh();
   };
   speedBtn.onchange = () => {
     const index = timeline.frameAt(position);

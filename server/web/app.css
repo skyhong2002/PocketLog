@@ -4011,9 +4011,13 @@ button.secondary:not(:disabled) {
   background: transparent; border: 0; font-size: 14px; white-space: nowrap;
 }
 .replay-player:is(:fullscreen, .is-filling) .replay-picture-step { color: white; }
+/* A keyboard shortcut can start playback while a step button still owns focus. */
+.replay-progress.is-playing .replay-ends:not(:focus-within) .replay-picture-step { display: none; }
+.replay-progress.is-playing .replay-ends:not(:focus-within) { grid-template-columns: auto minmax(0, 1fr) auto; }
 .replay-player .replay-picture-step[aria-disabled="true"] { opacity: .35; cursor: default; }
 @container replay-progress (max-width: 18em) {
-  .replay-player .replay-ends { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .replay-player .replay-progress .replay-ends,
+  .replay-progress.is-playing .replay-ends:not(:focus-within) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .replay-ends > :first-child { grid-area: 1 / 1; }
   .replay-ends > :last-child { grid-area: 1 / 4; text-align: end; }
   .replay-ends > .replay-picture-step { grid-area: 2 / 1 / 3 / 3; }

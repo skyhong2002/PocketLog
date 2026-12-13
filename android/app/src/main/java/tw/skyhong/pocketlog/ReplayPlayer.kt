@@ -230,6 +230,8 @@ internal class ReplayPlayer(
     private var deleteButton: ImageButton? = null
     private lateinit var refresh: android.widget.Button
     private var retryIndex: (() -> Unit)? = null
+    private var retryOnReturn: (() -> Unit)? = null
+    private var nextReturnCheck = 0L
     private var retryAction: (() -> Unit)? = null
     private lateinit var buffered: android.widget.Button
 
@@ -320,8 +322,10 @@ internal class ReplayPlayer(
 
     fun foreground() {
         if (closed) return
+        val returning = backgrounded
         backgrounded = false
         fullscreen?.foreground()
+        if (returning && onExitFullscreen == null) retryOnReturn?.invoke()
         expireFrames()
         // A normal foreground return can restart validation without autoplay.
         scheduleVerification()
@@ -754,7 +758,10 @@ internal class ReplayPlayer(
         dragging = false
         scrubTime.visibility = View.GONE
         applyDeferredIndex()
-        if (resumeAfterDrag && position < timeline.duration) resume() else describe()
+        if (resumeAfterDrag && position < timeline.duration) resume() else {
+            updatePictureSteps()
+            describe()
+        }
     }
 
     /** Dragging across the picture traverses the clip. Pinching and panning stay with the canvas. */
@@ -917,7 +924,8 @@ internal class ReplayPlayer(
         main.removeCallbacks(verify)
         loading = true
         if (frames.isEmpty()) {
-            offerRetry(null)
+            // A full-screen snapshot inherits the owner's retry action and budget.
+            if (onExitFullscreen == null) offerRetry(null)
             indexed = false
             status("正在載入回放…", loading = true)
             updateControls()
@@ -958,6 +966,11 @@ internal class ReplayPlayer(
                 }.onFailure {
                     if (indexed && frames.isNotEmpty()) {
                         finishLocalPlayback()
+                        val failure = if (it is java.util.concurrent.ExecutionException) it.cause ?: it else it
+                        if (ReplayUpload.interruptedLookup(failure)) {
+                            retryOnReturn = ::retryInterruptedIndex
+                            fullscreen?.retryOnReturn = retryOnReturn
+                        }
                     } else {
                         indexed = true
                         updateControls()
@@ -971,7 +984,19 @@ internal class ReplayPlayer(
         }
     }
 
+    // Play and foreground return may recover an interrupted lookup. The
+    // owning player shares one budget across full-screen transitions.
+    private fun retryInterruptedIndex() {
+        val now = SystemClock.elapsedRealtime()
+        if (!usable() || backgrounded || loading || checking || now < nextReturnCheck ||
+            confirmation?.isShowing == true || fullscreen?.confirmation?.isShowing == true ||
+            SyncEngine.networkStatus(SyncEngine.activeNetwork(activity), false) != null) return
+        nextReturnCheck = now + 15_000L
+        retryIndex?.invoke()
+    }
+
     private fun offerRetry(action: (() -> Unit)?) {
+        retryOnReturn = null
         retryIndex = action
         if (::refresh.isInitialized) refresh.visibility = if (action != null) View.VISIBLE else View.GONE
         fullscreen?.offerRetry(action)
@@ -1695,7 +1720,10 @@ internal class ReplayPlayer(
     private fun toggle() {
         reopening = null
         pendingBookmark = null
-        if (playing || resumeAfterIndex) pause() else resume()
+        if (playing || resumeAfterIndex) pause() else {
+            resume()
+            retryOnReturn?.invoke()
+        }
     }
 
     private fun resume() {
@@ -1821,7 +1849,17 @@ internal class ReplayPlayer(
         play.setImageResource(icon)
     }
 
+    // Pausing exposes fine positioning. Preserve the layout through a drag,
+    // and keep both controls available during touch exploration and keyboard use.
+    private fun updatePictureSteps() {
+        if (dragging) return
+        val visibility = if (!playing || assisted()) View.VISIBLE else View.GONE
+        previousPicture.visibility = visibility
+        nextPicture.visibility = visibility
+    }
+
     private fun updateControls() {
+        updatePictureSteps()
         val ready = indexed && frames.isNotEmpty()
         canvas.isEnabled = ready
         canvas.importantForAccessibility = if (ready) View.IMPORTANT_FOR_ACCESSIBILITY_YES else View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -1917,6 +1955,7 @@ internal class ReplayPlayer(
         view.restoreView = frames.getOrNull(shown)?.let { it.key to canvas.viewport() }
         view.pendingBookmark = bookmark
         view.offerRetry(retryIndex)
+        view.retryOnReturn = retryOnReturn
         view.waitUntil = continueUntil
         view.awaitingIndex = awaitingIndex
         fullscreen = view

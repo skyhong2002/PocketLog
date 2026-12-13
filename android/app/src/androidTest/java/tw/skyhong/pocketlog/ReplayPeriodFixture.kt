@@ -169,8 +169,10 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val empty = JSONObject(period.toString()).put("phone_replay", false)
                 val unavailable = method.invoke(activity, listOf(empty)) as View
                 check(unavailable.contentDescription?.contains("播放時段回放") != true)
-                field("loaded").set(activity, initial)
+                field("loaded").set(activity, JSONObject().put("offline", true))
                 val card = method.invoke(activity, listOf(period)) as View
+                check(card.contentDescription.contains("離線可播"))
+                field("loaded").set(activity, initial)
                 page.addView(card, Ui(activity).lp())
                 card
             }
@@ -208,6 +210,13 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                         it.text.matches(Regex("回放畫面，[0-9]{2}:[0-9]{2}:[0-9]{2}，Notes。活動說明，整理花園筆記，安排週末的播種工作"))
                 }) { "No on-demand picture announcement" }
                 check(views(card).any { it.contentDescription == "暫停" })
+                check(views(card).none { it.isShown && it.contentDescription in listOf("上一張", "下一張") })
+                val output = Bitmap.createBitmap(card.width, card.height, Bitmap.Config.ARGB_8888)
+                card.draw(Canvas(output))
+                File(ctx.getExternalFilesDir(null), "synthetic-period.png").outputStream().use {
+                    check(output.compress(Bitmap.CompressFormat.PNG, 100, it))
+                }
+                output.recycle()
                 picture.performClick()
                 val seek = views(card).filterIsInstance<SeekBar>().single()
                 check(seek.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, android.os.Bundle().apply {
@@ -227,11 +236,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                         "Inline viewport clips ${view.javaClass.simpleName}: ${visible.height()} of ${view.height}"
                     }
                 }
-                val output = Bitmap.createBitmap(card.width, card.height, Bitmap.Config.ARGB_8888)
-                card.draw(Canvas(output))
-                val file = File(ctx.getExternalFilesDir(null), "synthetic-period.png")
-                file.outputStream().use { check(output.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-                output.recycle()
+                check(views(card).count { it.isShown && it.contentDescription in listOf("上一張", "下一張") } == 2)
             }
             // A vertical drag that curves sideways should still scroll the surrounding list.
             // Exercise the real parent, including its opportunity to intercept the first move.

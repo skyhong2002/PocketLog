@@ -1921,7 +1921,13 @@ class MainActivity : Activity() {
             val recent = list.any { ReplayFrames.window(it, now) != null }
             if (offline || !recent) {
                 val onPhone = list.count { it.optBoolean("phone_replay") }
-                TimelineReading.noReplayNote(list.size, onPhone, recentOffline = offline && recent)?.let { ui.meta(this, it, top = 2) }
+                if (offline && recent && onPhone == 0) {
+                    val settings = RecordingSettings(this@MainActivity)
+                    ui.meta(this, TimelineReading.noPhoneReplay(settings.localReplay), top = 2)
+                    if (!settings.localReplay) ui.button(this, "設定離線回放", Tone.TEXT) {
+                        if (!busy && !settings.localReplay) toggleLocalReplay(settings, cancel = {}) { home() }
+                    }.layoutParams = wrap()
+                } else TimelineReading.noReplayNote(list.size, onPhone)?.let { ui.meta(this, it, top = 2) }
             }
             attachCaptureStatus(this)
         }
@@ -2060,10 +2066,11 @@ class MainActivity : Activity() {
         val chip = category?.takeUnless { it == "unsorted" }
         val firstPicture = cards.minOf { it.optLong("phone_first_ms", Long.MAX_VALUE) }
         val lastPicture = cards.maxOf { it.optLong("phone_last_ms", Long.MIN_VALUE) }
-        val limited = firstPicture <= lastPicture && (firstPicture - start >= 60_000 || end - lastPicture >= 60_000)
-        val replayRange = if (limited && loaded?.optBoolean("offline") == true) {
-            val span = listOf(clock(firstPicture), clock(lastPicture)).distinct().joinToString("–")
-            "可回放 $span"
+        // Only a completed local lookup has both bounds. A provisional first hit
+        // is enough to play, but cannot establish the extent of the replay.
+        val replayRange = if (loaded?.optBoolean("offline") == true && firstPicture <= lastPicture) {
+            val span = TimelineReading.phoneReplaySpan(sourceClock(firstPicture), sourceClock(lastPicture))
+            "離線可播 $span"
         } else null
         val meta = (listOfNotNull(time, chip?.let(::label), replayRange) + badgeList).joinToString(" · ")
         val appName = app.takeIf { it.isNotBlank() }?.let(appNames::name)?.takeIf { it != title }

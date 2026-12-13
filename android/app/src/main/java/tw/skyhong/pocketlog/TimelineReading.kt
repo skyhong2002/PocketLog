@@ -116,10 +116,19 @@ object TimelineReading {
 
     const val NO_REPLAY_NOTE = "截圖只保留 24 小時，這天的卡片沒有回放"
 
-    /** Distinguish an offline gap on a recent day from an expired archive. */
-    fun noReplayNote(cards: Int, replayable: Int, recentOffline: Boolean = false): String? = when {
+    /** Use seconds when minute labels would hide two distinct endpoints. */
+    fun phoneReplaySpan(first: String, last: String): String = when {
+        first == last -> first
+        first.take(5) == last.take(5) -> "$first–$last"
+        else -> "${first.take(5)}–${last.take(5)}"
+    }
+
+    fun noPhoneReplay(enabled: Boolean) = if (enabled)
+        "手機上沒有這天可播的畫面。已開啟離線回放，最多保存最近 256 張、24 小時。"
+    else "手機上沒有這天可播的畫面。開啟離線回放後，新截圖上傳後也能在手機查看。"
+
+    fun noReplayNote(cards: Int, replayable: Int): String? = when {
         cards == 0 || replayable > 0 -> null
-        recentOffline -> "手機上沒有這天可播的畫面。可從「回放與相簿」查看離線回放設定。"
         else -> NO_REPLAY_NOTE
     }
 
