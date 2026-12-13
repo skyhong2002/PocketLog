@@ -285,7 +285,7 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
                 return runCatching { store.moment(ref, destination, from, to, null, now, indexOnly = true) }.getOrNull()
             }
             checkCards(cards, refs, ::rangeMoment, ranges = true,
-                densityProbe = if (offline) ::sidecar else null) { matched = true }
+                densityProbe = if (offline) ::sidecar else null, observations = capturesByApp) { matched = true }
         }
         return result.put("phone_scan_complete", true)
     }
@@ -342,7 +342,8 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
 
     private fun checkCards(cards: List<JSONObject>, refs: List<LocalReplay.Ref>,
                            moment: (LocalReplay.Ref) -> ReplayMoment?, ranges: Boolean,
-                           densityProbe: ((LocalReplay.Ref) -> ReplayMoment?)? = null, onMatch: ((Long) -> Unit)? = null) {
+                           densityProbe: ((LocalReplay.Ref) -> ReplayMoment?)? = null,
+                           observations: Map<String, List<JSONObject>> = emptyMap(), onMatch: ((Long) -> Unit)? = null) {
         var remaining = PREVIEW_BATCH
         val candidates = refs.mapNotNull { ref ->
             (if (ref.exactTime) ref.at else moment(ref)?.at)?.let { it to ref }
@@ -427,25 +428,52 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
                 i < breaks.size && candidates[breaks[i]].first <= checkNotNull(last)
             } else false
             if (timeGap) card.put("phone_time_gap", true) else card.remove("phone_time_gap")
-            // When a full density estimate would cost too many reads,
-            // check just the central minute. Every candidate in that minute
-            // must be ruled out. Never infer a gap from a sample or an error.
+            // Observations can suggest where to look, but never establish
+            // a gap. Rule out every candidate within a full minute using
+            // authenticated metadata. An unknown candidate stops the check.
             val gap = if (!timeGap && densityProbe != null && !crossApp && spanMs >= 180_000 &&
-                parts.isEmpty() && possiblePictures - limit > PREVIEW_BATCH) {
-                val middle = checkNotNull(first) + spanMs / 2
-                val begin = lowerBound(middle - 30_000)
-                val end = lowerBound(middle + 30_000)
-                end - begin <= remaining && (begin until end).all { i ->
-                    val (at, ref) = candidates[i]
-                    remaining--
-                    val item = densityProbe(ref)
-                    item != null && item.at == at && item.app != app
+                parts.isEmpty() && remaining > 0 && possiblePictures - limit > PREVIEW_BATCH) {
+                val start = checkNotNull(first)
+                val end = checkNotNull(last)
+                val middle = start + spanMs / 2
+                fun emptyMinute(center: Long): Boolean {
+                    val begin = lowerBound(center - ReplayTimeline.GAP_MS / 2)
+                    val limitIndex = lowerBound(center + ReplayTimeline.GAP_MS / 2)
+                    return limitIndex > begin && limitIndex - begin <= remaining && (begin until limitIndex).all { i ->
+                        val (at, ref) = candidates[i]
+                        remaining--
+                        val item = densityProbe(ref)
+                        item != null && item.at == at && item.app != app
+                    }
                 }
+                val suggested = quietMinute(observations[app].orEmpty(), start, end)
+                (suggested != null && suggested != middle && emptyMinute(suggested)) || emptyMinute(middle)
             } else false
             if (gap) card.put("phone_gap", true) else card.remove("phone_gap")
             val sparse = ranges && possiblePictures >= 2 && possiblePictures <= limit
             if (sparse) card.put("phone_sparse", true) else card.remove("phone_sparse")
         }
+    }
+
+    // The day already has these local observations in time order. Search
+    // only inside this visit, bounded by its two verified phone pictures.
+    private fun quietMinute(rows: List<JSONObject>, start: Long, end: Long): Long? {
+        if (rows.isEmpty()) return null
+        val first = rows.binarySearchBy(start) { it.getLong("start_ms") }.let { if (it < 0) it.inv() else it }
+        var previous = start
+        var longest = ReplayTimeline.GAP_MS
+        var center: Long? = null
+        for (i in first..rows.size) {
+            val at = minOf(end, rows.getOrNull(i)?.getLong("start_ms") ?: end)
+            val span = at - previous
+            if (span > longest) {
+                center = previous + span / 2
+                longest = span
+            }
+            if (at == end) break
+            previous = at
+        }
+        return center
     }
 
     fun prune(now: Long = System.currentTimeMillis()) {

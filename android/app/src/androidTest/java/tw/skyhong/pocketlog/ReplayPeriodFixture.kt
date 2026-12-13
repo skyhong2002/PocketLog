@@ -970,9 +970,38 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 SystemClock.sleep(30)
             }
             main {
-                // Seek away from the tail and close before the main thread
-                // can install the new bitmap.
+                views(completeCard).firstOrNull { it.contentDescription == "暫停" }?.performClick()
                 val seek = views(completeCard).filterIsInstance<SeekBar>().single()
+                check(seek.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id,
+                    android.os.Bundle().apply { putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 12_000f) }))
+            }
+            val middleDeadline = SystemClock.uptimeMillis() + 5000
+            while (!main { views(completeCard).any { it.isEnabled && it.contentDescription == "放大畫面" } }) {
+                check(SystemClock.uptimeMillis() < middleDeadline) { "Missing picture before the gap" }
+                SystemClock.sleep(30)
+            }
+            test.waitForIdleSync()
+            main {
+                val seek = views(completeCard).filterIsInstance<SeekBar>().single()
+                check(seek.progress == 12_000 && seek.createAccessibilityNodeInfo().stateDescription.toString().contains("1 處空檔"))
+                check(views(completeCard).filterIsInstance<TextView>().any { it.isShown && it.text == "1 處空檔" })
+                // Picture 22 was removed. Its successor now starts at 22 of 23 seconds.
+                val rail = Bitmap.createBitmap(seek.width, seek.height, Bitmap.Config.ARGB_8888)
+                try {
+                    seek.draw(Canvas(rail))
+                    val x = seek.paddingLeft + (seek.width - seek.paddingLeft - seek.paddingRight) * 22 / 23
+                    val y = seek.height - Ui(activity).dp(5)
+                    check(rail.getPixel(x, y) ushr 24 != 0 && rail.getPixel(seek.width / 2, y) ushr 24 == 0) {
+                        "Missing or misplaced offline gap marker"
+                    }
+                } finally { rail.recycle() }
+                val output = Bitmap.createBitmap(completeCard.width, completeCard.height, Bitmap.Config.ARGB_8888)
+                completeCard.draw(Canvas(output))
+                File(ctx.getExternalFilesDir(null), "synthetic-gaps.png").outputStream().use {
+                    check(output.compress(Bitmap.CompressFormat.PNG, 100, it))
+                }
+                output.recycle()
+                // Seek away from the middle and close before a new bitmap can appear.
                 check(seek.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id,
                     android.os.Bundle().apply { putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 5000f) }))
                 check(completeCard.performClick())

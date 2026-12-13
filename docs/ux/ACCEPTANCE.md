@@ -6915,3 +6915,38 @@ debug and sandbox assembly and lint passed with 35 warnings per lint
 report. Web checks and 44 Chromium scenarios passed. Rust formatting,
 clippy with warnings denied, 115 tests (one more ignored) and audit
 with six allowed warnings passed.
+
+### Finding a break away from the middle of a visit
+
+The offline day view can now check the longest quiet interval in
+local observations for a single app. The interval only tells the
+app where to look. To flag a missing minute, it must verify that
+every candidate in that minute belongs to another app. If needed
+and affordable it still checks the middle minute. The day shares
+the same 12 extra metadata reads. This check never opens pictures.
+
+In a 20-minute test, a different app filled positions 18 through
+42 of 120 ten-second slots. The center of the visit looked normal.
+Two endpoint reads and six index reads found the gap. Refilling
+the minute without adding observations or removing one index entry
+prevented the warning. Other breaks can still go undetected,
+especially across apps or after the daily lookup budget is spent.
+
+The [Android gap example](screenshots/android-replay-gaps.png)
+comes from a separate synthetic 00:30–00:50 visit. An upload
+removed one picture, leaving a 100-second gap. At 12 seconds
+of playback the paused card and the slider's accessibility value
+both reported one gap. The test checked the triangle under the
+rail at 22 of 23 seconds before seeking to 5 seconds and immediately
+closing the card. The [Web example](screenshots/web-replay-gaps.png)
+shows two gaps in a different visit.
+
+The Android 16 period suite passed in 68 seconds with another
+instrumentation process detected. A repeat stopped responding
+during severe host memory pressure. The local test client was
+stopped and that run did not count as a pass. No deadline changed.
+No fresh startup measurement was available from this run.
+All 242 Android unit tests, both builds and lint passed (35 warnings
+and zero errors each). Rust formatting, clippy with warnings denied,
+115 tests (one ignored) and audit with six allowed warnings passed.
+The Web code did not change and its tests were not rerun here.

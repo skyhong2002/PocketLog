@@ -552,6 +552,50 @@ class RecordingTest {
         assertEquals(6, reads)
     }
 
+    @Test fun anotherAppCannotHideAnOffCentreBreakSuggestedByLocalObservations() {
+        val now = System.currentTimeMillis()
+        val from = now - 1_200_000L
+        val files = MemoryFiles()
+        val replay = LocalReplay(files)
+        val reads = mutableListOf<String>()
+        val day = LocalTimeline(object : JournalFiles by files {
+            override fun read(name: String): ByteArray? {
+                if (name.startsWith("preview_")) reads.add(name)
+                return files.read(name)
+            }
+        })
+        val card = JSONObject().put("app", "notes").put("start_ms", from).put("end_ms", now)
+        val data = JSONObject().put("cards", JSONArray().put(card))
+        fun save(i: Int, app: String, observe: Boolean = true) {
+            val at = from + i * 10_000L
+            val body = JSONObject().put("at_ms", at).put("app", app).put("id", "sample-$i")
+                .put("image_consent", true).put("jpeg_base64", "test")
+            replay.save("q_${at}_gap_${at}_ctx", JSONObject().put("destination", "local").put("body", body))
+            if (observe && app == "notes") day.recordObservation(body)
+        }
+        for (i in 0..119) save(i, if (i in 18..42) "other" else "notes")
+        day.render(from, now, data)
+        assertTrue(card.optBoolean("phone_gap"))
+        assertFalse(card.has("phone_time_gap"))
+        assertEquals(8, reads.size) // Two endpoints and six candidates inside the quiet minute.
+        assertTrue(reads.all { it.endsWith("_ctxmeta") })
+        // Missing observations alone cannot prove a gap. Refill the files
+        // without changing the local observation timestamps.
+        for (i in 18..42) save(i, "notes", observe = false)
+        reads.clear()
+        day.render(from, now, data)
+        assertFalse(card.has("phone_gap"))
+        assertTrue(reads.size <= 14 && reads.all { it.endsWith("_ctxmeta") })
+        // Unknown metadata also cannot establish a gap or trigger a pixel read.
+        for (i in 18..42) save(i, "other", observe = false)
+        val missing = from + 300_000L
+        files.remove("preview_${missing}_gap_${missing}_ctxmeta")
+        reads.clear()
+        day.render(from, now, data)
+        assertFalse(card.has("phone_gap"))
+        assertTrue(reads.size <= 14 && reads.all { it.endsWith("_ctxmeta") })
+    }
+
     @Test fun offlineMiddleGapRequiresEvidenceWithinTheSharedDailyBudget() {
         val now = System.currentTimeMillis()
         val from = now - 1_200_000L
