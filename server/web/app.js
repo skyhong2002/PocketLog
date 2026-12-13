@@ -2815,7 +2815,7 @@ function activityList(parent, cards) {
         const heading = add(el("div", null, "replay-heading replay-period-heading"), close,
           el("span", "時段回放", "replay-source"));
         replay = cardReplay(clip, () => seq === renderSeq && !host.hidden && host.isConnected && host.contains(replay), heading);
-        replay.onEmptyOpening = recover;
+        replay.recoverOpening = recover;
         host.hidden = false;
         item.classList.add("is-replaying");
         add(host, heading, replay);
@@ -2920,14 +2920,14 @@ function detailReplay(c, current) {
   }
   function choose(clip, recover) {
     if (clip === selected) {
-      movie.onEmptyOpening = recover;
+      movie.recoverOpening = recover;
       return;
     }
     selected = clip;
     const previous = movie;
     const next = cardReplay(clip, () => current() && movie === next);
     movie = next;
-    movie.onEmptyOpening = recover;
+    movie.recoverOpening = recover;
     if (previous) {
       previous.stop();
       previous.replaceWith(movie);
@@ -2959,7 +2959,7 @@ function detailReplay(c, current) {
   });
   const primary = btn("", () => {
     const target = currentClip();
-    playClip(target, target === selected ? movie.onEmptyOpening : replayRecovery(parts, target, recoverPart));
+    playClip(target, target === selected ? movie.recoverOpening : replayRecovery(parts, target, recoverPart));
   });
   choices.append(primary, replayPartPicker(c, parts, clip => playClip(clip)));
   host.append(choices);
@@ -3112,7 +3112,7 @@ function cardReplay(c, current, inlineHeading = null) {
     action.textContent = value ? "重新檢查回放" : "播放回放";
   }
   holder.playReplay = () => { playOnOpen = true; holder.open = true; };
-  summary.onclick = () => { playOnOpen = !holder.open && (!recheck || !!holder.onEmptyOpening); };
+  summary.onclick = () => { playOnOpen = !holder.open && (!recheck || !!holder.recoverOpening); };
   add(holder, summary, status, error, retry, results);
   let reading = null, stop = () => {}, index = null, expires = 0, coverRevision = 0;
   let lookup = null;
@@ -3229,7 +3229,7 @@ function cardReplay(c, current, inlineHeading = null) {
       if (reading !== attempt || !current() || !holder.open) return;
       results.replaceChildren();
       if (!images.length) {
-        if (startPlaying && holder.onEmptyOpening?.()) return;
+        if (startPlaying && holder.recoverOpening?.()) return;
         if (!inlineHeading) cover(images);
         status.textContent = c.pending_context ? "目前沒有可回放的畫面。剛保存的畫面可能仍在處理。" : "這段時間沒有可回放的畫面。";
         retry.hidden = false;
@@ -3238,6 +3238,7 @@ function cardReplay(c, current, inlineHeading = null) {
         status.hidden = true;
         add(results, ...replayPlayer(images, {
           current: () => current() && holder.open, inlineHeading, refreshIndex: listImages,
+          recoverOpening: startPlaying ? holder.recoverOpening : null,
           onReady: () => holder.onready?.(), setStop: (fn) => {
             stop = () => {
               fn();
@@ -3322,7 +3323,7 @@ function replayResume(images, timeline, bookmark) {
   const index = next < 0 ? images.length - 1 : next;
   return { index, position: timeline.startOf(index) };
 }
-function replayPlayer(images, { current, refreshIndex = null, inlineHeading = null, startId, onSelect, onReady, setStop, startPlaying = false, memoryKey = null, periodDay = null, onDelete = null, onEmpty = null, heading = "", activityDescription = () => "" }) {
+function replayPlayer(images, { current, refreshIndex = null, recoverOpening = null, inlineHeading = null, startId, onSelect, onReady, setStop, startPlaying = false, memoryKey = null, periodDay = null, onDelete = null, onEmpty = null, heading = "", activityDescription = () => "" }) {
   let timeline = replayTimeline(images.map(i => i.at_ms), replaySpeed === "慢讀");
   // Only this open player holds compressed responses. No browser storage, object
   // URLs or HTTP caching. Retain a full typical period without keeping hundreds
@@ -3848,6 +3849,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       return;
     }
     if (state !== "ok") return;
+    recoverOpening = null;
     interruptedId = null;
     const gap = item.at_ms - images[i - 1]?.at_ms;
     if (i !== shown) {
@@ -3975,6 +3977,10 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     // A missing or undecodable final picture cannot be skipped. Pause at
     // its start and keep the previous picture clearly labelled for retry.
     if (target === images.length - 1 && target !== shown && decoded.get(images[target].id) === "failed") {
+      // Only leave an untouched opening when every picture is known
+      // missing or unreadable. A pending fetch or network error can recover.
+      if (recoverOpening && !document.hidden && images.every(item => decoded.get(item.id) === "failed") &&
+          recoverOpening()) return;
       interruptedId = images[target].id;
       position = timeline.startOf(target);
       wanted = target;
@@ -4040,6 +4046,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     sync();
   };
   const pause = (announce = true) => {
+    recoverOpening = null;
     const was = playing || waiting;
     timedOutTail = null;
     if (waiting) {
@@ -4137,6 +4144,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     checkOnReturn();
   };
   const seek = (to, announce, keepContinuation = false) => {
+    recoverOpening = null;
     clearJump();
     const changed = hasContinuation !== keepContinuation;
     hasContinuation = keepContinuation;
@@ -4417,6 +4425,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     full.title = on ? "結束全螢幕" : "全螢幕";
   };
   const toggleFullscreen = () => {
+    recoverOpening = null;
     if (player.classList.contains("is-filling")) return exitFilling();
     if (fullscreenSupported) {
       if (document.fullscreenElement === player) document.exitFullscreen?.();

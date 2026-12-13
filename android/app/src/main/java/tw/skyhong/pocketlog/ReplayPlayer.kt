@@ -1905,9 +1905,19 @@ internal class ReplayPlayer(
                 }
                 return
             }
-            (wanted + 1..minOf(frames.lastIndex, wanted + PREFETCH)).firstOrNull {
-                cache.get(frames[it].key) != null
-            } ?: return
+            val nearby = wanted + 1..minOf(frames.lastIndex, wanted + PREFETCH)
+            nearby.firstOrNull { cache.get(frames[it].key) != null } ?: run {
+                // Both the opening read and its substitute can stall. Borrow
+                // the last worker only after the grace period, for a nearby
+                // phone picture. Never queue work behind occupied workers.
+                if (!backgrounded && !dragging && fullscreen == null && slowPhoneRead == key &&
+                    localReads.size == 2 && inflight.size < parallelReads + 1) {
+                    nearby.firstOrNull { i ->
+                        local(frames[i]) && !ready(i) && frames[i].key !in inflight
+                    }?.let { read(frames[it]) }
+                }
+                return
+            }
         } else {
             (wanted + 1..frames.lastIndex).firstOrNull { local(frames[it]) && frames[it].key !in failed }
                 ?: (wanted - 1 downTo 0).firstOrNull { local(frames[it]) && frames[it].key !in failed }

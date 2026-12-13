@@ -59,7 +59,8 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkMixedStart(quick = true)
             checkSlowPhoneOpening(nextOnPhone = false)
             checkSlowPhoneOpening(nextOnPhone = true)
-            checkPhoneReadLimit()
+            checkPhoneReadLimit(readers = 1)
+            checkPhoneReadLimit(readers = 2)
             checkCancelledPartSearch()
             checkMixedStart(quick = false, lostLocal = true)
             checkMixedStart(quick = false, full = true)
@@ -990,7 +991,10 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
-    private fun checkPhoneReadLimit() {
+    private fun checkPhoneReadLimit(readers: Int) {
+        val start = SystemClock.uptimeMillis()
+        val decoded = Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
+        val fourth = CountDownLatch(1)
         val gate = CountDownLatch(1)
         val both = CountDownLatch(2)
         val third = CountDownLatch(1)
@@ -999,18 +1003,39 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             ReplayPlayer(activity, "合成資料", { true }, { _, _ ->
                 (1..4).map { i ->
                     ReplayFrame("busy-$i", i * 10000L, "09:00:${i * 10}", "Synthetic", onPhone = true) {
-                        if (i <= 2) both.countDown() else third.countDown()
-                        check(gate.await(5, TimeUnit.SECONDS))
-                        Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
+                        if (i <= 2) {
+                            both.countDown()
+                            check(gate.await(5, TimeUnit.SECONDS))
+                            Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
+                        } else {
+                            if (i == 3) third.countDown() else fourth.countDown()
+                            decoded
+                        }
                     }
                 }
-            }, "無回放", readers = 2, startPlaying = true).also { it.showIn(host) {} }
+            }, "無回放", readers = readers, startPlaying = true).also { it.showIn(host) {} }
         }
         try {
             check(both.await(3, TimeUnit.SECONDS)) { "No second phone read" }
-            check(!third.await(750, TimeUnit.MILLISECONDS)) { "More than two blocked phone reads" }
-            gate.countDown()
-            check(third.await(3, TimeUnit.SECONDS)) { "Phone prefetch did not resume" }
+            if (readers == 1) {
+                check(!third.await(750, TimeUnit.MILLISECONDS)) { "Exceeded two workers" }
+                gate.countDown()
+                check(third.await(3, TimeUnit.SECONDS)) { "Phone prefetch did not resume" }
+            } else {
+                check(third.await(3, TimeUnit.SECONDS)) { "Two stalled reads blocked the first picture" }
+                check(SystemClock.uptimeMillis() - start >= 900) { "Read ahead before the opening deadline" }
+                fun reached(): Boolean {
+                    val canvas = views(host).filterIsInstance<ScreenshotCanvas>().single()
+                    return (canvas.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap === decoded &&
+                        player.currentAt() == 30000L
+                }
+                waitFor("Third phone picture not visible") { reached() }
+                main { player.pauseForDetails() }
+                check(fourth.count == 1L && gate.count == 1L)
+                gate.countDown()
+                check(fourth.await(3, TimeUnit.SECONDS)) { "Phone prefetch did not resume" }
+                check(main { reached() }) { "Late phone reads displaced the preview" }
+            }
         } finally {
             gate.countDown()
             main { player.dismiss(); (host.parent as ViewGroup).removeView(host) }

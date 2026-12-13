@@ -21,7 +21,8 @@ async function check(browser, action) {
     }
     await page.setViewportSize({ width: 320, height: 740 });
   }
-  let disconnected = false;
+  let disconnected = false, frameIssue = null;
+  let minutes = [1, 35], holdPicture;
   let release;
   const gate = new Promise(resolve => { release = resolve; });
   const requests = [];
@@ -74,7 +75,7 @@ async function check(browser, action) {
       const from = Number(url.searchParams.get("from_ms")), to = Number(url.searchParams.get("to_ms"));
       requests.push([from, to, url.searchParams.get("card_id")]);
       if (disconnected) return route.abort();
-      const images = [1, 35].map(minute => ({ id: "part-" + minute, app: "org.example.notes",
+      const images = minutes.map(minute => ({ id: "part-" + minute, app: "org.example.notes",
         at_ms: Date.UTC(2026, 0, 1, 5, minute) })).filter(item => item.at_ms >= from && item.at_ms < to);
       return route.fulfill({ json: { images } });
     }
@@ -94,6 +95,12 @@ async function check(browser, action) {
     }
     if (url.pathname.endsWith("/image")) {
       requests.push(url.pathname);
+      if (action === "emptyParts" && frameIssue && url.pathname.endsWith("/part-1/image")) {
+        if (frameIssue === "offline") return route.abort();
+        if (frameIssue === "broken") return route.fulfill({ contentType: "image/png", body: "invalid" });
+        if (frameIssue === "held") await holdPicture;
+        return route.fulfill({ status: 404 });
+      }
       if (action === "readiness") await gate;
       if (action === "blockedWindow" && /demo-[123]\/image$/.test(url.pathname)) await gate;
       if (action === "scrub" && url.pathname.endsWith("/demo-2/image")) {
@@ -504,6 +511,85 @@ async function check(browser, action) {
         else activityList(document.body, [visit]);
       }, { start, grid });
     }
+    // A nonempty index can outlive its image. Only an untouched automatic
+    // start may recover. A missing picture must not hide a good sibling.
+    await page.clock.setFixedTime(new Date("2026-01-02T05:00:00Z"));
+    const initial = [start, start + 1800000, "four"];
+    const failure = page.locator(".replay-frame-error");
+    const close = page.locator(".replay-collapse");
+    for (const grid of [false, true]) {
+      if (grid) await page.setViewportSize({ width: 960, height: 800 });
+      frameIssue = grid ? "broken" : "missing";
+      await render(grid);
+      await primary.click();
+      await canvas.waitFor();
+      assert.deepEqual(lists(), [initial, second]);
+      if (grid) {
+        assert.equal(await primary.textContent(), "05:30–06:00");
+        assert(await primary.evaluate(node => node === document.activeElement));
+      } else {
+        assert.equal(await picker.locator("option:checked").textContent(), "05:30–06:00");
+        await close.click();
+        assert(await primary.evaluate(node => node === document.activeElement));
+      }
+    }
+    await page.setViewportSize({ width: 390, height: 860 });
+    minutes = [1, 2, 35];
+    await render();
+    await primary.click();
+    await canvas.waitFor();
+    assert.equal(await canvas.getAttribute("data-position"), "1");
+    assert.deepEqual(lists(), [initial]);
+    await close.click();
+    minutes = [1, 35];
+    await render();
+    await picker.selectOption({ label: "05:00–05:30" });
+    await failure.waitFor();
+    assert.deepEqual(lists(), [initial]);
+    await close.click();
+    frameIssue = "offline";
+    await render();
+    await primary.click();
+    await failure.waitFor();
+    assert.match(await failure.textContent(), /連不上/);
+    assert.deepEqual(lists(), [initial]);
+    await close.click();
+    frameIssue = "held";
+    for (const interaction of ["pause", "seek", "close"]) {
+      let finish;
+      holdPicture = new Promise(resolve => { finish = resolve; });
+      await render();
+      const pending = page.waitForRequest("**/part-1/image");
+      await primary.click();
+      await pending;
+      if (interaction === "pause") await page.locator(".replay-play[data-state=pause]").click();
+      if (interaction === "seek") await page.locator(".replay-stage").press("l");
+      if (interaction === "close") await close.click();
+      finish();
+      if (interaction === "close") {
+        await primary.waitFor();
+        assert.equal(await page.locator(".replay-player").count(), 0);
+      } else {
+        await failure.waitFor();
+        if (interaction === "pause") {
+          await page.locator(".replay-play").click();
+          await page.locator(".replay-play[data-state=play]").waitFor();
+        }
+        await close.click();
+      }
+      assert(lists().every(range => range[1] === initial[1]));
+    }
+    // An unreadable first range and two empty ones share the same
+    // three-range budget, even with a good picture in the fourth.
+    frameIssue = "missing";
+    minutes = [1, 95];
+    await render();
+    await primary.click();
+    await empty.waitFor();
+    assert.deepEqual(lists().map(request => request[1]), [30, 60, 90].map(minute => start + minute * 60000));
+    await close.click();
+    minutes = [1, 35];
+    frameIssue = null;
     // The first range still overlaps retention, but its only picture expired.
     await page.clock.setFixedTime(new Date("2026-01-02T05:15:00Z"));
     for (const trigger of [primary, page.locator(".activity-replay-toggle")]) {

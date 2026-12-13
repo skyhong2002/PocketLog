@@ -2388,7 +2388,7 @@ next valid position displayed its image.
 | What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
 | Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
 | What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
-| Where will a tap on a long visit start? | [One range picker](#one-range-picker-for-long-visits) keeps other ranges and the full activity available. Web can [skip an empty opening range](#empty-opening-ranges-on-web). The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. [Checking for a readable phone picture](#checking-for-a-readable-phone-picture) and [late continuations](#late-continuations-with-pan-or-chapter-controls) |
+| Where will a tap on a long visit start? | [One range picker](#one-range-picker-for-long-visits) keeps other ranges and the full activity available. Web can [skip empty or unreadable opening ranges](#empty-opening-ranges-on-web). The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. [Checking for a readable phone picture](#checking-for-a-readable-phone-picture) and [late continuations](#late-continuations-with-pan-or-chapter-controls) |
 | How much of a busy day appears in the first preview? | A [tap during the lookup](#opening-a-period-while-android-is-checking-the-day) starts a scoped search. Use 選擇時段 to [search another part](#searching-one-part-before-the-day-scan-finishes) even after a first hit. Android checks [up to twelve period starts](#previewing-several-periods-in-one-batch) and [additional periods and misses](#finding-more-periods-before-the-full-scan) within 48 candidate checks in total. |
 | What fits on a phone? | [Centered playback controls](#centered-playback-controls), [full-screen dimensions](#more-room-for-the-picture-in-full-screen), [landscape pan controls](#landscape-pan-controls-and-full-screen-titles) and the [current synthetic examples](#0451-period-player-validation-android-16-and-chromium). |
 | What happens after a fast scrub? | The [next tap uses native browser activation](#native-taps-after-a-fast-scrub). Vertical swipes on an unzoomed inline picture still scroll the page. |
@@ -4973,13 +4973,19 @@ or previously decoded next picture was available.
   The option to return to the first remained stable as the third
   loaded. Tapping 下一張 reached the third before the second was
   released. The delayed result did not move the paused position.
-- A test with three workers blocked both local reads for a further
-  750 ms. No third local read began until the test released the first
-  two. Normally local reads run one at a time. A stall can borrow one
-  free worker from the existing pool of two or three per player.
+- Initially, blocking two phone reads left the third worker idle.
+  The updated Android 16 test held 09:00:10 and 09:00:20 until the
+  player displayed 09:00:30. The third read started no earlier than
+  900 ms after opening. The test paused there, checked that the fourth
+  read had not started, released both reads and verified that prefetch
+  resumed without moving the picture or playhead.
+- With just two workers, the test held both reads for a further
+  750 ms and checked that the third began only after release. Local
+  reads normally run one at a time. Only the initial fallback can
+  use a third worker, within the next three pictures, when available.
 
-If both reads stall, no worker is free, or no nearby picture can be
-decoded, the player can still wait. The 900 ms grace period does
+If all workers stall or no nearby picture can be decoded, the
+player can still wait. The 900 ms grace period does
 not guarantee a time to first picture. These tests exercise scheduling
 and navigation with synthetic bitmaps. They do not measure flash
 storage or decryption latency.
@@ -5846,11 +5852,20 @@ schedule button and schedule poster now reached 05:30–06:00.
 The list checked two scoped indexes and restored focus on close.
 The schedule poster alone did not start a search.
 
-Only a successful empty list on an automatic opening can trigger
-the next lookup. Network errors and explicit range choices stay
-in place. At 05:45 the test received three empty lists and stopped.
-There is no guarantee of automatic recovery beyond those three
-ranges or when a nonempty index points at unreadable images.
+At 05:45 the test received three empty lists and stopped. At 05:00
+the first picture was still indexed. Before the second fix, a 404
+left the list waiting for a canvas until the test timed out. The
+list now opened 05:30–06:00 on a 404 and the schedule did the same
+on undecodable bytes. Both retained the original focus target.
+Adding a readable picture at 05:02 kept playback in the first range.
+
+The three-range limit includes both empty indexes and ranges where
+every image failed. With a 404 followed by two empty ranges, the
+test stopped before the fourth range despite a picture at 06:35.
+A disconnected fetch, an explicit range choice, a pause followed
+by play, a keyboard seek and closing during a delayed 404 did not
+start another range. Displaying any image ends opening recovery.
+An untested picture before a bookmark can still prevent recovery.
 
 ### Queued picture storage
 
