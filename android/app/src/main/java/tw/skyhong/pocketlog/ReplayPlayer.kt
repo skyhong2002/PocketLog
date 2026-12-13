@@ -1760,7 +1760,10 @@ internal class ReplayPlayer(
         if (index == wanted) {
             val replacingPreview = showingPreview()
             openingKey = null
-            if (replacingPreview) clearGap.run()
+            if (replacingPreview) {
+                clearGap.run()
+                describe()
+            }
             retryingTail = null
         }
         val previous = shownBitmap
@@ -1907,11 +1910,12 @@ internal class ReplayPlayer(
     private fun openingPreview() {
         val key = openingKey ?: return
         if (frames[wanted].key != key) return
-        // Keep the requested start during the grace period, then use a
-        // decoded neighbour, including one read using an idle network slot.
+        // Keep the requested start during the grace period. A phone
+        // picture decoded by the spare worker can already act as a poster.
         val phoneBusy = local(frames[wanted]) && key !in failed
         val index = if (phoneBusy) {
-            if (SystemClock.uptimeMillis() < openingDeadline) return
+            val waiting = SystemClock.uptimeMillis() < openingDeadline
+            if (waiting && slowPhoneRead != key) return
             // At a bookmarked end there is no following picture. Show the
             // previous local one as a preview without moving the bookmark.
             if (wanted == frames.lastIndex && wanted > 0) {
@@ -1919,11 +1923,13 @@ internal class ReplayPlayer(
                 if (shown != prior) cache.get(frames[prior].key)?.let {
                     display(prior, it)
                     clearGap.run()
+                    describe()
                 }
                 return
             }
             val nearby = wanted + 1..minOf(frames.lastIndex, wanted + PREFETCH)
-            nearby.firstOrNull { cache.get(frames[it].key) != null } ?: run {
+            nearby.firstOrNull { (!waiting || local(frames[it])) && cache.get(frames[it].key) != null } ?: run {
+                if (waiting) return
                 // Both the opening read and its substitute can stall. Borrow
                 // the last worker only after the grace period, for a nearby
                 // phone picture. Never queue work behind occupied workers.
@@ -1964,6 +1970,7 @@ internal class ReplayPlayer(
         } else if (shown != index) {
             display(index, bitmap)
             clearGap.run()
+            describe()
         }
     }
 

@@ -4968,9 +4968,10 @@ the phone. The test deliberately blocked a read. No server response
 or previously decoded next picture was available.
 
 - With the first read blocked, the next local read started no sooner
-  than 400 ms after loading started. The paused player gave the first
-  picture at least 900 ms before showing the second. The test checked
-  its bitmap and time again after letting the first read finish.
+  than 400 ms after loading started. The paused player used to wait
+  at least 900 ms before showing the second. It now displays the
+  decoded phone picture as a preview while keeping the original
+  position. See the [two release timings](#previewing-before-the-opening-deadline).
 - With the second read blocked, playback skipped one picture and
   continued on the third. A separate paused step stayed at the second.
   The option to return to the first remained stable as the third
@@ -5085,8 +5086,8 @@ unavailable. The 48-candidate limit and the two-preview limit still
 apply, so a sparse match can still wait for the full pass.
 
 In a 24-picture emulator test the saved position was 23.7 seconds.
-The last local read was blocked. After the 900 ms opening grace
-period the previous local picture appeared as a preview. The slider
+The last local read was blocked. In that build, after the 900 ms
+opening grace period the previous picture appeared as a preview. The slider
 remained at 23,700 ms and the live region had no ready message.
 Releasing the read showed the final picture and triggered readiness.
 The test resumed to the natural end and verified that the bookmark
@@ -5871,8 +5872,8 @@ In both the list and the schedule the requests covered 05:00–05:30,
 It fetched 06:35 and skipped the picture at 07:05. A separate test
 without a card ID excluded a capture gap at 06:05 and a part missing
 from the advertised list at 06:35. Only 07:05 was fetched after the
-initial 404. If every image in the first nonempty part of the last
-lookup also fails, another part may still need manual selection.
+initial 404. [A later test](#reusing-the-last-web-list-after-an-unreadable-picture)
+covers another missing or corrupt picture in the last list.
 
 A disconnected fetch, an explicit range choice, a pause followed
 by play, a keyboard seek and closing during a delayed 404 did not
@@ -5995,6 +5996,32 @@ Android button ID and accessible name. It verified the portrait
 header had no visible retry, retried through the dialog, saw 重試失敗
 with the position unchanged and resumed playback. The stage measured
 1,697 pixels high. These checks used a synthetic loopback failure.
+
+### Previewing before the opening deadline
+
+With 09:00:00 blocked, a spare worker began reading the next phone
+picture after the 400 ms delay. The Android 16 emulator checked
+the 09:00:10 bitmap, 預覽, zero slider progress and an accessible
+description naming both the target and preview. Releasing the first
+read then replaced the preview and cleared that description without
+moving the slider. In another run the first read remained blocked.
+After at least 900 ms the player moved to 09:00:10 and stayed there
+when the late read returned. The test used a paused player and
+synthetic bitmaps. These thresholds do not measure device latency.
+If every worker stalls there may still be no preview.
+
+### Reusing the last Web list after an unreadable picture
+
+The first Chromium run timed out after five seconds waiting for the
+picture. The first part had returned 404, the second list was empty
+and the combined third list contained a missing 06:05 picture before
+a readable one at 07:05. The list now reached 07:05. The schedule
+also reached it after receiving corrupt bytes for 06:35. Both made
+three list requests and left 07:35 unfetched. Pausing before the
+06:35 failure stopped recovery. The player only uses these results
+during the initial automatic opening. An explicit choice keeps its
+own scope. With three nonempty ranges failing in succession, the
+test verified that the fourth still needs manual selection.
 
 Both Android 16 emulator suites passed, along with 222 unit tests,
 debug and sandbox builds and lint. All 44 Chromium scenarios passed,

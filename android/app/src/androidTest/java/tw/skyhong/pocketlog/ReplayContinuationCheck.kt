@@ -59,6 +59,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkMixedStart(quick = true)
             checkSlowPhoneOpening(nextOnPhone = false)
             checkSlowPhoneOpening(nextOnPhone = true)
+            checkSlowPhoneOpening(nextOnPhone = true, recoverFirst = true)
             checkPhoneReadLimit(readers = 1)
             checkPhoneReadLimit(readers = 2)
             checkCancelledPartSearch()
@@ -1043,7 +1044,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
-    private fun checkSlowPhoneOpening(nextOnPhone: Boolean) {
+    private fun checkSlowPhoneOpening(nextOnPhone: Boolean, recoverFirst: Boolean = false) {
         val second = CountDownLatch(1)
         val started = java.util.concurrent.atomic.AtomicLong()
         val secondAt = java.util.concurrent.atomic.AtomicLong()
@@ -1070,7 +1071,29 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                     player.currentAt() == 11000L && !player.isPlaying() && views(host).filterIsInstance<SeekBar>().single().progress == 1000
             }
             check(second.await(3, TimeUnit.SECONDS))
-            if (nextOnPhone) check(secondAt.get() - started.get() >= 400) { "Parallel phone read before stall" }
+            if (nextOnPhone) {
+                check(secondAt.get() - started.get() >= 400) { "Parallel phone read before stall" }
+                waitFor("No early phone preview with the requested position held") {
+                    val canvas = views(host).filterIsInstance<ScreenshotCanvas>().single()
+                    val seek = views(host).filterIsInstance<SeekBar>().single()
+                    (canvas.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap === decoded &&
+                        player.currentAt() == 1000L && seek.progress == 0 &&
+                        views(host).filterIsInstance<android.widget.TextView>().any { it.isShown && it.text == "預覽" } &&
+                        seek.createAccessibilityNodeInfo().stateDescription.toString()
+                            .contains("目標 09:00:00，Synthetic，目前預覽 09:00:10，Synthetic")
+                }
+                if (recoverFirst) {
+                    gate.countDown()
+                    waitFor("Responsive first phone picture did not replace the preview") {
+                        val canvas = views(host).filterIsInstance<ScreenshotCanvas>().single()
+                        val seek = views(host).filterIsInstance<SeekBar>().single()
+                        canvas.drawable != null && (canvas.drawable as android.graphics.drawable.BitmapDrawable).bitmap !== decoded &&
+                            player.currentAt() == 1000L && seek.progress == 0 &&
+                            !seek.createAccessibilityNodeInfo().stateDescription.toString().contains("預覽")
+                    }
+                    return
+                }
+            }
             waitFor("Opening phone read blocked a decoded picture") { reached() }
             check(SystemClock.uptimeMillis() - started.get() >= 900) { "Lost the opening grace period" }
             check(gate.count == 1L)

@@ -2679,17 +2679,38 @@ function replayParts(c, now = Date.now()) {
 function replayRecovery(parts, selected, open) {
   const now = Date.now();
   const remaining = parts.filter(part => part !== selected && replayAvailable(part, now));
-  let attempts = 1;
-  return remaining.length ? function recover() {
+  let attempts = 1, imageRanges = 3;
+  return remaining.length ? function recover(empty = false) {
+    if (!empty) imageRanges--;
+    while (remaining.length && !replayAvailable(remaining[0])) remaining.shift();
     const next = remaining.shift();
     if (!next) return false;
-    if (!replayAvailable(next)) return recover();
     // Spend the last lookup on metadata for the remaining advertised
     // ranges. The player still receives only one range of this visit.
     if (++attempts === 3 && remaining.length) {
-      open(next, null, { parts: [next, ...remaining], open });
+      open(next, null, { parts: [next, ...remaining.splice(0)], open, imageRanges });
     } else open(next, remaining.length ? recover : null);
     return true;
+  } : null;
+}
+// Empty ranges cost a lookup but no picture reads. Only an uninterrupted
+// opening may reuse the last list, up to three nonempty ranges in total.
+function replayListedRecovery({ parts, imageRanges, open }, listed, hasImages) {
+  let left = imageRanges - (hasImages ? 1 : 0);
+  const rest = parts.slice(1);
+  return left && rest.length ? function nextListed() {
+    while (rest.length) {
+      const part = rest.shift();
+      const now = Date.now();
+      if (!replayAvailable(part, now)) continue;
+      const images = listed.filter(item => item.at_ms >= part.start_ms && item.at_ms < part.end_ms &&
+        item.at_ms > now - REPLAY_WINDOW_MS);
+      if (!images.length) continue;
+      left--;
+      open(part, null, { images, recover: left && rest.length ? nextListed : null });
+      return true;
+    }
+    return false;
   } : null;
 }
 // Keep a long visit's current range and the picture near the top of
@@ -3251,21 +3272,12 @@ function cardReplay(c, current, inlineHeading = null, opening = null) {
       index = null;
       const listed = (await pending).filter(item => item.at_ms > Date.now() - REPLAY_WINDOW_MS);
       if (reading !== attempt || !current() || !holder.open) return;
-      const within = part => listed.filter(item => item.at_ms >= part.start_ms && item.at_ms < part.end_ms);
-      const images = within(c);
-      if (parts && startPlaying && !images.length) {
-        for (const part of parts.slice(1)) {
-          if (!replayAvailable(part)) continue;
-          const matches = within(part);
-          if (matches.length) {
-            discovery.open(part, null, { images: matches });
-            return;
-          }
-        }
-      }
+      const images = listed.filter(item => item.at_ms >= c.start_ms && item.at_ms < c.end_ms);
+      const recover = parts && startPlaying ? replayListedRecovery(discovery, listed, images.length > 0)
+        : discovery?.recover ?? holder.recoverOpening;
       results.replaceChildren();
       if (!images.length) {
-        if (startPlaying && holder.recoverOpening?.()) return;
+        if (startPlaying && recover?.(true)) return;
         if (!inlineHeading) cover(images);
         status.textContent = c.pending_context ? "目前沒有可回放的畫面。剛保存的畫面可能仍在處理。" : "這段時間沒有可回放的畫面。";
         retry.hidden = false;
@@ -3274,7 +3286,7 @@ function cardReplay(c, current, inlineHeading = null, opening = null) {
         status.hidden = true;
         add(results, ...replayPlayer(images, {
           current: () => current() && holder.open, inlineHeading, refreshIndex: listImages,
-          recoverOpening: holder.recoverOpening,
+          recoverOpening: recover,
           onReady: () => holder.onready?.(), setStop: (fn) => {
             stop = () => {
               fn();

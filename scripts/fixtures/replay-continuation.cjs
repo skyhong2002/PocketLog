@@ -22,7 +22,7 @@ async function check(browser, action) {
     await page.setViewportSize({ width: 320, height: 740 });
   }
   let disconnected = false, frameIssue = null, removedPicture = null;
-  let minutes = [1, 35], failedMinutes = [1], holdPicture;
+  let minutes = [1, 35], failedMinutes = [1], holdPicture, holdMinute = 1;
   let release;
   const gate = new Promise(resolve => { release = resolve; });
   const requests = [];
@@ -95,7 +95,7 @@ async function check(browser, action) {
     }
     if (url.pathname.endsWith("/image")) {
       requests.push(url.pathname);
-      if (action === "emptyParts" && holdPicture && url.pathname.endsWith("/part-1/image")) await holdPicture;
+      if (action === "emptyParts" && holdPicture && url.pathname.endsWith(`/part-${holdMinute}/image`)) await holdPicture;
       if (action === "emptyParts" && frameIssue && failedMinutes.some(minute => url.pathname.endsWith(`/part-${minute}/image`))) {
         if (frameIssue === "offline") return route.abort();
         if (frameIssue === "broken") return route.fulfill({ contentType: "image/png", body: "invalid" });
@@ -664,6 +664,50 @@ async function check(browser, action) {
       else await close.click();
     }
     await page.setViewportSize({ width: 390, height: 860 });
+    // A bad picture in the combined list must not strand a later
+    // usable range. An empty list cost no image requests.
+    for (const grid of [false, true]) {
+      frameIssue = grid ? "broken" : "missing";
+      if (grid) await page.setViewportSize({ width: 960, height: 800 });
+      minutes = grid ? [1, 95, 125, 155] : [1, 65, 125, 155];
+      failedMinutes = [1, 65, 95];
+      await render(grid);
+      if (grid) await page.getByText("0:01", { exact: true }).waitFor();
+      await primary.click();
+      await canvas.waitFor();
+      assert.deepEqual(lists(), [initial, second, remaining]);
+      assert.equal(grid ? await primary.textContent() : await picker.locator("option:checked").textContent(), "07:00–07:30");
+      assert(requests.includes("/v1/replay/part-125/image"));
+      assert(!requests.includes("/v1/replay/part-155/image"));
+      if (grid) assert(await primary.evaluate(node => node === document.activeElement));
+      else await close.click();
+    }
+    await page.setViewportSize({ width: 390, height: 860 });
+    frameIssue = "missing";
+    // Pausing overrides automatic recovery even after the list was fetched.
+    holdMinute = 95;
+    let releasePart;
+    holdPicture = new Promise(resolve => { releasePart = resolve; });
+    await render();
+    const pendingPart = page.waitForRequest("**/part-95/image");
+    await primary.click();
+    await pendingPart;
+    await page.locator(".replay-play[data-state=pause]").click();
+    releasePart();
+    await failure.waitFor();
+    assert.equal(await picker.locator("option:checked").textContent(), "06:30–07:00");
+    assert(!requests.includes("/v1/replay/part-125/image"));
+    await close.click();
+    // Limit image reads to three nonempty parts even with more metadata.
+    minutes = [1, 35, 65, 95];
+    failedMinutes = [1, 35, 65];
+    await render();
+    await primary.click();
+    await failure.waitFor();
+    assert.deepEqual(lists(), [initial, second, remaining]);
+    assert(!requests.includes("/v1/replay/part-95/image"));
+    await close.click();
+    failedMinutes = [1];
     // In a time-scoped visit, minute 65 is excluded by a capture gap,
     // and minute 95 is outside the advertised parts.
     minutes = [1, 65, 95, 125];
