@@ -980,6 +980,18 @@ internal class ReplayPlayer(
     // response. Only keep receipts until that in-flight load has delivered its last list.
     private val receipts = mutableMapOf<String, ReplayUpload>()
     private var loading = false
+    private var checkingServer = false
+    private val showServerWait = Runnable {
+        if (usable() && loading && !indexed && frames.isEmpty()) {
+            checkingServer = true
+            compactStage()
+            updateControls()
+            status(TimelineReading.CHECKING_SERVER)
+            buffered.text = "取消等候"
+            buffered.setOnClickListener { dismiss() }
+            buffered.visibility = View.VISIBLE
+        }
+    }
     // Only keep identifiers for consented uploads while this player is open.
     // One scoped index read covers the whole batch, including full screen.
     private data class Upload(val id: String, val at: Long, val app: String)
@@ -1101,6 +1113,12 @@ internal class ReplayPlayer(
                 }, { local ->
                     main.post {
                         if (!usable()) return@post
+                        // Only an explicitly empty phone index represents a
+                        // local miss. Receipts can also remove a partial list.
+                        if (local.isEmpty() && !indexed && frames.isEmpty()) {
+                            main.postDelayed(showServerWait, BUFFER_HINT_MS)
+                            return@post
+                        }
                         val list = local.mapNotNull(::reconciled)
                         if (list.isEmpty()) return@post
                         if (!indexed) {
@@ -1114,6 +1132,8 @@ internal class ReplayPlayer(
             }
             main.post {
                 if (!usable()) return@post
+                main.removeCallbacks(showServerWait)
+                checkingServer = false
                 loading = false
                 result.onSuccess { input ->
                     val list = input.mapNotNull(::reconciled)
@@ -2283,7 +2303,7 @@ internal class ReplayPlayer(
         canvas.isEnabled = ready
         canvas.importantForAccessibility = if (ready) View.IMPORTANT_FOR_ACCESSIBILITY_YES else View.IMPORTANT_FOR_ACCESSIBILITY_NO
         val show = when {
-            indexed && !ready -> View.GONE
+            checkingServer || (indexed && !ready) -> View.GONE
             chromeHidden && sidePanel == null -> View.GONE
             else -> View.VISIBLE
         }
@@ -2468,6 +2488,7 @@ internal class ReplayPlayer(
             main.removeCallbacks(clearJump)
             main.removeCallbacks(expiry)
             main.removeCallbacks(stopWaiting)
+            main.removeCallbacks(showServerWait)
             main.removeCallbacks(verify)
             validating.clear()
             remember()

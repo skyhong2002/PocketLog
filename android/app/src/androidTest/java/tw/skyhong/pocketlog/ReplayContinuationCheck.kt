@@ -65,6 +65,8 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkMixedResolutionZoom()
             checkProgressivePlayback()
             checkScopedReplacement()
+            checkServerWait(cancel = false)
+            checkServerWait(cancel = true)
             checkInterruptedOpening()
             checkSuccessfulReturn()
             checkTiedUploadReturn()
@@ -556,6 +558,57 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             next.countDown()
             scan.countDown()
             server.countDown()
+            main { player.dismiss(); (host.parent as ViewGroup).removeView(host) }
+        }
+    }
+
+    private fun checkServerWait(cancel: Boolean) {
+        val host = main { LinearLayout(activity).also {
+            activity.addContentView(it, ViewGroup.LayoutParams(Ui(activity).dp(260), -2))
+        } }
+        val reply = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        var closed = false
+        val player = main {
+            ReplayPlayer(activity, "合成資料", { true }, { _, partial ->
+                partial(emptyList())
+                try {
+                    check(reply.await(6, TimeUnit.SECONDS))
+                    listOf(ReplayFrame("server", 10_000L, "09:41", "Synthetic") {
+                        reads.incrementAndGet()
+                        Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
+                    })
+                } finally { finished.countDown() }
+            }, "無回放", startPlaying = true).also { it.showIn(host) { closed = true } }
+        }
+        try {
+            fun labels() = views(host).filterIsInstance<android.widget.TextView>().filter { it.isShown }
+            waitFor("No feedback after the phone scan") {
+                labels().any { it.text == TimelineReading.CHECKING_SERVER && it.height > 0 } &&
+                    labels().any { it.text == "取消等候" && it.height >= Ui(activity).dp(48) }
+            }
+            main {
+                check(!player.isPlaying() && reads.get() == 0)
+                check(!views(host).filterIsInstance<SeekBar>().single().isShown)
+                val message = labels().single { it.text == TimelineReading.CHECKING_SERVER }
+                check(message.accessibilityLiveRegion == View.ACCESSIBILITY_LIVE_REGION_POLITE)
+                if (cancel) check(labels().single { it.text == "取消等候" }.performClick())
+            }
+            if (cancel) {
+                check(finished.await(2, TimeUnit.SECONDS))
+                test.waitForIdleSync()
+                main { check(closed && host.childCount == 0 && reads.get() == 0) }
+            } else {
+                reply.countDown()
+                waitFor("The late index did not start playback") {
+                    player.isPlaying() && views(host).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null } &&
+                        views(host).filterIsInstance<SeekBar>().single().isShown &&
+                        labels().none { it.text == TimelineReading.CHECKING_SERVER || it.text == "取消等候" }
+                }
+            }
+        } finally {
+            reply.countDown()
             main { player.dismiss(); (host.parent as ViewGroup).removeView(host) }
         }
     }

@@ -270,6 +270,7 @@ object TimelineReading {
 
     /** The replay entry title. There is one replay, whichever copies (phone, server) exist. */
     const val PLAY_REPLAY = "播放回放"
+    const val CHECKING_SERVER = "手機上沒有這段畫面，正在查詢伺服器…"
     const val NO_REPLAY_HERE = "這段時間沒有可回放的畫面。"
 
     /** The only note about where a moment lives: it is not on the server yet. */

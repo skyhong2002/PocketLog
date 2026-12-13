@@ -2337,16 +2337,19 @@ class MainActivity : Activity() {
         // A network connection cannot prove the journal is reachable. Show the
         // same immediate choice on the card that tapping it will actually open.
         data class Selection(val target: Int?, val resume: Boolean, val last: Int?, val alternatives: List<Int>)
-        fun select(current: List<Int>, cutoff: Long): Selection {
+        fun recentParts(now: Long) = parts.indices.filter { parts[it].end > now - RecordingRules.CONTEXT_TTL }
+        fun select(now: Long, current: List<Int> = available(now - RecordingRules.RAW_TTL)): Selection {
+            val cutoff = now - RecordingRules.RAW_TTL
             fun remembered(choices: List<Int>) = ReplayPlayer.rememberedPart(scope.getLong("start_ms"), parts, choices,
                 eligible = { i, at -> i in phone || at > cutoff || (scanning && current.isEmpty()) }) { i ->
                 replayKey(parts[i].start, parts[i].end, partRange(i))
             }
+            // A published hit can disappear before the day scan verifies its
+            // siblings. A main-card miss can still search those recent ranges.
+            val recent = if (scanning) recentParts(now) else emptyList()
             if (scanning && current.isEmpty() && parts.isNotEmpty()) {
                 // Preserve the segment key even before a phone match. The
                 // ordinary local miss path verifies siblings before switching.
-                val oldest = System.currentTimeMillis() - RecordingRules.CONTEXT_TTL
-                val recent = parts.indices.filter { parts[it].end > oldest }
                 val resume = remembered(recent)
                 val target = resume ?: recent.firstOrNull()
                 return Selection(target, resume != null, resume, recent.filter { it != target })
@@ -2355,16 +2358,15 @@ class MainActivity : Activity() {
             val last = remembered(current)
             val resume = if (local.isEmpty() || last == null || last in phone) last else remembered(local)
             val target = resume ?: local.firstOrNull() ?: current.firstOrNull()
-            return Selection(target, resume != null, last, local.filter { it != target })
+            val alternatives = if (scanning) recent else local
+            return Selection(target, resume != null, last, alternatives.filter { it != target })
         }
         val now = System.currentTimeMillis()
         val initial = available(now - RecordingRules.RAW_TTL)
         // A hit in one part does not finish the phone scan for its
         // siblings. Offer an explicit, scoped search without claiming
         // that any particular unverified range contains a picture.
-        val unresolved = if (scanning) parts.indices.filter {
-            it !in initial && parts[it].end > now - RecordingRules.CONTEXT_TTL
-        } else emptyList()
+        val unresolved = if (scanning) recentParts(now).filter { it !in initial } else emptyList()
         if (initial.isNotEmpty() || unresolved.isNotEmpty()) {
             val row = ui.flow(card, 6)
             fun rangeLabel(i: Int) = "${clock(parts[i].start)}–${clock(parts[i].end)}"
@@ -2377,9 +2379,9 @@ class MainActivity : Activity() {
                 }
             }
             refreshParts = {
-                val cutoff = System.currentTimeMillis() - RecordingRules.RAW_TTL
-                val current = available(cutoff)
-                val choice = select(current, cutoff)
+                val at = System.currentTimeMillis()
+                val current = available(at - RecordingRules.RAW_TTL)
+                val choice = select(at, current)
                 if (active == null) card.contentDescription = actionLabel
                 for ((i, button) in buttons) {
                     button.visibility = if (i in current) View.VISIBLE else View.GONE
@@ -2440,8 +2442,7 @@ class MainActivity : Activity() {
                 player.dismiss()
                 return@setOnClickListener
             }
-            val cutoff = System.currentTimeMillis() - RecordingRules.RAW_TTL
-            val choice = select(available(cutoff), cutoff)
+            val choice = select(System.currentTimeMillis())
             open(choice.target?.let(::partRange) ?: scope, card, alternatives = choice.alternatives)
         }
     }
@@ -2748,7 +2749,9 @@ class MainActivity : Activity() {
                 if (local.isNotEmpty()) localReady(local)
                 throw ReplayOffline()
             }
-            val published = local.isNotEmpty() && remote?.isDone == false
+            // An empty result here means the scoped phone scan finished.
+            // The server may still have pictures, even on an unvalidated LAN.
+            val published = remote?.isDone == false
             if (published) localReady(local)
             val listed = try {
                 remote?.get(SERVER_INDEX_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
@@ -3006,9 +3009,12 @@ class MainActivity : Activity() {
                 val result = runCatching {
                     val previewAt = ReplayPlayer.rememberedAt(key, from)?.takeIf { it in from until to }
                     replayMoments(from, to, card, store, connection, previewAt, localReady = { local ->
-                        hasLocal = true
+                        hasLocal = local.isNotEmpty()
                         runOnUiThread {
-                            if (current()) summarize(local.mapNotNull(::reconcile))
+                            if (current()) {
+                                if (local.isEmpty()) entry.checkingServer()
+                                else summarize(local.mapNotNull(::reconcile))
+                            }
                         }
                     }) { moment ->
                         cover(moment)?.let { image ->

@@ -5469,3 +5469,44 @@ Chromium scenarios including 12 full-page axe scans passed. The
 earlier Pixel 7 and muted TalkBack measurements remain historical.
 This round used no physical phone and did not test human listening,
 mobile Safari with VoiceOver, battery use or cold caches after reboot.
+
+### When the phone has no picture and the server has not replied
+
+Android can reach a private journal over a LAN or VPN even if the
+network has no public internet access. The player starts with any
+eligible phone pictures. If the scoped phone search finishes empty,
+the day and detail entries explain that the server lookup is still
+underway. After 400 ms of waiting on that lookup, the player shrinks
+the empty inline stage, hides the playback controls and shows
+手機上沒有這段畫面，正在查詢伺服器… with a 取消等候 button. The delay
+starts after the phone search. The network timeout stays the same.
+
+Two synthetic cases on the Android 16 emulator held back the server
+list at 260 dp width. The message had a polite live region and the
+cancel button was at least 48 dp tall. Cancelling dismissed the player,
+interrupted the test loader and produced zero picture reads. Releasing
+the list instead started playback, removed the wait message and brought
+back the seek bar. The test controls when the loader returns. It does
+not measure socket cancellation or a real captive portal.
+
+A separate inline test at 260 dp with 200% text verified that 時段回放
+and 1 個尚未上傳 each fit on one line when the retry action appeared.
+The long app name could truncate after the capture time. Information,
+zoom and retry each measured at least 48 dp in both dimensions. This
+test does not establish how arbitrary titles fit in full screen.
+
+### When the only advertised part disappears during a scan
+
+A provisional 45-minute card advertised a phone picture in the first
+half and offered 查找 for the second. On the Android 16 emulator the
+explicit second-half button opened that range. The fixture then
+removed the first half's only saved picture without rebuilding the
+card. Tapping the main card still selected the advertised first range
+initially, then found and displayed a picture from the second half.
+
+During a scan the main card can search other recent parts on a local
+miss, including parts the day view has yet to verify. The player
+checks eligibility before switching. Explicit choices stay in the
+requested part. After the scan finishes the main card restricts this
+fallback to parts that had phone matches. Searching a sparse range
+can still take a full pass through its candidates.

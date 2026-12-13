@@ -855,6 +855,11 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check((views(longCard).single { it.tag == "card:long:part:0" } as TextView).text.startsWith("播放 "))
             }
             openLong("card:long:part:1", end - 1_350_000L)
+            // The scan still advertises only part zero. Evict its one
+            // picture without refreshing. Only the unverified half can play.
+            replay.delete(LocalReplay.Ref(extra.replaceFirst("q_", "preview_"), earlier, archive = true))
+            openLong("card:long", end - 2_700_000L, end - 1_350_000L)
+            replay.save(extra, JSONObject().put("destination", destination).put("body", body))
             longCard = rebuild(longCard)
             test.waitForIdleSync()
             check(resumePart() == listOf("card:long:part:1"))

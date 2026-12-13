@@ -128,6 +128,11 @@ internal open class ReplayEntryView(context: Context, protected val ui: Ui, priv
         if (hasWindowFocus) resume?.let { (key, moments, unsynced) -> summaryWithResume(key, moments, unsynced) }
     }
 
+    fun checkingServer() {
+        caption.text = TimelineReading.CHECKING_SERVER
+        contentDescription = "${title.text}，${caption.text}"
+    }
+
     fun unavailable(text: String) {
         clearSummaryCheck()
         resume = null
