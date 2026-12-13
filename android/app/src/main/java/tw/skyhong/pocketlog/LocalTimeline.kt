@@ -129,6 +129,7 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
                             remove("phone_probe_ms")
                             remove("phone_first_ms")
                             remove("phone_last_ms")
+                            remove("phone_pair")
                         }
                         publish(snapshot)
                     }
@@ -348,6 +349,7 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
         for (card in cards) {
             var first: Long? = null
             var last: Long? = null
+            var possiblePictures = 0
             val crossApp = card.optBoolean("screen_derived")
             val app = card.optString("app")
             val parts = CardCapture.replayParts(card)
@@ -355,7 +357,10 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
             for (span in CardCapture.intervals(card)) {
                 fun checkSpan(start: Long, end: Long, index: Int?) {
                     if (start >= end) return
-                    val range = lowerBound(start) until lowerBound(end)
+                    val begin = lowerBound(start)
+                    val limit = lowerBound(end)
+                    possiblePictures += limit - begin
+                    val range = begin until limit
                     fun matching(i: Int) = moment(candidates[i].second)?.takeIf {
                         (crossApp || it.app == app) && it.at in start until end && !CardCapture.excludes(card, it.captureId)
                     }?.at
@@ -377,6 +382,10 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
             card.put("phone_probe_ms", first.takeUnless { ranges })
             card.put("phone_first_ms", first.takeIf { ranges })
             card.put("phone_last_ms", last)
+            // Distinct verified bounds prove two matches. Only call them
+            // the whole set when there is no unchecked interior candidate.
+            val pair = ranges && possiblePictures == 2 && first != null && last != null && first != last
+            if (pair) card.put("phone_pair", true) else card.remove("phone_pair")
         }
     }
 

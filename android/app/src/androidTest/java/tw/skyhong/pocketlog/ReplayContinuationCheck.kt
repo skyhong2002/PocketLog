@@ -60,6 +60,8 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkSlowPhoneOpening(nextOnPhone = false)
             checkSlowPhoneOpening(nextOnPhone = true)
             checkSlowPhoneOpening(nextOnPhone = true, recoverFirst = true)
+            checkSlowPhoneOpening(nextOnPhone = true, full = true)
+            checkSlowPhoneOpening(nextOnPhone = true, full = true, recoverFirst = true)
             checkPhoneReadLimit(readers = 1)
             checkPhoneReadLimit(readers = 2)
             checkCancelledPartSearch()
@@ -1044,8 +1046,9 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
-    private fun checkSlowPhoneOpening(nextOnPhone: Boolean, recoverFirst: Boolean = false) {
+    private fun checkSlowPhoneOpening(nextOnPhone: Boolean, recoverFirst: Boolean = false, full: Boolean = false) {
         val second = CountDownLatch(1)
+        val reads = java.util.concurrent.atomic.AtomicInteger()
         val started = java.util.concurrent.atomic.AtomicLong()
         val secondAt = java.util.concurrent.atomic.AtomicLong()
         val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
@@ -1055,6 +1058,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             ReplayPlayer(activity, "合成資料", { true }, { _, _ ->
                 started.set(SystemClock.uptimeMillis())
                 listOf(ReplayFrame("phone", 1000L, "09:00:00", "Synthetic", onPhone = true) {
+                    reads.incrementAndGet()
                     check(gate.await(5, TimeUnit.SECONDS))
                     Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
                 }, ReplayFrame("next", 11000L, "09:00:10", "Synthetic", onPhone = nextOnPhone) {
@@ -1073,14 +1077,38 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             check(second.await(3, TimeUnit.SECONDS))
             if (nextOnPhone) {
                 check(secondAt.get() - started.get() >= 400) { "Parallel phone read before stall" }
-                waitFor("No early phone preview with the requested position held") {
-                    val canvas = views(host).filterIsInstance<ScreenshotCanvas>().single()
-                    val seek = views(host).filterIsInstance<SeekBar>().single()
-                    (canvas.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap === decoded &&
-                        player.currentAt() == 1000L && seek.progress == 0 &&
-                        views(host).filterIsInstance<android.widget.TextView>().any { it.isShown && it.text == "預覽" } &&
+                fun preview(root: View): Boolean {
+                    val canvas = views(root).filterIsInstance<ScreenshotCanvas>().singleOrNull() ?: return false
+                    val seek = views(root).filterIsInstance<SeekBar>().single()
+                    return (canvas.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap === decoded &&
+                        seek.progress == 0 &&
+                        views(root).filterIsInstance<android.widget.TextView>().any { it.isShown && it.text == "預覽" } &&
                         seek.createAccessibilityNodeInfo().stateDescription.toString()
                             .contains("目標 09:00:00，Synthetic，目前預覽 09:00:10，Synthetic")
+                }
+                waitFor("No early phone preview with the requested position held") {
+                    if (!preview(host) || player.currentAt() != 1000L) return@waitFor false
+                    if (full) check(views(host).single { it.contentDescription == "全螢幕" }.performClick())
+                    true
+                }
+                if (full) {
+                    fun window() = android.view.inspector.WindowInspector.getGlobalWindowViews().firstOrNull { root ->
+                        views(root).any { it.contentDescription == "結束全螢幕" }
+                    }
+                    waitFor("Full screen advanced past the opening preview") { window()?.let(::preview) == true }
+                    if (recoverFirst) gate.countDown()
+                    waitFor("Full screen did not resolve the opening preview") {
+                        val root = window() ?: return@waitFor false
+                        val seek = views(root).filterIsInstance<SeekBar>().single()
+                        val canvas = views(root).filterIsInstance<ScreenshotCanvas>().single()
+                        val bitmap = (canvas.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                        bitmap != null && (bitmap === decoded) != recoverFirst &&
+                            seek.progress == (if (recoverFirst) 0 else 1000) &&
+                            !seek.createAccessibilityNodeInfo().stateDescription.toString().contains("預覽")
+                    }
+                    check(reads.get() == 1) { "Full screen repeated the stalled phone read" }
+                    if (!recoverFirst) check(SystemClock.uptimeMillis() - started.get() >= 900)
+                    main { check(views(checkNotNull(window())).single { it.contentDescription == "結束全螢幕" }.performClick()) }
                 }
                 if (recoverFirst) {
                     gate.countDown()

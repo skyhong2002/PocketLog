@@ -2382,10 +2382,10 @@ next valid position displayed its image.
 
 | Question | Behavior and evidence |
 | --- | --- |
-| What plays offline? | Android plays [eligible queued pictures](#queued-picture-storage) and opted-in saved copies. [Offline labels](#offline-availability-on-a-period-card) explain which periods have pictures. [Collapsed card example](screenshots/android-offline-card.png) Saved copies share 256 slots with reservations and expire within 24 hours. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
+| What plays offline? | Android plays [eligible queued pictures](#queued-picture-storage) and opted-in saved copies. [Offline labels](#offline-availability-on-a-period-card) identify periods with pictures. A [verified pair](#two-pictures-on-an-offline-card) has its own label. [Collapsed card example](screenshots/android-offline-card.png) Saved copies share 256 slots with reservations and expire within 24 hours. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
 | How soon can I see a picture? | In six [Pixel 7 trials](#offline-startup-from-touch-to-frame-submission), 181–218 ms from injected tap release to frame submission. The [emulator backlog trial](#sparse-local-days-and-queued-captures) used 2,169 queued pictures. |
 | How do I find a particular minute? | [Capture times above the track](#capture-times-above-the-track) show where to drag. Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. [Move up during a horizontal drag](#fine-seeking-on-the-picture) to make small adjustments. The ± buttons move by playback seconds. While paused, [check the destination minute](#previewing-a-jump-before-moving) under each jump label for longer jumps. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
-| What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
+| What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). A [phone preview](#previewing-before-the-opening-deadline) keeps the original target and deadline in full screen. After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
 | Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
 | What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. [Resume labels on short cards](#resume-labels-on-short-cards) [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
 | Where will a tap on a long visit start? | [One range picker](#one-range-picker-for-long-visits) keeps other ranges and the full activity available. Web can [skip empty or unreadable opening ranges](#empty-opening-ranges-on-web). The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. [Checking for a readable phone picture](#checking-for-a-readable-phone-picture) and [late continuations](#late-continuations-with-pan-or-chapter-controls) |
@@ -6026,6 +6026,15 @@ when the late read returned. The test used a paused player and
 synthetic bitmaps. These thresholds do not measure device latency.
 If every worker stalls there may still be no preview.
 
+Opening full screen during that preview used to jump immediately to
+09:00:10. The regression test failed on the original build. In the
+fixed build the full-screen slider stayed at zero and still identified
+both pictures. The dialog reused the phone read and the card's deadline.
+Releasing the read early restored 09:00:00. Keeping it blocked let the
+dialog advance to 09:00:10 after at least 900 ms from the initial load.
+Both positions survived returning to the card, with a single read of
+the original picture in each run.
+
 ### Reusing the last Web list after an unreadable picture
 
 The first Chromium run timed out after five seconds waiting for the
@@ -6055,7 +6064,23 @@ nearby pictures. The Android emulator checked the two visible targets
 against the actual jumps, the full target time in the accessibility
 node and the updated forward minute in reading mode.
 
-Both Android 16 emulator suites passed, along with 222 unit tests,
+### Two pictures on an offline card
+
+A 20-minute unit fixture had one eligible picture in the first minute
+and one in the last. The completed scan marked the pair after two
+metadata reads. Switching destinations left one eligible picture and
+cleared the marker. Back on the original destination, adding a middle
+picture cleared it again, still with two reads. Provisional results
+discard stale markers. The scan uses the difference between the two
+index bounds and never counts unverified files as playable pictures.
+
+The emulator checked 離線僅 2 張 on the collapsed card and both capture
+times in its accessible name. This label requires one activity, two
+different verified times and no other candidates. An extra candidate
+can suppress the label even if its picture later proves unreadable.
+Opening the player still verifies the image itself.
+
+Both Android 16 emulator suites passed, along with 223 unit tests,
 debug and sandbox builds and lint. All 44 Chromium scenarios passed,
 including 16 full-page axe scans. Rust formatting, clippy with warnings
 denied, tests (115 passed, one ignored) and audit (six allowed warnings)

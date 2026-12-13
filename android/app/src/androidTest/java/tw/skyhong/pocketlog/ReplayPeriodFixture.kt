@@ -248,6 +248,10 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val verified = method.invoke(activity, listOf(period)) as View
                 check(verified.contentDescription.contains("離線畫面，最早 ") && verified.contentDescription.contains("，最晚 "))
                 check(views(verified).filterIsInstance<TextView>().any { it.text == "有離線畫面" })
+                val pair = JSONObject(period.toString()).put("phone_pair", true)
+                val sparse = method.invoke(activity, listOf(pair)) as View
+                check(views(sparse).filterIsInstance<TextView>().any { it.text == "離線僅 2 張" })
+                check(sparse.contentDescription.contains("離線僅 2 張，最早 ") && sparse.contentDescription.contains("，最晚 "))
                 val clipped = JSONObject(period.toString()).put("phone_first_ms", start + 120_000)
                 val partial = method.invoke(activity, listOf(clipped)) as View
                 check(views(partial).filterIsInstance<TextView>().single { it.text.startsWith("離線畫面 ") }.text.contains("–"))

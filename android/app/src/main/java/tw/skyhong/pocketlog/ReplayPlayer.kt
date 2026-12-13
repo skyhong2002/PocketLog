@@ -201,6 +201,7 @@ internal class ReplayPlayer(
     private var openingKey: String? = null
     private var retryingTail: String? = null
     private var openingDeadline = 0L
+    private var openingReadInCard: String? = null
     private var confirmation: AlertDialog? = null
     private var fullscreen: ReplayPlayer? = null
     private val navigateBack = OnBackInvokedCallback { dismiss() }
@@ -1548,6 +1549,7 @@ internal class ReplayPlayer(
         // A warm detail index can start on a server-only picture just as connectivity fails.
         // Race a local preview without changing the chosen start on a healthy connection.
         if (initialPosition == null && initialKey == null) prepareOpening(list[timeline.frameAt(position)])
+        else openingKey?.let(::scheduleOpeningDeadline)
         render()
         if (playWhenReady) resume() else {
             // The index is enough to seek, even if the first decode is still blocked.
@@ -1893,7 +1895,11 @@ internal class ReplayPlayer(
         if (local(first)) main.postDelayed({
             if (usable() && openingKey == first.key) lendIdleSlot(wanted)
         }, BUFFER_HINT_MS)
-        main.postDelayed({ if (usable() && openingKey == first.key) pump() }, LOCAL_FALLBACK_MS)
+        scheduleOpeningDeadline(first.key)
+    }
+
+    private fun scheduleOpeningDeadline(key: String) {
+        main.postAtTime({ if (usable() && openingKey == key) pump() }, openingDeadline)
     }
 
     // Limit recovery to the same small window as forward prefetch. Never
@@ -1913,7 +1919,7 @@ internal class ReplayPlayer(
         val phoneBusy = local(frames[wanted]) && key !in failed
         val index = if (phoneBusy) {
             val waiting = SystemClock.uptimeMillis() < openingDeadline
-            if (waiting && slowPhoneRead != key) return
+            if (waiting && slowPhoneRead != key && openingReadInCard != key) return
             // At a bookmarked end there is no following picture. Show the
             // previous local one as a preview without moving the bookmark.
             if (wanted == frames.lastIndex && wanted > 0) {
@@ -1999,7 +2005,7 @@ internal class ReplayPlayer(
         for (i in window) {
             if (i < wanted && i != prior) continue
             val frame = frames[i]
-            if (ready(i) || frame.key in inflight) continue
+            if (ready(i) || frame.key in inflight || frame.key == openingReadInCard) continue
             if (inflight.size >= parallelReads + 1) break
             val available = if (local(frame)) {
                 localReads.isEmpty() || (!backgrounded && !dragging && fullscreen == null &&
@@ -2021,6 +2027,11 @@ internal class ReplayPlayer(
                 inflight -= frame.key
                 if (phone) localReads.remove(frame.key)
                 if (slowPhoneRead == frame.key) slowPhoneRead = null
+                // Finish the card's normal expiry and cache checks before the
+                // dialog tries the shared result. A seek may have superseded it.
+                fullscreen?.takeIf { it.openingReadInCard == frame.key }?.let { view ->
+                    main.post { view.finishCardRead(frame.key) }
+                }
                 val bitmap = result.getOrNull()
                 if (!usable()) return@post
                 val index = frames.indexOfFirst { it.key == frame.key }
@@ -2518,17 +2529,22 @@ internal class ReplayPlayer(
 
     // ------------------------------------------------------------------ full screen and removal
 
+    private fun finishCardRead(key: String) {
+        openingReadInCard = null
+        if (usable() && frames.getOrNull(wanted)?.key == key) want(wanted)
+    }
+
     private fun openFullscreen() {
         if (!indexed || frames.isEmpty() || fullscreen != null) return
         val bookmark = pendingBookmark
         val continueUntil = waitUntil
         val endedOn = timedOutTail
         val resumeThere = playing
-        // A preview behind a blocked local tail is only a placeholder. Carry
-        // its cached pixels and the original fractional position separately.
-        val preview = openingKey != null && shown >= 0 && local(frames[shown]) && shown != wanted
-        val heldTail = preview && wanted == frames.lastIndex && local(frames[wanted])
-        val startAt = if (preview && !heldTail) timeline.startOf(shown) else position
+        // A local preview is only a placeholder while the phone reads
+        // the requested picture. Keep the playhead and original deadline.
+        val preview = showingPreview() && local(frames[shown])
+        val holdTarget = preview && local(frames[wanted])
+        val startAt = if (preview && !holdTarget) timeline.startOf(shown) else position
         val restoreAccessibility = fullButton?.isAccessibilityFocused == true
         val restoreKeyboard = fullButton?.isFocused == true
         pause(announce = false)
@@ -2548,7 +2564,7 @@ internal class ReplayPlayer(
                     if (removed.isNotEmpty()) dropFrames(removed)
                     if (frames.isNotEmpty()) {
                         restoreView = lastKey?.let { it to viewport }
-                        if (heldTail && at == position && showingPreview() && removed.isEmpty()) render()
+                        if (holdTarget && at == position && showingPreview() && removed.isEmpty()) render()
                         else seekTo(at, announce = false)
                         if (continuedInFullscreen != null) {
                             val index = timeline.frameAt(position)
@@ -2583,9 +2599,10 @@ internal class ReplayPlayer(
                     }
                 }
             })
-        if (heldTail) {
+        if (holdTarget) {
             view.openingKey = openingKey
             view.openingDeadline = openingDeadline
+            view.openingReadInCard = openingKey?.takeIf { it in localReads }
         }
         view.restoreView = frames.getOrNull(shown)?.let { it.key to canvas.readingPoint }
         view.pendingBookmark = bookmark

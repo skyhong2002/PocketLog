@@ -420,6 +420,41 @@ class RecordingTest {
         assertEquals(48, checks)
     }
 
+    @Test fun offlinePairRequiresTwoVerifiedTimesAndNoOtherCandidates() {
+        val files = MemoryFiles()
+        val replay = LocalReplay(files)
+        val now = System.currentTimeMillis()
+        val from = now - 1_200_000L
+        val card = JSONObject().put("app", "notes").put("start_ms", from).put("end_ms", now)
+        val data = JSONObject().put("cards", JSONArray().put(card))
+        var reads = 0
+        val day = LocalTimeline(object : JournalFiles by files {
+            override fun read(name: String): ByteArray? {
+                if (name.endsWith("_ctxmeta")) reads++
+                return files.read(name)
+            }
+        })
+        fun save(at: Long, target: String) {
+            val body = JSONObject().put("at_ms", at).put("app", "notes").put("image_consent", true).put("jpeg_base64", "test")
+            replay.save("q_${at}_sample_${at}_ctx", JSONObject().put("destination", target).put("body", body))
+        }
+        save(from, "local")
+        save(now - 10_000L, "journal")
+        day.render(from, now, data, destination = "journal")
+        assertEquals(2, reads)
+        assertTrue(card.getBoolean("phone_pair"))
+        day.render(from, now, data, destination = "other")
+        assertFalse(card.has("phone_pair"))
+        assertEquals(from, card.getLong("phone_last_ms"))
+        day.render(from, now, data, destination = "journal")
+        assertTrue(card.getBoolean("phone_pair"))
+        save(from + 600_000L, "local")
+        reads = 0
+        day.render(from, now, data, destination = "journal")
+        assertEquals(2, reads)
+        assertFalse(card.has("phone_pair"))
+    }
+
     @Test fun indexedDayPublishesVerifiedCardsBeforeFinishingALongRangeCheck() {
         val now = System.currentTimeMillis()
         val from = now - 1_200_000L
@@ -432,7 +467,7 @@ class RecordingTest {
                 val target = if (i == 1 || i < skipped || skipped > 12 && i > skipped) "other" else "local"
                 replay.save("q_${at}_demo_${at}_ctx", JSONObject().put("destination", target).put("body", body))
                 JSONObject().put("id", "card-$i").put("app", "notes").put("start_ms", at).put("end_ms", at + 10_000)
-                    .put("phone_replay", true).put("phone_last_ms", at)
+                    .put("phone_replay", true).put("phone_last_ms", at).put("phone_pair", true)
             }
             var reads = 0
             val day = LocalTimeline(object : JournalFiles by files {
@@ -459,6 +494,7 @@ class RecordingTest {
                 repeat(count) { i ->
                     val card = rows.getJSONObject(i)
                     assertFalse(card.has("phone_replay") || card.has("phone_last_ms") || card.has("phone_probe_ms"))
+                    assertFalse(card.has("phone_pair"))
                 }
             }
             if (count == 4) assertTrue(previews.isEmpty()) else {
@@ -473,6 +509,7 @@ class RecordingTest {
                     }
                     assertEquals(expected, card.getBoolean("phone_replay"))
                     assertFalse(card.has("phone_last_ms"))
+                    assertFalse(card.has("phone_pair"))
                 }
             }
             assertFalse(visits[1].getBoolean("phone_replay"))
