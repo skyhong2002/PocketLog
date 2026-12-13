@@ -60,6 +60,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkSlowPhoneOpening(nextOnPhone = false)
             checkSlowPhoneOpening(nextOnPhone = true)
             checkSlowPhoneOpening(nextOnPhone = true, recoverFirst = true)
+            checkSlowPhoneOpening(nextOnPhone = true, full = true, beforePreview = true)
             checkSlowPhoneOpening(nextOnPhone = true, full = true)
             checkSlowPhoneOpening(nextOnPhone = true, full = true, recoverFirst = true)
             checkSlowPhoneOpening(nextOnPhone = true, full = true, seekBack = true)
@@ -345,7 +346,13 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 waitFor("No offline preview before the blocked tail") { visible() === prior }
                 SystemClock.sleep(1_300)
                 check(main {
+                    check(host.isAttachedToWindow && host.childCount > 0) {
+                        "Tail host lost (attached=${host.isAttachedToWindow}, destroyed=${activity.isDestroyed}, changing=${activity.isChangingConfigurations})"
+                    }
                     val seek = views(host).filterIsInstance<SeekBar>().single()
+                    check(views(host).filterIsInstance<android.widget.ProgressBar>().none { it.isIndeterminate && it.isShown }) {
+                        "Loading spinner obscured the decoded preview"
+                    }
                     previewLabel() && seek.createAccessibilityNodeInfo().stateDescription.toString()
                         .contains("目標 09:00，Target，目前預覽 09:00，Preview")
                 })
@@ -1048,7 +1055,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
     }
 
     private fun checkSlowPhoneOpening(nextOnPhone: Boolean, recoverFirst: Boolean = false, full: Boolean = false,
-                                      seekBack: Boolean = false) {
+                                      seekBack: Boolean = false, beforePreview: Boolean = false) {
         val retry = CountDownLatch(1)
         val retried = Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
         val second = CountDownLatch(1)
@@ -1082,7 +1089,16 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 return (canvas.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap === decoded &&
                     player.currentAt() == 11000L && !player.isPlaying() && views(host).filterIsInstance<SeekBar>().single().progress == 1000
             }
+            if (beforePreview) {
+                waitFor("First read never started") {
+                    if (reads.get() == 0) return@waitFor false
+                    check(second.count == 1L)
+                    check(views(host).single { it.contentDescription == "全螢幕" }.performClick())
+                    true
+                }
+            }
             check(second.await(3, TimeUnit.SECONDS))
+            if (beforePreview) check(reads.get() == 1) { "Expanding before the preview duplicated the opening read" }
             if (nextOnPhone) {
                 check(secondAt.get() - started.get() >= 400) { "Parallel phone read before stall" }
                 fun preview(root: View): Boolean {
@@ -1094,8 +1110,19 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                         seek.createAccessibilityNodeInfo().stateDescription.toString()
                             .contains("目標 09:00:00，Synthetic，目前預覽 09:00:10，Synthetic")
                 }
-                waitFor("No early phone preview with the requested position held") {
-                    if (!preview(host) || player.currentAt() != 1000L) return@waitFor false
+                val scenario = "full=$full, recoverFirst=$recoverFirst, seekBack=$seekBack"
+                if (!beforePreview) waitFor("No early phone preview ($scenario, second after ${secondAt.get() - started.get()} ms)") {
+                    check(host.isAttachedToWindow && host.childCount > 0) {
+                        "Opening host lost ($scenario, destroyed=${activity.isDestroyed}, changing=${activity.isChangingConfigurations})"
+                    }
+                    if (!preview(host) || player.currentAt() != 1000L) {
+                        val after = SystemClock.uptimeMillis() - started.get()
+                        val slider = views(host).filterIsInstance<SeekBar>().single()
+                        check(slider.progress == 0) {
+                            "Missed preview ($scenario, second=${secondAt.get() - started.get()}, observed=$after, progress=${slider.progress})"
+                        }
+                        return@waitFor false
+                    }
                     if (full) check(views(host).single { it.contentDescription == "全螢幕" }.performClick())
                     true
                 }

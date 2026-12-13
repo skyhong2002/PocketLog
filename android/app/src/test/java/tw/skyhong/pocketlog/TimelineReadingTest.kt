@@ -262,6 +262,8 @@ class TimelineReadingTest {
     @Test fun recentOfflineNoteExplainsTheActualSetting() {
         assertTrue(TimelineReading.noPhoneReplay(false).contains("新截圖"))
         assertTrue(TimelineReading.noPhoneReplay(true).contains("256 張"))
+        assertTrue(TimelineReading.noPhoneReplay(true).contains("每 10 秒一張約可回看 43 分鐘"))
+        assertFalse(TimelineReading.noPhoneReplay(false).contains("43 分鐘"))
     }
 
     @Test fun shortOfflineRangesDoNotCollapseToAMinute() {

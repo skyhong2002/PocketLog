@@ -2382,10 +2382,10 @@ next valid position displayed its image.
 
 | Question | Behavior and evidence |
 | --- | --- |
-| What plays offline? | Android plays [eligible queued pictures](#queued-picture-storage) and opted-in saved copies. [Offline labels](#offline-availability-on-a-period-card) identify periods with pictures. A [sparse period](#sparse-pictures-on-an-offline-card) has its own label. [Collapsed card example](screenshots/android-offline-card.png) Saved copies share 256 slots with reservations and expire within 24 hours. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
+| What plays offline? | Android plays [eligible queued pictures](#queued-picture-storage) and opted-in saved copies. [Offline labels](#offline-availability-on-a-period-card) identify periods with pictures. A [sparse period](#sparse-pictures-on-an-offline-card) has its own label. [Collapsed card example](screenshots/android-offline-card.png) Saved copies share 256 slots with reservations and expire within 24 hours. At ten-second intervals those slots cover about 43 minutes. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
 | How soon can I see a picture? | In six [Pixel 7 trials](#offline-startup-from-touch-to-frame-submission), 181–218 ms from injected tap release to frame submission. The [emulator backlog trial](#sparse-local-days-and-queued-captures) used 2,169 queued pictures. |
 | How do I find a particular minute? | [Capture times above the track](#capture-times-above-the-track) show where to drag. Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. [Move up during a horizontal drag](#fine-seeking-on-the-picture) to make small adjustments. The ± buttons move by playback seconds. While paused, [check the destination minute](#previewing-a-jump-before-moving) under each jump label for longer jumps. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
-| What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). A [phone preview](#previewing-before-the-opening-deadline) keeps the original target and deadline in full screen. After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
+| What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). Entering full screen before or during a [phone preview](#previewing-before-the-opening-deadline) keeps the original read and deadline. After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
 | Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
 | What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. [Resume labels on short cards](#resume-labels-on-short-cards) [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
 | Where will a tap on a long visit start? | [One range picker](#one-range-picker-for-long-visits) keeps other ranges and the full activity available. Web can [skip empty or unreadable opening ranges](#empty-opening-ranges-on-web). The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. [Checking for a readable phone picture](#checking-for-a-readable-phone-picture) and [late continuations](#late-continuations-with-pan-or-chapter-controls) |
@@ -6035,6 +6035,15 @@ dialog advance to 09:00:10 after at least 900 ms from the initial load.
 Both positions survived returning to the card, with a single read of
 the original picture in each run.
 
+A second case expanded the card as soon as the first phone read
+started, before the preview appeared. This used to start a second
+read of the blocked picture. The dialog now shares the card's
+opening target and deadline. The card still schedules the preview
+and the dialog uses the shared cache. Choosing another position
+ends this handoff. Starting again at the same bookmark creates
+a new target so callbacks for the old attempt cannot shorten
+the wait. A decoded preview also suppresses the loading spinner.
+
 A separate test moved the full-screen slider from zero to one second
 and back using Android's accessibility action while the card read was
 blocked. Before the fix, no second read began within two seconds. Now
@@ -6086,6 +6095,12 @@ node and the updated forward minute in reading mode.
 
 ### Sparse pictures on an offline card
 
+When the completed scan finds no pictures on a recent offline day
+and retention is on, the summary now explains how long 256 pictures
+can last. At one every ten seconds that is about 43 minutes.
+App switches can shorten it. With retention off, the summary still
+explains pending pictures and offers the setting for future captures.
+
 A single activity now says 離線畫面較少 when its first and last verified
 capture times are at least a minute apart on average, even counting
 every candidate between the activity bounds. The minute threshold
@@ -6135,3 +6150,21 @@ denied, tests (115 passed, one ignored) and audit (six allowed warnings)
 passed. These checks used synthetic fixtures. Physical touch, spoken
 feedback, mobile Safari with VoiceOver, cold reads after a reboot,
 cellular latency and battery impact remain unmeasured in this round.
+
+### Expanding before the preview appears
+
+The Android 16 regression test held the first phone read and expanded
+the card before the second read started. With the original code it
+detected a second read of the first picture. The updated build read
+it once, showed the adjacent picture with the playhead at zero, and
+advanced only after the original 900 ms deadline. The blocked tail
+test also checked that the loading spinner stayed off the preview.
+
+Two intermediate runs could not find the slider in the tail test.
+Two others missed the preview in the inline test. One recorded the
+second read starting after 401 ms. The cause of those intermittent
+failures is unconfirmed. The fixture now reports host detachment
+and unexpected slider movement. The next two complete runs passed
+with those diagnostics and unchanged time limits. The separate
+period fixture passed with 22 saved and two pending pictures.
+All 227 Android unit tests, debug and sandbox builds and lint passed.

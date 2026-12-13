@@ -1,0 +1,39 @@
+package tw.skyhong.pocketlog
+
+/** Main-thread state. A card and its dialog share a deadline, but can seek independently. */
+internal class ReplayOpening {
+    // Identity distinguishes two attempts at the same bookmark, even in the same millisecond.
+    class Target(val key: String, val deadline: Long)
+
+    var target: Target? = null
+        private set
+    var cardRead: String? = null
+        private set
+    val active get() = target != null
+    val followingCard get() = cardRead != null && target?.key == cardRead
+
+    fun begin(key: String, deadline: Long): Target =
+        Target(key, deadline).also { target = it }
+
+    fun follow(start: Target, reading: Boolean) {
+        target = start
+        cardRead = start.key.takeIf { reading }
+    }
+
+    fun resolve() {
+        target = null
+    }
+
+    fun seek(key: String?) {
+        resolve()
+        // Suppress speculative duplicates while away, but let the viewer
+        // explicitly request a fresh read even if the card is still blocked.
+        if (cardRead == key) cardRead = null
+    }
+
+    fun finishCardRead(key: String): Boolean {
+        if (cardRead != key) return false
+        cardRead = null
+        return true
+    }
+}
