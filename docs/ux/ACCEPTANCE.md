@@ -6277,3 +6277,21 @@ with warnings denied, tests (115 passed, one ignored) and audit
 Human listening, physical touch, mobile Safari with VoiceOver,
 cold reads after reboot, cellular latency and battery impact
 remain unverified.
+
+### Playback boundaries
+
+At the exact start, 倒退 is dimmed and unavailable. At the exact end
+the same applies to 快轉. Playback can still move within the first
+and last pictures, including when the elapsed time rounds down to
+0:00 in the inline example. A jump of less than a full step can
+still reach either endpoint.
+
+The Chromium regression failed on the previously active back button.
+It now checks both endpoints, the opposite direction, Enter, J and L
+and reactivation after moving away. An ignored jump displays no
+target. The drag test now jumps back from 500 ms to the start before
+dragging. The Android 16 emulator verified the initial button state,
+J at the start and a single-picture partial index at the end. Pressing
+L while 確認後續 was visible kept the pending continuation intact.
+Both emulator suites passed on this build. The earlier intermittent
+failures remain under investigation.

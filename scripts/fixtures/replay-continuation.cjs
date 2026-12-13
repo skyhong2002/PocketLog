@@ -1411,6 +1411,7 @@ async function check(browser, action) {
     });
     // A drag takes over from the jump label, even after the old timeout.
     const time = page.locator(".replay-scrub-time");
+    await track.evaluate(input => { input.value = 500; input.dispatchEvent(new Event("input")); });
     await track.press("j");
     assert.equal(await time.innerText(), "目標 09:00:00");
     await move("touchStart", 0, 0);
@@ -1637,6 +1638,19 @@ async function check(browser, action) {
     assert.equal(await page.locator(".replay-step[data-minute]").count(), 0);
     const destination = page.locator(".replay-scrub-time");
     const forward = jumps.last();
+    const back = jumps.first();
+    assert(await back.isDisabled() && await forward.isEnabled());
+    await back.press("Enter");
+    await track.press("j");
+    assert(await destination.isHidden());
+    await track.press("End");
+    assert(await back.isEnabled() && await forward.isDisabled());
+    await forward.press("Enter");
+    await track.press("l");
+    assert(await destination.isHidden());
+    await track.press("Home");
+    await first.waitFor();
+    assert(await back.isDisabled() && await forward.isEnabled());
     assert.equal(await forward.getAttribute("aria-description"), "目標擷取時間 09:00:10");
     assert.equal(await forward.getAttribute("title"), "回放快轉 1 秒，目標擷取時間 09:00:10");
     await page.setViewportSize({ width: 320, height: 740 });
@@ -1647,10 +1661,12 @@ async function check(browser, action) {
     assert.equal(await forward.evaluate(button => getComputedStyle(button, "::after").content), '"目標擷取時間 09:00:10"');
     await page.mouse.up();
     assert.equal(await track.inputValue(), "1000");
+    assert(await back.isEnabled());
     assert.equal(await destination.innerText(), "目標 09:00:10");
     await page.getByRole("status").filter({ hasText: "目標擷取時間 09:00:10" }).waitFor({ state: "attached" });
     await track.press("j");
     assert.equal(await track.inputValue(), "0");
+    assert(await back.isDisabled());
     assert.equal(await destination.innerText(), "目標 09:00:00");
     await destination.waitFor({ state: "hidden" });
     const read = page.getByRole("button", { name: "朗讀畫面資訊" });

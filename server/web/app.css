@@ -4057,7 +4057,7 @@ button.secondary:not(:disabled) {
 /* A keyboard shortcut can start playback while a step button still owns focus. */
 .replay-progress.is-playing .replay-ends:not(:focus-within) .replay-picture-step { display: none; }
 .replay-progress.is-playing .replay-ends:not(:focus-within) { grid-template-columns: auto minmax(0, 1fr) auto; }
-.replay-player .replay-picture-step[aria-disabled="true"] { opacity: .35; cursor: default; }
+.replay-player :is(.replay-picture-step, .replay-step)[aria-disabled="true"] { opacity: .35; cursor: default; }
 @container replay-progress (max-width: 21em) {
   .replay-player .replay-picture-step { padding-inline: 4px; }
 }

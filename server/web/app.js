@@ -3635,12 +3635,17 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   // Show the destination while playing without changing the accessible
   // description on every tick. Format times only when a target changes.
   function jumpHints(paused) {
+    // The playhead can leave an endpoint without changing either target
+    // picture. Keep keyboard focus when a jump reaches the boundary.
     const before = images[timeline.frameAt(position - timeline.jumpMs)];
     const after = images[timeline.frameAt(position + timeline.jumpMs)];
-    if (lastJumps?.before === before && lastJumps.after === after && lastJumps.paused === paused) return;
-    lastJumps = { before, after, paused };
+    const edge = position <= 0 ? back : position >= timeline.duration ? ahead : null;
+    if (lastJumps?.before === before && lastJumps.after === after && lastJumps.paused === paused && lastJumps.edge === edge) return;
+    lastJumps = { before, after, paused, edge };
     const showMinutes = after.at_ms - before.at_ms >= 60000;
     for (const [button, item, action, sign] of [[back, before, "倒退", "−"], [ahead, after, "快轉", "+"]]) {
+      if ((button.getAttribute("aria-disabled") === "true") !== (button === edge))
+        button.setAttribute("aria-disabled", String(button === edge));
       const name = button.getAttribute("aria-label");
       const label = showMinutes ? action : `${sign}${timeline.jumpMs / 1000} 秒`;
       if (button.textContent !== label) button.textContent = label;
@@ -3648,7 +3653,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
         const minute = time(item.at_ms);
         if (button.dataset.minute !== minute) button.dataset.minute = minute;
       } else if (button.hasAttribute("data-minute")) delete button.dataset.minute;
-      if (!paused) {
+      if (!paused || button === edge) {
         if (button.hasAttribute("aria-description")) button.removeAttribute("aria-description");
         if (button.title !== name) button.title = name;
         continue;
@@ -4245,7 +4250,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
     if (announce) describe();
   };
   const jump = (delta) => {
-    if (!images.length) return;
+    if (!images.length || (delta < 0 ? position <= 0 : position >= timeline.duration)) return;
     seek(position + delta, !playing);
     last = 0;
     if (dragging || pan?.moved || !frameError.hidden) return;

@@ -2202,7 +2202,9 @@ internal class ReplayPlayer(
         val paused = !playing && !dragging && !resumeAfterIndex
         val before = timeline.frameAt(position - timeline.jumpMs)
         val after = timeline.frameAt(position + timeline.jumpMs)
-        if (jumpBackIndex == before && jumpAheadIndex == after && jumpPaused == paused) return
+        // A jump to an endpoint may leave both target pictures unchanged.
+        if (jumpBackIndex == before && jumpAheadIndex == after && jumpPaused == paused &&
+            rewind.isEnabled == (position > 0) && forward.isEnabled == (position < timeline.duration)) return
         jumpBackIndex = before
         jumpAheadIndex = after
         jumpPaused = paused
@@ -2214,6 +2216,8 @@ internal class ReplayPlayer(
             rewind.paint.fontSpacing * 2 <= ui.dp(42) &&
             rewind.paint.measureText("00:00") * .86f <= rewind.layoutParams.width - rewind.paddingLeft - rewind.paddingRight
         fun hint(button: android.widget.Button, delta: Long, frame: ReplayFrame) {
+            button.isEnabled = if (delta < 0) position > 0 else position < timeline.duration
+            button.alpha = if (button.isEnabled) 1f else .45f
             val label = when {
                 !showMinutes -> jumpLabel(delta / 1000)
                 delta < 0 -> "倒退"
@@ -2226,7 +2230,7 @@ internal class ReplayPlayer(
                     setSpan(android.text.style.RelativeSizeSpan(.86f), label.length + 1, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
             }
-            val target = if (paused) "目標擷取時間 ${frame.time}" else null
+            val target = if (paused && button.isEnabled) "目標擷取時間 ${frame.time}" else null
             if (button.stateDescription != target) button.stateDescription = target
             val tooltip = if (target == null) button.contentDescription else "${button.contentDescription}，$target"
             if (button.tooltipText != tooltip) button.tooltipText = tooltip
@@ -2236,7 +2240,8 @@ internal class ReplayPlayer(
     }
 
     private fun jump(delta: Long) {
-        if (frames.isEmpty() || !indexed) return
+        if (frames.isEmpty() || !indexed || (delta < 0 && position <= 0) ||
+            (delta > 0 && position >= timeline.duration)) return
         if (playing) setChrome(true)
         seekTo(position + delta, announce = !playing)
         // Playback seconds can span minutes of captures. Name the target
@@ -2525,13 +2530,17 @@ internal class ReplayPlayer(
         labels.isEnabled = !labels.isClickable || details.isEnabled
         zoom.isEnabled = ready && shown >= 0 && shown == wanted
         seek.isEnabled = ready
-        for (button in listOfNotNull(rewind, play, forward, speedButton, fullButton)) {
+        for (button in listOfNotNull(play, speedButton, fullButton)) {
             button.isEnabled = ready
             button.alpha = if (ready) 1f else .45f
         }
         updatePictureRemoval()
         if (ready) renderClock()
         if (!ready) {
+            rewind.isEnabled = false
+            forward.isEnabled = false
+            rewind.alpha = .45f
+            forward.alpha = .45f
             scrubTime.visibility = View.GONE
             previousPicture.isEnabled = false
             nextPicture.isEnabled = false

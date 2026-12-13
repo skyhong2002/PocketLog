@@ -468,6 +468,11 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             fun visible(i: Int) = (canvas.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap === images[i]
             waitFor("First portrait missing") { visible(0) && canvas.height > 0 }
             val initial = main {
+                val back = views(host).single { it.contentDescription == "回放倒退 1 秒" }
+                val ahead = views(host).single { it.contentDescription == "回放快轉 1 秒" }
+                check(!back.isEnabled && back.stateDescription == null && ahead.isEnabled)
+                check(ahead.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_J)))
+                check(views(host).filterIsInstance<android.widget.TextView>().none { it.isShown && it.text.startsWith("目標 ") })
                 check(views(host).single { it.contentDescription == "播放" }.performClick())
                 check(views(host).single { it.contentDescription == "放大畫面" }.performClick())
                 check(player.isPlaying() && canvas.enlarged)
@@ -476,6 +481,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             }
             waitFor("Smaller portrait missing") { visible(1) }
             main {
+                check(views(host).single { it.contentDescription == "回放倒退 1 秒" }.isEnabled)
                 val next = checkNotNull(canvas.viewport())
                 check(next.scale == initial.scale && kotlin.math.abs(next.y - initial.y) < 0.001f)
                 check(canvas.performClick() && !player.isPlaying() && canvas.enlarged)
@@ -1411,6 +1417,10 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                     check(views(host).filterIsInstance<android.widget.TextView>().any { it.text == "確認後續" })
                     check(views(host).filterIsInstance<android.widget.TextView>().count { it.text == "0:01" } == 2)
                     val pause = views(host).filterIsInstance<android.widget.ImageButton>().single { it.contentDescription == "取消續播" }
+                    val ahead = views(host).single { it.contentDescription == "回放快轉 1 秒" }
+                    check(!ahead.isEnabled && ahead.stateDescription == null)
+                    check(pause.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_L)))
+                    check(pause.contentDescription == "取消續播")
                     if (cancelWait) check(pause.performClick())
                 }
                 val texts = views(host).filterIsInstance<android.widget.TextView>()
