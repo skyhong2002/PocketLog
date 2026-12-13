@@ -762,12 +762,12 @@ async function check(browser, action) {
     const time = page.locator(".replay-scrub-time");
     await move("touchStart", .2, 0);
     await move("touchMove", .45, 0);
-    await time.waitFor();
+    await time.filter({ hasText: "上移可微調" }).waitFor();
     const pos = async () => Number(await track.inputValue());
     const initial = await pos();
     assert(Math.abs(initial - Number(await track.getAttribute("max")) / 4) < 5, String(initial));
     await move("touchMove", .45, -80);
-    await time.filter({ hasText: "微調" }).waitFor();
+    await time.filter({ hasText: /^微調 · / }).waitFor();
     assert.equal(await pos(), initial);
     await move("touchMove", .7, -52);
     await page.waitForFunction(at => +document.querySelector(".replay-slider-input").value > at, initial);
@@ -780,6 +780,11 @@ async function check(browser, action) {
     await move("touchEnd");
     await time.waitFor({ state: "hidden" });
     assert(Math.abs(await pos() - 1500) < 5, String(await pos()));
+    await move("touchStart", .2, 0);
+    await move("touchMove", .45, 0);
+    await time.waitFor();
+    assert(!(await time.textContent()).includes("微調"));
+    await move("touchEnd");
     assert.equal(await play.getAttribute("data-state"), "play");
     assert.deepEqual(errors, []);
     await page.close();
@@ -868,7 +873,7 @@ async function check(browser, action) {
     await play.press("Enter");
     assert(await retry.isVisible());
     assert.equal(await retry.getAttribute("title"), "重試載入其他回放畫面");
-    assert.equal(await retry.locator(".icon").getAttribute("data-icon"), "refresh");
+    assert.equal(await retry.locator(".icon").getAttribute("data-icon"), "retryList");
     assert(await retry.evaluate(node => node.offsetHeight >= 44 && node.offsetWidth >= 44 &&
       node.getBoundingClientRect().right <= innerWidth && document.documentElement.scrollWidth <= innerWidth));
     const paused = await track.inputValue();
@@ -1413,6 +1418,11 @@ async function check(browser, action) {
     const third = page.locator('.replay-stage canvas[data-position="2"]');
     await page.clock.runFor(160);
     await third.waitFor({ timeout: 3500 });
+    assert(await track.evaluate(node => document.activeElement === node));
+    assert.match(await track.getAttribute("aria-valuetext"), /^1 秒，.*09:00:20，Notes/);
+    await page.clock.runFor(300);
+    assert.equal(await play.getAttribute("data-state"), "pause");
+    assert.match(await track.getAttribute("aria-valuetext"), /^2 秒，.*09:00:20，Notes/);
     await play.click();
     assert.equal(await play.getAttribute("data-state"), "play");
     await track.evaluate(input => { input.value = 1100; input.dispatchEvent(new Event("input")); });

@@ -100,6 +100,9 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
         }
         val cards = (server + unmatched).sortedBy { it.getLong("start_ms") }
         val result = (cached ?: JSONObject()).put("offline", offline).put("cards", JSONArray(cards))
+        // A reused day can carry the previous scan's result. Partial previews
+        // can prove presence, but only the final pass can report absence.
+        result.remove("phone_scan_complete")
         if (cards.isNotEmpty()) {
             val now = System.currentTimeMillis()
             val store = LocalReplay(files, legacyIndex)
@@ -254,7 +257,7 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
             }
             checkCards(cards, refs, ::rangeMoment, ranges = true) { matched = true }
         }
-        return result
+        return result.put("phone_scan_complete", true)
     }
 
     private fun probeOrder(span: IntRange): Sequence<Int> = sequence {

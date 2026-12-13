@@ -47,6 +47,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkChaptersAndPoster()
             checkTailResume()
             checkTailResume(slow = true)
+            checkTailResume(slow = true, brokenPrior = true)
             checkSimultaneousResume()
             checkRegroupedResume()
             checkMiddleBookmark(seekAway = false)
@@ -279,7 +280,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
-    private fun checkTailResume(slow: Boolean = false) {
+    private fun checkTailResume(slow: Boolean = false, brokenPrior: Boolean = false) {
         val lastRead = CountDownLatch(if (slow) 1 else 0)
         val prior = Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
         val last = Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
@@ -291,7 +292,8 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             ReplayFrame("tail-$i", from + i * 50_000, "09:00", "Synthetic", onPhone = slow) {
                 if (i == 0) check(firstRead.await(8, TimeUnit.SECONDS))
                 when (i) {
-                    22 -> prior
+                    21 -> if (brokenPrior) prior else error("Unnecessary earlier read")
+                    22 -> if (brokenPrior) null else prior
                     23 -> { check(lastRead.await(8, TimeUnit.SECONDS)); last }
                     else -> Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
                 }
@@ -331,6 +333,19 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 }
                 waitFor("No offline preview before the blocked tail") { visible() === prior }
                 check(main { !ready() && player.currentAt() == frames.last().at &&
+                    views(host).filterIsInstance<SeekBar>().single().progress == 23_700 })
+                main { check(views(host).single { it.contentDescription == "全螢幕" }.performClick()) }
+                fun window() = android.view.inspector.WindowInspector.getGlobalWindowViews().firstOrNull { root ->
+                    views(root).any { it.contentDescription == "結束全螢幕" }
+                }
+                waitFor("Full screen moved the held tail or lost its preview") {
+                    val full = window() ?: return@waitFor false
+                    val canvas = views(full).filterIsInstance<ScreenshotCanvas>().singleOrNull()
+                    (canvas?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap === prior &&
+                        views(full).filterIsInstance<SeekBar>().single().progress == 23_700
+                }
+                main { check(views(checkNotNull(window())).single { it.contentDescription == "結束全螢幕" }.performClick()) }
+                check(main { visible() === prior && !ready() &&
                     views(host).filterIsInstance<SeekBar>().single().progress == 23_700 })
                 lastRead.countDown()
                 waitFor("Readiness did not follow the restored picture") { visible() === last && ready() }

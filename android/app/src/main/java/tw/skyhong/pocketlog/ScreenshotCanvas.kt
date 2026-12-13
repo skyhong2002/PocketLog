@@ -43,6 +43,8 @@ internal class ScreenshotCanvas(
         else -> false
     }
 
+    var canLiftToScrub = false
+        private set
     private var scrubbing = false
     private var fine = false
     private var scrolling = false
@@ -96,6 +98,7 @@ internal class ScreenshotCanvas(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            canLiftToScrub = event.rawY >= 64 * resources.displayMetrics.density
             multiple = false
             scrolling = false
             // Give the first diagonal move to the direction test above, even inside ScrollView.

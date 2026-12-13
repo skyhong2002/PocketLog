@@ -2382,7 +2382,7 @@ next valid position displayed its image.
 
 | Question | Behavior and evidence |
 | --- | --- |
-| What plays offline? | Android plays eligible queued pictures and opted-in saved copies. The latter share 256 slots with reservations and expire within 24 hours. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
+| What plays offline? | Android plays eligible queued pictures and opted-in saved copies. [Offline labels](#offline-availability-on-a-period-card) explain which periods have pictures. Saved copies share 256 slots with reservations and expire within 24 hours. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
 | How soon can I see a picture? | In six [Pixel 7 trials](#offline-startup-from-touch-to-frame-submission), 181–218 ms from injected tap release to frame submission. The [emulator backlog trial](#sparse-local-days-and-queued-captures) used 2,169 queued pictures. |
 | How do I find a particular minute? | Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. [Move up during a horizontal drag](#fine-seeking-on-the-picture) to make small adjustments. The ± buttons move by playback seconds. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
 | What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
@@ -4680,7 +4680,7 @@ zoom now fit on one row when there is space. The Android pane title
 still names the period. The circled i opens picture information and
 the magnifying glass switches between zoom and fit. Both players give
 these controls accessible names and tooltips. An interrupted list
-request in this build used the text 重試其他畫面. The [current control](#reading-and-seeking-while-paused) uses a circular arrow.
+request in this build used the text 重試其他畫面. The [current control](#reading-and-seeking-while-paused) shows a list with a refresh arrow.
 
 - The Android 16 emulator reported a 136 px camera cutout inset and
   zero visible system bar inset on a 1080 × 2400 display. The close
@@ -4827,7 +4827,7 @@ one ignored) and audit (six allowed warnings) passed.
 
 ### Reading and seeking while paused
 
-A circular arrow retries a failed list request on both platforms.
+A list with a refresh arrow retries a failed list request on both platforms.
 The tooltip and accessible name are 重試載入其他回放畫面. The retry
 target measured at least 48 dp on Android at 260 dp width and 200%
 text size, and at least 44 CSS pixels on Web. The Android inline and
@@ -5082,6 +5082,8 @@ Releasing the read showed the final picture and triggered readiness.
 The test resumed to the natural end and verified that the bookmark
 was cleared. The preview needs a readable previous picture and a free
 worker or a cached copy. It only applies to opening the replay.
+[The latest test](#holding-the-bookmark-in-full-screen) also covers
+an unreadable neighbour and a full-screen round trip.
 
 ### Readiness and direct activation on Web
 
@@ -5099,3 +5101,72 @@ scans. Android passed 217 unit tests, the debug and sandbox builds,
 lint and the emulator ownership and period scenarios. Rust formatting,
 clippy with warnings denied, tests (115 passed, one ignored) and audit
 (six allowed warnings) passed. The physical phone was untouched.
+
+### Offline availability on a period card
+
+Android can start a replay as soon as it finds one eligible phone
+picture. Only the completed lookup can add 離線無畫面 to a period
+in an offline timeline. The period must have no playable phone
+picture and the cached timeline must explicitly identify a replay
+within the server lookup window. The card still opens details. The
+label makes no promise that connecting will recover the pictures.
+
+The first two previews of a 2,160-visit test discarded a previous
+scan's completion flag. The final result restored it. The label
+does not require an extra read or a network request. The emulator
+checked both the visible label and the accessible name with an
+explicit match, a partial lookup, an absent or false server flag
+and an expired visit. The label appeared only for the completed
+match. An unverified card can still open details until the lookup
+finishes, and list replacement waits for an open player to close.
+
+### Discovering fine seeking
+
+On the first horizontal picture drag in a clip of at least 15 playback
+seconds, 上移可微調 appears under the target time. The gesture needs
+64 dp or CSS pixels of space above the starting point and a picture
+area at least 200 wide and 160 high for the hint to appear. Fine
+seeking itself works on shorter clips too. Entering fine mode or
+ending the drag dismisses the hint. The flag lasts for one Android
+process or Web page and never goes to disk. The progress slider,
+vertical list scrolling and dragging a magnified picture do not
+trigger it.
+
+Android and Chromium tests saw the hint on the first drag, changed
+precision in both directions and checked that a second drag left the
+hint hidden. The retry control now pairs a short list with a refresh
+arrow on both platforms. Its label remains 重試載入其他回放畫面.
+
+### Holding the bookmark in full screen
+
+The Android emulator repeated the 23.7-second test twice. The last
+picture was blocked in both cases. In the second case the preceding
+picture also failed to decode. The player can try up to three earlier
+phone pictures, one at a time, within the existing worker limit.
+The first run showed picture 23 and the second showed picture 22
+of 24. The preview stayed visible in full screen and on return.
+The slider stayed at 23,700 ms throughout. Releasing the final read
+displayed picture 24 and announced readiness. Playing to the end
+cleared the bookmark. A delayed server opening with a following
+phone picture still selects that picture on full-screen entry.
+
+### Web progress with keyboard focus
+
+While the slider has focus, its accessible text updates with each
+displayed playback second and when playback skips a stalled picture.
+Chromium kept focus on the slider as playback skipped from 09:00:10
+to 09:00:20 within the same displayed second. The accessible value
+changed to 09:00:20 and then advanced from one to two elapsed seconds.
+This avoids rewriting the description on every animation frame.
+Ordinary captures within a second can still share a spoken update.
+
+Android passed 217 unit tests, debug and sandbox assembly, lint,
+the ownership and period fixtures and muted TalkBack actions.
+Accessibility was restored to off. The two updated Android examples
+use synthetic data from the first test run. The second run also
+covered the delayed bookmark in full screen. Chromium passed all 39
+scenarios including twelve full-page axe scans. Rust formatting,
+clippy with warnings denied, tests (115 passed, one ignored) and audit
+(six allowed warnings) passed. The physical phone was untouched.
+Human listening, mobile Safari with VoiceOver, battery consumption,
+cellular service and cold caches after reboot remain unverified.

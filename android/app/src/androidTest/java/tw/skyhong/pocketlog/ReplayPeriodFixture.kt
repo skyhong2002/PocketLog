@@ -202,14 +202,26 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val empty = JSONObject(period.toString()).put("phone_replay", false).put("has_replay", true)
                 empty.remove("phone_first_ms")
                 empty.remove("phone_last_ms")
-                fun verifyDetailsOnly() {
+                fun verifyDetailsOnly(showOfflineHint: Boolean = false) {
                     val unavailable = method.invoke(activity, listOf(empty)) as View
                     check(unavailable.isClickable && unavailable.contentDescription.contains("開啟活動詳情"))
                     check(!unavailable.contentDescription.contains("播放時段回放"))
+                    check(unavailable.contentDescription.contains("離線無畫面") == showOfflineHint)
+                    check(views(unavailable).filterIsInstance<TextView>().any { it.text == "離線無畫面" } == showOfflineHint)
                     check(views(unavailable).none { it.contentDescription?.startsWith("活動詳情，") == true })
                 }
                 verifyDetailsOnly()
-                field("loaded").set(activity, JSONObject().put("offline", true))
+                val offline = JSONObject().put("offline", true)
+                field("loaded").set(activity, offline)
+                verifyDetailsOnly()
+                offline.put("phone_scan_complete", true)
+                verifyDetailsOnly(showOfflineHint = true)
+                empty.remove("has_replay")
+                verifyDetailsOnly()
+                empty.put("has_replay", false)
+                verifyDetailsOnly()
+                empty.put("has_replay", true).put("end_ms", start - 2 * RecordingRules.RAW_TTL)
+                    .put("start_ms", start - 3 * RecordingRules.RAW_TTL)
                 verifyDetailsOnly()
                 val card = method.invoke(activity, listOf(period)) as View
                 check(card.contentDescription.contains("離線畫面首末"))
@@ -353,6 +365,8 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 move(MotionEvent.ACTION_MOVE, .16f, .06f)
                 move(MotionEvent.ACTION_MOVE, .25f, .16f)
                 check(scroll.scrollY == y && seek.progress in 17900..18100) { "Picture gesture lost to list" }
+                fun hasHint() = views(card).filterIsInstance<TextView>().any { it.isShown && it.text.endsWith("上移可微調") }
+                check(hasHint())
                 val beforeFine = seek.progress
                 move(MotionEvent.ACTION_MOVE, .25f, -.28f)
                 check(seek.progress == beforeFine)
@@ -361,11 +375,15 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(seek.progress in beforeFine - 1520..beforeFine - 1480)
                 val afterFine = seek.progress
                 move(MotionEvent.ACTION_MOVE, 0f, 0f)
-                check(seek.progress == afterFine)
+                check(seek.progress == afterFine && !hasHint())
                 check(views(card).filterIsInstance<TextView>().none { it.isShown && it.text.startsWith("微調 · ") })
                 move(MotionEvent.ACTION_MOVE, -.25f, 0f)
                 check(seek.progress in afterFine - 6020..afterFine - 5980)
                 move(MotionEvent.ACTION_UP, -.25f, 0f)
+                move(MotionEvent.ACTION_DOWN, 0f, 0f)
+                move(MotionEvent.ACTION_MOVE, .1f, 0f)
+                check(!hasHint())
+                move(MotionEvent.ACTION_UP, .1f, 0f)
                 check(seek.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, android.os.Bundle().apply {
                     putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 12000f)
                 }))

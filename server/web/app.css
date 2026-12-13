@@ -3973,7 +3973,7 @@ button.secondary:not(:disabled) {
 .replay-stamp, .replay-gap { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .replay-stamp { color: var(--muted); font-size: 13px; }
 .replay-player:is(:fullscreen, .is-filling) :is(.replay-stamp, .replay-info button, .replay-pan button) { color: white; }
-.replay-scrub-time { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); bottom: 8px; padding: 6px 12px; border-radius: 12px; background: rgb(16 23 16 / 0.88); color: white; font-size: 15px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.replay-scrub-time { white-space: pre-line; text-align: center; width: max-content; max-width: 100%; position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); bottom: 8px; padding: 6px 12px; border-radius: 12px; background: rgb(16 23 16 / 0.88); color: white; font-size: 15px; font-variant-numeric: tabular-nums; pointer-events: none; }
 .replay-spinner { position: absolute; inset: 50% auto auto 50%; width: 28px; height: 28px; margin: -14px 0 0 -14px; border: 3px solid rgb(255 255 255 / 0.35); border-top-color: #fff; border-radius: 50%; animation: replay-spin 0.9s linear infinite; }
 .replay-spinner[hidden] { display: none; }
 @keyframes replay-spin { to { transform: rotate(360deg); } }

@@ -170,6 +170,7 @@ internal class ReplayPlayer(
     private var scrubOrigin = 0L
     private var scrubAnchor = 0f
     private var fineScrub = false
+    private var showFineHint = false
     private var speed = initialSpeed
     private var shown = -1
     private var wanted = -1
@@ -485,6 +486,7 @@ internal class ReplayPlayer(
         stage.addView(fade, FrameLayout.LayoutParams(-1, -1))
         // Show the requested capture time even when decoding trails the user's finger.
         scrubTime = TextView(activity).apply {
+            gravity = Gravity.CENTER
             textSize = 15f
             setTextColor(Color.WHITE)
             background = ui.shape(0xDF101710.toInt(), 12f)
@@ -842,6 +844,7 @@ internal class ReplayPlayer(
     private fun endDrag() {
         dragging = false
         fineScrub = false
+        showFineHint = false
         scrubTime.visibility = View.GONE
         applyDeferredIndex()
         if (resumeAfterDrag && position < timeline.duration) resume() else {
@@ -856,7 +859,15 @@ internal class ReplayPlayer(
     private fun scrub(fraction: Float?, fine: Boolean) {
         if (!indexed || frames.isEmpty()) return
         if (fraction == null) { endDrag(); return }
-        if (!dragging) startDrag()
+        if (!dragging) {
+            showFineHint = !fineHintSeen && timeline.duration >= 15_000 && canvas.canLiftToScrub &&
+                canvas.height >= ui.dp(160) && canvas.width >= ui.dp(200)
+            startDrag()
+        }
+        if (fine) {
+            showFineHint = false
+            fineHintSeen = true
+        }
         // Anchor at the playhead when switching precision, even at the ends.
         // Match Web and cap the fine range at six playback seconds per width.
         if (fineScrub != fine) {
@@ -1671,6 +1682,14 @@ internal class ReplayPlayer(
         main.postDelayed({ if (usable() && openingKey == first.key) pump() }, LOCAL_FALLBACK_MS)
     }
 
+    // Limit recovery to the same small window as forward prefetch. Never
+    // spend a request on a server-only picture to fill an offline preview.
+    private fun priorPhonePicture(decoded: Boolean): Int? =
+        (wanted - 1 downTo maxOf(0, wanted - PREFETCH)).firstOrNull { i ->
+            val frame = frames[i]
+            local(frame) && frame.key !in failed && (!decoded || cache.get(frame.key) != null)
+        }
+
     /** Only during initial loading. An explicit seek always waits at its requested position. */
     private fun openingPreview() {
         val key = openingKey ?: return
@@ -1683,9 +1702,9 @@ internal class ReplayPlayer(
             // At a bookmarked end there is no following picture. Show the
             // previous local one as a preview without moving the bookmark.
             if (wanted == frames.lastIndex && wanted > 0) {
-                val prior = frames[wanted - 1]
-                if (local(prior) && shown != wanted - 1) cache.get(prior.key)?.let {
-                    display(wanted - 1, it)
+                val prior = priorPhonePicture(decoded = true) ?: return
+                if (shown != prior) cache.get(frames[prior].key)?.let {
+                    display(prior, it)
                     showGap("預覽")
                 }
                 return
@@ -1744,12 +1763,13 @@ internal class ReplayPlayer(
         val bytes = shownBitmap?.byteCount ?: 0
         val fits = if (bytes > 0) (cache.maxSize() / bytes - 1).coerceAtLeast(1) else PREFETCH
         val ahead = if (!playing) 1 else minOf((PREFETCH * speed.rate).toInt(), fits)
-        val tailPreview = openingKey != null && wanted == frames.lastIndex && wanted > 0 &&
-            slowPhoneRead != null && local(frames[wanted - 1])
-        val window = if (tailPreview) wanted downTo wanted - 1 else wanted..minOf(frames.lastIndex, wanted + ahead)
+        val prior = if (openingKey != null && wanted == frames.lastIndex && shown < 0 && slowPhoneRead != null)
+            priorPhonePicture(decoded = false) else null
+        val window = if (prior != null) wanted downTo prior else wanted..minOf(frames.lastIndex, wanted + ahead)
         // Keep one slot for the phone. A pair of slow network reads must never block
         // a seek to a saved picture or the next available local moment.
         for (i in window) {
+            if (i < wanted && i != prior) continue
             val frame = frames[i]
             if (ready(i) || frame.key in inflight) continue
             if (inflight.size >= parallelReads + 1) break
@@ -1938,7 +1958,14 @@ internal class ReplayPlayer(
             } else {
                 // The stage itself is the preview. Never identify older pixels as the target.
                 val time = if (shown == target && shownBitmap != null) frame.time else "尋找 ${frame.time}…"
-                val label = if (fineScrub) "微調 · $time" else time
+                val label = when {
+                    fineScrub -> "微調 · $time"
+                    showFineHint -> {
+                        fineHintSeen = true
+                        "$time\n上移可微調"
+                    }
+                    else -> time
+                }
                 if (scrubTime.text != label) scrubTime.text = label
                 scrubTime.visibility = View.VISIBLE
             }
@@ -2212,16 +2239,17 @@ internal class ReplayPlayer(
         val bookmark = pendingBookmark
         val continueUntil = waitUntil
         val resumeThere = playing
-        // Entering full screen from the opening preview selects the visible phone picture.
-        // An explicit seek has already cancelled the preview and keeps its own target.
-        val visiblePreview = if (openingKey != null && shown >= 0 && local(frames[shown]) && shown != wanted)
-            timeline.startOf(shown) else position
+        // A preview behind a blocked local tail is only a placeholder. Carry
+        // its cached pixels and the original fractional position separately.
+        val preview = openingKey != null && shown >= 0 && local(frames[shown]) && shown != wanted
+        val heldTail = preview && wanted == frames.lastIndex && local(frames[wanted])
+        val startAt = if (preview && !heldTail) timeline.startOf(shown) else position
         val restoreAccessibility = fullButton?.isAccessibilityFocused == true
         val restoreKeyboard = fullButton?.isFocused == true
         pause(announce = false)
         val snapshot = frames.toList()
         val view = ReplayPlayer(activity, heading, allowed, { _, _ -> snapshot }, emptyHint,
-            initialPosition = visiblePreview, startPlaying = resumeThere, initialSpeed = speed, checkpoint = checkpoint,
+            initialPosition = startAt, startPlaying = resumeThere, initialSpeed = speed, checkpoint = checkpoint,
             remove = remove, onRemoved = onRemoved, cache = cache, readers = readers, afterUpload = afterUpload,
             onExitFullscreen = { at, wasPlaying, chosenSpeed, removed, viewport ->
                 val unplayed = fullscreen?.pendingBookmark
@@ -2257,6 +2285,10 @@ internal class ReplayPlayer(
                     }
                 }
             })
+        if (heldTail) {
+            view.openingKey = openingKey
+            view.openingDeadline = openingDeadline
+        }
         view.restoreView = frames.getOrNull(shown)?.let { it.key to canvas.readingPoint }
         view.pendingBookmark = bookmark
         view.offerRetry(retryIndex)
@@ -2369,6 +2401,7 @@ internal class ReplayPlayer(
 
     companion object {
         const val CONTROLS_TAG = "replay-controls"
+        private var fineHintSeen = false
 
         /** Where a replay of this range was left (capture time), for 「從 0:12 繼續」 on its entry. */
         fun rememberedAt(key: String, from: Long = 0L): Long? = positions.get(key)?.time?.plus(from)

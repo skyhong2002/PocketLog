@@ -144,6 +144,7 @@ const icons = {
   search: "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM15.3 15.3L20 20",
   zoomIn: "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM15.3 15.3L20 20M7.5 10.5h6M10.5 7.5v6",
   zoomOut: "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM15.3 15.3L20 20M7.5 10.5h6",
+  retryList: "M3,5H20M3,11H9M3,17H7M21,14a5,5 0,1 0,-1,5M21,10V14H17",
   refresh: "M19.5 11a7.5 7.5 0 1 0-2.2 5.6M19.5 4.5V11H13",
   prev: "M14.5 5.5L8 12l6.5 6.5",
   next: "M9.5 5.5L16 12l-6.5 6.5",
@@ -3222,6 +3223,7 @@ function cardReplay(c, current, inlineHeading = null) {
 }
 
 /* The video player itself. Returns its nodes: the stage, progress, controls and footer. */
+let fineHintSeen = false;
 const replayMemory = new Map(); // Page lifetime only. An ID distinguishes simultaneous captures.
 let lastPeriod = null;
 // Use the most recently watched part after a list rebuild. The time
@@ -3343,7 +3345,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     caption(item, expand);
     if (expand) say(stamp.textContent);
   };
-  const retryList = add(el("button", null, "replay-retry-list"), icon("refresh"));
+  const retryList = add(el("button", null, "replay-retry-list"), icon("retryList"));
   retryList.type = "button";
   retryList.hidden = true;
   retryList.title = "重試載入其他回放畫面";
@@ -3793,7 +3795,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       const target = timeline.frameAt(position);
       const time = sourceTime(images[target].at_ms);
       const targetTime = shown === target && onStage ? time : `尋找 ${time}…`;
-      const label = pan?.fine ? `微調 · ${targetTime}` : targetTime;
+      const label = pan?.fine ? `微調 · ${targetTime}` : pan?.hint ? `${targetTime}\n上移可微調` : targetTime;
+      if (pan?.hint) fineHintSeen = true;
       if (scrubTime.textContent !== label) scrubTime.textContent = label;
     }
     if (!disposed && memoryKey !== null && current()) {
@@ -3827,7 +3830,12 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if ((nextPicture.getAttribute("aria-disabled") === "true") !== (index >= images.length - 1))
       nextPicture.setAttribute("aria-disabled", String(index >= images.length - 1));
     const clock = replayClock(position);
-    if (elapsed.textContent !== clock) elapsed.textContent = clock;
+    if (elapsed.textContent !== clock) {
+      elapsed.textContent = clock;
+      // Keep the focused slider in step with the visible clock without
+      // rewriting its accessible value on every animation frame.
+      if (playing && document.activeElement === progress) describe();
+    }
     const length = replayClock(timeline.duration);
     if (total.textContent !== length) total.textContent = length;
     const state = playing || waiting ? "pause" : position >= timeline.duration ? "restart" : "play";
@@ -3882,6 +3890,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     position = next;
     if (target !== wanted || (target !== shown && ready(target))) want(target);
     if (!playing) return;
+    // A skipped picture can change the target within the same displayed second.
+    if (target > requested && document.activeElement === progress && elapsed.textContent === replayClock(position)) describe();
     if (position >= timeline.duration) {
       position = timeline.duration;
       pause();
@@ -4161,6 +4171,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
           return;
         }
         pan.moved = true;
+        pan.hint = !fineHintSeen && timeline.duration >= 15000 && pan.y >= 64 && pan.h >= 160 && pan.w >= 200;
         pan.resume = playing;
         pause(false);
       } else {
@@ -4171,6 +4182,10 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
           pan.anchor = dx;
           pan.origin = position;
           pan.fine = fine;
+          if (fine) {
+            fineHintSeen = true;
+            pan.hint = false;
+          }
         }
       }
       const span = pan.fine ? Math.min(6000, timeline.duration / 4) : timeline.duration;

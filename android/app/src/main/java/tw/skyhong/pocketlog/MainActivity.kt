@@ -2064,14 +2064,22 @@ class MainActivity : Activity() {
         val time = if (single) cardTime(first, withContinuation = false)
             else "${clock(start)}–${clock(end)} · 已記錄 ${CardCapture.duration(TimelineMath.covered(intervals(cards)))} · ${cards.size} 筆"
         val chip = category?.takeUnless { it == "unsorted" }
+        val phoneReplay = cards.any { it.optBoolean("phone_replay") }
         val firstPicture = cards.minOf { it.optLong("phone_first_ms", Long.MAX_VALUE) }
         val lastPicture = cards.maxOf { it.optLong("phone_last_ms", Long.MIN_VALUE) }
         // Only a completed local lookup has both bounds. A provisional first hit
         // is enough to play, but cannot establish the extent of the replay.
-        val replayRange = if (loaded?.optBoolean("offline") == true && firstPicture <= lastPicture) {
-            val span = TimelineReading.phoneReplaySpan(sourceClock(firstPicture), sourceClock(lastPicture))
-            if (firstPicture == lastPicture) "離線畫面 $span" else "離線畫面首末 $span"
-        } else null
+        val replayRange = when {
+            loaded?.optBoolean("offline") != true -> null
+            firstPicture <= lastPicture -> {
+                val span = TimelineReading.phoneReplaySpan(sourceClock(firstPicture), sourceClock(lastPicture))
+                if (firstPicture == lastPicture) "離線畫面 $span" else "離線畫面首末 $span"
+            }
+            !phoneReplay && loaded?.optBoolean("phone_scan_complete") == true &&
+                cards.any { it.optBoolean("has_replay") && ReplayFrames.window(it, System.currentTimeMillis()) != null } ->
+                "離線無畫面"
+            else -> null
+        }
         val meta = (listOfNotNull(time, chip?.let(::label), replayRange) + badgeList).joinToString(" · ")
         val appName = app.takeIf { it.isNotBlank() }?.let(appNames::name)?.takeIf { it != title }
         val categoryColor = category?.let(::colorFor) ?: Palette.FALLBACK_CATEGORY
@@ -2120,7 +2128,6 @@ class MainActivity : Activity() {
                 if (busy) return
                 if (single) cardDetail(first) else hourDetails("${clock(start)}–${clock(end)}", cards)
             }
-            val phoneReplay = cards.any { it.optBoolean("phone_replay") }
             val remoteReplay = loaded?.optBoolean("offline") != true && loaded?.optBoolean("local_preview") != true &&
                 cards.any { it.optBoolean("has_replay", !it.optBoolean("local_record")) }
             if (scope != null && (phoneReplay || (remoteReplay && ReplayFrames.window(scope, System.currentTimeMillis()) != null))) {
