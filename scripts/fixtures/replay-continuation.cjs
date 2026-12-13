@@ -223,8 +223,8 @@ async function check(browser, action) {
     assert(await summary.isVisible());
     const cue = card.locator(".replay-resume");
     await cue.waitFor();
-    assert.equal(await cue.textContent(), "續播 · 上次 09:00");
-    assert.match(await card.getAttribute("aria-label"), /續播時段回放，上次停在 09:00，已播 \d+%$/);
+    assert.equal(await cue.textContent(), "本頁續播 · 上次 09:00");
+    assert.match(await card.getAttribute("aria-label"), /本頁續播時段回放，上次停在 09:00，已播 \d+%$/);
     await card.press("Enter");
     await page.locator(".replay-stage canvas").waitFor();
     assert(await cue.isHidden());
@@ -233,8 +233,8 @@ async function check(browser, action) {
     await page.locator(".replay-slider-input").press("ArrowRight");
     await page.keyboard.press("Escape");
     removedPicture = "garden-2"; // Another device removed the bookmarked picture.
-    assert.equal(await cue.textContent(), "續播 · 上次 09:01");
-    assert((await card.getAttribute("aria-label")).endsWith("續播時段回放，上次停在 09:01，已播 8%"));
+    assert.equal(await cue.textContent(), "本頁續播 · 上次 09:01");
+    assert((await card.getAttribute("aria-label")).endsWith("本頁續播時段回放，上次停在 09:01，已播 8%"));
     assert.equal(await cue.evaluate(node => node.style.getPropertyValue("--played")), "8%");
     await auditPlayer("day with resume progress");
     assert(await cue.evaluate(node => node.scrollWidth <= node.clientWidth && parseFloat(getComputedStyle(node, "::after").width) > 0));

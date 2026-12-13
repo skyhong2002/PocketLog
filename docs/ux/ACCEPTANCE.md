@@ -5963,7 +5963,8 @@ measure human recognition or spoken clarity on a physical phone.
 ### Resume labels on short cards
 
 After collapse, a short card with a matching bookmark shows
-續播 · 上次 and the capture minute below the summary. A thin line shows
+續播 · 上次 on Android and 本頁續播 · 上次 on Web, followed by the
+capture minute below the summary. A thin line shows
 how far the playhead had moved through the previous timeline. The
 card announces the minute and percentage as one action. The line has
 no separate control or focus stop. Its percentage stays in memory.
@@ -5976,7 +5977,7 @@ The Android 16 emulator checked the visible and spoken labels after
 two uploads and a deferred day refresh replaced a provisional card.
 Chromium checked the initial play action, paused and collapsed at
 09:00, then stepped forward two pictures in reading mode. The label
-changed to 續播 · 上次 09:01. The test simulated deletion of the
+changed to 本頁續播 · 上次 09:01. The test simulated deletion of the
 bookmarked picture by another device. The closed card kept the last
 viewed minute. The line and accessible name both indicated 8% and
 the line fit beside the text at 320 CSS pixels. Playback resumed
@@ -6126,7 +6127,8 @@ In this case two additional reads proved the gap. At most twelve
 extra lookups are shared across the entire offline day. The check
 stops at a matching app or an unknown record. A missing lookup file
 did not cause a full picture read. A larger unrelated backlog can
-still hide the hint. The Android 16 fixture checked the visible cue
+still hide the sparse hint. A separate check now covers a gap in
+the central minute. The Android 16 fixture checked the visible cue
 and accessible time range for single and grouped activities.
 
 ### Full screen during opening recovery
@@ -6227,3 +6229,51 @@ The Web checks and all 44 Chromium scenarios passed, including 16
 full-page axe scans. Rust formatting, clippy, tests (115 passed, one
 ignored) and audit (six allowed warnings) passed. Human listening,
 physical touch, mobile Safari and battery impact remain unverified.
+
+### Incomplete phone indexes and offline gaps
+
+An optional encrypted lookup can decrypt successfully but contain
+incomplete JSON. For both queued and saved pictures, tests replaced
+the lookup with malformed JSON, a missing time and a nonnumeric time.
+The replay recovered the only picture by checking the original
+record. A different destination could not use it. A valid lookup
+for another destination still stopped the search before the full
+read. Metadata-only checks did not open the picture.
+
+In a 20-minute offline activity, 40 unrelated captures between two
+eligible pictures hid the sparse hint. When checking the whole span
+would exceed the extra read budget, a single-app short card with at
+least three minutes between eligible endpoints can show 離線有空檔.
+The central minute must be empty or every candidate there must be
+confirmed to belong to another app. One matching picture or one
+missing lookup prevented the hint in the test. Both density checks
+share at most twelve extra metadata lookups across the day. This
+does not detect every gap. Other minutes, grouped visits and
+intervals over budget can still have unmarked gaps.
+
+On the Android 16 emulator the fixture replaced the encrypted index
+of a saved picture with a header missing the time. It recovered and
+decoded the picture, then restored the original header. It also
+checked the visible gap label and the accessible time range.
+One later check timed out waiting for a long card to display a
+picture, an enabled seek bar and the pending count together. The
+cause is unknown. With individual diagnostics added at the same
+five-second deadline, two complete period runs passed.
+
+Three attempts at the separate continuation and ownership suite
+failed at different points. One assertion lacked a line number,
+one run did not observe the first portrait bitmap at a positive
+height and one could not find a matching view. The fixture now
+reports more detail on assertion failures and timeouts. The next
+two full runs passed with unchanged time limits and assertions.
+The intermittent failures remain unexplained.
+
+The 233 Android unit tests, debug and sandbox builds and lint
+passed with Kotlin incremental compilation disabled after a local
+cache read error. Web timeline checks and 44 Chromium scenarios
+passed, including 16 full-page axe scans. Rust formatting, clippy
+with warnings denied, tests (115 passed, one ignored) and audit
+(six allowed warnings) passed. This round used synthetic data.
+Human listening, physical touch, mobile Safari with VoiceOver,
+cold reads after reboot, cellular latency and battery impact
+remain unverified.

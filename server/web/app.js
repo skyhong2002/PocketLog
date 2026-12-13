@@ -2801,8 +2801,8 @@ function activityList(parent, cards) {
           const point = replayMemory.get(replayBookmarkKey(c));
           if (point && point.at > now - REPLAY_WINDOW_MS && point.at >= c.start_ms && point.at < c.end_ms) {
             const minute = time(point.at);
-            const cue = el("span", `續播 · 上次 ${minute}`, "replay-resume");
-            description = `續播時段回放，上次停在 ${minute}`;
+            const cue = el("span", `本頁續播 · 上次 ${minute}`, "replay-resume");
+            description = `本頁續播時段回放，上次停在 ${minute}`;
             if (point.playedPercent != null) {
               cue.style.setProperty("--played", point.playedPercent + "%");
               description += `，已播 ${point.playedPercent}%`;

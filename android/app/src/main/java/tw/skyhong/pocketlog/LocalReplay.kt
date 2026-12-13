@@ -292,29 +292,38 @@ internal class LocalReplay @JvmOverloads constructor(private val files: JournalF
         val ttl = if (ref.archive) RecordingRules.RAW_TTL else RecordingRules.CONTEXT_TTL
         if (timestamp(ref.name) <= now - ttl) return null
         val bytes = runCatching { files.read(indexName(ref)) }.getOrNull()
-        if (bytes == null) {
-            if (indexOnly) return null
-            val item = legacy?.find(destination, ref)?.takeIf { files.size(ref.name) > 0 }
-                ?: readAvailable(ref) { source ->
-                    readFrame(source, destination, from, to, null, now) { body, _, _ ->
-                        index(body.getLong("at_ms"), body.getString("app"), body)
-                    }?.also {
-                        // A fallback copy can expire or be cleared while a broken
-                        // queue file still exists. Never cache it under that file.
-                        if (source == ref && legacy != null && files.size(ref.name) > 0)
-                            legacy.remember(destination, ref, it)
-                    }
-                } ?: return null
-            return item.takeIf { it.at in from until to && it.at > now - ttl && allowed(card, it.app, it.at, it.captureId) }
+        if (bytes != null) {
+            // A readable but incomplete lookup is no more authoritative
+            // than a missing one. Valid out-of-scope metadata still rejects
+            // the capture without touching the larger record.
+            val meta = try {
+                JSONObject(String(bytes, Charsets.UTF_8)).takeIf {
+                    it.opt("destination") is String && it.opt("app") is String &&
+                        (it.opt("at_ms") is Long || it.opt("at_ms") is Int)
+                }
+            } catch (_: org.json.JSONException) { null } finally { bytes.fill(0) }
+            if (meta != null) {
+                val target = meta.getString("destination")
+                if (target != "local" && target != destination) return null
+                val at = meta.getLong("at_ms")
+                val app = meta.getString("app")
+                if (at !in from until to || at <= now - ttl || !allowed(card, app, at, meta.optString("id"))) return null
+                return index(at, app, meta)
+            }
         }
-        return try {
-            val meta = JSONObject(String(bytes, Charsets.UTF_8))
-            val target = meta.getString("destination")
-            if (target != "local" && target != destination) return null
-            val at = meta.getLong("at_ms")
-            val app = meta.getString("app")
-            if (at !in from until to || at <= now - ttl || !allowed(card, app, at, meta.optString("id"))) null else index(at, app, meta)
-        } finally { bytes.fill(0) }
+        if (indexOnly) return null
+        val item = legacy?.find(destination, ref)?.takeIf { files.size(ref.name) > 0 }
+            ?: readAvailable(ref) { source ->
+                readFrame(source, destination, from, to, null, now) { body, _, _ ->
+                    index(body.getLong("at_ms"), body.getString("app"), body)
+                }?.also {
+                    // A fallback copy can expire or be cleared while a broken
+                    // queue file still exists. Never cache it under that file.
+                    if (source == ref && legacy != null && files.size(ref.name) > 0)
+                        legacy.remember(destination, ref, it)
+                }
+            } ?: return null
+        return item.takeIf { it.at in from until to && it.at > now - ttl && allowed(card, it.app, it.at, it.captureId) }
     }
 
     fun picture(ref: Ref, destination: String?, from: Long, to: Long, card: JSONObject?, now: Long, edge: Int) =

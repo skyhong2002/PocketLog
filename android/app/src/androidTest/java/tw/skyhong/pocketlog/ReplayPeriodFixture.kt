@@ -176,6 +176,17 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     val image = checkNotNull(replay.picture(ref, destination, start, start + 1, period, at, 512))
                     try { check(image.width > 0 && image.height > 0) } finally { image.recycle() }
                 } finally { files.remove(broken) }
+                val header = saved.first() + "meta"
+                val original = checkNotNull(files.read(header))
+                try {
+                    files.write(header, JSONObject().put("app", app).put("destination", destination).toString().toByteArray())
+                    val at = System.currentTimeMillis()
+                    val item = replay.index(start, start + 1, at, destination, period, emptyList(), null, preview = null).single()
+                    check(item.at == start && item.local?.archive == true)
+                    checkNotNull(replay.picture(checkNotNull(item.local), destination, start, start + 1, period, at, 512)).recycle()
+                } finally {
+                    try { files.write(header, original) } finally { original.fill(0) }
+                }
             }
             val snapshot = JSONObject().put("cards", org.json.JSONArray().put(period))
             if (!talkBack) cancelEmptyDayShortcut(activity as MainActivity, JSONObject(snapshot.toString()))
@@ -267,6 +278,9 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val sparse = method.invoke(activity, listOf(few)) as View
                 check(views(sparse).filterIsInstance<TextView>().any { it.text == "離線畫面較少" })
                 check(sparse.contentDescription.contains("離線畫面較少，最早 ") && sparse.contentDescription.contains("，最晚 "))
+                val gap = method.invoke(activity, listOf(JSONObject(period.toString()).put("phone_gap", true))) as View
+                check(views(gap).filterIsInstance<TextView>().any { it.text == "離線有空檔" })
+                check(gap.contentDescription.contains("離線有空檔，最早 ") && gap.contentDescription.contains("，最晚 "))
                 val pair = listOf(start, end - 1).mapIndexed { i, at ->
                     JSONObject(period.toString()).put("id", "part-$i").put("source", "app_only")
                         .put("start_ms", start + i * 600_000L).put("end_ms", start + (i + 1) * 600_000L)
@@ -1248,7 +1262,16 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 } && views(longCard).filterIsInstance<SeekBar>().any { it.isEnabled && it.max >= 2350 } &&
                     views(longCard).filterIsInstance<TextView>().any { it.isShown && it.text == "2 個尚未上傳" }
             }) {
-                check(SystemClock.uptimeMillis() < openedBy) { "Long card shortcut did not become seekable" }
+                check(SystemClock.uptimeMillis() < openedBy) {
+                    main {
+                        val pictures = views(longCard).filterIsInstance<ScreenshotCanvas>()
+                            .map { "${it.drawable != null}/${it.width}x${it.height}" }.toList()
+                        val bars = views(longCard).filterIsInstance<SeekBar>().map { "${it.isEnabled}/${it.max}" }.toList()
+                        val pendingLabels = views(longCard).filterIsInstance<TextView>()
+                            .filter { it.text.endsWith("個尚未上傳") }.map { "${it.text}/${it.isShown}" }.toList()
+                        "Long card shortcut attached=${longCard.isAttachedToWindow}, pictures=$pictures, bars=$bars, pending=$pendingLabels"
+                    }
+                }
                 SystemClock.sleep(50)
             }
             check(long.getLong("start_ms") == end - 2_700_000L)

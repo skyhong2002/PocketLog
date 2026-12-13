@@ -31,7 +31,13 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             if (main(ready)) return
             SystemClock.sleep(30)
         } while (SystemClock.uptimeMillis() < until)
-        error(label)
+        error(main {
+            val root = activity.window.decorView
+            val canvases = views(root).filterIsInstance<ScreenshotCanvas>().map {
+                "${it.isAttachedToWindow}/${it.width}x${it.height}/${it.drawable != null}"
+            }.toList()
+            "$label (window=${root.isShown}, focus=${activity.hasWindowFocus()}, canvases=$canvases)"
+        })
     }
 
     private fun views(root: View): Sequence<View> = sequence {
@@ -102,6 +108,11 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkIndex(append = true, paused = false, bookmark = true, failOnce = true)
             checkIndex(append = true, paused = false, slow = true)
             checkIndex(append = true, paused = false, slow = true, chapters = true)
+        } catch (failure: IllegalStateException) {
+            // Assertions on the instrumentation thread bypass main()'s diagnostics.
+            if (failure.message != "Check failed.") throw failure
+            val where = failure.stackTrace.firstOrNull { it.fileName == "ReplayContinuationCheck.kt" }
+            throw IllegalStateException("Replay fixture ${where?.methodName} line ${where?.lineNumber}", failure)
         } finally {
             main { resources.updateConfiguration(original, null) }
         }

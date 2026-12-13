@@ -130,6 +130,7 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
                             remove("phone_first_ms")
                             remove("phone_last_ms")
                             remove("phone_sparse")
+                            remove("phone_gap")
                             remove("phone_candidate_limit")
                         }
                         publish(snapshot)
@@ -412,6 +413,22 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
                     possiblePictures--
                 }
             }
+            // When a full density estimate would cost too many reads,
+            // check just the central minute. Every candidate in that minute
+            // must be ruled out. Never infer a gap from a sample or an error.
+            val gap = if (densityProbe != null && !crossApp && spanMs >= 180_000 &&
+                parts.isEmpty() && possiblePictures - limit > PREVIEW_BATCH) {
+                val middle = checkNotNull(first) + spanMs / 2
+                val begin = lowerBound(middle - 30_000)
+                val end = lowerBound(middle + 30_000)
+                end - begin <= remaining && (begin until end).all { i ->
+                    val (at, ref) = candidates[i]
+                    remaining--
+                    val item = densityProbe(ref)
+                    item != null && item.at == at && item.app != app
+                }
+            } else false
+            if (gap) card.put("phone_gap", true) else card.remove("phone_gap")
             val sparse = ranges && possiblePictures >= 2 && possiblePictures <= limit
             if (sparse) card.put("phone_sparse", true) else card.remove("phone_sparse")
         }

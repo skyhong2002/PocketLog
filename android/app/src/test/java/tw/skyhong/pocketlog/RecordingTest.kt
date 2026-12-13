@@ -514,6 +514,41 @@ class RecordingTest {
         assertFalse(card.optBoolean("phone_sparse"))
     }
 
+    @Test fun offlineMiddleGapRequiresEvidenceWithinTheSharedDailyBudget() {
+        val now = System.currentTimeMillis()
+        val from = now - 1_200_000L
+        val files = MemoryFiles()
+        val replay = LocalReplay(files)
+        val visits = List(4) { JSONObject().put("app", "notes").put("start_ms", from).put("end_ms", now) }
+        val data = JSONObject().put("cards", JSONArray(visits))
+        val reads = mutableListOf<String>()
+        val day = LocalTimeline(object : JournalFiles by files {
+            override fun read(name: String): ByteArray? {
+                if (name.startsWith("preview_")) reads.add(name)
+                return files.read(name)
+            }
+        })
+        fun save(at: Long, app: String) {
+            val body = JSONObject().put("at_ms", at).put("app", app).put("image_consent", true).put("jpeg_base64", "test")
+            replay.save("q_${at}_middle_${at}_ctx", JSONObject().put("destination", "local").put("body", body))
+        }
+        save(from, "notes")
+        save(now - 1, "notes")
+        repeat(40) { save(from + it * 30_000L + 15_000L, "other") }
+        day.render(from, now, data)
+        assertTrue(visits.first().optBoolean("phone_gap"))
+        assertTrue(reads.size <= 14 && reads.all { it.endsWith("_ctxmeta") })
+        save(from + 600_000L, "notes")
+        day.render(from, now, data)
+        assertTrue(visits.none { it.has("phone_gap") })
+        save(from + 600_000L, "other")
+        files.remove("preview_${from + 600_000L}_middle_${from + 600_000L}_ctxmeta")
+        reads.clear()
+        day.render(from, now, data)
+        assertTrue(visits.none { it.has("phone_gap") })
+        assertTrue(reads.all { it.endsWith("_ctxmeta") })
+    }
+
     @Test fun indexedDayPublishesVerifiedCardsBeforeFinishingALongRangeCheck() {
         val now = System.currentTimeMillis()
         val from = now - 1_200_000L
@@ -916,6 +951,45 @@ class RecordingTest {
         assertNull(replay.withFrame(saved, target, now - 20, now, null, now + RecordingRules.RAW_TTL) { _, _, _ -> true })
         replay.prune(now + RecordingRules.RAW_TTL)
         assertTrue(files.names("preview_").isEmpty())
+    }
+
+    @Test fun malformedLookupDoesNotHideTheOnlySavedOrQueuedPicture() {
+        val now = System.currentTimeMillis()
+        val name = "q_${now}_old_${now}_ctx"
+        val card = JSONObject().put("app", "reader").put("start_ms", now).put("end_ms", now + 1)
+        val body = JSONObject().put("id", "picture").put("app", "reader").put("at_ms", now)
+            .put("image_consent", true).put("jpeg_base64", "AQID")
+        val entry = JSONObject().put("destination", "owner").put("path", "/v1/observations").put("body", body)
+        for (saved in listOf(false, true)) {
+            val files = MemoryFiles()
+            val reads = mutableListOf<String>()
+            val replay = LocalReplay(object : JournalFiles by files {
+                override fun read(name: String): ByteArray? {
+                    reads.add(name)
+                    return files.read(name)
+                }
+            })
+            if (saved) replay.save(name, entry) else files.write(name, entry.toString().toByteArray())
+            val ref = replay.candidates(now, now + 1, now).single()
+            val lookup = if (saved) ref.name + "meta" else LocalReplay.queueIndex(ref.name)
+            val meta = JSONObject().put("destination", "owner").put("app", "reader")
+            fun index(owner: String) = replay.index(now, now + 1, now, owner, card, emptyList(), null, preview = null)
+            for (bad in listOf(meta.toString(), "{", JSONObject(meta.toString()).put("at_ms", "invalid").toString())) {
+                files.write(lookup, bad.toByteArray())
+                reads.clear()
+                assertEquals("picture", index("owner").single().captureId)
+                assertEquals(listOf(lookup, ref.name), reads)
+                assertTrue(index("other").isEmpty())
+                reads.clear()
+                assertNull(replay.moment(ref, "owner", now, now + 1, card, now, indexOnly = true))
+                assertEquals(listOf(lookup), reads)
+            }
+            // An intact index rejecting the current scope must not trigger a full read.
+            files.write(lookup, meta.put("at_ms", now).toString().toByteArray())
+            reads.clear()
+            assertTrue(index("other").isEmpty())
+            assertEquals(listOf(lookup), reads)
+        }
     }
 
     @Test fun damagedPendingRecordDoesNotHideItsValidSavedCopy() {
