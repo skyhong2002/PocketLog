@@ -244,7 +244,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     check(views(card).any { it.isShown && it.contentDescription == "暫停" })
                     check(views(card).any { it.isShown && it.contentDescription == "下一張" })
                 }
-                return GalleryInteractionCheck(test).verifyTalkBack(picture)
+                return GalleryInteractionCheck(test).verifyTalkBack(picture, checkMinutes = true)
             }
             main {
                 check(views(card).filterIsInstance<TextView>().none {
@@ -380,7 +380,15 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(views(dialog).filterIsInstance<TextView>().any { it.text.startsWith("回放畫面，") && it.text.contains("Notes。活動說明，整理花園筆記，安排週末的播種工作") && it.text.contains("重新開啟 App") })
                 val delete = views(dialog).filterIsInstance<android.widget.Button>().single { it.text == "刪除這張" }
                 check(delete.isEnabled && delete.createAccessibilityNodeInfo().contentDescription == "刪除這張回放畫面")
-                check(views(dialog).filterIsInstance<TextView>().single { it.text == "跳至時間" }.performClick())
+                check(views(dialog).filterIsInstance<TextView>().single { it.text == "關閉" }.performClick())
+            }
+            test.waitForIdleSync()
+            main {
+                val stamp = views(card).single { it.contentDescription == "跳至時間" }
+                val node = stamp.createAccessibilityNodeInfo()
+                check(node.canOpenPopup() && node.isClickable && node.stateDescription?.endsWith("，2 個尚未上傳") == true)
+                check(stamp.width >= Ui(activity).dp(48) && stamp.height >= Ui(activity).dp(48))
+                check(views(stamp).filterIsInstance<TextView>().any { it.text.contains("▾") } && stamp.performClick())
             }
             test.waitForIdleSync()
             main {
@@ -444,6 +452,14 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 windows().filterIsInstance<ScreenshotCanvas>().any { it !== picture && it.width > 0 && it.enlarged }
             }) SystemClock.sleep(50)
             test.waitForIdleSync()
+            fun tapPlay(bounds: android.graphics.Rect) {
+                val down = SystemClock.uptimeMillis()
+                for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                    val tap = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, bounds.exactCenterX(), bounds.exactCenterY(), 0)
+                    try { test.sendPointerSync(tap) } finally { tap.recycle() }
+                }
+                test.waitForIdleSync()
+            }
             fun verify(expected: ScreenshotCanvas.Viewport, actual: ScreenshotCanvas.Viewport) {
                 check(expected.scale == actual.scale && kotlin.math.abs(expected.y - actual.y) < .02f &&
                     kotlin.math.abs(expected.x - actual.x) < .02f) { "Viewport changed: $expected to $actual" }
@@ -488,9 +504,10 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     check(output.compress(Bitmap.CompressFormat.PNG, 100, it))
                 }
                 output.recycle()
-                check(views(root).single { it.contentDescription == "播放" }.performClick())
-                large.height
-            }.let { before ->
+                val play = views(root).single { it.contentDescription == "播放" }
+                large.height to android.graphics.Rect().also { check(play.getGlobalVisibleRect(it)) }
+            }.let { (before, bounds) ->
+                tapPlay(bounds)
                 SystemClock.sleep(3800)
                 main {
                     val large = windows().filterIsInstance<ScreenshotCanvas>().single { it !== picture }
@@ -653,6 +670,25 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             // Evict the last watched picture. Its time button still identifies
             // the advertised server part, but the main card must not wait for it.
             replay.delete(LocalReplay.Ref(extra.replaceFirst("q_", "preview_"), earlier, archive = true))
+            // Do not refresh the card. A stale automatic choice should now
+            // switch to part one even though part zero was last watched.
+            main { check(longCard.performClick()) }
+            val fallbackDeadline = SystemClock.uptimeMillis() + 5_000
+            while (!main { views(longCard).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null } }) {
+                check(SystemClock.uptimeMillis() < fallbackDeadline) { "Stale main card missed the surviving phone part" }
+                SystemClock.sleep(40)
+            }
+            main {
+                check((views(longCard).single { it.tag == "card:long:part:0" } as TextView).text.endsWith(" · 需連線"))
+                check(longCard.performClick())
+            }
+            check(resumePart() == listOf("card:long:part:1"))
+            // Repeat with an explicit time and a rebuilt list. Explicit
+            // choices still go to their requested window.
+            replay.save(extra, JSONObject().put("destination", destination).put("body", body))
+            openLong("card:long:part:0", end - 2_700_000L, end - 1_350_000L)
+            check(resumePart(needsConnection = true) == listOf("card:long:part:0"))
+            replay.delete(LocalReplay.Ref(extra.replaceFirst("q_", "preview_"), earlier, archive = true))
             LocalTimeline(files).render(end - 2_700_000L, end, longerDay, destination = destination)
             check(long.getJSONArray("phone_parts").toString() == "[1]")
             longCard = rebuild(longCard)
@@ -741,12 +777,30 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             // must restore its controls without pausing or dropping zoom.
             val landscape = main {
                 val window = windows().single { it.contentDescription == "結束全螢幕" }.rootView
-                check(views(window).single { it.contentDescription == "播放" }.performClick())
+                check(views(window).single { it.contentDescription == "跳至時間" }.requestFocusFromTouch())
                 views(window).filterIsInstance<ScreenshotCanvas>().single()
             }
+            // A keyboard user must keep the focused menu after the normal
+            // hide delay. performClick alone would leave keyboard focus here.
+            SystemClock.sleep(3600)
+            val landscapePlay = main {
+                val window = landscape.rootView
+                check(!window.isInTouchMode && window.findFocus()?.contentDescription == "跳至時間")
+                val play = views(window).single { it.contentDescription == "播放" }
+                android.graphics.Rect().also { check(play.getGlobalVisibleRect(it)) }
+            }
+            tapPlay(landscapePlay)
+            main { check(landscape.isInTouchMode && views(landscape.rootView).any { it.contentDescription == "暫停" }) }
             val expandedBy = SystemClock.uptimeMillis() + 6500
             while (!main { landscape.width >= landscape.rootView.width * .9f }) {
-                check(SystemClock.uptimeMillis() < expandedBy) { "Zoomed playback did not reclaim the side panel" }
+                check(SystemClock.uptimeMillis() < expandedBy) {
+                    main {
+                        val window = landscape.rootView
+                        "Zoomed playback did not reclaim the side panel, touch=${window.isInTouchMode}, " +
+                            "focus=${window.findFocus()?.javaClass?.simpleName}, enlarged=${landscape.enlarged}, " +
+                            "playing=${views(window).any { it.contentDescription == "暫停" }}"
+                    }
+                }
                 SystemClock.sleep(50)
             }
             main { check(landscape.enlarged && landscape.performClick()) }

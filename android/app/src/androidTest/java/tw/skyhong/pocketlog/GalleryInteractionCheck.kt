@@ -751,7 +751,7 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         selectSpeed("縮時 1×")
     }
 
-    fun verifyTalkBack(canvas: ScreenshotCanvas): String {
+    fun verifyTalkBack(canvas: ScreenshotCanvas, checkMinutes: Boolean = false): String {
         val service = test.targetContext.getSystemService(AccessibilityManager::class.java)
         fun bound() = service.isTouchExplorationEnabled && service
             .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_SPOKEN)
@@ -821,6 +821,21 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         button("播放")
         mark("TalkBack double tap played and paused the replay")
         val seek = waitFor { views().filterIsInstance<SeekBar>().firstOrNull { it.contentDescription == "回放進度" } }
+        if (checkMinutes) {
+            val stamp = waitFor { views().firstOrNull { it.contentDescription == "跳至時間" } }
+            activateControl("跳至時間", stamp)
+            val minutes = waitFor { views().filterIsInstance<android.widget.ListView>().firstOrNull { it.count == 20 } }
+            val (label, row) = onMain { minutes.adapter.getItem(1).toString() to minutes.getChildAt(1 - minutes.firstVisiblePosition) }
+            activateControl(label, row)
+            until("Minute selection did not reach the first picture in the second minute") {
+                onMain { !minutes.isAttachedToWindow && seek.progress == 2000 && stamp.createAccessibilityNodeInfo().stateDescription == "$label，2 個尚未上傳" }
+            }
+            focus(stamp)
+            until("Minute menu is no longer accessible") {
+                focused()?.let { it.canOpenPopup() && it.contentDescription == "跳至時間" && it.stateDescription == "$label，2 個尚未上傳" } == true
+            }
+            mark("TalkBack opened the capture time and selected the second minute")
+        }
         val before = onMain { seek.progress }
         onMain { seek.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null) }
         until("progress did not move forward") { onMain { seek.progress } > before }

@@ -3315,7 +3315,12 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       (replaySpeed === "慢讀" ? "。慢讀時每張停留 2 秒。" : "。縮時播放會加快擷取畫面並跳過空檔。") +
       "快轉和倒退以播放時間計算。" +
       (memoryKey === null ? "" : "收合後可在本頁續播。重新整理或關閉網頁會清除位置。");
-    else stamp.replaceChildren(...tokenText("span", `${sourceTime(item.at_ms).slice(0, 5)} · ${appName(item.app)}`).childNodes);
+    else {
+      const time = sourceTime(item.at_ms).slice(0, 5);
+      const selectable = minutes.length > 2;
+      if (selectable && minutes.options[0].text !== time) minutes.options[0].text = time;
+      stamp.replaceChildren(...tokenText("span", `${selectable ? "" : time} · ${appName(item.app)}`).childNodes);
+    }
   };
   readPicture.onclick = () => {
     const item = images[shown];
@@ -3369,10 +3374,10 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       chapters.add(new Option(first === end ? from : from + "–" + sourceTime(images[end].at_ms), images[first].id));
     });
     chapters.selectedIndex = 0;
-    // The information panel offers the first capture in each occupied
-    // minute for short periods. Longer clips use their chapter selector.
+    // The closed selector shows the visible picture's time. Each selectable
+    // row jumps to the first capture in that minute, even in the current minute.
     const choose = new Option("跳至時間", "");
-    choose.disabled = true;
+    choose.disabled = choose.hidden = true;
     minutes.replaceChildren(choose);
     if (chapters.hidden) {
       let previous;
@@ -3386,16 +3391,20 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     minutes.hidden = minutes.length <= 2;
   }
   labelChapters();
+  minutes.title = "跳至時間";
+  minutes.onpointerdown = minutes.onkeydown = event => {
+    if (event.key !== "Tab" && (playing || waiting)) pause(false);
+  };
   chapters.onchange = minutes.onchange = event => {
     const menu = event.currentTarget;
     const index = images.findIndex(item => item.id === menu.value);
     menu.selectedIndex = 0;
     if (index < 0) return;
     if (menu === minutes) {
-      if (!images[shown] || !stamp.classList.contains("is-expanded") || !ask.hidden) return;
+      if (!images[shown] || !ask.hidden) return;
       pause(false);
       caption(images[shown]);
-      readPicture.focus({ preventScroll: true });
+      minutes.focus({ preventScroll: true });
     }
     seek(timeline.startOf(index), true);
     last = 0;
@@ -3472,7 +3481,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const cancelDelete = el("button", "取消");
   confirmDelete.type = cancelDelete.type = "button";
   add(ask, askText, confirmDelete, cancelDelete);
-  info.append(minutes, remove, ask);
+  info.prepend(minutes);
+  info.append(remove, ask);
   const top = add(el("div", null, "replay-top"), closeFull, el("strong", heading, "replay-title"));
   // Keep segment times visible. For an ordinary period the card already
   // names the clip, so the caption and actions can share a single row.
@@ -4376,6 +4386,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     const reading = speedBtn.value === "慢讀";
     speed = reading ? 1 : parseFloat(speedBtn.value);
     resetRange();
+    // A speed change rebuilds the selectors without redrawing the picture.
+    if (images[shown]) caption(images[shown], stamp.classList.contains("is-expanded"));
     clearGap();
     position = timeline.startOf(index) + fraction * timeline.holdAt(index);
     last = 0;

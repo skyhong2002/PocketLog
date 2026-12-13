@@ -184,6 +184,7 @@ internal class ReplayPlayer(
     private lateinit var stage: FrameLayout
     private lateinit var canvas: ScreenshotCanvas
     private var restoreView: Pair<String, ScreenshotCanvas.Viewport?>? = null
+    private lateinit var labels: LinearLayout
     private lateinit var stamp: TextView
     private lateinit var scrubTime: TextView
     private val clearJump = Runnable { if (!dragging) scrubTime.visibility = View.GONE }
@@ -284,7 +285,11 @@ internal class ReplayPlayer(
      * The stage caption shows hours and minutes only, so it never ticks in 10-second steps or jumps
      * back on pause; the exact second stays in the spoken labels.
      */
-    private fun caption(frame: ReplayFrame) = TimelineReading.keepTokens(frame.time.take(5), frame.app)
+    private fun updateCaption(frame: ReplayFrame) {
+        val time = frame.time.take(5) + if (labels.isClickable) " ▾" else ""
+        val label = TimelineReading.keepTokens(time, frame.app)
+        if (stamp.text != label) stamp.text = label
+    }
 
     private fun spoken(frame: ReplayFrame) =
         "回放畫面，${frame.time}，${frame.app}" + if (frame.unsynced) "，${TimelineReading.UNSYNCED}" else ""
@@ -292,6 +297,7 @@ internal class ReplayPlayer(
     /** Capture time on screen now, handed to the other source when switching. */
     fun currentAt(): Long? = frames.getOrNull(timeline.frameAt(position))?.at?.takeIf { indexed }
     fun isPlaying() = playing
+    fun awaitingFirstPlay() = usable() && !backgrounded && !indexed && playWhenReady
     private fun clockFor(list: List<ReplayFrame>) =
         ReplayTimeline(list.map { it.at }, reading = speed == ReplaySpeed.READING)
 
@@ -506,11 +512,30 @@ internal class ReplayPlayer(
         // Captions and actions get their own space, leaving every corner readable.
         info = ui.horizontal(null, 6).apply { setPadding(ui.dp(8), 0, ui.dp(4), 0) }
         root.addView(info, root.indexOfChild(stage), ui.lp())
-        val labels = ui.horizontal(info, 4).apply { layoutParams = ui.lp(0, weight = 1f) }
+        // The two caption lines share one touch target, so a retry can
+        // wrap the pending count without moving the playback controls.
+        labels = ui.horizontal(info, 4).apply {
+            layoutParams = ui.lp(0, weight = 1f)
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = ui.dp(48)
+            accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    if (host.isClickable) {
+                        info.className = android.widget.Button::class.java.name
+                        info.setCanOpenPopup(true)
+                        val time = frames.getOrNull(shown)?.time
+                        info.stateDescription = if (time != null && pending.visibility == View.VISIBLE)
+                            "$time，${pending.text}" else time
+                    }
+                }
+            }
+        }
         stamp = ui.text(labels, "", 13f, muted).apply {
             layoutParams = ui.lp(0, weight = 1f)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER_VERTICAL
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         pending = ui.text(labels, "", 12f, muted).apply {
@@ -540,7 +565,7 @@ internal class ReplayPlayer(
             // Reserve room for a late retry and the largest pending count. At
             // smaller widths the caption keeps its own row above the picture.
             val actionWidth = maxOf(ui.dp(48).toFloat(), details.paint.measureText("資訊") + ui.dp(12))
-            val captionWidth = maxOf(stamp.paint.measureText("00:00 · Notes"), pending.paint.measureText("999 個尚未上傳"))
+            val captionWidth = maxOf(stamp.paint.measureText("00:00 ▾ · Notes"), pending.paint.measureText("999 個尚未上傳"))
             val compactWidth = ui.dp(48) + ui.dp(4) + ui.dp(6) + 2 * actionWidth + retryWidth + captionWidth
             bar.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
                 val compact = right - left >= compactWidth
@@ -563,8 +588,8 @@ internal class ReplayPlayer(
             val available = right - left - info.paddingLeft - info.paddingRight
             val actionWidth = maxOf(ui.dp(48).toFloat(), details.paint.measureText("資訊") + ui.dp(12)) * 2
             val countWidth = pending.paint.measureText("999 個尚未上傳")
-            val lineWidth = stamp.paint.measureText("00:00 · Notes") + ui.dp(4) + countWidth
-            val stackActions = available < maxOf(countWidth, stamp.paint.measureText("00:00 · App")) + ui.dp(6) + actionWidth
+            val lineWidth = stamp.paint.measureText("00:00 ▾ · Notes") + ui.dp(4) + countWidth
+            val stackActions = available < maxOf(countWidth, stamp.paint.measureText("00:00 ▾ · App")) + ui.dp(6) + actionWidth
             val stackLabels = (if (stackActions) available.toFloat() else available - ui.dp(6) - actionWidth) < lineWidth
             if (stackActions != (info.orientation == LinearLayout.VERTICAL)) {
                 info.orientation = if (stackActions) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
@@ -1367,6 +1392,21 @@ internal class ReplayPlayer(
         scheduleExpiry()
         chapters.visibility = if (timeline.chapters.size > 1) View.VISIBLE else View.GONE
         gapHint.visibility = if (chapters.visibility == View.GONE) View.VISIBLE else View.GONE
+        // A late index can add a minute or introduce chapters without changing the visible picture.
+        val minutes = frames.isNotEmpty() && timeline.chapters.size < 2 &&
+            frames.first().at / 60_000 != frames.last().at / 60_000
+        labels.apply {
+            if (minutes) setOnClickListener {
+                pause()
+                chooseChapter(byMinute = true)
+            } else setOnClickListener(null)
+            isClickable = minutes
+            isFocusable = minutes
+            importantForAccessibility = if (minutes) View.IMPORTANT_FOR_ACCESSIBILITY_YES else View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            contentDescription = if (minutes) "跳至時間" else null
+            tooltipText = contentDescription
+        }
+        frames.getOrNull(shown)?.let { updateCaption(it) }
         val step = timeline.jumpMs / 1000
         rewind.text = jumpLabel(-step)
         forward.text = jumpLabel(step)
@@ -1377,6 +1417,7 @@ internal class ReplayPlayer(
         val count = frames.count { it.unsynced }
         pending.text = "$count 個${TimelineReading.UNSYNCED}"
         pending.visibility = if (count > 0) View.VISIBLE else View.GONE
+        pending.importantForAccessibility = if (minutes) View.IMPORTANT_FOR_ACCESSIBILITY_NO else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         seek.max = timeline.duration.toInt()
         seek.keyProgressIncrement = 1000
     }
@@ -1504,7 +1545,7 @@ internal class ReplayPlayer(
             }
         }
         restoreReopenedView()
-        stamp.text = caption(frame)
+        updateCaption(frame)
         stamp.visibility = View.VISIBLE
         // Not refreshed every second while playing, so TalkBack does not keep re-reading the picture.
         canvas.contentDescription = if (playing) "回放畫面，播放中" else spoken(frame)
@@ -1831,11 +1872,6 @@ internal class ReplayPlayer(
         if (frame.expiresAt <= System.currentTimeMillis()) return checkExpiry()
         val builder = AlertDialog.Builder(activity).setTitle("畫面資訊").setMessage(pictureDetails(frame))
             .setPositiveButton("關閉", null)
-        if (timeline.chapters.size < 2 && frames.first().at / 60_000 != frames.last().at / 60_000) {
-            builder.setNegativeButton("跳至時間") { _, _ ->
-                if (usable() && frames.isNotEmpty()) chooseChapter(byMinute = true)
-            }
-        }
         if (remove != null) builder.setNeutralButton("刪除這張") { _, _ ->
             if (usable() && shown == wanted && frames.getOrNull(shown)?.key == frame.key) confirmRemoval()
         }
@@ -1883,7 +1919,7 @@ internal class ReplayPlayer(
         playWhenReady = false
         if (position >= timeline.duration) seekTo(0, announce = false)
         playing = true
-        frames.getOrNull(shown)?.let { stamp.text = caption(it) }
+        frames.getOrNull(shown)?.let { updateCaption(it) }
         lastTick = SystemClock.uptimeMillis()
         canvas.contentDescription = "回放畫面，播放中"
         canvas.keepScreenOn = true // the screen stays on while a replay plays, like a video
@@ -1910,7 +1946,7 @@ internal class ReplayPlayer(
         // Paused, the caption shows the real capture time of the picture on screen.
         frames.getOrNull(shown)?.let {
             canvas.contentDescription = spoken(it)
-            stamp.text = caption(it)
+            updateCaption(it)
         }
         if (::play.isInitialized) updateControls()
         if (was && announce) describe()
@@ -1920,7 +1956,7 @@ internal class ReplayPlayer(
         // Short clips list the first actual capture in each occupied minute.
         // Long replays already have a chapter menu on the playback clock.
         val starts = if (byMinute) frames.indices.distinctBy { frames[it].at / 60_000 } else timeline.chapters
-        val menu = android.widget.PopupMenu(activity, if (byMinute) details else chapters)
+        val menu = android.widget.PopupMenu(activity, if (byMinute) labels else chapters)
         val keys = starts.map { frames[it].key }
         val current = timeline.frameAt(position)
         starts.forEachIndexed { n, first ->
@@ -2026,6 +2062,7 @@ internal class ReplayPlayer(
         seek.visibility = show; times.visibility = show; controls.visibility = show
         info.visibility = show
         details.isEnabled = ready && shownBitmap != null && shown in frames.indices
+        labels.isEnabled = !labels.isClickable || details.isEnabled
         zoom.isEnabled = ready && shown >= 0 && shown == wanted
         seek.isEnabled = ready
         for (button in listOfNotNull(rewind, play, forward, speedButton, fullButton)) {

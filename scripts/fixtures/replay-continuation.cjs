@@ -399,7 +399,11 @@ async function check(browser, action) {
         const b = await button.boundingBox();
         assert(b.width >= 44 && b.height >= 44 && b.x >= 0 && b.x + b.width <= width);
       }
-      assert(await stamp.evaluate(node => node.offsetWidth >= 65));
+      const time = toolbar.getByRole("combobox", { name: "跳至時間" });
+      const rect = await time.boundingBox();
+      assert(rect.width >= 44 && rect.height >= 44 && rect.x >= 0 && rect.x + rect.width <= width);
+      assert(await stamp.evaluate(node => node.offsetWidth + node.previousElementSibling.offsetWidth >= 65 &&
+        node.scrollWidth <= node.offsetWidth));
     }
     assert(await toolbar.locator(".replay-delete").isHidden());
     await detail.tap();
@@ -933,14 +937,23 @@ async function check(browser, action) {
     await destination.waitFor({ state: "hidden" });
     const read = page.getByRole("button", { name: "朗讀畫面資訊" });
     const minutes = page.getByRole("combobox", { name: "跳至時間" });
-    await read.click();
+    assert.equal(await read.getAttribute("aria-expanded"), "false");
     assert.deepEqual(await minutes.locator("option").allTextContents(),
-      ["跳至時間", "09:00:00", "09:01:00", "09:02:00", "09:03:00"]);
+      ["09:00", "09:00:00", "09:01:00", "09:02:00", "09:03:00"]);
+    await play.click();
+    await minutes.dispatchEvent("pointerdown");
+    assert.equal(await play.getAttribute("data-state"), "play");
     assert((await minutes.boundingBox()).height >= 44);
     await minutes.selectOption({ label: "09:02:00" });
     await page.locator('.replay-stage canvas[data-position="12"]').waitFor();
     assert.equal(await play.getAttribute("data-state"), "play");
-    assert(await read.evaluate(node => node === document.activeElement));
+    assert(await minutes.evaluate(node => node === document.activeElement && node.selectedOptions[0].text === "09:02"));
+    for (const mode of ["慢讀", "1×"]) {
+      await speed.selectOption(mode);
+      assert.equal(await minutes.evaluate(node => node.selectedOptions[0].text), "09:02");
+      assert(await page.locator('.replay-stage canvas[data-position="12"]').isVisible());
+    }
+    await read.click();
     assert.equal(await minutes.count(), 0);
     await read.click();
     await minutes.selectOption({ label: "09:00:00" });

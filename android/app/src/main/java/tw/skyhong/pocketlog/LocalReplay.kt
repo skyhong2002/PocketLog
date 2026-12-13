@@ -163,6 +163,23 @@ internal class LocalReplay @JvmOverloads constructor(private val files: JournalF
         }.sortedBy { it.at }
     }
 
+    /** On a stale main-card choice, stop at the first verified sibling.
+     * Only the selected part gets a player, its own index and bookmark. */
+    fun firstAvailablePart(card: JSONObject, parts: List<TimelineMath.Interval>, alternatives: List<Int>,
+                           target: String?, deleted: List<Deletion>): Int? {
+        val now = System.currentTimeMillis()
+        val from = parts[alternatives.first()].start
+        val to = parts[alternatives.last()].end
+        fun part(at: Long) = alternatives.firstOrNull { at in parts[it].start until parts[it].end }
+        for (ref in candidates(from, to, now)) {
+            if (Thread.currentThread().isInterrupted) throw InterruptedException()
+            if (ref.exactTime && part(ref.at) == null) continue
+            val item = runCatching { moment(ref, target, from, to, card, now) }.getOrNull() ?: continue
+            if (deleted.none { it.matches(item) }) part(item.at)?.let { return it }
+        }
+        return null
+    }
+
     /** Start the preview at the bookmark, then fill in the earlier part of the timeline.
      * A filename is only a scheduling hint. Every candidate still passes the usual checks. */
     fun index(from: Long, to: Long, now: Long, target: String?, card: JSONObject?, deleted: List<Deletion>,

@@ -332,6 +332,29 @@ class RecordingTest {
         assertEquals(1, passes)
     }
 
+    @Test fun stalePartFallbackSkipsOtherDestinationsAppsGapsAndDeletions() {
+        val now = System.currentTimeMillis()
+        val card = JSONObject().put("start_ms", now - 7_200_000L).put("end_ms", now).put("app", "notes")
+        val parts = CardCapture.replayParts(card)
+        val store = LocalReplay(MemoryFiles())
+        fun save(i: Int, target: String, app: String) {
+            val at = parts[i].start
+            val body = JSONObject().put("at_ms", at).put("app", app).put("id", "frame-$i")
+                .put("image_consent", true).put("jpeg_base64", "test")
+            store.save("q_${at}_demo_${at}_ctx", JSONObject().put("destination", target).put("body", body))
+        }
+        save(0, "other", "notes")
+        save(1, "journal", "other")
+        save(2, "journal", "notes")
+        save(3, "journal", "notes")
+        fun find(deleted: List<LocalReplay.Deletion> = emptyList()) =
+            store.firstAvailablePart(card, parts, listOf(0, 1, 2, 3), "journal", deleted)
+        assertEquals(2, find())
+        card.put("capture_gaps", JSONArray().put(JSONObject().put("start_ms", parts[2].start).put("end_ms", parts[2].end)))
+        assertEquals(3, find())
+        assertNull(find(listOf(LocalReplay.Deletion(parts[3].start, "notes", "frame-3", "mark"))))
+    }
+
     @Test fun indexedDayPublishesVerifiedCardsBeforeFinishingALongRangeCheck() {
         val now = System.currentTimeMillis()
         val from = now - 1_200_000L

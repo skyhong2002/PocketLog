@@ -2384,7 +2384,7 @@ next valid position displayed its image.
 | --- | --- |
 | What plays offline? | Android plays eligible queued pictures and opted-in saved copies. The latter share 256 slots with reservations and expire within 24 hours. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
 | How soon can I see a picture? | In six [Pixel 7 trials](#offline-startup-from-touch-to-frame-submission), 181–218 ms from injected tap release to frame submission. The [emulator backlog trial](#sparse-local-days-and-queued-captures) used 2,169 queued pictures. |
-| How do I find a particular minute? | Open 資訊 and choose 跳至時間 in an ordinary period. Longer replays offer 跳至時段. The ± buttons move by playback seconds. [Time and zoom tests](#finding-a-capture-minute-and-keeping-the-reading-position) |
+| How do I find a particular minute? | Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. The ± buttons move by playback seconds. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
 | Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
 | What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
 | What has been tested? | [Six synthetic examples](#0451-period-player-validation-android-16-and-chromium), [keyboard and accessibility checks](#retrying-a-list-without-interrupting-playback) and [landscape reading](#reading-a-paused-picture-in-landscape). Human listening and mobile Safari with VoiceOver remain unverified. |
@@ -4257,7 +4257,7 @@ playback with a picture visible this action stays out of the header.
 Android keeps it available with touch exploration. A failed picture
 and a failed initial list still have their own recovery controls.
 Picture information distinguishes time-lapse playback from two-second
-reading mode. The six synthetic examples now cover the same 09:30–09:50
+reading mode. The six synthetic examples cover the same 20-minute
 period. The examples show different playback positions.
 
 - With a controlled clock at 320 × 568, Chromium failed a background
@@ -4342,7 +4342,7 @@ Two Chromium cases reproduced these problems before the fixes.
   from both states, checked the zoom controls and verified that the
   clock advanced only when playback had been running.
 
-The six synthetic images now show the same 10:00–10:20 visit at
+The six synthetic images show the same 20-minute visit at
 different positions. Only Android has a phone upload queue. Its paused
 full-screen example includes an interrupted list lookup and its retry
 action. The Web examples use an available synthetic service.
@@ -4578,7 +4578,7 @@ remain unverified.
 
 ### Finding a capture minute and keeping the reading position
 
-In a period spanning multiple minutes, open 資訊 and choose 跳至時間.
+The first version of the minute menu opened through 資訊 → 跳至時間.
 The menu lists the first available capture in each minute with pictures.
 Choosing one pauses there. A longer replay with chapters keeps its
 existing 跳至時段 control. Neither choice requests a new capture.
@@ -4608,3 +4608,61 @@ Chromium cases passed, including the expanded information axe scans.
 Rust fmt, clippy with warnings denied, tests (115 passed, one ignored)
 and audit (six allowed warnings) passed. No physical phone was used
 for the minute menu or reading position changes.
+
+### Choosing a minute from the caption
+
+In both players, the capture time beside the app name now opens
+跳至時間 directly. A small arrow appears when a short clip has pictures
+in at least two different minutes. A single minute needs no menu.
+Longer replays keep 跳至時段 on the playback clock. The two clocks serve
+different purposes. Choose the capture time to find a particular
+minute of the day. Use ± to move one or five seconds along the movie.
+
+- On the muted Android emulator, TalkBack double taps opened the
+  20-choice menu and selected the second minute. The slider read 2,000 ms
+  and the accessible time matched the first picture in that minute,
+  100 seconds after the start. The test explicitly focused the caption
+  again to read its popup state. It did not assess spoken audio.
+- Chromium opened the time control without expanding 資訊. The test
+  dispatched pointer down during playback, verified the pause, selected
+  09:02:00 and checked focus and picture 13. A screenshot exposed a
+  reset to a clipped prompt when switching speeds. The test now checks
+  the displayed minute and picture again at 慢讀 and 1×.
+
+### A long visit changes while the card is open
+
+The Android main card prefers the last watched part available on the
+phone. If its local index comes back empty, it can check the other
+advertised phone parts before waiting for the server. The extra lookup
+runs once on the index worker and stops at the first eligible match.
+The new player checks the chosen part again within its own time window.
+An explicit time button, a restored player or a later refresh cannot
+trigger this automatic switch. No extra pictures or positions are saved.
+
+On the emulator, both halves of a 45-minute visit had phone pictures.
+After watching the first part, the fixture deleted its only picture
+while leaving the card on screen. Tapping the main card played the
+second part. The first still advertised server pictures and changed
+to 需連線. The loopback service was unavailable. The test then restored
+the file, opened part one explicitly and repeated the eviction with
+a rebuilt list. A separate unit test excluded other destinations,
+other apps, capture gaps and a pending deletion.
+
+The first Android caption layout moved the play button up 46 pixels
+when a retry button appeared and the pending count wrapped. The time
+and pending count now share one target at least 48 dp high. The emulator
+checked identical play button bounds before and after pausing.
+A programmatic click also left keyboard focus on the new menu, keeping
+the side panel visible. The test verified that keyboard focus stayed
+on the visible time menu after 3.6 seconds. It then injected a touch on
+Play and verified the zoomed picture regained at least 90% of the width.
+The six synthetic examples use the same 11:00–11:20 garden visit.
+
+Android passed 214 unit tests, debug and sandbox builds and lint.
+The emulator passed ownership, period and muted TalkBack checks.
+Accessibility was restored to off. Chromium passed all 33 scenarios
+including the 12 full-page axe scans, and Web timeline tests passed.
+Rust fmt, clippy with warnings denied, tests (115 passed, one ignored)
+and audit (six allowed warnings) passed. These checks did not measure
+human speech comprehension, mobile Safari with VoiceOver, battery use,
+cellular performance, or cold caches after a reboot.

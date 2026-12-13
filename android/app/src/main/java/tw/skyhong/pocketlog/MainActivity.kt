@@ -2150,7 +2150,18 @@ class MainActivity : Activity() {
         var active: ReplayPlayer? = null
         // Reading position before the first open, so collapsing returns to where the reader started.
         var originY = -1
-        fun open(range: JSONObject, trigger: View, restored: ReplayPlayer.Reopen? = null) {
+        fun indices(name: String): Set<Int> = scope.optJSONArray(name)?.let { list ->
+            (0 until list.length()).map { list.optInt(it, -1) }.toSet()
+        }.orEmpty()
+        val phone = indices("phone_parts").toMutableSet()
+        val remote = if (includeRemote) indices("replay_parts") else emptySet()
+        val parts = CardCapture.replayParts(scope)
+        val available = parts.indices.filter { i ->
+            i in phone || (i in remote && parts[i].end > System.currentTimeMillis() - RecordingRules.RAW_TTL)
+        }
+        fun partRange(i: Int) = JSONObject(scope.toString()).put("start_ms", parts[i].start).put("end_ms", parts[i].end)
+            .put("replay_part_index", i).put("replay_part_origin", scope.getLong("start_ms"))
+        fun open(range: JSONObject, trigger: View, restored: ReplayPlayer.Reopen? = null, alternatives: List<Int> = emptyList()) {
             if (!host.isAttachedToWindow || busy) return
             val start = range.getLong("start_ms")
             val end = range.getLong("end_ms")
@@ -2164,7 +2175,22 @@ class MainActivity : Activity() {
             reopenPeriod = null
             val periodDay = if (!range.has("replay_part_index") && CardCapture.timelineEntry(range).canGroup)
                 ReplayPeriodDay(credentials?.let(JournalQueue::destination), TimelineMath.dayStart(day, zone)) else null
-            val browser = replayPlayer(start, end, range, periodDay = periodDay)
+            // The card's availability snapshot can outlive a queue acknowledgement
+            // or archive eviction. Only an implicit choice may move to another part.
+            val connection = credentials
+            lateinit var browser: ReplayPlayer
+            browser = replayPlayer(start, end, range, periodDay = periodDay,
+                onLocalMiss = if (alternatives.isEmpty()) null else { store, target, deleted ->
+                    val next = store.firstAvailablePart(scope, parts, alternatives, target, deleted)
+                    runOnUiThread {
+                        if (active === browser && token == generation && credentials == connection &&
+                            visible && !busy && host.isAttachedToWindow && browser.awaitingFirstPlay()) {
+                            phone.remove(range.getInt("replay_part_index"))
+                            refreshParts?.invoke()
+                            if (next != null) open(partRange(next), trigger)
+                        }
+                    }
+                })
             if (restored != null) browser.reopen(restored)
             replayDialog?.dismiss()
             active = browser
@@ -2284,17 +2310,6 @@ class MainActivity : Activity() {
                     open(range, trigger, state)
             }
         }
-        fun indices(name: String): Set<Int> = scope.optJSONArray(name)?.let { list ->
-            (0 until list.length()).map { list.optInt(it, -1) }.toSet()
-        }.orEmpty()
-        val phone = indices("phone_parts")
-        val remote = if (includeRemote) indices("replay_parts") else emptySet()
-        val parts = CardCapture.replayParts(scope)
-        val available = parts.indices.filter { i ->
-            i in phone || (i in remote && parts[i].end > System.currentTimeMillis() - RecordingRules.RAW_TTL)
-        }
-        fun partRange(i: Int) = JSONObject(scope.toString()).put("start_ms", parts[i].start).put("end_ms", parts[i].end)
-            .put("replay_part_index", i).put("replay_part_origin", scope.getLong("start_ms"))
         fun remembered(choices: List<Int>) = ReplayPlayer.rememberedPart(scope.getLong("start_ms"), parts, choices) { i ->
             replayKey(parts[i].start, parts[i].end, partRange(i))
         }
@@ -2315,6 +2330,7 @@ class MainActivity : Activity() {
                 for ((i, button) in buttons) {
                     val label = "${clock(parts[i].start)}–${clock(parts[i].end)}"
                     val needsConnection = i !in phone
+                    button.visibility = if (needsConnection && i !in remote) View.GONE else View.VISIBLE
                     val prefix = if (i == last) "續播 " else ""
                     button.text = prefix + label + if (needsConnection) " · 需連線" else ""
                     val action = if (i == last) "續播" else "播放"
@@ -2338,9 +2354,10 @@ class MainActivity : Activity() {
             // Network capabilities cannot tell us if this journal is reachable.
             // The main card always chooses among phone parts when present.
             // Explicit time buttons can still select any listed part.
-            val choices = available.filter { it in phone }.ifEmpty { available }
+            val choices = available.filter { it in phone }.ifEmpty { available.filter { it in remote } }
             val part = remembered(choices) ?: choices.firstOrNull()
-            open(part?.let(::partRange) ?: scope, card)
+            val alternatives = if (part in phone) choices.filter { it != part } else emptyList()
+            open(part?.let(::partRange) ?: scope, card, alternatives = alternatives)
         }
     }
 
@@ -2626,6 +2643,7 @@ class MainActivity : Activity() {
 
     private fun replayMoments(from: Long, to: Long, card: JSONObject?, store: LocalReplay, connection: Credentials?,
                               previewAt: Long?, progressive: Boolean = false, regrouped: ReplayPeriodDay.Target? = null, localReady: (List<ReplayMoment>) -> Unit = {},
+                              onLocalMiss: ((LocalReplay, String?, List<LocalReplay.Deletion>) -> Unit)? = null,
                               preview: ((ReplayMoment) -> Unit)? = null): List<ReplayMoment> {
         val target = connection?.let(JournalQueue::destination)
         val now = System.currentTimeMillis()
@@ -2639,6 +2657,7 @@ class MainActivity : Activity() {
             val deleted = target?.let { store.deleted(it, now) }.orEmpty()
             val local = store.index(from, to, now, target, card, deleted, previewAt,
                 playable = if (progressive) localReady else null, regrouped = regrouped, preview = preview)
+            if (local.isEmpty()) onLocalMiss?.invoke(store, target, deleted)
             // Play immediately. Keep the in-flight request alive for the API's connect + read budget.
             if (window != null && remote == null) {
                 if (local.isNotEmpty()) localReady(local)
@@ -2693,7 +2712,9 @@ class MainActivity : Activity() {
 
     /** The one replay player for a range, whichever copies exist. */
     private fun replayPlayer(from: Long, to: Long, card: JSONObject?, prepared: List<ReplayMoment>? = null,
-                             periodDay: ReplayPeriodDay? = null, onRemoved: () -> Unit = {}): ReplayPlayer {
+                             periodDay: ReplayPeriodDay? = null,
+                             onLocalMiss: ((LocalReplay, String?, List<LocalReplay.Deletion>) -> Unit)? = null,
+                             onRemoved: () -> Unit = {}): ReplayPlayer {
         val connection = credentials
         val store = LocalReplay(PrivateFiles(this), legacyIndex)
         fun frame(moment: ReplayMoment, key: String = moment.playerKey()): ReplayFrame {
@@ -2724,12 +2745,14 @@ class MainActivity : Activity() {
         val origin = card?.optLong("replay_part_origin", from) ?: from
         // A retry must re-read availability after uploads, expiry or validation.
         var initial = prepared
+        var firstMiss = onLocalMiss
         return ReplayPlayer(this, card?.let(::cardTitle) ?: dateTitle(day),
             allowed = { !isFinishing && credentials == connection },
             load = { poster, partial ->
                 val index = initial.also { initial = null } ?: replayMoments(from, to, card, store, connection,
                     previewAt = ReplayPlayer.rememberedAt(key, origin)?.takeIf { it in from until to },
                     progressive = true, regrouped = periodDay?.target(from, to),
+                    onLocalMiss = firstMiss.also { firstMiss = null },
                     localReady = { partial(it.map(::frame)) }, preview = { poster(frame(it)) })
                 index.map(::frame)
             }, emptyHint = emptyReplayHint(card), startPlaying = true, readers = 2, memoryKey = key,
