@@ -623,6 +623,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                         "caption focus=${views(root).single { it.contentDescription == "跳至時間" }.hasFocus()}\n")
                 })
                 check(views(root).none { it.contentDescription == "刪除這張回放畫面" })
+                check(views(root).none { it.isShown && it.contentDescription == "重試載入其他回放畫面" })
                 val output = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
                 root.draw(Canvas(output))
                 File(ctx.getExternalFilesDir(null), "synthetic-full.png").outputStream().use {
@@ -632,6 +633,29 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val play = views(root).single { it.contentDescription == "播放" }
                 large.height to android.graphics.Rect().also { check(play.getGlobalVisibleRect(it)) }
             }.let { (before, bounds) ->
+                val progressBeforeRetry = main {
+                    val root = windows().single { it.contentDescription == "結束全螢幕" }.rootView
+                    check(views(root).single { it.contentDescription == "查看畫面資訊" }.performClick())
+                    views(root).filterIsInstance<SeekBar>().single().progress
+                }
+                test.waitForIdleSync()
+                main {
+                    // The inline player behind both dialogs retains its own retry.
+                    val retry = windows().filterIsInstance<android.widget.Button>().singleOrNull {
+                        it.id == android.R.id.button2 && it.isShown && it.contentDescription == "重試載入其他回放畫面"
+                    }
+                    checkNotNull(retry) { "Missing picture information retry" }
+                    check(retry.text == "重試載入" && retry.performClick())
+                }
+                val retryDeadline = SystemClock.uptimeMillis() + 5000
+                while (!main {
+                    val root = windows().single { it.contentDescription == "結束全螢幕" }.rootView
+                    check(views(root).filterIsInstance<SeekBar>().single().progress == progressBeforeRetry)
+                    views(root).filterIsInstance<TextView>().any { it.isShown && it.text == "重試失敗" }
+                }) {
+                    check(SystemClock.uptimeMillis() < retryDeadline) { "No full-screen retry result" }
+                    SystemClock.sleep(30)
+                }
                 tapControl(bounds)
                 SystemClock.sleep(3800)
                 main {
@@ -728,6 +752,12 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(restored.any { it.startsWith("離線畫面首末") } && "安排週末的播種工作" in restored)
                 val resume = restored.single { it.startsWith("續播 ") }.removePrefix("續播 ")
                 check("確認回放中" !in restored && result.contentDescription.endsWith("從 $resume 續播時段回放"))
+                val output = Bitmap.createBitmap(result.width, result.height, Bitmap.Config.ARGB_8888)
+                result.draw(Canvas(output))
+                File(ctx.getExternalFilesDir(null), "synthetic-offline-card.png").outputStream().use {
+                    check(output.compress(Bitmap.CompressFormat.PNG, 100, it))
+                }
+                output.recycle()
                 result
             }
             check(pending().isEmpty())

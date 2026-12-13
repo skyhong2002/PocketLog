@@ -501,10 +501,7 @@ internal class ReplayPlayer(
             ellipsize = android.text.TextUtils.TruncateAt.END
             isAccessibilityHeading = true
         }
-        refresh = ui.button(headingGroup, "重試載入", Ui.Tone.TEXT) {
-            clearGap.run()
-            retryIndex?.invoke(true)
-        }.apply {
+        refresh = ui.button(headingGroup, "重試載入", Ui.Tone.TEXT) { retryLoading() }.apply {
             textSize = 14f
             setTextColor(ink)
             setPadding(ui.dp(6), 0, ui.dp(6), 0)
@@ -1247,12 +1244,27 @@ internal class ReplayPlayer(
         fullscreen?.offerRetry(action)
     }
 
-    // An interrupted background lookup should not compete with the
-    // caption during playback. Keep recovery available when paused,
-    // while blocked, and when exploring controls with assistive input.
+    private fun retryLoading() {
+        val retry = retryIndex ?: return
+        clearGap.run()
+        retry(true)
+    }
+
+    // A portrait period shares one row between the heading, caption,
+    // pending count and actions. Keep a direct retry for blocked playback
+    // and assistive input. A readable picture also offers it under Info.
+    private fun retryInInfo() = onExitFullscreen != null && sidePanel == null &&
+        shownBitmap != null && shown in frames.indices && shown == wanted
+
     private fun updateRetry() {
-        val show = retryIndex != null && (!playing || shownBitmap == null || assisted())
-        refresh.visibility = if (show) View.VISIBLE else View.GONE
+        val direct = retryIndex != null && (assisted() || (!retryInInfo() && (!playing || shownBitmap == null)))
+        refresh.visibility = if (direct) View.VISIBLE else View.GONE
+        val inInfo = retryIndex != null && retryInInfo()
+        pictureInfo?.getButton(AlertDialog.BUTTON_NEGATIVE)?.visibility = if (inInfo) View.VISIBLE else View.GONE
+        if (::details.isInitialized) {
+            val hint = if (inInfo) "查看畫面資訊或重試載入其他回放畫面" else details.contentDescription
+            if (details.tooltipText != hint) details.tooltipText = hint
+        }
     }
 
     private fun finishLocalPlayback(manualRetry: Boolean) {
@@ -2234,6 +2246,9 @@ internal class ReplayPlayer(
         if (frame.expiresAt <= System.currentTimeMillis()) return checkExpiry()
         val builder = AlertDialog.Builder(activity).setTitle("畫面資訊").setMessage(pictureDetails(frame))
             .setPositiveButton("關閉", null)
+        if (onExitFullscreen != null && sidePanel == null) builder.setNegativeButton("重試載入") { _, _ ->
+            if (usable() && retryInInfo() && frames[shown].key == frame.key) retryLoading()
+        }
         if (remove != null) builder.setNeutralButton("刪除這張") { _, _ ->
             if (usable() && shown == wanted && frames.getOrNull(shown)?.key == frame.key) confirmRemoval()
         }
@@ -2242,6 +2257,8 @@ internal class ReplayPlayer(
         if (RecordingSettings(activity).protectAppScreen) dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         dialog.setOnDismissListener { if (pictureInfo === dialog) pictureInfo = null }
         dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.contentDescription = refresh.contentDescription
+        updateRetry()
         updatePictureRemoval()
     }
 

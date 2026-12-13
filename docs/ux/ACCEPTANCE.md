@@ -2382,7 +2382,7 @@ next valid position displayed its image.
 
 | Question | Behavior and evidence |
 | --- | --- |
-| What plays offline? | Android plays [eligible queued pictures](#queued-picture-storage) and opted-in saved copies. [Offline labels](#offline-availability-on-a-period-card) explain which periods have pictures. Saved copies share 256 slots with reservations and expire within 24 hours. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
+| What plays offline? | Android plays [eligible queued pictures](#queued-picture-storage) and opted-in saved copies. [Offline labels](#offline-availability-on-a-period-card) explain which periods have pictures. [Collapsed card example](screenshots/android-offline-card.png) Saved copies share 256 slots with reservations and expire within 24 hours. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
 | How soon can I see a picture? | In six [Pixel 7 trials](#offline-startup-from-touch-to-frame-submission), 181–218 ms from injected tap release to frame submission. The [emulator backlog trial](#sparse-local-days-and-queued-captures) used 2,169 queued pictures. |
 | How do I find a particular minute? | [Capture times above the track](#capture-times-above-the-track) show where to drag. Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. [Move up during a horizontal drag](#fine-seeking-on-the-picture) to make small adjustments. The ± buttons move by playback seconds. [Preview the target capture time](#previewing-a-jump-before-moving) while paused. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
 | What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
@@ -2414,7 +2414,7 @@ phone's saved or pending captures with the server's copies by ID, app and captur
 time. It prefers the phone when both copies match, reads the server list in
 parallel and starts playback as soon as the phone index is ready. Late arrivals
 extend the playing index at its current capture and offset. A failed request leaves
-local playback available. Pause and tap 重試載入 to check for more pictures. The entry and the caption row show a quiet
+local playback available. Pause and tap 重試載入 to check for more pictures. In portrait full screen, open 畫面資訊 for this action when a picture is visible. The entry and the caption row show a quiet
 「N 個尚未上傳」 when uploads are pending, including during playback. Deleting an identified
 moment removes its matching copies. For an old phone copy without a capture
 ID the confirmation specifies that deletion applies only to the phone. The phone setting that keeps copies for offline
@@ -4829,7 +4829,9 @@ one ignored) and audit (six allowed warnings) passed.
 ### Reading and seeking while paused
 
 Tap 重試載入 to retry a failed list request on either platform.
-The tooltip and accessible name are 重試載入其他回放畫面. The retry
+In Android portrait full screen with a readable period picture,
+the action is under 畫面資訊. Touch exploration keeps a direct action.
+The direct button's tooltip and accessible name are 重試載入其他回放畫面. The retry
 target measured at least 48 dp on Android at 260 dp width and 200%
 text size, and at least 44 CSS pixels on Web. The Android inline and
 portrait examples show two pending uploads. Both were acknowledged
@@ -5209,10 +5211,10 @@ its assertion about the final range. It now delivers both snapshots.
 [Android full screen](screenshots/android-replay-player-051.png) puts
 the period title above the capture time in the same touch target. In
 the emulator both 整理花園筆記 and 2 個尚未上傳 fit without truncation
-alongside 重試載入. The stage still started at pixel 262 and
+with the list retry under 畫面資訊. The stage still started at pixel 262 and
 measured 1,697 pixels high below the 136-pixel camera cutout. Longer
 titles can truncate. The pane name keeps the full title. The six
-examples use the same synthetic 16:00–16:20 period.
+player examples use the same synthetic 16:00–16:20 period.
 
 Web also displays the period title with the app in portrait full
 screen. Chromium at 320 and 390 CSS pixels wide showed the complete
@@ -5910,11 +5912,12 @@ performance and cold storage after reboot remain unverified.
 ### Visible labels for playback actions
 
 The Android full-screen examples use an unreachable loopback
-destination. The top-right 重試載入 button means that an index request
-failed. The two pending uploads have their own count. A working
-connection does not require a manual refresh. In ordinary playback
-the button stays hidden while pictures advance. Pausing after a
-failure makes it available in one tap. The tooltip and spoken name
+destination. 重試載入 checks the list of available pictures. The
+two pending uploads have their own count. A working connection
+does not require a manual refresh. In ordinary playback the button
+stays hidden while pictures advance. Pausing after a failure makes
+it available in one tap in the card and landscape side panel. In
+portrait full screen it is under 畫面資訊. The tooltip and spoken name
 remain 重試載入其他回放畫面. 上一張 and 下一張 have a filled
 background to distinguish the two actions from the adjacent clocks.
 
@@ -5923,7 +5926,7 @@ The Android 16 emulator checked the retry label on one line at
 The portrait stage still measured 1,697 pixels high. In landscape,
 a failed retry left 平移 available. Chromium checked the text and
 44-pixel target at 320 CSS pixels, focus after success and the tap
-after a fast scrub. All six examples use synthetic 16:00–16:20
+after a fast scrub. All six player examples use synthetic 16:00–16:20
 activity. This round passed both emulator suites, 222 unit tests,
 debug and sandbox builds and lint, 44 Chromium scenarios including
 12 full-page axe scans, Rust formatting, clippy, tests (115 passed,
@@ -5946,3 +5949,28 @@ Chromium checked the initial play action, paused and collapsed at
 changed to 續播 09:01. Reaching the end cleared it. The label stayed
 hidden while the player was open. The list retry now reads 重試載入
 on both platforms to distinguish it from retrying an upload.
+
+### Offline coverage before opening and retry in portrait
+
+![Collapsed synthetic period with the offline capture range and a resume time](screenshots/android-offline-card.png)
+
+The 16:00–16:20 period lists the first and last offline pictures at
+16:00 and 16:19. There can be gaps. The separate 續播 16:19 label
+identifies the last viewing position. Neither label changes retention.
+The screenshot comes from the completed day refresh in the Android
+16 test above, after both uploads.
+
+In portrait full screen, open 畫面資訊 then tap 重試載入 to check
+for other pictures when a period already displays the requested
+picture. This takes one extra tap and frees space for the title
+and pending count. A blocked opening, touch exploration and keyboard
+focus on a control retain the direct action. Inline playback and
+the landscape side panel keep the paused retry in the header.
+Playing again can still check for more pictures automatically.
+
+The first test searched every window for the retry and failed during
+the dialog check. The revised test selects the dialog action by its
+Android button ID and accessible name. It verified the portrait
+header had no visible retry, retried through the dialog, saw 重試失敗
+with the position unchanged and resumed playback. The stage measured
+1,697 pixels high. These checks used a synthetic loopback failure.

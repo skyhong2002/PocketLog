@@ -776,7 +776,8 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 } == true }
                 main {
                     val root = checkNotNull(window())
-                    check(retry(root).isShown)
+                    val info = views(root).single { it.contentDescription == "查看畫面資訊" }
+                    check(retry(root).isShown || info.tooltipText.toString().contains("重試載入"))
                     check(views(root).single { it.contentDescription == "播放" }.performClick())
                 }
                 waitFor("Full-screen play did not recover the index") {
