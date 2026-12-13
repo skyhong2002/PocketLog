@@ -335,7 +335,7 @@ object SyncEngine {
             RecordingSettings(context).apply { enabled = false; contextEnabled = false; imagesEnabled = false; localReplay = false; replayConsent = false; analysisConsent = false; forgetLegacyAiGrant(); nextAttempt = 0 }
             WorkManager.getInstance(context).cancelAllWork()
             ReplayPlayer.clearNavigation()
-            PrivateFiles(context).clear()
+            synchronized(ReplayCheckpoint) { PrivateFiles(context).clear() }
             afterClear()
         }
     }

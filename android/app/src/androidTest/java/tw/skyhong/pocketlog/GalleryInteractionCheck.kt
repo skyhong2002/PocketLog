@@ -285,7 +285,8 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         val id = "synthetic-startup"
         val marker = "synthetic_startup_fixture"
         if (action == "seed") {
-            check(listOf("local_timeline_", "preview_", "q_", "r_").all { files.names(it).isEmpty() })
+            check(!RecordingSettings(context).localReplay && files.size(marker) == 0L)
+            check(listOf("local_timeline_", "preview_", "q_", "r_", "replayposition_").all { files.names(it).isEmpty() })
             val from = System.currentTimeMillis() - 1_210_000L
             files.write(marker, from.toString().toByteArray())
             val activity = org.json.JSONObject().put("id", id).put("app", app)
@@ -310,18 +311,22 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             repeat(121) { i ->
                 val at = from + i * 10_000L
                 val preview = "preview_${at}_startup_${at}_ctx"
-                files.remove(preview)
-                files.remove(preview + "meta")
+                store.delete(LocalReplay.Ref(preview, at, archive = true))
             }
             if (name in files.names("local_timeline_")) {
                 val rows = org.json.JSONArray(String(checkNotNull(files.read(name))))
                 if (rows.length() == 1 && rows.getJSONObject(0).optString("id") == "usage-$id" &&
                     rows.getJSONObject(0).optString("app") == app) files.remove(name)
             }
+            RecordingSettings(context).localReplay = false
+            check(files.names("replayposition_").isEmpty())
             files.remove(marker)
             return "Removed synthetic startup records."
         }
-        check(action == "run")
+        check(action in setOf("run", "bookmark", "resume"))
+        if (action == "bookmark") RecordingSettings(context).localReplay = true
+        val saved = if (action == "resume") checkNotNull(ReplayCheckpoint.read(files, System.currentTimeMillis())) else null
+        if (saved != null) check(ReplayPlayer.rememberedAt(saved.key) == null)
         val began = android.os.Process.getStartUptimeMillis()
         val launch = SystemClock.uptimeMillis()
         val activity = test.startActivitySync(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -330,12 +335,18 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             var second = 0L
             var previous: android.graphics.Bitmap? = null
             val card = waitFor { views().firstOrNull { it.tag == "card:usage-$id" && it.contentDescription?.contains("播放時段回放") == true } }
+            if (saved != null) check(ReplayPlayer.rememberedAt(saved.key) == 570_000L && saved.fraction == .5)
+            val playerField = MainActivity::class.java.getDeclaredField("inlineReplay").apply { isAccessible = true }
+            var firstTime: Long? = null
             val draw = android.view.ViewTreeObserver.OnDrawListener {
                 val view = descendants(card).filterIsInstance<ScreenshotCanvas>().firstOrNull()
                 val bitmap = (view?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
                 if (bitmap != null && bitmap !== previous && second == 0L) {
                     previous = bitmap
-                    if (first == 0L) first = SystemClock.uptimeMillis() else second = SystemClock.uptimeMillis()
+                    if (first == 0L) {
+                        first = SystemClock.uptimeMillis()
+                        firstTime = (playerField.get(activity) as? ReplayPlayer)?.currentAt()
+                    } else second = SystemClock.uptimeMillis()
                 }
             }
             val click = onMain {
@@ -344,6 +355,25 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             }
             waitFor { (second > 0 && descendants(card).filterIsInstance<SeekBar>().any { it.max == 32_000 }).takeIf { it } }
             onMain { card.viewTreeObserver.removeOnDrawListener(draw) }
+            if (action == "bookmark") {
+                onMain {
+                    val player = playerField.get(activity) as ReplayPlayer
+                    player.pauseForDetails()
+                    val seek = descendants(card).filterIsInstance<SeekBar>().single()
+                    check(seek.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id,
+                        android.os.Bundle().apply { putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 16125f) }))
+                    check(player.currentAt() == from + 570_000L)
+                    player.dismiss()
+                }
+                ReplayCheckpoint.writer.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS)
+                val point = checkNotNull(ReplayCheckpoint.read(files, System.currentTimeMillis()))
+                check(point.offset == 570_000L && point.fraction == .5)
+                return "Saved encrypted position at 16125ms and closed the card."
+            }
+            if (saved != null) {
+                check(firstTime == from + 570_000L) { "First drawn picture differed from saved position: ${firstTime?.minus(from)}" }
+                return "Another process opened the saved picture at capture 58/121."
+            }
             return "Process to launch=${launch-began}ms card=${click-began}ms first=${first-began}ms second=${second-began}ms clickToFirst=${first-click}ms."
         } finally { onMain { activity.finish() } }
     }

@@ -62,7 +62,7 @@ async function check(browser, action) {
     }
     return route.abort();
   });
-  if (action === "stall" || action === "late") {
+  if (action === "stall" || action === "late" || action === "reconnect") {
     await page.clock.install({ time: new Date("2026-01-01T09:09:00Z") });
     await page.clock.pauseAt(new Date("2026-01-01T09:10:00Z"));
   } else if (action === "expiry" || action === "poster") {
@@ -130,7 +130,18 @@ async function check(browser, action) {
     await read.press("Enter");
     assert.equal(await read.getAttribute("aria-expanded"), "true");
     const progress = page.locator(".replay-slider-input");
-    await progress.evaluate(input => { input.value = 1000; input.dispatchEvent(new Event("input")); });
+    const next = page.getByRole("button", { name: "下一張", exact: true });
+    const previous = page.getByRole("button", { name: "上一張", exact: true });
+    for (const step of [previous, next]) {
+      const bounds = await step.boundingBox();
+      assert(bounds.width >= 44 && bounds.height >= 44 && bounds.x >= 0 && bounds.x + bounds.width <= 320);
+    }
+    await next.tap();
+    await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
+    await previous.press("Enter");
+    assert(await previous.evaluate(node => node === document.activeElement && node.getAttribute("aria-disabled") === "true"));
+    assert.equal(await progress.inputValue(), "0");
+    await next.tap();
     await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
     assert.equal(await read.getAttribute("aria-expanded"), "false");
     await page.locator(".replay-player").evaluate(node => {
@@ -162,11 +173,15 @@ async function check(browser, action) {
     window.openClip = key => document.body.replaceChildren(...replayPlayer(images.slice(), {
       memoryKey: key, current: () => true, setStop: stop => { window.stopPlayer = stop; },
     }));
-    if (action === "late") {
+    if (action === "late" || action === "reconnect") {
       window.checks = 0;
       document.body.append(...replayPlayer(images.slice(0, 2), {
         current: () => true, setStop: stop => { window.stopPlayer = stop; },
-        refreshIndex: async () => images.slice(0, ++window.checks === 1 ? 2 : 3),
+        refreshIndex: async () => {
+          window.checks++;
+          if (action === "reconnect" && window.checks === 1) throw new TypeError("offline");
+          return images.slice(0, window.checks + 1);
+        },
       }));
       return;
     }
@@ -189,6 +204,22 @@ async function check(browser, action) {
   const play = page.locator(".replay-play");
   const first = page.locator('.replay-stage canvas[data-position="0"]');
   await first.waitFor();
+  if (action === "reconnect") {
+    await track.press("ArrowRight");
+    await page.clock.runFor(2000);
+    assert.equal(await page.evaluate(() => window.checks), 1);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    assert.equal(await track.getAttribute("max"), "2300");
+    assert.equal(await track.inputValue(), "1000");
+    assert.equal(await play.getAttribute("data-state"), "play");
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await page.clock.fastForward(60000);
+    assert.equal(await page.evaluate(() => window.checks), 2);
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
   if (action === "late") {
     await track.press("ArrowRight");
     await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
@@ -203,6 +234,15 @@ async function check(browser, action) {
     await page.locator('.replay-stage canvas[data-position="2"]').waitFor();
     await page.clock.fastForward(60000);
     assert.equal(await page.evaluate(() => window.checks), 2);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    assert.equal(await track.getAttribute("max"), "2700");
+    assert.equal(await track.inputValue(), "1750");
+    assert.equal(await play.getAttribute("data-state"), "play");
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    assert.equal(await page.evaluate(() => window.checks), 3);
+    await page.clock.fastForward(16000);
+    await play.click();
+    assert.equal(await page.evaluate(() => window.checks), 4);
     assert.deepEqual(errors, []);
     await page.close();
     console.log("Passed", action);
@@ -276,10 +316,17 @@ async function check(browser, action) {
     }
     await track.press("ArrowLeft");
     assert.equal(await track.inputValue(), "3500");
+    const previous = page.getByRole("button", { name: "上一張", exact: true });
+    const next = page.getByRole("button", { name: "下一張", exact: true });
+    await next.click();
+    assert.equal(await track.inputValue(), "3750");
+    await previous.click();
+    assert.equal(await track.inputValue(), "3500");
     await track.press("Home");
+    assert(await previous.isDisabled());
     await first.waitFor();
     await speed.selectOption("2×");
-    assert.equal(await page.locator(".replay-gap").textContent(), "縮時 2×");
+    assert.equal(await page.locator(".replay-gap").textContent(), "縮時播放");
     assert.equal(await speed.locator("optgroup").getAttribute("label"), "縮時播放");
     await page.locator(".replay-zoom").click();
     await play.click();
@@ -300,7 +347,7 @@ async function check(browser, action) {
     assert.equal(await track.inputValue(), "45600");
     assert.equal(await track.evaluate(input => input.style.getPropertyValue("--played")), "95%");
     await speed.selectOption("1×");
-    assert.equal(await page.locator(".replay-gap").textContent(), "縮時 1×");
+    assert.equal(await page.locator(".replay-gap").textContent(), "縮時播放");
     assert.equal(await track.inputValue(), "7450");
     await speed.selectOption("慢讀");
     await play.click();
@@ -553,7 +600,7 @@ async function check(browser, action) {
     assert.match(await page.locator(".replay-stage").getAttribute("aria-label"), /取消續播/);
     if (action === "timeout") {
       await page.locator('.replay-play[data-state="restart"]').waitFor({ timeout: 1800 });
-      assert.equal(await page.locator(".replay-gap").textContent(), "縮時 1×");
+      assert.equal(await page.locator(".replay-gap").textContent(), "縮時播放");
     }
     if (action === "cancel") await play.click();
     await page.evaluate(() => window.releaseIndex());
@@ -575,6 +622,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["poster", "parts", "late", "tail", "chapters", "resume", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen", "fallback"]) await check(browser, action);
+    for (const action of ["poster", "parts", "late", "reconnect", "tail", "chapters", "resume", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen", "fallback"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

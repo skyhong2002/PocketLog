@@ -3996,15 +3996,35 @@ button.secondary:not(:disabled) {
     background: var(--rail-color);
   }
 }
-.replay-player .replay-ends { display: flex; justify-content: space-between; margin-top: -6px; font-variant-numeric: tabular-nums; }
+.replay-player .replay-progress { container: replay-progress / inline-size; }
+.replay-player .replay-ends {
+  display: grid;
+  grid-template-columns: auto 44px minmax(0, 1fr) 44px auto;
+  gap: 0;
+  margin-top: 0;
+  font-variant-numeric: tabular-nums;
+}
+.replay-player .replay-gap, .replay-player .replay-chapters { justify-self: center; max-width: 100%; }
+.replay-player .replay-picture-step {
+  width: 44px; height: 44px; padding: 0; color: inherit; background: transparent; border: 0;
+}
+.replay-player .replay-picture-step .icon { width: 20px; height: 20px; fill: currentColor; stroke: none; }
+.replay-player .replay-picture-step[aria-disabled="true"] { opacity: .35; cursor: default; }
+@container replay-progress (max-width: 18em) {
+  .replay-player .replay-ends { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .replay-ends > :first-child { grid-area: 1 / 1; }
+  .replay-ends > :last-child { grid-area: 1 / 3; text-align: end; }
+  .replay-ends > .replay-picture-step { grid-row: 2; }
+  .replay-ends > :is(.replay-gap, .replay-chapters) { grid-area: 1 / 2 / 3 / 3; }
+}
 .replay-player .replay-actions { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start; gap: 4px; margin: 4px 0 2px; }
 .replay-player .replay-actions .replay-actions-end { display: inline-flex; gap: 4px; margin-inline-start: auto; }
 .replay-player .replay-actions button { min-width: 44px; min-height: 44px; justify-content: center; padding-inline: 0.6em; }
-.replay-player .replay-actions .replay-play { width: 52px; height: 52px; border-radius: 50%; border: 0; background: var(--wash); color: var(--accent-deep); }
+.replay-player .replay-actions .replay-play { width: 52px; height: 52px; border-radius: 50%; border: 0; background: var(--accent-deep); color: white; }
 .replay-player .replay-actions .replay-play .icon { width: 22px; height: 22px; }
 .replay-player .replay-actions .icon-btn .icon { width: 20px; height: 20px; }
 .replay-player .replay-ends { align-items: center; }
-.replay-player .replay-chapters { max-width: 11em; min-width: 0; font-size: 13px; }
+.replay-player .replay-chapters { max-width: min(100%, 11em); min-width: 0; font-size: 13px; }
 .replay-player .replay-chapters[hidden], .replay-gap[hidden] { display: none; }
 .replay-player :is(.replay-speed, .replay-chapters) {
   width: auto;

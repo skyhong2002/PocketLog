@@ -85,9 +85,12 @@ internal class LocalReplay @JvmOverloads constructor(private val files: JournalF
         }.drop(256).forEach(::remove)
     }
 
-    private fun remove(name: String) { files.remove(name); files.remove(name + META) }
+    private fun remove(name: String) { ReplayCheckpoint.removeCopy(files, name); files.remove(name + META) }
 
-    fun clearCopies() = files.names(PREFIX).forEach(files::remove)
+    fun clearCopies() {
+        files.names(PREFIX).forEach(files::remove)
+        ReplayCheckpoint.clear(files)
+    }
 
     fun clear() {
         clearCopies()

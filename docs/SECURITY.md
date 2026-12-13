@@ -139,6 +139,17 @@ report suspected vulnerabilities privately through the repository owner.
   of the destination and range. For simultaneous captures an additional digest
   distinguishes the selected observation or legacy file suffix. These values
   contain no pictures, raw capture IDs or app names.
+  With offline retention enabled, Android also keeps one encrypted resume
+  point for a saved picture when leaving the player or putting it in the
+  background. It binds the destination and range digest, relative offset,
+  fraction within the picture and optional tie digest to the saved file
+  and its expiry. The encrypted record includes the local archive filename
+  and expires by the earlier of enqueue and capture time plus 24 hours.
+  The filename on disk uses a digest of that file's name. Removal,
+  eviction or clearing of the copy also removes the point. Reading
+  the position never bypasses normal scope, consent and image checks.
+  A queued or server-only picture is ineligible. No position goes to the
+  server or browser storage.
   Pending replay deletes are encrypted,
   scoped to the original destination and pruned after the 24-hour replay window. Automatic
   sync retries up to four per pass. The system photo picker

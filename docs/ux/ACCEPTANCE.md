@@ -3636,3 +3636,70 @@ online event retries a disconnected picture and keeps playback paused.
   tests (115 passed, one ignored) and audit (six allowed warnings)
   passed. Human evaluation of speech, mobile Safari and VoiceOver,
   real-device cold startup and battery cost remain unverified.
+
+### Reopening a saved picture in another process
+
+- With 離線回放 enabled, Android keeps a single encrypted resume
+  position for a saved picture. Leaving the player or moving it to
+  the background queues a write off the main thread. The saved file
+  must still exist when the write runs. The point identifies the
+  destination and scope by digest and carries the capture offset,
+  fraction through its hold, optional tie digest, local archive
+  filename and expiry. It grants no access to pixels. Reopening the
+  same card still runs the ordinary index and picture checks.
+- The unpaired emulator seeded 121 indexed encrypted synthetic
+  pictures on a 20-minute card. One process paused at 16,125 ms,
+  halfway through the 58th picture captured 570 seconds into the
+  period. It closed the card and waited for the write to finish.
+  In another process, the in-memory bookmark was absent before
+  startup. Launch restored the offset and fraction. The first draw
+  with a bitmap on the reopened card had the playhead on picture 58.
+  Deleting the synthetic copies also removed the encrypted point.
+  The fixture restored the original off setting. Two runs passed.
+- Unit tests cover replacement of that single position, tied captures,
+  shorter expiry, the 256-copy limit, removal, clearing, missing files,
+  stale writes and rejection of queue paths. A synthetic resume record
+  occupied under 512 bytes before encryption. Enabling this option
+  neither starts capture nor extends the 24-hour archive lifetime.
+  Queue-only and server-only positions still depend on the original
+  Android task. Web positions stay in page memory. A changed group of
+  activities can have a different scope. Terminating a process before
+  the asynchronous write finishes can still lose a position.
+- Both clients put one-picture controls next to the elapsed and total
+  clocks. They pause on the selected picture. The double arrows retain
+  the one- or five-second jumps. The clock row reads 縮時播放 or
+  每張 2 秒 while the rate selector gives the multiplier. The inline
+  Play button now has a solid dark background. Android offers 更新回放
+  when local pictures are available but the additional lookup failed.
+  The accessible label explains that this rechecks missing pictures.
+- On a dense 10-second sequence, both fixtures advanced from 3,500
+  to 3,750 ms and returned. Chromium also used touch at 320 CSS pixels
+  and kept keyboard focus on the previous-picture button when it
+  reached the start. The two targets each measured at least 44 × 44
+  CSS pixels. Android used programmatic clicks and checked widths of
+  at least 48 dp at 260 dp and 200% text. The six current synthetic
+  images show these controls. The inline samples show the complete
+  cards, which can be taller than the visible viewport.
+- Web can check again when connectivity returns or the viewer presses
+  Play after a pause. A controlled clock simulated an initial lookup
+  failure followed by an online event within two seconds. The paused
+  position stayed at 1,000 ms as the range grew from 1,750 to 2,300 ms.
+  A duplicate event and another idle minute caused no further request.
+  With both startup checks already successful, a later reconnect
+  extended the range to 2,700 ms with the same 1,750 ms position.
+  A manual Play 16 seconds later triggered another check. Return
+  events are limited to one request per 15 seconds. The checks are
+  event-driven after the two startup checks. They do not measure
+  actual network recovery or guarantee immediate discovery of an
+  upload validated while the player sits idle.
+- Passed 203 Android unit tests, assembly and lint, emulator ownership
+  and period checks, Web timeline tests and 22 Chromium cases including
+  player-scoped axe checks. The Java test constructor initially lacked
+  the new callback argument. The corrected build passed. The muted
+  emulator TalkBack run passed play, pause, progress, zoom and focus
+  return. Accessibility was restored to off. Pixel 7 TalkBack stayed
+  off. The new buttons were tested directly, without human speech
+  evaluation. Rust formatting, clippy with warnings denied, tests
+  (115 passed, one ignored) and audit (six allowed warnings) passed.
+  Mobile Safari and VoiceOver, cellular conditions, battery impact
+  and a physical-device cold start remain unverified.

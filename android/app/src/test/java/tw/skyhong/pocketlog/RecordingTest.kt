@@ -50,6 +50,64 @@ class RecordingTest {
         override fun read(name: String) = data[name]?.copyOf()
         override fun remove(name: String) { data.remove(name) }
     }
+    @Test fun replayCheckpointOnlyTracksOneExistingArchiveAndItsScope() {
+        val files = MemoryFiles()
+        val now = 2_000_000_000L
+        val until = now + RecordingRules.RAW_TTL
+        val first = "preview_${now}_first_${now}_ctx"
+        val second = "preview_${now}_second_${now}_ctx"
+        val pending = "q_${now}_pending_${now}_ctx"
+        val a = ReplayCheckpoint.Point(RecordingRules.digest("destination A"), 123L, .25, RecordingRules.digest("id"))
+        val b = ReplayCheckpoint.Point(RecordingRules.digest("destination B"), 321L, .5)
+        files.write(pending, byteArrayOf(1))
+        ReplayCheckpoint.write(files, a, pending, until, now)
+        ReplayCheckpoint.write(files, a, first, until, now)
+        assertNull(ReplayCheckpoint.read(files, now))
+        files.write(first, byteArrayOf(1))
+        files.write(second, byteArrayOf(2))
+        ReplayCheckpoint.write(files, a, first, until, now)
+        ReplayCheckpoint.forget(files, b.key, now)
+        assertEquals(a, ReplayCheckpoint.read(files, now))
+        ReplayCheckpoint.write(files, b, second, until, now)
+        assertEquals(1, files.names("replayposition_").size)
+        assertTrue(files.size(files.names("replayposition_").single()) < 512)
+        val store = LocalReplay(files)
+        store.delete(LocalReplay.Ref(first, now, true))
+        assertEquals(b, ReplayCheckpoint.read(files, now))
+        ReplayCheckpoint.forget(files, b.key, now)
+        assertNull(ReplayCheckpoint.read(files, now))
+        ReplayCheckpoint.write(files, b, second, until, now)
+        store.delete(LocalReplay.Ref(second, now, true))
+        ReplayCheckpoint.write(files, b, second, until, now)
+        assertTrue(files.names("replayposition_").isEmpty())
+    }
+
+    @Test fun archiveCheckpointExpiresWithCaptureOrEarlierEvictionAndClearsOnOptOut() {
+        val files = MemoryFiles()
+        val store = LocalReplay(files)
+        val now = 2_000_000_000L
+        val until = now + RecordingRules.RAW_TTL
+        val copy = "preview_${now}_first_${now}_ctx"
+        val point = ReplayCheckpoint.Point(RecordingRules.digest("range"), 700, .125)
+        files.write(copy, byteArrayOf(1))
+        ReplayCheckpoint.write(files, point, copy, until + 500, now)
+        assertNotNull(ReplayCheckpoint.read(files, until - 1))
+        assertNull(ReplayCheckpoint.read(files, until))
+        ReplayCheckpoint.write(files, point, copy, until - 100, now)
+        assertNull(ReplayCheckpoint.read(files, until - 100))
+        ReplayCheckpoint.write(files, point.copy(fraction = Double.NaN), copy, until, now)
+        assertNull(ReplayCheckpoint.read(files, now))
+        ReplayCheckpoint.write(files, point, copy, until, now)
+        repeat(256) { i -> files.write("preview_${now + i + 1}_other_${now + i + 1}_ctx", byteArrayOf(2)) }
+        store.prune(now + 300)
+        assertTrue(files.names("replayposition_").isEmpty())
+        val newest = files.names("preview_").last()
+        ReplayCheckpoint.write(files, point, newest, until, now + 300)
+        assertNotNull(ReplayCheckpoint.read(files, now + 300))
+        store.clearCopies()
+        assertTrue(files.names("replayposition_").isEmpty())
+    }
+
     @Test fun replayPreviewsTheBookmarkBeforeReadingEarlierEnvelopes() {
         val files = MemoryFiles()
         val queue = JournalQueue(files) {}

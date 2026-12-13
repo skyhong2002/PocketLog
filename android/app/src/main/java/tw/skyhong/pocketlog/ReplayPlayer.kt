@@ -93,6 +93,7 @@ internal class ReplayPlayer(
     private val memoryKey: String? = null,
     private val rangeStart: Long = 0L,
     private val bookmarkWindow: LongRange? = null,
+    private val checkpoint: ((ReplayCheckpoint.Point?, ReplayMoment?) -> Unit)? = null,
     /** Pictures read at once: 2 for the server (network), 1 for the phone (local decrypt). */
     private val readers: Int = 1,
     private val onRemoved: () -> Unit = {},
@@ -127,7 +128,7 @@ internal class ReplayPlayer(
             resumeAfterIndex -> "確認後續"
             awaitingIndex -> "目前可播"
             speed == ReplaySpeed.READING -> "每張 2 秒"
-            else -> speed.description
+            else -> "縮時播放"
         }
         chapters.text = if (resumeAfterIndex) "確認後續" else "跳至時段 ▾"
     }
@@ -222,6 +223,8 @@ internal class ReplayPlayer(
     private lateinit var play: ImageButton
     private lateinit var rewind: ImageButton
     private lateinit var forward: ImageButton
+    private lateinit var previousPicture: ImageButton
+    private lateinit var nextPicture: ImageButton
     private lateinit var speedButton: android.widget.Button
     private var fullButton: ImageButton? = null
     private var deleteButton: ImageButton? = null
@@ -333,6 +336,7 @@ internal class ReplayPlayer(
         if (memoryKey == null || !source.indexed || source.frames.isEmpty()) return
         if (source.pendingBookmark == null && source.position >= source.timeline.duration) {
             positions.remove(memoryKey)
+            checkpoint?.invoke(null, null)
             return
         }
         val point = source.pendingBookmark ?: run {
@@ -341,7 +345,12 @@ internal class ReplayPlayer(
             val tied = source.frames.getOrNull(index - 1)?.at == frame.at || source.frames.getOrNull(index + 1)?.at == frame.at
             Bookmark(frame.at, if (tied) frame.moment?.bookmarkDigest() else null, source.timeline.fractionAt(source.position))
         }
-        positions.put(memoryKey, point.copy(time = point.time - rangeStart))
+        val offset = point.time - rangeStart
+        positions.put(memoryKey, point.copy(time = offset))
+        if (source.pendingBookmark == null && !source.dragging) {
+            val frame = source.frames[source.timeline.frameAt(source.position)]
+            checkpoint?.invoke(ReplayCheckpoint.Point(memoryKey, offset, point.fraction, point.digest), frame.moment)
+        }
     }
 
     /** Mount the player inside one expanded timeline period; collapsed cards read nothing. */
@@ -391,10 +400,10 @@ internal class ReplayPlayer(
             ellipsize = android.text.TextUtils.TruncateAt.END
             isAccessibilityHeading = true
         }
-        refresh = ui.button(headingGroup, "重試載入", Ui.Tone.TEXT) { retryIndex?.invoke() }.apply {
-            contentDescription = "部分時段尚未載入，重試"
+        refresh = ui.button(headingGroup, "更新回放", Ui.Tone.TEXT) { retryIndex?.invoke() }.apply {
+            contentDescription = "更新回放，重新檢查尚未載入的畫面"
             tooltipText = contentDescription
-            setTextColor(ink)
+            setTextColor(muted)
             setPadding(ui.dp(4), 0, ui.dp(4), 0)
             textSize = 14f
             layoutParams = ui.lp(-2)
@@ -402,7 +411,7 @@ internal class ReplayPlayer(
             visibility = if (retryIndex != null) View.VISIBLE else View.GONE
         }
         // Allow a late retry action to move below the heading at large font sizes.
-        val retryWidth = maxOf(ui.dp(48).toFloat(), refresh.paint.measureText("重試載入") + ui.dp(8))
+        val retryWidth = maxOf(ui.dp(48).toFloat(), refresh.paint.measureText("更新回放") + ui.dp(8))
         val headingWidth = title.paint.measureText("時段回放") + ui.dp(6) + retryWidth
         headingGroup.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
             val stack = right - left < headingWidth
@@ -577,10 +586,7 @@ internal class ReplayPlayer(
                     // A one-second jump can skip several dense pictures.
                     // Pause here so a single press reliably selects one.
                     if (event.action == KeyEvent.ACTION_DOWN) {
-                        val current = if (progress == max) frames.size else timeline.frameAt(progress.toLong())
-                        val target = current + if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
-                        pause(announce = false)
-                        seekTo(if (target >= frames.size) timeline.duration else timeline.startOf(target), announce = true)
+                        stepPicture(if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1)
                     }
                     true
                 }
@@ -594,9 +600,11 @@ internal class ReplayPlayer(
             }
         }
         root.addView(seek, ui.lp(height = ui.dp(48), top = 2))
-        times = ui.horizontal(root, 8).apply { setPadding(seek.paddingStart, 0, seek.paddingEnd, 0) }
-        elapsed = ui.text(times, "0:00", 13f, muted).apply { layoutParams = ui.lp(-2); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
-        gapHint = ui.text(times, speed.description, 12f, muted).apply {
+        times = ui.horizontal(root, 0).apply { setPadding(seek.paddingStart, 0, seek.paddingEnd, 0) }
+        val before = ui.horizontal(times, 0).apply { layoutParams = ui.lp(-2) }
+        elapsed = ui.text(before, "0:00", 13f, muted).apply { layoutParams = ui.lp(-2); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+        previousPicture = icon(before, R.drawable.ic_step_picture, "上一張", ink) { stepPicture(-1) }.apply { rotation = 180f }
+        gapHint = ui.text(times, "縮時播放", 12f, muted).apply {
             layoutParams = ui.lp(0, weight = 1f)
             gravity = Gravity.CENTER
             maxLines = 1
@@ -611,7 +619,21 @@ internal class ReplayPlayer(
             ellipsize = android.text.TextUtils.TruncateAt.END
             visibility = View.GONE
         }
-        total = ui.text(times, "0:00", 13f, muted).apply { layoutParams = ui.lp(-2); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+        val after = ui.horizontal(times, 0).apply { layoutParams = ui.lp(-2) }
+        nextPicture = icon(after, R.drawable.ic_step_picture, "下一張", ink) { stepPicture(1) }
+        total = ui.text(after, "0:00", 13f, muted).apply { layoutParams = ui.lp(-2); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+        // Large text can put the clocks above their respective step buttons.
+        val clockRoom = 2 * (elapsed.paint.measureText("00:00") + ui.dp(48)) + chapters.paint.measureText("跳至時段 ▾")
+        times.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+            val stack = right - left - times.paddingLeft - times.paddingRight < clockRoom
+            if (stack != (before.orientation == LinearLayout.VERTICAL)) {
+                before.orientation = if (stack) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+                after.orientation = before.orientation
+                after.gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                after.removeView(total)
+                after.addView(total, if (stack) 0 else 1)
+            }
+        }
         // 4. Video controls: rewind, play/pause, forward, then speed and full screen.
         controls = ui.horizontal(root, 0).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -623,8 +645,8 @@ internal class ReplayPlayer(
             layoutParams = ui.lp(-2)
         }
         rewind = icon(transport, R.drawable.ic_rewind, "回放倒退 5 秒", ink) { jump(-timeline.jumpMs) }
-        play = icon(transport, R.drawable.ic_play, "播放", if (dark) STAGE else Palette.ACCENT_DARK, size = 56,
-            fill = if (dark) Color.WHITE else Palette.ACCENT_SOFT) { toggle() }
+        play = icon(transport, R.drawable.ic_play, "播放", if (dark) STAGE else Color.WHITE, size = 56,
+            fill = if (dark) Color.WHITE else Palette.ACCENT_DARK) { toggle() }
         forward = icon(transport, R.drawable.ic_forward, "回放快轉 5 秒", ink) { jump(timeline.jumpMs) }
         val options = ui.horizontal(controls, 0).apply {
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
@@ -1564,6 +1586,15 @@ internal class ReplayPlayer(
         if (announce) describe()
     }
 
+    private fun stepPicture(delta: Int) {
+        if (!indexed || frames.isEmpty()) return
+        val current = if (position >= timeline.duration) frames.size else timeline.frameAt(position)
+        val target = current + delta
+        pause(announce = false)
+        seekTo(if (target >= frames.size) timeline.duration else timeline.startOf(target), announce = true)
+        frames.getOrNull(target)?.let { announce("第 ${target + 1} 張，${it.time}") }
+    }
+
     private fun jump(delta: Long) {
         if (frames.isEmpty() || !indexed) return
         if (playing) setChrome(true)
@@ -1584,6 +1615,11 @@ internal class ReplayPlayer(
                 scrubTime.visibility = View.VISIBLE
             }
         } else seek.progress = position.toInt()
+        val index = if (position >= timeline.duration) frames.size else timeline.frameAt(position)
+        previousPicture.isEnabled = index > 0
+        nextPicture.isEnabled = index < frames.lastIndex
+        previousPicture.alpha = if (previousPicture.isEnabled) 1f else .35f
+        nextPicture.alpha = if (nextPicture.isEnabled) 1f else .35f
         val clock = ReplayTimeline.clock(position)
         if (elapsed.text != clock) elapsed.text = clock
         val length = ReplayTimeline.clock(timeline.duration)
@@ -1776,7 +1812,12 @@ internal class ReplayPlayer(
         }
         deleteButton?.alpha = if (deleteButton?.isEnabled == true) 1f else .45f
         if (ready) renderClock()
-        if (!ready) { elapsed.text = "0:00"; total.text = if (indexed) "0:00" else "" }
+        if (!ready) {
+            previousPicture.isEnabled = false
+            nextPicture.isEnabled = false
+            elapsed.text = "0:00"
+            total.text = if (indexed) "0:00" else ""
+        }
         updatePlayIcon()
     }
 
@@ -1972,6 +2013,10 @@ internal class ReplayPlayer(
         fun clearNavigation() {
             positions.evictAll()
             sessionSpeed = ReplaySpeed.NORMAL
+        }
+
+        fun restoreCheckpoint(point: ReplayCheckpoint.Point) {
+            if (positions.get(point.key) == null) positions.put(point.key, Bookmark(point.offset, point.tie, point.fraction))
         }
 
         fun saveNavigation(out: android.os.Bundle) {

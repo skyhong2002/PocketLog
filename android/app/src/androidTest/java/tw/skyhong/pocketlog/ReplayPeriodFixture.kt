@@ -227,7 +227,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             }
             // A missed tap on the transport must not activate the enclosing card.
             main {
-                val label = views(card).filterIsInstance<TextView>().single { it.text == "縮時 1×" }
+                val label = views(card).filterIsInstance<TextView>().single { it.text == "縮時播放" }
                 val bounds = android.graphics.Rect()
                 label.getDrawingRect(bounds)
                 (card as ViewGroup).offsetDescendantRectToMyCoords(label, bounds)
@@ -274,7 +274,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             controls.selectSpeed("縮時 1×")
             main {
                 val seek = views(card).filterIsInstance<SeekBar>().single()
-                check(views(card).filterIsInstance<TextView>().any { it.isShown && it.text == "縮時 1×" })
+                check(views(card).filterIsInstance<TextView>().any { it.isShown && it.text == "縮時播放" })
                 check(seek.max == 24000 && seek.progress == position && (picture.drawable as android.graphics.drawable.BitmapDrawable).bitmap === original)
             }
             // Preserve the actual part of the image being read across both changes of window.

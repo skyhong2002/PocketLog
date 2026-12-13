@@ -157,6 +157,8 @@ const icons = {
   play: "M8 5.5v13l10.5-6.5z",
   pause: "M8.5 5.5v13M15.5 5.5v13",
   back: "M19.5 12h-14M11 5.5L4.5 12l6.5 6.5",
+  previousPicture: "M19 5v14L9 12zM7 5H5v14h2z",
+  nextPicture: "M5 5v14l10-7zM17 5h2v14h-2z",
   rewind: "M11.5 6.5L5 12l6.5 5.5zM19 6.5L12.5 12l6.5 5.5z",
   forward: "M5 6.5l6.5 5.5L5 17.5zM12.5 6.5L19 12l-6.5 5.5z",
   fullscreen: "M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15",
@@ -3227,7 +3229,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     gapTimer = setTimeout(clearGap, 1100);
   };
   const clearGap = () => {
-    gapHint.textContent = waiting ? "確認後續" : speedBtn.value === "慢讀" ? "每張 2 秒" : `縮時 ${speedBtn.value}`;
+    gapHint.textContent = waiting ? "確認後續" : speedBtn.value === "慢讀" ? "每張 2 秒" : "縮時播放";
     chapters.options[0].text = waiting ? "確認後續" : "跳至時段";
   };
   const announcer = el("p", "", "sr-only");
@@ -3240,7 +3242,16 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   progress.replayStarts = images.map((_, i) => timeline.startOf(i));
   const elapsed = el("span", "0:00"), total = el("span", replayClock(timeline.duration));
   elapsed.setAttribute("aria-hidden", "true"); total.setAttribute("aria-hidden", "true");
-  const slider = add(el("div", null, "replay-progress"), progress, add(el("div", null, "replay-ends"), elapsed, gapHint, chapters, total));
+  const pictureStep = (icon, label, delta) => {
+    const button = iconBtn(icon, label, () => {
+      if (button.getAttribute("aria-disabled") !== "true") stepPicture(delta);
+    }, "replay-picture-step");
+    return button;
+  };
+  const previousPicture = pictureStep("previousPicture", "上一張", -1);
+  const nextPicture = pictureStep("nextPicture", "下一張", 1);
+  const slider = add(el("div", null, "replay-progress"), progress,
+    add(el("div", null, "replay-ends"), elapsed, previousPicture, gapHint, chapters, nextPicture, total));
   // Short clips use one-second jumps so the controls don't skip the whole movie.
   const back = iconBtn("rewind", "回放倒退 5 秒", () => jump(-timeline.jumpMs), "replay-step");
   const play = el("button", null, "replay-play");
@@ -3508,6 +3519,12 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     }
     if (!dragging) progress.value = String(Math.round(position));
     progress.style.setProperty("--played", (100 * progress.valueAsNumber / timeline.duration) + "%");
+    const index = position >= timeline.duration ? images.length : timeline.frameAt(position);
+    // Keep keyboard focus on the button that stepped to the first or last picture.
+    if ((previousPicture.getAttribute("aria-disabled") === "true") !== (index <= 0))
+      previousPicture.setAttribute("aria-disabled", String(index <= 0));
+    if ((nextPicture.getAttribute("aria-disabled") === "true") !== (index >= images.length - 1))
+      nextPicture.setAttribute("aria-disabled", String(index >= images.length - 1));
     const clock = replayClock(position);
     if (elapsed.textContent !== clock) elapsed.textContent = clock;
     const length = replayClock(timeline.duration);
@@ -3648,7 +3665,11 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   stageSize.observe(stage);
   detach.observe(document.body, { childList: true, subtree: true });
   setStop(dispose);
-  const toggle = () => playing || waiting ? pause() : resume();
+  const toggle = () => {
+    if (playing || waiting) return pause();
+    resume();
+    checkOnReturn();
+  };
   const seek = (to, announce) => {
     interruptedId = null;
     if (waiting) pause(false);
@@ -3970,12 +3991,24 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (continuing) resume();
     else if (fraction >= 1 && target === next.length - 1) say("播放結束");
   }
+  // A long pause or reconnect can outlive both startup checks. Only a
+  // viewer action or a network transition can trigger further requests.
+  let checking = false, failedCheck = false, lastCheck = -Infinity, lastReturn = -Infinity;
+  function checkOnReturn(reconnected = false) {
+    const now = performance.now();
+    if (!refreshIndex || refreshTimer != null || checking || deferredImages || listeners.signal.aborted ||
+        document.hidden || now - lastReturn < 15000) return;
+    if (now - lastCheck < 15000 && !(reconnected && failedCheck)) return;
+    lastReturn = now;
+    refresh(true);
+  }
   async function refresh(late = false) {
     refreshTimer = null;
     if (!current() || !player.isConnected || deleted || document.hidden) { refreshPending = false; return; }
-    try { deferredImages = await refreshIndex(); }
-    catch { if (current() && player.isConnected) stopWaiting(); return; }
-    finally { refreshPending = false; }
+    checking = true;
+    try { deferredImages = await refreshIndex(); failedCheck = false; }
+    catch { failedCheck = true; if (current() && player.isConnected) stopWaiting(); return; }
+    finally { lastCheck = performance.now(); checking = false; refreshPending = false; }
     applyRefresh();
     if (!late && current() && player.isConnected && images.length && !deleted && !listeners.signal.aborted) {
       refreshTimer = setTimeout(() => refresh(true), 12000);
@@ -4043,6 +4076,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     const retry = decoded.get(images[wanted]?.id) === "disconnected";
     for (const [id, state] of decoded) if (state === "disconnected") decoded.delete(id);
     if (retry && current() && player.isConnected) want(wanted);
+    checkOnReturn(true);
   }, { signal: listeners.signal });
   progress.addEventListener("pointerdown", () => { dragging = true; resumeAfterDrag = playing; pause(false); });
   // While playing the spoken position is not refreshed every frame; refresh it when focus arrives.
@@ -4059,16 +4093,20 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   progress.addEventListener("pointerup", release);
   progress.addEventListener("pointercancel", release);
   progress.addEventListener("change", release);
+  function stepPicture(delta) {
+    const index = position >= timeline.duration ? images.length : timeline.frameAt(position);
+    const target = index + delta;
+    pause(false);
+    seek(target >= images.length ? timeline.duration : timeline.startOf(target), true);
+    if (images[target]) say(`第 ${target + 1} 張，${sourceTime(images[target].at_ms)}`);
+  }
   // Step picture by picture with the same controls as the Android D-pad.
   progress.setAttribute("aria-keyshortcuts", "ArrowLeft ArrowRight");
   progress.addEventListener("keydown", (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
-      const index = position >= timeline.duration ? images.length : timeline.frameAt(position);
-      const target = index + (event.key === "ArrowLeft" ? -1 : 1);
-      pause(false);
-      seek(target >= images.length ? timeline.duration : timeline.startOf(target), true);
+      stepPicture(event.key === "ArrowLeft" ? -1 : 1);
     } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       jump(event.key === "ArrowDown" ? -1000 : 1000);

@@ -891,7 +891,15 @@ class MainActivity : Activity() {
     private fun boot() {
         val body = screen("PocketLog", "私人活動日誌", nav = false, logo = true)
         val slot = ui.column(body)
-        load(slot, "開啟加密的連線資料…", { CredentialStore(this@MainActivity).load() }) { saved ->
+        val fresh = lastNonConfigurationInstance == null
+        load(slot, "開啟加密的連線資料…", {
+            val saved = CredentialStore(this@MainActivity).load()
+            if (fresh && RecordingSettings(this@MainActivity).localReplay) runCatching {
+                ReplayCheckpoint.read(PrivateFiles(this@MainActivity), System.currentTimeMillis())
+                    ?.let(ReplayPlayer::restoreCheckpoint)
+            }
+            saved
+        }) { saved ->
             credentials = saved
             SyncEngine.schedule(this@MainActivity)
             go(restoreTab ?: Tab.TIMELINE)
@@ -2681,6 +2689,23 @@ class MainActivity : Activity() {
             }, emptyHint = emptyReplayHint(card), autoplay = true, readers = 2, memoryKey = key,
             rangeStart = origin,
             bookmarkWindow = from until to,
+            checkpoint = if (!RecordingSettings(this).localReplay) null else { point, moment ->
+                // Serialize with opt-out, credential rejection and reset. No disk I/O on the UI thread.
+                val context = applicationContext
+                val copy = moment?.local?.takeIf { it.archive && !it.pending }?.name
+                val expiry = moment?.expiresAt ?: 0L
+                ReplayCheckpoint.writer.execute {
+                    runCatching {
+                        synchronized(ReplayCheckpoint) {
+                            if (!RecordingSettings(context).localReplay) return@synchronized
+                            val files = PrivateFiles(context)
+                            val now = System.currentTimeMillis()
+                            if (point == null || copy == null) ReplayCheckpoint.forget(files, key, now)
+                            else ReplayCheckpoint.write(files, point, copy, expiry, now)
+                        }
+                    }
+                }
+            },
             afterUpload = { old, receipt ->
                 old.moment?.acknowledged(receipt)?.let { frame(it, old.key) }
             },
@@ -2881,8 +2906,8 @@ class MainActivity : Activity() {
     private fun toggleLocalReplay(settings: RecordingSettings, cancel: (() -> Unit)? = null, after: () -> Unit) {
         val enabled = settings.localReplay
         val title = if (enabled) "關閉離線回放？" else "開啟離線回放？"
-        val message = if (enabled) "會刪除手機上的回看副本。待上傳的擷取資料會保留。" else
-            "只適用於之後擷取的截圖，不會開啟擷取或補回舊畫面。待上傳的畫面本來就能回放。開啟後，上傳完成也會在手機加密保留最近 256 張，最多 24 小時。每 10 秒一張時約能回看 43 分鐘，切換 App 頻繁時會更短。"
+        val message = if (enabled) "會刪除手機上的回看副本與續播位置。待上傳的擷取資料會保留。" else
+            "只適用於之後擷取的截圖，不會開啟擷取或補回舊畫面。待上傳的畫面本來就能回放。開啟後，上傳完成也會在手機加密保留最近 256 張，最多 24 小時。最後一次續播位置會隨對應副本移除。每 10 秒一張時約能回看 43 分鐘，切換 App 頻繁時會更短。"
         confirm(title, message, if (enabled) "關閉並刪除" else "開啟回放", cancel ?: after) {
             // The timeline shortcut can be used during inline playback.
             // Release its pixels and any delayed redraw before changing retention.
@@ -3459,7 +3484,7 @@ class MainActivity : Activity() {
                 if (busy) { again(); return@switchRow }
                 toggleContext(s, again)
             }.also(::pad)
-            ui.switchRow(this, "離線回放", "加密保留最近 256 張，最多 24 小時。每 10 秒一張約可回看 43 分鐘", s.localReplay) { _ ->
+            ui.switchRow(this, "離線回放", "加密保留最近 256 張與最後續播位置，最多 24 小時。每 10 秒一張約可回看 43 分鐘", s.localReplay) { _ ->
                 if (!busy) toggleLocalReplay(s, after = again)
             }.also(::pad)
             ui.switchRow(this, "保存截圖供回看", "在伺服器另存最近 256 張截圖，最多 24 小時。從時段卡點開回放", s.replayConsent) { _ ->
