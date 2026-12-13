@@ -343,6 +343,11 @@ internal class ReplayPlayer(
 
     /** Capture time on screen now, handed to the other source when switching. */
     fun currentAt(): Long? = frames.getOrNull(timeline.frameAt(position))?.at?.takeIf { indexed }
+    // Only report a complete failure for a settled, entirely local list.
+    // A slow read, a speculative miss or a failed server request is inconclusive.
+    fun phonePlaybackFailed() = indexed && !loading && !awaitingIndex && frames.isNotEmpty() &&
+        frames.all { it.onPhone && it.key in failed && it.key !in missingLocal && it.key !in inflight }
+
     fun isPlaying() = playing
     fun awaitingFirstPlay() = usable() && !backgrounded && !indexed && playWhenReady
 
@@ -436,6 +441,11 @@ internal class ReplayPlayer(
     private fun remember() {
         val source = fullscreen?.takeIf { it.indexed } ?: this
         if (memoryKey == null || !source.indexed || source.frames.isEmpty()) return
+        // A failed read must not replace a previous bookmark or create a
+        // resume cue for a picture that the viewer never saw. Pending seeks
+        // still survive rotation, even before the first decode completes.
+        if (source.pendingBookmark == null &&
+            source.frames[source.timeline.frameAt(source.position)].key in source.failed) return
         if (source.pendingBookmark == null && source.position >= source.timeline.duration) {
             positions.remove(memoryKey)
             if (periodDay != null) ReplayPeriodDay.clear()
@@ -1952,7 +1962,11 @@ internal class ReplayPlayer(
         }
         val choice = visible ?: (index + 1..frames.lastIndex).firstNotNullOfOrNull(::available)
             ?: (index - 1 downTo 0).firstNotNullOfOrNull(::available) ?: return
-        buffered.text = if (visible != null || cache.get(choice.key) != null) "查看已載入的 ${choice.time}" else "跳至 ${choice.time}"
+        offerJump(choice, visible != null)
+    }
+
+    private fun offerJump(choice: ReplayFrame, visible: Boolean = false) {
+        buffered.text = if (visible || cache.get(choice.key) != null) "查看已載入的 ${choice.time}" else "跳至 ${choice.time}"
         buffered.visibility = View.VISIBLE
         overlay.background = ui.shape(Palette.PAPER, 12f, Palette.BORDER)
         buffered.setOnClickListener {
@@ -1962,6 +1976,15 @@ internal class ReplayPlayer(
             if (playing && opening.active) pause(announce = false)
             if (!playing) seekTo(timeline.startOf(target), announce = true)
         }
+    }
+
+    private fun offerOpeningJump(start: ReplayOpening.Target) {
+        val key = start.jumpKey ?: return
+        if (buffered.visibility == View.VISIBLE || opening.target !== start ||
+            frames.getOrNull(wanted)?.key != start.key || showingPreview()) return
+        val choice = frames.firstOrNull { it.key == key && local(it) && it.key !in failed } ?: return
+        status("${frames[wanted].time} 載入中", loading = true)
+        offerJump(choice)
     }
 
     private fun prepareOpening(first: ReplayFrame) {
@@ -2027,14 +2050,14 @@ internal class ReplayPlayer(
                     val extend = next >= ReplayOpening.INITIAL && localReads.size == 1 &&
                         (fullscreen ?: this).playing && start.canExtend(SystemClock.uptimeMillis())
                     if (next in 0 until ReplayOpening.INITIAL || extend) read(frames[nearby[next]])
-                    else if (localReads.size == 1 && !buffered.isShown &&
-                        (next >= 0 || frames.lastIndex - wanted > nearby.size)) {
-                        // Leave a way to reach an unsampled phone picture without
-                        // another automatic search through the journal.
-                        status("${frames[wanted].time} 載入中", loading = true)
-                        offerPicture(wanted)
+                    else if (localReads.size == 1 && (next >= 0 || frames.lastIndex - wanted > nearby.size)) {
+                        val untried = (wanted + 1..frames.lastIndex).firstOrNull { i ->
+                            local(frames[i]) && !ready(i) && frames[i].key !in inflight
+                        }
+                        start.jumpKey = untried?.let { frames[it].key }
                     }
                 }
+                offerOpeningJump(start)
                 return
             }
         } else {
@@ -2099,6 +2122,10 @@ internal class ReplayPlayer(
         val bytes = cache.largestPictureBytes
         val fits = if (bytes > 0) (cache.maxSize() / bytes - 1).coerceAtLeast(1) else PREFETCH
         val ahead = when {
+            // A paused dialog that sought away from the card's blocked
+            // opening only needs the selected picture. Let the card prefetch
+            // its neighbour on return, or resume prefetch on Play.
+            !playing && opening.cardRead != null -> 0
             !playing -> 1
             opening.active && slowPhoneRead != null -> minOf(PREFETCH, fits)
             else -> minOf((PREFETCH * speed.rate).toInt(), fits)
@@ -2485,6 +2512,7 @@ internal class ReplayPlayer(
         if (position >= timeline.duration) seekTo(0, announce = false)
         playing = true
         if (buffered.visibility == View.VISIBLE || spinner.visibility == View.VISIBLE) status()
+        opening.target?.let(::offerOpeningJump)
         frames.getOrNull(shown)?.let { updateCaption(it) }
         lastTick = SystemClock.uptimeMillis()
         canvas.contentDescription = "回放畫面，播放中"

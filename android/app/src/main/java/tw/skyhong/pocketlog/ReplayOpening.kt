@@ -4,6 +4,10 @@ package tw.skyhong.pocketlog
 internal class ReplayOpening {
     // Identity distinguishes two attempts at the same bookmark, even in the same millisecond.
     class Target(val key: String, val deadline: Long) {
+        // The card owns the reads. A dialog opened before or after the
+        // search finishes can offer the same untried picture by identity.
+        var jumpKey: String? = null
+
         // A fast run of missing files can leave the next readable picture
         // just outside the initial search. Share one extra time budget
         // across the card and full screen, including repeated pump calls.

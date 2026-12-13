@@ -2382,11 +2382,11 @@ next valid position displayed its image.
 
 | Question | Behavior and evidence |
 | --- | --- |
-| What plays offline? | Android plays [eligible queued pictures](#queued-picture-storage) and opted-in saved copies. [Offline labels](#offline-availability-on-a-period-card) identify periods with pictures. A [sparse period](#sparse-pictures-on-an-offline-card) has its own label. [Collapsed card example](screenshots/android-offline-card.png) Saved copies share 256 slots with reservations and expire within 24 hours. At ten-second intervals those slots cover about 43 minutes. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
+| What plays offline? | Android plays [eligible queued pictures](#queued-picture-storage) and opted-in saved copies. [Offline labels](#offline-availability-on-a-period-card) use the phone index. A [failed playback](#when-an-offline-card-cannot-read-any-pictures) can replace the hint with a retry action. A [sparse period](#sparse-pictures-on-an-offline-card) has its own label. [Collapsed card example](screenshots/android-offline-card.png) Saved copies share 256 slots with reservations and expire within 24 hours. At ten-second intervals those slots cover about 43 minutes. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
 | How soon can I see a picture? | In six [Pixel 7 trials](#offline-startup-from-touch-to-frame-submission), 181–218 ms from injected tap release to frame submission. The [emulator backlog trial](#sparse-local-days-and-queued-captures) used 2,169 queued pictures. |
 | How do I find a particular minute? | Drag or focus the slider with the keyboard to see [capture times above the track](#capture-times-above-the-track). Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. [Move up during a horizontal drag](#fine-seeking-on-the-picture) to make small adjustments. [Check the destination minute](#jump-destinations-during-playback) under 倒退 and 快轉 during playback or while paused. Nearby jumps show playback seconds. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
 | Where does the recording skip time? | [Triangles below the track](#gaps-on-the-playback-track) show intervals of a minute or more between listed captures. Open 畫面資訊 for the longest interval. |
-| What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [unreadable neighbours at startup](#recovering-after-a-run-of-unreadable-phone-pictures), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). Entering full screen before or during a [phone preview](#previewing-before-the-opening-deadline) keeps the original read and deadline. After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
+| What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [unreadable neighbours at startup](#recovering-after-a-run-of-unreadable-phone-pictures), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). Entering full screen before or during a [phone preview](#previewing-before-the-opening-deadline) keeps the original read and deadline. [Jumping past broken pictures in full screen](#when-an-offline-card-cannot-read-any-pictures) uses the same search budget. After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
 | Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
 | What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. [Resume labels on short cards](#resume-labels-on-short-cards) [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
 | Where will a tap on a long visit start? | [One range picker](#one-range-picker-for-long-visits) keeps other ranges and the full activity available. Web can [skip empty or unreadable opening ranges](#empty-opening-ranges-on-web). The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. [Checking for a readable phone picture](#checking-for-a-readable-phone-picture) and [late continuations](#late-continuations-with-pan-or-chapter-controls) |
@@ -6651,3 +6651,65 @@ one ignored) and audit (six allowed warnings) passed. All eight current
 examples use synthetic data. No physical phone, human listening,
 mobile Safari with VoiceOver, cellular latency, battery consumption
 or cold read after reboot was tested in this round.
+
+### When an offline card cannot read any pictures
+
+A collapsed card does no image decoding. Tapping a period starts the
+in-card preview and playback. The poster in activity details loads
+separately. Opening a day does not reveal private screenshots on all
+of its cards.
+
+A completed phone scan can identify a capture whose encrypted lookup
+record is intact even when the image is unreadable. When all listed
+phone pictures fail in an offline period of up to 30 minutes, closing
+the player replaces the availability hint with 上次無法讀取，點按重試.
+The card's accessible name offers the same action. A failed picture
+cannot create a new resume position or overwrite an earlier one.
+The failure hint lives only on that card. Rebuilding the day returns
+to the index hint. One successful read, a slow read or a failed
+network lookup alone cannot establish a complete phone read failure.
+
+The Android 16 fixture kept the encrypted lookup for one synthetic
+capture and damaged the picture record. It checked the retry hint,
+accessible action and absence of a resume cue after closing. Restoring
+the original record and tapping the same card displayed the picture.
+Closing once more restored the offline label.
+
+With the first read blocked in the 64-picture fixture, entering full
+screen before any preview previously left the 跳至 action on the
+underlying card. The new test failed to find the action within five
+seconds. The card now shares the identity of the first untried local
+picture with its dialog. The existing maximum of 48 automatic
+alternatives and the 400 ms extension budget stay in place. A manual
+jump is still needed when these attempts miss a readable picture.
+
+After the action became visible, returning to the card could read
+picture 50 twice after selecting picture 49. A paused dialog that has
+moved away from a still-blocked card read now loads only the requested
+picture. Playback or returning to the card can prefetch again. The
+inline and full-screen tests checked the jump destination, the bitmap,
+the position after returning, at most one read per picture and the
+result after releasing the first read.
+
+One intermediate inline run lost its window while the activity was
+stopped, the screen interactive and the device unlocked. Another
+could not find the visible retry button after expiry. The fixture now
+reports the button and window state separately. A later run found both
+continuation labels in a hidden and unfocused host. Other instrumentation
+was observed around these failures. This does not establish a cause
+for every intermittent failure. The timing limits and visibility
+requirements are unchanged.
+
+On the final build the Android 16 continuation and period suites
+passed in 91 and 58 seconds respectively. One-second samples of host
+test commands detected no overlapping instrumentation on the emulator
+during either run, excluding the device snapshot helper. Both used
+synthetic data. The eight example images show the unchanged normal
+layouts from the previous build. All 239 Android unit tests, debug and
+sandbox builds and lint passed. Each lint report had 35 warnings and
+no errors. Web project checks passed. This Android change did not
+rerun the Chromium scenarios. Rust formatting, clippy with warnings
+denied, tests (115 passed, one ignored) and audit (six allowed warnings)
+passed. Physical touch, cold reads after reboot, human listening,
+mobile Safari with VoiceOver, cellular latency and battery use remain
+unverified.

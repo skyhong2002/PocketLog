@@ -155,6 +155,56 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
         check(!settings.localReplay && settings.enabled == recording)
     }
 
+    private fun checkUnreadableCard(activity: android.app.Activity, parent: LinearLayout, period: JSONObject,
+                                    files: PrivateFiles, file: String) {
+        val at = period.getLong("start_ms")
+        val single = JSONObject(period.toString()).put("id", "unreadable").put("end_ms", at + 49_000L)
+            .put("phone_last_ms", at)
+        val card = main {
+            val render = MainActivity::class.java.getDeclaredMethod("timelineBlock", List::class.java).apply { isAccessible = true }
+            val loaded = MainActivity::class.java.getDeclaredField("loaded").apply { isAccessible = true }
+            val before = loaded.get(activity)
+            loaded.set(activity, JSONObject().put("offline", true).put("phone_scan_complete", true))
+            try { (render.invoke(activity, listOf(single)) as View).also { parent.addView(it, 0, Ui(activity).lp()) } }
+            finally { loaded.set(activity, before) }
+        }
+        fun labels() = views(card).filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
+        fun open(repaired: Boolean) {
+            main { check(card.performClick()) }
+            val by = SystemClock.uptimeMillis() + 5000
+            while (!main {
+                if (repaired) views(card).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null }
+                else "重試" in labels() && views(card).none { it.contentDescription == "暫停" }
+            }) {
+                check(SystemClock.uptimeMillis() < by) { "Missing card result (repaired=$repaired)" }
+                SystemClock.sleep(30)
+            }
+            main { check(card.performClick()) }
+            test.waitForIdleSync()
+        }
+        val original = checkNotNull(files.read(file))
+        try {
+            test.waitForIdleSync()
+            main { check(labels().any { it.startsWith("離線畫面 ") }) }
+            files.write(file, byteArrayOf(1, 2))
+            open(repaired = false)
+            main {
+                check("上次無法讀取，點按重試" in labels())
+                check(card.contentDescription.contains("上次無法讀取") && card.contentDescription.endsWith("重試播放時段回放"))
+                check(labels().none { it.contains("續播") || it.startsWith("離線畫面 ") })
+            }
+        } finally {
+            try { files.write(file, original) } finally { original.fill(0) }
+        }
+        open(repaired = true)
+        main {
+            check(labels().any { it.startsWith("離線畫面 ") })
+            check(labels().none { it.contains("上次無法讀取") })
+            check(!card.contentDescription.contains("重試播放"))
+            parent.removeView(card)
+        }
+    }
+
     fun run(talkBack: Boolean): String {
         val ctx = test.targetContext
         check(android.os.Build.HARDWARE in setOf("ranchu", "goldfish") && ctx.packageName == "tw.skyhong.pocketlog.sandbox")
@@ -889,6 +939,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 result
             }
             check(pending().isEmpty())
+            checkUnreadableCard(activity, slot, period, files, saved.first())
             val long = JSONObject(period.toString()).put("id", "long").put("start_ms", end - 2_700_000L)
             val longerDay = JSONObject().put("cards", org.json.JSONArray().put(long))
             LocalTimeline(files).render(end - 2_700_000L, end, longerDay, destination = destination)

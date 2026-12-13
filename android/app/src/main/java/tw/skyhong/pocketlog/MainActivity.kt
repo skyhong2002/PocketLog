@@ -2124,7 +2124,8 @@ class MainActivity : Activity() {
             else -> null
         }
         val spokenRange = bounds ?: replayRange
-        val meta = (listOfNotNull(time, chip?.let(::label), spokenRange) + badgeList).joinToString(" · ")
+        fun metadata(range: String?) = (listOfNotNull(time, chip?.let(::label), range) + badgeList).joinToString(" · ")
+        val meta = metadata(spokenRange)
         val appName = app.takeIf { it.isNotBlank() }?.let(appNames::name)?.takeIf { it != title }
         val categoryColor = category?.let(::colorFor) ?: Palette.FALLBACK_CATEGORY
         val fill = Palette.tint(categoryColor, .20f)
@@ -2154,12 +2155,13 @@ class MainActivity : Activity() {
             }
             // Retain the period, category and any warnings while the player replaces the preview.
             val preview = mutableListOf<View>()
+            var availability: TextView? = null
             ui.flow(this, 6).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 (layoutParams as LinearLayout.LayoutParams).apply { topMargin = ui.dp(2); bottomMargin = 0 }
                 ui.text(this, time, 12f, Palette.MUTED).layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 if (chip != null) categoryChip(this, chip)
-                if (replayRange != null) preview += ui.badge(this, replayRange)
+                if (replayRange != null) preview += ui.badge(this, replayRange).also { availability = it }
                 badgeList.forEach { ui.badge(this, it, badgeKind(it)) }
             }
             if (summary.isNotBlank()) preview += ui.text(this, summary, 14f, Palette.INK, top = 4).apply {
@@ -2189,13 +2191,24 @@ class MainActivity : Activity() {
                     setPadding(ui.dp(8), 0, ui.dp(8), 0)
                     contentDescription = "活動詳情，${clock(start)} 至 ${clock(end)}"
                 }
-                bindPeriodReplay(this, scope, remoteReplay, preview, scanning, phoneReplay)
+                bindPeriodReplay(this, scope, remoteReplay, preview, scanning, phoneReplay) { failed ->
+                    // This observation belongs only to the current card. Never
+                    // store a failure with journal data or block another tap.
+                    if (failed && availability != null) {
+                        availability.text = "上次無法讀取，點按重試"
+                        TimelineReading.cardDescription(title, appName, metadata("上次無法讀取"), summary, listOf("重試播放時段回放"))
+                    } else {
+                        availability?.text = replayRange
+                        null
+                    }
+                }
             } else setOnClickListener { details() }
         }
     }
 
     private fun bindPeriodReplay(card: LinearLayout, scope: JSONObject, includeRemote: Boolean,
-                                 preview: List<View>, scanning: Boolean, phoneReplay: Boolean) {
+                                 preview: List<View>, scanning: Boolean, phoneReplay: Boolean,
+                                 updateFailure: (Boolean) -> String?) {
         val host = ui.column(null)
         val actionLabel = card.contentDescription
         var refreshParts: (() -> Unit)? = null
@@ -2295,8 +2308,10 @@ class MainActivity : Activity() {
                 active = null
                 host.removeAllViews()
                 preview.forEach { it.visibility = View.VISIBLE }
-                card.contentDescription = actionLabel
-                refreshParts?.invoke()
+                val retryLabel = if (parts.isEmpty() && phoneReplay && !includeRemote && !scanning)
+                    updateFailure(browser.phonePlaybackFailed()) else null
+                card.contentDescription = retryLabel ?: actionLabel
+                if (retryLabel == null) refreshParts?.invoke()
                 scroll.post {
                     if (token == generation && host.isAttachedToWindow && active == null) {
                         originY = -1

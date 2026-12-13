@@ -94,6 +94,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkOpeningPastBrokenPictures(count = 25, readable = 11)
             checkOpeningPastBrokenPictures(count = 40, readable = 23)
             checkOpeningPastBrokenPictures(count = 64, readable = 48, manual = true)
+            checkOpeningPastBrokenPictures(count = 64, readable = 48, manual = true, full = true)
             checkCancelledPartSearch()
             checkMixedStart(quick = false, lostLocal = true)
             checkMixedStart(quick = false, full = true)
@@ -485,7 +486,14 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             waitFor("First picture missing") { player.currentAt() == 1L && canvas.drawable != null }
             waitFor("Paused picture did not expire") { player.currentAt() == 2L && canvas.drawable != null }
             waitFor("Last picture did not expire") { player.currentAt() == null && canvas.drawable == null }
-            main { check(views(host).filterIsInstance<android.widget.Button>().single { it.text == "重試" && it.isShown }.performClick()) }
+            main {
+                val retry = views(host).filterIsInstance<android.widget.Button>().single { it.text == "重試" }
+                check(retry.isShown) {
+                    "Expiry retry visibility=${retry.visibility}, attached=${retry.isAttachedToWindow}, " +
+                        "window=${host.windowVisibility}, focus=${activity.hasWindowFocus()}, stopped=$stopped"
+                }
+                check(retry.performClick())
+            }
             waitFor("Empty player did not reload") { player.currentAt() == 3L && canvas.drawable != null }
         } finally {
             main {
@@ -1121,7 +1129,8 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
-    private fun checkOpeningPastBrokenPictures(count: Int = 5, readable: Int = count - 1, manual: Boolean = false) {
+    private fun checkOpeningPastBrokenPictures(count: Int = 5, readable: Int = count - 1,
+                                               manual: Boolean = false, full: Boolean = false) {
         val gate = CountDownLatch(1)
         val reached = CountDownLatch(1)
         val reads = java.util.concurrent.atomic.AtomicIntegerArray(count)
@@ -1146,9 +1155,18 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 startPlaying = true, initialSpeed = ReplaySpeed.NORMAL).also { it.showIn(host) {} }
         }
         try {
+            fun window() = android.view.inspector.WindowInspector.getGlobalWindowViews().firstOrNull { root ->
+                views(root).any { it.contentDescription == "結束全螢幕" }
+            }
+            if (full) waitFor("Cannot expand before the first picture") {
+                if (reads.get(0) == 0) return@waitFor false
+                check(views(host).single { it.contentDescription == "全螢幕" }.performClick())
+                true
+            }
             if (manual) {
-                waitFor("Missing action after bounded recovery") {
-                    val action = views(host).filterIsInstance<android.widget.TextView>().firstOrNull {
+                waitFor("Missing action after bounded recovery (full=$full)") {
+                    val root = if (full) window() ?: return@waitFor false else host
+                    val action = views(root).filterIsInstance<android.widget.TextView>().firstOrNull {
                         it.isShown && it.text.startsWith("跳至 ")
                     } ?: return@waitFor false
                     val attempts = frames.indices.sumOf { reads.get(it) } - 1
@@ -1161,11 +1179,20 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 }
             }
             check(reached.await(3, TimeUnit.SECONDS)) { "Opening stopped before a readable picture: $reads" }
-            fun visible() = (views(host).filterIsInstance<ScreenshotCanvas>().single().drawable
-                as? android.graphics.drawable.BitmapDrawable)?.bitmap === last && player.currentAt() == frames[target.get()].at
+            fun decoded(root: View) = (views(root).filterIsInstance<ScreenshotCanvas>().single().drawable
+                as? android.graphics.drawable.BitmapDrawable)?.bitmap === last
+            if (full) waitFor("Full screen did not reach the chosen picture") {
+                val root = window() ?: return@waitFor false
+                if (!decoded(root)) return@waitFor false
+                check(views(root).single { it.contentDescription == "結束全螢幕" }.performClick())
+                true
+            }
+            fun visible() = decoded(host) && player.currentAt() == frames[target.get()].at
             waitFor("No picture after broken neighbours") { visible() }
             main { player.pauseForDetails() }
-            check(gate.count == 1L && frames.indices.all { reads.get(it) <= 1 })
+            check(gate.count == 1L && frames.indices.all { reads.get(it) <= 1 }) {
+                "Duplicate opening read (full=$full, target=${target.get()}, reads=$reads)"
+            }
             if (readable == count - 1) check(frames.indices.sumOf { reads.get(it) } == minOf(count, 13))
             gate.countDown()
             test.waitForIdleSync()
