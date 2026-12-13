@@ -558,7 +558,15 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             }
             var longCard = rebuild(card)
             test.waitForIdleSync()
-            fun openLong(tag: String, from: Long) {
+            fun resumePart() = main {
+                views(longCard).filterIsInstance<android.widget.Button>()
+                    .filter { it.text.startsWith("續播 ") }.map {
+                        check(it.contentDescription == "${it.text} 時段回放")
+                        it.tag
+                    }.toList()
+            }
+            check(resumePart().isEmpty())
+            fun openLong(tag: String, from: Long, to: Long = end) {
                 main {
                     check(views(longCard).single { it.tag == tag }.performClick())
                     val player = MainActivity::class.java.getDeclaredField("inlineReplay").apply {
@@ -567,7 +575,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     val window = ReplayPlayer::class.java.getDeclaredField("bookmarkWindow").apply {
                         isAccessible = true
                     }.get(player)
-                    check(window == (from until end))
+                    check(window == (from until to))
                 }
                 val until = SystemClock.uptimeMillis() + 5000
                 while (!main { views(longCard).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null } }) {
@@ -581,7 +589,9 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(remote.performClick())
                 check(longCard.performClick())
             }
+            check(resumePart().isEmpty()) // An unavailable request never started.
             openLong("card:long", end - 1_350_000L)
+            check(resumePart() == listOf("card:long:part:1"))
             openLong("card:long:whole", end - 2_700_000L)
             // Both parts are now on the phone. Rebuilding must retain the
             // second part's position even with an earlier playable choice.
@@ -595,7 +605,20 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             check(long.getJSONArray("phone_parts").length() == 2)
             longCard = rebuild(longCard)
             test.waitForIdleSync()
+            check(resumePart() == listOf("card:long:part:1"))
             openLong("card:long", end - 1_350_000L)
+            openLong("card:long:part:0", end - 2_700_000L, end - 1_350_000L)
+            check(resumePart() == listOf("card:long:part:0"))
+            // Evict the last watched picture. Its time button still identifies
+            // the advertised server part, but the main card must not wait for it.
+            replay.delete(LocalReplay.Ref(extra.replaceFirst("q_", "preview_"), earlier, archive = true))
+            LocalTimeline(files).render(end - 2_700_000L, end, longerDay, destination = destination)
+            check(long.getJSONArray("phone_parts").toString() == "[1]")
+            longCard = rebuild(longCard)
+            test.waitForIdleSync()
+            check(resumePart() == listOf("card:long:part:0"))
+            openLong("card:long", end - 1_350_000L)
+            check(resumePart() == listOf("card:long:part:1"))
             main {
                 val jump = views(longCard).single { it.tag == "card:long:part:1" }
                 check(jump.isShown && jump.height >= Ui(activity).dp(48))
@@ -690,8 +713,19 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(landscape.enlarged && landscape.width < landscape.rootView.width * .8f)
                 check(views(landscape.rootView).single { it.contentDescription == "暫停" }.performClick())
             }
-            // Restore the original 23-picture day before checking its clock.
-            replay.delete(LocalReplay.Ref(extra.replaceFirst("q_", "preview_"), earlier, archive = true))
+            val pausedAt = main { views(landscape.rootView).filterIsInstance<SeekBar>().single().progress }
+            val readingBy = SystemClock.uptimeMillis() + 6500
+            while (!main { landscape.width >= landscape.rootView.width * .9f }) {
+                check(SystemClock.uptimeMillis() < readingBy) { "Paused zoom still occupied by controls" }
+                SystemClock.sleep(50)
+            }
+            main { check(landscape.enlarged && landscape.performClick()) }
+            test.waitForIdleSync()
+            main {
+                check(landscape.enlarged && landscape.width < landscape.rootView.width * .8f)
+                check(views(landscape.rootView).any { it.contentDescription == "播放" && it.isShown })
+                check(views(landscape.rootView).filterIsInstance<SeekBar>().single().progress == pausedAt)
+            }
             // Exercise both standalone entry paths through real Activity
             // recreation. Bind only synthetic scopes and loopback credentials.
             val dayScope = MainActivity::class.java.getDeclaredMethod("dayReplayScope", java.time.LocalDate::class.java)

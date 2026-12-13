@@ -2146,6 +2146,7 @@ class MainActivity : Activity() {
     private fun bindPeriodReplay(card: LinearLayout, scope: JSONObject, includeRemote: Boolean, preview: List<View>) {
         val host = ui.column(null)
         val actionLabel = card.contentDescription
+        var refreshParts: (() -> Unit)? = null
         var active: ReplayPlayer? = null
         // Reading position before the first open, so collapsing returns to where the reader started.
         var originY = -1
@@ -2179,6 +2180,7 @@ class MainActivity : Activity() {
                 host.removeAllViews()
                 preview.forEach { it.visibility = View.VISIBLE }
                 card.contentDescription = actionLabel
+                refreshParts?.invoke()
                 scroll.post {
                     if (token == generation && host.isAttachedToWindow && active == null) {
                         originY = -1
@@ -2293,19 +2295,30 @@ class MainActivity : Activity() {
         }
         fun partRange(i: Int) = JSONObject(scope.toString()).put("start_ms", parts[i].start).put("end_ms", parts[i].end)
             .put("replay_part_index", i).put("replay_part_origin", scope.getLong("start_ms"))
+        fun remembered(choices: List<Int>) = ReplayPlayer.rememberedPart(scope.getLong("start_ms"), parts, choices) { i ->
+            replayKey(parts[i].start, parts[i].end, partRange(i))
+        }
         if (available.isNotEmpty()) {
             val row = ui.flow(card, 6)
-            for (i in available) {
-                val part = parts[i]
-                val label = "${clock(part.start)}–${clock(part.end)}"
-                ui.button(row, label, Tone.CHIP) { trigger -> open(partRange(i), trigger) }.apply {
+            val buttons = available.associateWith { i ->
+                ui.button(row, "", Tone.CHIP) { trigger -> open(partRange(i), trigger) }.apply {
                     if (reopenPeriod != null) restoreIfMatching(partRange(i), this)
                     tag = "${card.tag}:part:$i"
-                    contentDescription = "播放 $label 時段回放"
                     setCompoundDrawablesRelative(scaled(R.drawable.ic_play, 14, Palette.ACCENT_DARK), null, null, null)
                     compoundDrawablePadding = ui.dp(4)
                 }
             }
+            // Show the last watched part even when the main card must choose
+            // a different part to start immediately from the phone.
+            refreshParts = {
+                val last = remembered(available)
+                for ((i, button) in buttons) {
+                    val label = "${clock(parts[i].start)}–${clock(parts[i].end)}"
+                    button.text = if (i == last) "續播 $label" else label
+                    button.contentDescription = if (i == last) "續播 $label 時段回放" else "播放 $label 時段回放"
+                }
+            }
+            refreshParts()
             ui.button(row, "完整回放", Tone.CHIP) { trigger -> open(scope, trigger) }.apply {
                 tag = "${card.tag}:whole"
                 contentDescription = "播放整段活動回放"
@@ -2323,9 +2336,7 @@ class MainActivity : Activity() {
             // The main card always chooses among phone parts when present.
             // Explicit time buttons can still select any listed part.
             val choices = available.filter { it in phone }.ifEmpty { available }
-            val part = ReplayPlayer.rememberedPart(scope.getLong("start_ms"), parts, choices) { i ->
-                replayKey(parts[i].start, parts[i].end, partRange(i))
-            } ?: choices.firstOrNull()
+            val part = remembered(choices) ?: choices.firstOrNull()
             open(part?.let(::partRange) ?: scope, card)
         }
     }

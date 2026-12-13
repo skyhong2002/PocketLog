@@ -439,6 +439,8 @@ async function check(browser, action) {
     }, from);
     const parts = page.locator(".activity-replay-parts button");
     assert.equal(await parts.count(), 3);
+    const resume = page.getByRole("button", { name: /^續播 .* 時段回放$/ });
+    assert.equal(await resume.count(), 0);
     assert.equal(requests.length, 0);
     const mainCard = page.locator(".activity-replay-toggle");
     await mainCard.click();
@@ -522,6 +524,7 @@ async function check(browser, action) {
     assert(await page.locator(".replay-full").evaluate(node => node === document.activeElement));
     await page.locator(".replay-collapse").click();
     assert(await parts.nth(1).evaluate(node => node === document.activeElement));
+    assert.equal(await resume.textContent(), "續播 09:22–09:45");
     await page.evaluate(() => {
       document.body.replaceChildren();
       window.longVisit(2760000);
@@ -534,6 +537,7 @@ async function check(browser, action) {
       });
       observer.observe(document.body, { childList: true, subtree: true });
     });
+    assert.equal(await resume.textContent(), "續播 09:23–09:46");
     await mainCard.click();
     await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
     assert.equal(await page.locator(".replay-play").getAttribute("data-state"), "pause");
@@ -541,13 +545,14 @@ async function check(browser, action) {
     assert.match(await progress.getAttribute("aria-valuetext"), /09:30:00/);
     assert.deepEqual(requests.filter(Array.isArray).at(-1), [from + 1380000, from + 2760000, "long"]);
     await page.locator(".replay-collapse").click();
-    await parts.nth(1).click();
+    await resume.tap();
     await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
     assert.deepEqual(requests.filter(Array.isArray).at(-1), [from + 1380000, from + 2760000, "long"]);
     await page.locator(".replay-collapse").click();
     await parts.nth(0).click();
     await page.locator(".replay-stage canvas").waitFor();
     await page.locator(".replay-collapse").click();
+    assert.equal(await resume.textContent(), "續播 09:00–09:23");
     await page.evaluate(() => { document.body.replaceChildren(); window.longVisit(2760000); });
     await mainCard.click();
     await page.locator(".replay-stage canvas").waitFor();
@@ -1079,6 +1084,14 @@ async function check(browser, action) {
     assert.equal(await play.getAttribute("data-state"), "pause");
     assert((await enlarged.boundingBox()).width === landscape.width);
     await play.tap();
+    const pausedAt = await track.inputValue();
+    await page.locator(".replay-player.is-idle").waitFor();
+    assert((await enlarged.boundingBox()).width >= 844 * .9);
+    await page.touchscreen.tap(350, 150);
+    await page.locator(".replay-player.is-idle").waitFor({ state: "detached" });
+    assert.equal(await play.getAttribute("data-state"), "play");
+    assert.equal(await track.inputValue(), pausedAt);
+    assert.equal((await enlarged.boundingBox()).width, landscape.width);
     await page.locator(".replay-zoom").tap();
     await track.press("Home");
     await first.waitFor();

@@ -2379,10 +2379,11 @@ next valid position displayed its image.
 ## One replay player for phone and server copies
 
 The following sections record successive builds. For current behavior
-and the latest measurements, see [starting a new process on Pixel 7](#opening-offline-in-a-new-process-on-pixel-7),
+and the latest measurements, see [touch to frame submission on Pixel 7](#offline-startup-from-touch-to-frame-submission),
 [one eligible picture among 60](#sparse-offline-startup-on-pixel-7),
 [resuming a regrouped period](#same-picture-after-an-automatic-period-changes),
-[choosing a long visit's segment](#a-phone-part-remains-playable-when-only-the-server-is-unreachable)
+[resuming a long activity](#choosing-where-to-resume-a-long-activity),
+[paused landscape reading](#reading-a-paused-picture-in-landscape)
 and [retry controls and accessibility](#retrying-a-list-without-interrupting-playback).
 
 The owner asked that a replay from the server and a replay from the phone's own
@@ -2422,7 +2423,8 @@ hidden until automatic sync retries deletion on the original destination.
 
 On the new time-lapse clock a typical 10-second interval plays in 250 ms.
 Short clips slow down and long gaps are capped. Pinching keeps the current
-play or pause state. A tap also plays or pauses while zoomed. Returning
+play or pause state. A tap also plays or pauses while zoomed. When
+controls are hidden the first tap only reveals them. Returning
 to fit restores horizontal scrubbing. 資訊 shows the current picture
 details and, where available, 刪除這張 with a separate confirmation.
 Android `ReplayTimeline` and web `replayTimeline` share these rules and their
@@ -4386,3 +4388,86 @@ Rust formatting, clippy with warnings denied, tests (115 passed, one
 ignored) and audit (six allowed warnings) passed. No retention settings
 or capture behavior changed. The device and browser limitations above
 still apply.
+
+### Choosing where to resume a long activity
+
+The Android and Web lists mark the most recently watched available
+segment with 續播 on its time button and in its accessible name. This
+is a shortcut to the existing position. It adds no browser or phone
+storage. The marker follows the part's current bounds only while the
+bookmark remains inside them. The whole-activity button is independent.
+
+The Android fixture started with only the second half of a 45-minute
+activity on the phone. Requesting the unreachable first part and closing
+it without playback left both parts unmarked. After playing the second
+half, it carried the marker. The test added and played the first part,
+removed its local copy and rebuilt the list with a synthetic server hint.
+The first part still carried the marker. The main card played the local
+second half without waiting for a connection. A marked part can still
+require a connection and the main card still prioritizes phone pictures.
+
+Chromium checked that only one time button carried 續播, including
+after the visit grew from 45 to 46 minutes. Tapping 續播 09:23–09:46
+restored the second picture. Playing the first part moved the label to
+續播 09:00–09:23. The schedule still shows the selected part as pressed.
+
+### Offline startup from touch to frame submission
+
+The dedicated unpaired startup package used 121 synthetic pictures on
+Pixel 7. Each process observed a visible playable card before drawing,
+waited for its frame commit and sent a touchscreen down and up through
+Android instrumentation. The test alternated a short and a longer hold.
+It observed the first visible drawable in a pre-draw callback and timed
+Android's frame commit callback for that draw. The last column measures
+the first pre-draw with the enabled slider covering all 32 replay seconds.
+The 75 ms poll only checked that playback eventually advanced.
+
+| Run | Process to card (ms) | Down to up (ms) | Release to picture commit (ms) | Release to full slider (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 896 | 67 | 202 | 639 |
+| 2 | 893 | 340 | 181 | 553 |
+| 3 | 907 | 68 | 191 | 539 |
+| 4 | 875 | 337 | 208 | 543 |
+| 5 | 905 | 62 | 182 | 551 |
+| 6 | 879 | 342 | 218 | 553 |
+
+These are synthetic inputs and submitted frames. Human taps, physical
+display latency and cold caches after a reboot remain unmeasured. The
+phone build included the file lookup and segment label changes, before
+the paused landscape adjustment below. Another process opened the saved
+position at capture 58 of 121. Three sparse trials with only capture 48
+of 60 eligible used the earlier programmatic click fixture. They reached
+the card at 878–894 ms and drew the picture 162–195 ms after clicking.
+The sparse search still needed 49 metadata reads in the unit fixture.
+Both temporary phone packages and synthetic records were removed.
+TalkBack stayed off on the phone.
+
+Each Android private file reader now reuses its non-exportable
+AndroidKeyStore handle and checks filename prefixes before inspecting
+file types. Every read and write still initializes a separate AES-GCM
+cipher with the filename as authenticated data. In six emulator runs
+before and six after this change, median release to full slider was
+281.5 and 257.5 ms respectively. Median release to picture submission
+was 443.5 and 384.5 ms. Median process to visible card rose from 1,585
+to 1,638 ms. The small samples overlap and do not establish a speedup.
+
+### Reading a paused picture in landscape
+
+During enlarged, paused full-screen viewing on a short landscape
+display the side panel now hides after inactivity. The clock stays
+paused. Tapping once brings the controls back. A focused keyboard
+control, Android touch exploration and open picture information
+keep the controls visible. An ordinary paused picture at its original
+scale keeps its controls. The landscape examples show the controls
+while visible.
+
+On the emulator and in the 844 × 390 Chromium fallback, the enlarged
+paused stage expanded to at least 90% of the window width. The first
+tap restored the panel with the same paused offset and zoom. The
+emulator used a programmatic click and Chromium used a touch event.
+The emulator ownership, period and muted TalkBack checks passed and
+accessibility was restored to off. Android assembly, lint, 211 unit
+tests, Web timeline tests, all 33 Chromium cases, Rust fmt, clippy
+with warnings denied, tests (115 passed, one ignored) and audit (six
+allowed warnings) passed. Human listening, Safari and VoiceOver on
+a phone, cellular service and battery impact remain unverified.

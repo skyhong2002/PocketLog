@@ -2672,12 +2672,21 @@ function replayParts(c, now = Date.now()) {
     .map(n => ({ ...c, start_ms: edge(n), end_ms: edge(n + 1), replay_part: true, replay_part_index: n, replay_part_origin: c.start_ms }))
     .filter(part => replayAvailable(part, now));
 }
+function labelReplayPart(jump, part, resume) {
+  const label = cardTimes(part);
+  jump.querySelector("span").textContent = resume ? `續播 ${label}` : label;
+  jump.setAttribute("aria-label", `${resume ? "續播" : "播放"} ${label} 時段回放`);
+}
 function replayPartButton(c, part) {
-  const label = part === c ? "完整回放" : cardTimes(part);
-  const jump = keyed(el("button", label), part === c ? `whole-${cardKey(c)}` : `replay-part-${cardKey(part)}`);
+  const jump = keyed(el("button"), part === c ? `whole-${cardKey(c)}` : `replay-part-${cardKey(part)}`);
   jump.type = "button";
-  if (part !== c) jump.prepend(icon("play"));
-  jump.setAttribute("aria-label", part === c ? "播放整段活動回放" : `播放 ${label} 時段回放`);
+  if (part === c) {
+    jump.textContent = "完整回放";
+    jump.setAttribute("aria-label", "播放整段活動回放");
+  } else {
+    add(jump, icon("play"), el("span"));
+    labelReplayPart(jump, part, false);
+  }
   return jump;
 }
 function activityList(parent, cards) {
@@ -2725,6 +2734,11 @@ function activityList(parent, cards) {
       detail.setAttribute("aria-label", `活動詳情，${cardTimes(c)}`);
       let collapse = () => {};
       const portions = replayParts(c);
+      const jumps = new Map();
+      function showResume() {
+        const last = rememberedReplayPart(portions);
+        for (const [part, jump] of jumps) labelReplayPart(jump, part, part === last);
+      }
       // This local disclosure must stay enabled so collapse can restore focus to it.
       const openRange = (clip, trigger) => safe(() => {
         focusKey = trigger.dataset.key;
@@ -2736,6 +2750,7 @@ function activityList(parent, cards) {
         let replay = null;
         collapse = (restore) => {
           replay?.stop?.();
+          showResume();
           item.classList.remove("is-replaying");
           host.replaceChildren(); host.hidden = true;
           toggle.setAttribute("aria-expanded", "false");
@@ -2786,7 +2801,7 @@ function activityList(parent, cards) {
           alignedAt = window.scrollY;
         };
       }, trigger);
-      toggle.onclick = () => openRange(preferredReplayPart(portions) ?? c, toggle);
+      toggle.onclick = () => openRange(rememberedReplayPart(portions) ?? portions[0] ?? c, toggle);
       if (portions.length) {
         const row = el("div", null, "activity-replay-parts");
         for (const part of [...portions, c]) {
@@ -2794,8 +2809,10 @@ function activityList(parent, cards) {
           jump.setAttribute("aria-controls", host.id);
           jump.setAttribute("aria-expanded", "false");
           jump.onclick = () => openRange(part, jump);
+          if (part !== c) jumps.set(part, jump);
           row.append(jump);
         }
+        showResume();
         item.append(detail, row);
       } else item.append(detail);
       host.addEventListener("keydown", event => {
@@ -2871,7 +2888,7 @@ function detailReplay(c, current) {
     choices.append(button);
   }
   host.append(choices);
-  choose(preferredReplayPart(parts));
+  choose(rememberedReplayPart(parts) ?? parts[0]);
   return host;
 }
 /* Card content shared by the desktop inspector and the card dialog. */
@@ -3198,14 +3215,14 @@ const replayMemory = new Map(); // Page lifetime only. An ID distinguishes simul
 let lastPeriod = null;
 // Use the most recently watched part after a list rebuild. The time
 // must still be inside that part after a growing visit is rebalanced.
-function preferredReplayPart(parts) {
-  if (parts.length < 2) return parts[0];
+function rememberedReplayPart(parts) {
+  if (!parts.length) return null;
   const keys = new Map(parts.map(part => [replayBookmarkKey(part), part]));
   for (const [key, point] of [...replayMemory].reverse()) {
     const part = keys.get(key);
     if (part && point.at >= part.start_ms && point.at < part.end_ms) return part;
   }
-  return parts[0];
+  return null;
 }
 // Only the last displayed capture may follow a change of grouping. Require
 // an exact match in the new scoped index, never a nearby time or a late jump.
@@ -4012,12 +4029,13 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     // Never while a keyboard user is on a control: hiding it would drop their focus.
     const onControl = () => player.contains(document.activeElement) && document.activeElement !== stage &&
       document.activeElement.matches(":focus-visible");
-    if (playing && filling()) idle = setTimeout(() => {
+    if ((playing || scale > 1) && filling()) idle = setTimeout(() => {
       // A landscape side panel takes up much of an enlarged picture. Reclaim
       // that width after the last contact, never in the middle of a gesture.
       const landscape = matchMedia("(orientation: landscape) and (min-width: 560px) and (max-height: 500px)").matches;
-      if (playing && filling() && (scale <= 1 || landscape) && !contacts.size && !dragging && !onControl())
-        player.classList.add("is-idle");
+      const reading = landscape && scale > 1 && onStage && !waiting && frameError.hidden;
+      if (filling() && (scale <= 1 ? playing : reading) && !contacts.size && !dragging && !onControl() &&
+          !stamp.classList.contains("is-expanded")) player.classList.add("is-idle");
     }, 3000);
   };
   player.addEventListener("pointermove", (event) => { if (event.pointerType === "mouse") wake(); });

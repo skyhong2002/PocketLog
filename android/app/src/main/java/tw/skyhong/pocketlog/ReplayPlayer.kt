@@ -211,7 +211,13 @@ internal class ReplayPlayer(
     private var tapUndo: Tap? = null
     // Rechecked when it fires: TalkBack or keyboard focus may have arrived during the delay.
     private var touching = false
-    private fun canHideChrome() = playing && !touching && !assisted() && (!canvas.enlarged || sidePanel != null)
+    private fun canHideChrome(): Boolean {
+        if (touching || dragging || backgrounded || assisted()) return false
+        if (!canvas.enlarged) return playing
+        // Let a paused reader use the landscape width without advancing the clock.
+        return sidePanel != null && !resumeAfterIndex && shownBitmap != null &&
+            pictureInfo?.isShowing != true && confirmation?.isShowing != true && overlay.visibility != View.VISIBLE
+    }
     private val hideChrome = Runnable { if (canHideChrome()) setChrome(false) }
     private lateinit var announcer: TextView
     private var playIcon = 0
@@ -452,7 +458,7 @@ internal class ReplayPlayer(
             hasActivityDescription = { frames.getOrNull(shown)?.activityDescription != null },
             tapLabel = { if (resumeAfterIndex) "取消續播" else if (playing) "暫停" else if (position >= timeline.duration && frames.isNotEmpty()) "重新播放" else "播放" }) { enlarged ->
             if (::zoom.isInitialized) labelZoom(enlarged)
-            if (!inline && playing) setChrome(true)
+            if (!inline && (playing || sidePanel != null)) setChrome(true)
         }
         canvas.contentDescription = "正在載入回放"
         canvas.setOnKeyListener { _, code, event -> key(code, event) }
@@ -1409,20 +1415,20 @@ internal class ReplayPlayer(
     // In a full-screen dialog, never move the side panel under a held
     // finger. Restart the timeout after a scrub, pinch or pan ends.
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
-        when (event.actionMasked) {
-            android.view.MotionEvent.ACTION_DOWN -> {
-                touching = true
-                main.removeCallbacks(hideChrome)
-            }
-            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
-                touching = false
-                if (playing && !chromeHidden) setChrome(true)
-            }
+        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+            touching = true
+            main.removeCallbacks(hideChrome)
         }
-        return super.dispatchTouchEvent(event)
+        val handled = super.dispatchTouchEvent(event)
+        if (event.actionMasked == android.view.MotionEvent.ACTION_UP || event.actionMasked == android.view.MotionEvent.ACTION_CANCEL) {
+            touching = false
+            if (!closed && !chromeHidden && ::canvas.isInitialized && (playing || sidePanel != null && canvas.enlarged))
+                scheduleHide()
+        }
+        return handled
     }
 
-    /** Full screen only: controls fade out after a few seconds of playback and come back on a tap. */
+    /** Full screen only: controls fade during playback or enlarged landscape reading. */
     private fun setChrome(visible: Boolean) {
         main.removeCallbacks(hideChrome)
         if (inline || !::bar.isInitialized) return
@@ -1433,11 +1439,17 @@ internal class ReplayPlayer(
             if (visible) { view.visibility = View.VISIBLE; view.animate().alpha(1f).setDuration(150).start() }
             else view.animate().alpha(0f).setDuration(250).withEndAction { if (chromeHidden) view.visibility = View.GONE }.start()
         }
+        if (visible && !touching) scheduleHide()
+    }
+
+    private fun scheduleHide() {
+        main.removeCallbacks(hideChrome)
+        if (!playing && (sidePanel == null || !canvas.enlarged)) return
         // Never hide controls from TalkBack users: hidden views leave the accessibility tree.
         // The system "time to take action" setting (and Switch/Voice Access) can lengthen the delay.
         val delay = activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
             ?.getRecommendedTimeoutMillis(CHROME_MS.toInt(), android.view.accessibility.AccessibilityManager.FLAG_CONTENT_CONTROLS)?.toLong() ?: CHROME_MS
-        if (visible && canHideChrome()) main.postDelayed(hideChrome, delay)
+        if (!assisted()) main.postDelayed(hideChrome, delay)
     }
 
     private fun labelZoom(enlarged: Boolean) {
@@ -1485,6 +1497,7 @@ internal class ReplayPlayer(
                 tapUndo = null
                 canvas.restore(view)
                 labelZoom(canvas.enlarged)
+                if (sidePanel != null && canvas.enlarged) setChrome(true)
             }
         }
         restoreReopenedView()
@@ -1906,7 +1919,7 @@ internal class ReplayPlayer(
             true
         }
         main.removeCallbacks(hideChrome)
-        menu.setOnDismissListener { if (!closed && playing) setChrome(true) }
+        menu.setOnDismissListener { if (!closed && !inline) scheduleHide() }
         menu.show()
     }
 
@@ -1927,7 +1940,7 @@ internal class ReplayPlayer(
             true
         }
         main.removeCallbacks(hideChrome)
-        menu.setOnDismissListener { if (!closed && playing) setChrome(true) }
+        menu.setOnDismissListener { if (!closed && !inline) scheduleHide() }
         menu.show()
     }
 
@@ -2194,7 +2207,7 @@ internal class ReplayPlayer(
         // rebuild. A growing visit can move the old capture outside its part.
         fun rememberedPart(origin: Long, parts: List<TimelineMath.Interval>, choices: List<Int>,
                            key: (Int) -> String): Int? {
-            if (choices.size < 2) return choices.firstOrNull()
+            if (choices.isEmpty()) return null
             val keys = mutableMapOf<Int, String>()
             for ((digest, point) in positions.snapshot().entries.toList().asReversed()) {
                 val at = origin + point.time

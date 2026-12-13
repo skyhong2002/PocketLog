@@ -353,7 +353,7 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             files.remove(marker)
             return "Removed synthetic startup records."
         }
-        check(action in setOf("run", "bookmark", "resume", "pinch", "sparse"))
+        check(action in setOf("run", "bookmark", "resume", "pinch", "sparse", "touch", "held"))
         if (action == "bookmark") RecordingSettings(context).localReplay = true
         val saved = if (action == "resume") checkNotNull(ReplayCheckpoint.read(files, System.currentTimeMillis())) else null
         if (saved != null) check(ReplayPlayer.rememberedAt(saved.key) == null)
@@ -364,13 +364,16 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             var first = 0L
             var second = 0L
             var previous: android.graphics.Bitmap? = null
-            val card = waitFor {
-                views().firstOrNull {
-                    val tag = it.tag as? String
-                    (tag == "card:usage-$id" || sparse && tag?.startsWith("card:usage-$id-") == true) &&
-                        it.contentDescription?.contains("播放時段回放") == true
-                }
+            fun findCard() = views().firstOrNull {
+                val tag = it.tag as? String
+                (tag == "card:usage-$id" || sparse && tag?.startsWith("card:usage-$id-") == true) &&
+                    it.contentDescription?.contains("播放時段回放") == true
             }
+            if (action == "touch" || action == "held") {
+                check(dedicated)
+                return timedPeriodTap(activity, ::findCard, began, if (action == "held") 320L else 45L)
+            }
+            val card = waitFor(::findCard)
             if (saved != null) check(ReplayPlayer.rememberedAt(saved.key) == 570_000L && saved.fraction == .5)
             val playerField = MainActivity::class.java.getDeclaredField("inlineReplay").apply { isAccessible = true }
             var firstTime: Long? = null
@@ -444,6 +447,68 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             waitFor { (canvas.enlarged && seek.progress > before + advanced + 250).takeIf { it } }
             return "$times Pinch including idle sync=${wall}ms, playhead advanced=${advanced}ms, still enlarged after another 250ms."
         } finally { onMain { activity.finish() } }
+    }
+
+    // Time the visible card and the first submitted picture frame separately.
+    // Neither timing is sampled by the general 75 ms state poll.
+    private fun timedPeriodTap(activity: Activity, find: () -> View?, began: Long, hold: Long): String {
+        val root = activity.window.decorView
+        val ready = java.util.concurrent.CountDownLatch(1)
+        val submitted = java.util.concurrent.CountDownLatch(1)
+        var cardAt = 0L
+        var drawn = 0L
+        var committed = 0L
+        var indexed = 0L
+        val listener = android.view.ViewTreeObserver.OnPreDrawListener {
+            if (cardAt == 0L) {
+                val card = find()
+                if (card != null && card.getGlobalVisibleRect(android.graphics.Rect())) {
+                    cardAt = SystemClock.uptimeMillis()
+                    root.viewTreeObserver.registerFrameCommitCallback { ready.countDown() }
+                }
+            } else if (drawn == 0L && views().filterIsInstance<ScreenshotCanvas>().any {
+                    it.drawable != null && it.getGlobalVisibleRect(android.graphics.Rect())
+                }) {
+                drawn = SystemClock.uptimeMillis()
+                root.viewTreeObserver.registerFrameCommitCallback {
+                    committed = SystemClock.uptimeMillis()
+                    submitted.countDown()
+                }
+            }
+            if (indexed == 0L && cardAt > 0 && views().filterIsInstance<SeekBar>().any { it.max == 32_000 && it.isEnabled }) {
+                indexed = SystemClock.uptimeMillis()
+            }
+            true
+        }
+        onMain {
+            check(root.isHardwareAccelerated)
+            root.viewTreeObserver.addOnPreDrawListener(listener)
+            root.invalidate()
+        }
+        try {
+            check(ready.await(10, java.util.concurrent.TimeUnit.SECONDS)) { "No visible playable card" }
+            val card = onMain { checkNotNull(find()) }
+            val bounds = onMain {
+                android.graphics.Rect().also { check(card.hasWindowFocus() && card.getGlobalVisibleRect(it)) }
+            }
+            val down = SystemClock.uptimeMillis()
+            fun send(action: Int): Long {
+                val time = SystemClock.uptimeMillis()
+                val event = MotionEvent.obtain(down, time, action, bounds.left + bounds.width() * .3f, bounds.exactCenterY(), 0)
+                try { test.sendPointerSync(event) } finally { event.recycle() }
+                return time
+            }
+            send(MotionEvent.ACTION_DOWN)
+            SystemClock.sleep(hold)
+            val up = send(MotionEvent.ACTION_UP)
+            check(submitted.await(6, java.util.concurrent.TimeUnit.SECONDS)) {
+                "No picture after tap, original card attached=${onMain { card.isAttachedToWindow }}"
+            }
+            check(drawn >= up && committed >= drawn)
+            waitFor { views().filterIsInstance<SeekBar>().firstOrNull { indexed > 0 && it.max == 32_000 && it.progress > 0 } }
+            return "Uptime offsets (ms) card=${cardAt-began} down=${down-began} up=${up-began} picture=${drawn-began} " +
+                "submitted=${committed-began} releaseToCommit=${committed-up} releaseToIndex=${indexed-up}"
+        } finally { onMain { root.viewTreeObserver.removeOnPreDrawListener(listener) } }
     }
 
     /** A full 256-capture run. Read, decrypt and decode a synthetic image for each capture. */
