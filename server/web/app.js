@@ -4220,7 +4220,12 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     // Compensate for the extra scaled width/height so the image follows the finger.
     placeZoom(pan.zx - dx * 100 / ((scale - 1) * pan.w), pan.zy - dy * 100 / ((scale - 1) * pan.h));
   });
-  let touchScrubEnd = -Infinity;
+  // Once the picture owns a horizontal drag, stop the browser from
+  // starting a fling that consumes the next tap. Leave vertical swipes
+  // and taps to the browser, including native select activation.
+  stage.addEventListener("touchmove", event => {
+    if (pan?.moved && event.cancelable) event.preventDefault();
+  }, { passive: false });
   const endPan = (event) => {
     contacts.delete(event.pointerId);
     if (!pan?.resume) offerWhileWaiting();
@@ -4236,8 +4241,6 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     }
     if (pan?.pointer !== event.pointerId) return;
     const ending = pan;
-    if (ending.moved && !ending.zoomed && event.pointerType === "touch" && event.type === "pointerup")
-      touchScrubEnd = event.timeStamp;
     if (ending.resume && position < timeline.duration && event.type === "pointerup") resume();
     else if (ending.moved) describe();
     // Keep the click guard until the synthetic click following pointerup has fired.
@@ -4267,45 +4270,15 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   player.addEventListener("pointermove", (event) => { if (event.pointerType === "mouse") wake(); });
   // A tap only wakes hidden controls. Let the picture capture the
   // original contact so the same gesture can still scrub, pinch or pan.
-  const transport = new Set([play, back, ahead, previousPicture, nextPicture, zoom, full, speedBtn]);
-  const actionState = control => control.dataset.state ?? control.getAttribute("aria-label");
-  let swallow = false, quickTap = null;
+  let swallow = false;
   player.addEventListener("pointerdown", (event) => {
     if (event.isPrimary) swallow = false;
-    // Chromium can suppress the click after a fling, even on a new
-    // contact. Limit recovery to a tap on the same playback control.
-    quickTap = null;
-    if (event.isPrimary && event.pointerType === "touch" && event.timeStamp - touchScrubEnd < 350) {
-      const button = event.target.closest("button, select");
-      if (transport.has(button) && !button.disabled && button.getAttribute("aria-disabled") !== "true")
-        quickTap = { button, down: event, state: actionState(button) };
-    }
-    touchScrubEnd = -Infinity;
     if (!player.classList.contains("is-idle")) { wake(); return; }
     event.preventDefault();
     if (!stage.contains(event.target)) event.stopPropagation();
     swallow = true;
     wake();
   }, true);
-  player.addEventListener("pointermove", event => {
-    if (quickTap && distance([quickTap.down, event]) >= 8) quickTap = null;
-  });
-  player.addEventListener("pointercancel", () => { quickTap = null; });
-  player.addEventListener("pointerup", event => {
-    if (!quickTap) return;
-    const { button, down, state } = quickTap;
-    quickTap = null;
-    if (event.pointerId !== down.pointerId || event.timeStamp - down.timeStamp > 350 ||
-        distance([down, event]) >= 8 || state !== actionState(button) ||
-        !button.contains(document.elementFromPoint(event.clientX, event.clientY))) return;
-    if (button === speedBtn) {
-      // A synthetic click cannot open a native picker. If the browser
-      // declines the request, leave the ordinary click path intact.
-      if (!speedBtn.showPicker) return;
-      try { speedBtn.showPicker(); } catch { return; }
-    } else button.click();
-    swallow = true; // Consume the matching physical click if it also arrives.
-  });
   player.addEventListener("click", (event) => {
     if (!swallow || !event.detail) return;
     swallow = false;

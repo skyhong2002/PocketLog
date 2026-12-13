@@ -163,25 +163,28 @@ internal class LocalReplay @JvmOverloads constructor(private val files: JournalF
 
     fun candidates(from: Long, to: Long, now: Long): List<Ref> {
         val seen = mutableSetOf<String>()
-        // Take one directory listing, excluding sidecars and text-only entries
-        // before checking file types. A queue entry can move during upload.
+        fun captureTime(name: String) = name.substringBeforeLast("_ctx").substringAfterLast('_').toLongOrNull()
+        // PrivateFiles tests the predicate before checking the file type
+        // and sorting. Skip other periods before doing any per-file I/O.
         val (saved, pending) = files.matchingNames { name ->
-            name.endsWith("_ctx") && !name.endsWith("_text_ctx") &&
-                (name.startsWith("q_") || name.startsWith("r_") || name.startsWith(PREFIX))
+            if (!name.endsWith("_ctx") || name.endsWith("_text_ctx")) return@matchingNames false
+            val ttl = when {
+                name.startsWith(PREFIX) -> RecordingRules.RAW_TTL
+                name.startsWith("q_") || name.startsWith("r_") -> RecordingRules.CONTEXT_TTL
+                else -> return@matchingNames false
+            }
+            val created = timestamp(name)
+            if (created <= now - ttl || created > now + 60_000) return@matchingNames false
+            // Legacy names have only enqueue time. Keep later enqueues
+            // until the authenticated record supplies their capture time.
+            captureTime(name)?.let { it in from until to } ?: (created >= from && from < to)
         }.partition { it.startsWith(PREFIX) }
         // Prefer the queue even for legacy captures with a second saved copy. Its
         // independent 72-hour lifetime survives expiry or eviction of that copy.
         return (pending + saved).mapNotNull { name ->
-            val archive = name.startsWith(PREFIX)
-            val created = timestamp(name)
-            val ttl = if (archive) RecordingRules.RAW_TTL else RecordingRules.CONTEXT_TTL
-            if (created <= now - ttl || created > now + 60_000) return@mapNotNull null
-            val captureTime = name.substringBeforeLast("_ctx").substringAfterLast('_').toLongOrNull()
-            // Older queue names only carry enqueue time. Inspect the authenticated capture time on read.
-            if (captureTime != null && captureTime !in from until to) return@mapNotNull null
-            if (captureTime == null && (created < from || from >= to)) return@mapNotNull null
             if (!seen.add(name.substringAfter('_'))) return@mapNotNull null
-            Ref(name, captureTime ?: created, archive, exactTime = captureTime != null)
+            val at = captureTime(name)
+            Ref(name, at ?: timestamp(name), name.startsWith(PREFIX), exactTime = at != null)
         }.sortedBy { it.at }
     }
 

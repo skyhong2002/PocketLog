@@ -332,6 +332,30 @@ class RecordingTest {
         assertEquals(1, passes)
     }
 
+    @Test fun scopedListingFiltersOtherPeriodsBeforeFileChecks() {
+        val files = MemoryFiles()
+        val now = System.currentTimeMillis()
+        val from = now - 3_600_000L
+        val to = from + 15 * 60_000L
+        repeat(2160) { i ->
+            val at = now - (2160 - i) * 10_000L
+            files.write("q_${at}_demo_${at}_ctx", byteArrayOf(1))
+        }
+        val late = "r_${now}_legacy_ctx"
+        files.write(late, byteArrayOf(1))
+        files.write("preview_${from - 1}_legacy_ctx", byteArrayOf(1))
+        files.write("q_${now - RecordingRules.CONTEXT_TTL}_expired_${from}_ctx", byteArrayOf(1))
+        var accepted = 0
+        val store = LocalReplay(object : JournalFiles by files {
+            override fun matchingNames(accept: (String) -> Boolean) = files.matchingNames(accept).also { accepted += it.size }
+            override fun read(name: String): ByteArray? = error("Listing must not read a record")
+        })
+        val refs = store.candidates(from, to, now)
+        assertEquals(91, accepted)
+        assertEquals(List(90) { from + it * 10_000L }, refs.filter { it.exactTime }.map { it.at })
+        assertEquals(late, refs.single { !it.exactTime }.name)
+    }
+
     @Test fun stalePartFallbackSkipsOtherDestinationsAppsGapsAndDeletions() {
         val now = System.currentTimeMillis()
         val card = JSONObject().put("start_ms", now - 7_200_000L).put("end_ms", now).put("app", "notes")

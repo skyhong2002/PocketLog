@@ -2391,6 +2391,7 @@ next valid position displayed its image.
 | Where will a tap on a long visit start? | The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. |
 | How much of a busy day appears in the first preview? | A [tap during the lookup](#opening-a-period-while-android-is-checking-the-day) starts a scoped search. [Search another part](#searching-one-part-before-the-day-scan-finishes) even after a first hit. Android checks [up to twelve period starts](#previewing-several-periods-in-one-batch) and [additional periods and misses](#finding-more-periods-before-the-full-scan) within 48 candidate checks in total. |
 | What fits on a phone? | [Centered playback controls](#centered-playback-controls), [full-screen dimensions](#more-room-for-the-picture-in-full-screen), [landscape pan controls](#landscape-pan-controls-and-full-screen-titles) and the [current synthetic examples](#0451-period-player-validation-android-16-and-chromium). |
+| What happens after a fast scrub? | The [next tap uses native browser activation](#native-taps-after-a-fast-scrub). Vertical swipes on an unzoomed inline picture still scroll the page. |
 | What has been tested? | [Keyboard and accessibility checks](#retrying-a-list-without-interrupting-playback) and [landscape reading](#reading-a-paused-picture-in-landscape). Human listening and mobile Safari with VoiceOver remain unverified. |
 
 The sections below record successive builds. Earlier timings and layouts
@@ -5301,6 +5302,10 @@ activity action still opened all 45 minutes.
 
 ### Pausing immediately after a fling
 
+The following timing rules describe an earlier workaround. The
+[current gesture handler](#native-taps-after-a-fast-scrub) removes
+the 350 ms window and the list of individual controls.
+
 After a touch scrub resumes playback, Web accepts the first touch on
 Pause within 350 ms if it ends on the button within 350 ms and moves
 less than eight CSS pixels. A following physical click from that touch
@@ -5510,3 +5515,43 @@ checks eligibility before switching. Explicit choices stay in the
 requested part. After the scan finishes the main card restricts this
 fallback to parts that had phone matches. Searching a sparse range
 can still take a full pass through its candidates.
+
+### Native taps after a fast scrub
+
+Chromium dropped the click on the information button and the list
+retry button in two attempts each after a quick horizontal drag.
+A touch can start on a canvas that disappears during a seek. In the
+inline test the stage received pointer events through release, but
+the touch move did not reach it when that canvas was removed.
+
+The stage now receives the touch directly. Once the drag has become
+a seek or pan, it cancels the browser's default touch move. This
+replaces the per-button click workaround, including the special
+speed picker path. The browser handles the next tap normally.
+
+The new synthetic test failed on the previous build and passed in
+five consecutive runs on the revised build. Information expanded
+and retry issued one more lookup, each from exactly one trusted
+click. A vertical swipe scrolled the page without changing the
+paused position. The full-screen test also checked Pause, both
+jumps and steps, zoom, full screen and the native speed selector.
+
+### Filtering the phone directory before file checks
+
+Android lists the directory once and tests the filename time range
+and expiry before checking file types and sorting. In a synthetic
+six-hour queue with 2,160 timestamped entries and three additional
+cases, 91 names passed the predicate for a 15-minute window. These
+were 90 captures at ten-second intervals and one later legacy enqueue
+whose capture time still needed verification. The listing read no
+record bodies. The encrypted lookup headers and all eligibility
+checks still apply. A sparse match within the selected window can
+still require a linear search, including the earlier 38-read example.
+
+These counts measure candidate filtering. This round used no phone
+or emulator and measured no cold-start latency or battery impact.
+The touch results cover Chromium emulation. Mobile Safari, VoiceOver
+and human listening remain unverified.
+
+All 220 Android unit tests, debug and sandbox builds, lint and 42
+Chromium scenarios passed, including 12 full-page axe scans.

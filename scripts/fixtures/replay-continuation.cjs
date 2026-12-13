@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright-core");
 
 async function check(browser, action) {
-  const page = await browser.newPage({ hasTouch: ["parts", "scrub", "toolbar", "viewport", "zoomPlayback", "fineScrub", "fallback"].includes(action), viewport: { width: 390, height: 860 }, timezoneId: "UTC", reducedMotion: "reduce" });
+  const page = await browser.newPage({ hasTouch: ["parts", "scrub", "toolbar", "viewport", "zoomPlayback", "fineScrub", "fling", "fallback"].includes(action), viewport: { width: 390, height: 860 }, timezoneId: "UTC", reducedMotion: "reduce" });
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   page.setDefaultTimeout(5000);
@@ -651,6 +651,20 @@ async function check(browser, action) {
       }));
       return;
     }
+    if (action === "fling") {
+      window.checks = 0;
+      window.taps = [];
+      document.addEventListener("click", event => {
+        const button = event.target.closest("button");
+        if (button) window.taps.push([button.className, event.isTrusted]);
+      }, true);
+      document.body.append(...replayPlayer(images.slice(), {
+        current: () => true, setStop: stop => { window.stopPlayer = stop; },
+        refreshIndex: async () => { window.checks++; throw new TypeError("offline"); },
+      }));
+      document.body.style.minHeight = "200vh";
+      return;
+    }
     if (action === "late" || action === "reconnect" || action === "manualRetry") {
       window.checks = 0;
       document.body.append(...replayPlayer(images.slice(0, 2), {
@@ -806,6 +820,46 @@ async function check(browser, action) {
     await centeredPinch("touchMove", 70);
     await centeredPinch("touchEnd");
     assert(Math.abs((await line()) - anchor) < .2, "Second pinch lost the selected line");
+    assert.equal(await play.getAttribute("data-state"), "play");
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
+  if (action === "fling") {
+    const info = page.locator(".replay-read-picture");
+    const retry = page.locator(".replay-retry-list");
+    await retry.waitFor();
+    const box = await page.locator(".replay-stage").boundingBox();
+    const touch = await page.context().newCDPSession(page);
+    const move = (type, x, y) => touch.send("Input.dispatchTouchEvent", {
+      type, touchPoints: type === "touchEnd" ? [] : [{ x: box.x + x * box.width, y: box.y + y * box.height }],
+    });
+    // A quick horizontal drag must leave the next tap to the browser.
+    // Each control gets exactly one trusted click, even when it changes layout.
+    for (const button of [info, retry]) {
+      await track.press("Home");
+      await move("touchStart", .2, .5);
+      await move("touchMove", .65, .5);
+      await page.locator(".replay-scrub-time").waitFor();
+      await move("touchEnd");
+      await page.locator(".replay-scrub-time").waitFor({ state: "hidden" });
+      await button.tap();
+      assert.deepEqual(await page.evaluate(() => window.taps.splice(0)), [[await button.getAttribute("class"), true]]);
+      if (button === info) {
+        assert.equal(await info.getAttribute("aria-expanded"), "true");
+        await info.press("Enter");
+        await page.evaluate(() => { window.taps.length = 0; });
+      } else assert.equal(await page.evaluate(() => window.checks), 2);
+    }
+    const position = await track.inputValue();
+    assert.equal(await page.evaluate(() => scrollY), 0);
+    await move("touchStart", .5, .7);
+    await move("touchMove", .5, .45);
+    await move("touchMove", .5, .2);
+    await move("touchEnd");
+    await page.waitForFunction(() => scrollY > 0);
+    assert.equal(await track.inputValue(), position);
     assert.equal(await play.getAttribute("data-state"), "play");
     assert.deepEqual(errors, []);
     await page.close();
@@ -1383,7 +1437,7 @@ async function check(browser, action) {
     await play.tap();
     assert.equal(await play.getAttribute("data-state"), "play");
     // A paused fling must keep the selected point. Verify exact deltas
-    // with both a missing native click and a slow release with a click.
+    // after both fast and slow releases.
     for (const [selector, delta] of [[".replay-step", 5000], [".replay-picture-step", 2000]]) {
       for (const direction of [-1, 1]) {
         await track.press("Home");
@@ -1676,6 +1730,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["panNotice", "chapterNotice", "gridParts", "dayAccessibility", "explicitPlay", "zoomPlayback", "viewport", "indexTimeout", "toolbar", "deleteRefresh", "scrub", "readiness", "fineScrub", "poster", "parts", "late", "reconnect", "manualRetry", "tail", "missingTail", "chapters", "resume", "regroup", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "blockedWindow", "stall", "pausedStall", "pausedFailure", "evict", "fullscreen", "fallback"]) await check(browser, action);
+    for (const action of ["panNotice", "chapterNotice", "gridParts", "dayAccessibility", "explicitPlay", "zoomPlayback", "viewport", "indexTimeout", "toolbar", "deleteRefresh", "scrub", "readiness", "fineScrub", "fling", "poster", "parts", "late", "reconnect", "manualRetry", "tail", "missingTail", "chapters", "resume", "regroup", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "blockedWindow", "stall", "pausedStall", "pausedFailure", "evict", "fullscreen", "fallback"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
