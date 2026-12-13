@@ -285,19 +285,25 @@ internal class LocalReplay @JvmOverloads constructor(private val files: JournalF
      * Time and app of a frame for the replay index, from the small sidecar when there is one; the same
      * checks as [picture], without decrypting the picture. Older copies use their full envelope.
      */
-    fun moment(ref: Ref, destination: String?, from: Long, to: Long, card: JSONObject?, now: Long): ReplayMoment? {
+    fun moment(ref: Ref, destination: String?, from: Long, to: Long, card: JSONObject?, now: Long,
+               indexOnly: Boolean = false): ReplayMoment? {
         fun index(at: Long, app: String, data: JSONObject) = ReplayMoment(at, app, ref, null,
             (data.opt("id") as? String)?.takeIf(ReplayFrames.validId::matches))
         val ttl = if (ref.archive) RecordingRules.RAW_TTL else RecordingRules.CONTEXT_TTL
         if (timestamp(ref.name) <= now - ttl) return null
         val bytes = runCatching { files.read(indexName(ref)) }.getOrNull()
         if (bytes == null) {
+            if (indexOnly) return null
             val item = legacy?.find(destination, ref)?.takeIf { files.size(ref.name) > 0 }
-                ?: withFrame(ref, destination, from, to, null, now) { body, _, _ ->
-                    index(body.getLong("at_ms"), body.getString("app"), body)
-                }?.also {
-                    // A moved queue entry may have resolved to an archive.
-                    if (legacy != null && files.size(ref.name) > 0) legacy.remember(destination, ref, it)
+                ?: readAvailable(ref) { source ->
+                    readFrame(source, destination, from, to, null, now) { body, _, _ ->
+                        index(body.getLong("at_ms"), body.getString("app"), body)
+                    }?.also {
+                        // A fallback copy can expire or be cleared while a broken
+                        // queue file still exists. Never cache it under that file.
+                        if (source == ref && legacy != null && files.size(ref.name) > 0)
+                            legacy.remember(destination, ref, it)
+                    }
                 } ?: return null
             return item.takeIf { it.at in from until to && it.at > now - ttl && allowed(card, it.app, it.at, it.captureId) }
         }
@@ -324,13 +330,32 @@ internal class LocalReplay @JvmOverloads constructor(private val files: JournalF
     // Old archives and old queue entries use the original JSON envelope (offset zero).
     internal fun <T> withFrame(ref: Ref, destination: String?, from: Long, to: Long, card: JSONObject?, now: Long,
                               consume: (JSONObject, ByteArray, Int) -> T): T? {
-        val value = readFrame(ref, destination, from, to, card, now, consume)
-        if (value != null || ref.archive) return value
-        // The queue can move to quarantine or be acknowledged after this index was built.
+        return readAvailable(ref) { readFrame(it, destination, from, to, card, now, consume) }
+    }
+
+    // A legacy capture can have both a queue record and an independent saved copy.
+    // Each candidate goes through readFrame with its own authentication and TTL.
+    private fun <T> readAvailable(ref: Ref, read: (Ref) -> T?): T? {
+        if (ref.archive) return read(ref)
+        var failure: Exception? = null
+        fun attempt(source: Ref): T? = try {
+            read(source)
+        } catch (e: Exception) {
+            if (Thread.currentThread().isInterrupted || e is java.io.InterruptedIOException ||
+                (e !is IOException && e !is java.security.GeneralSecurityException &&
+                    e !is org.json.JSONException && e !is IllegalArgumentException)) throw e
+            if (failure == null) failure = e
+            null
+        }
+        attempt(ref)?.let { return it }
+        // The queue can move to quarantine or be acknowledged during playback.
         val suffix = ref.name.substringAfter('_')
         val other = if (ref.name.startsWith("r_")) "q_" else "r_"
-        return readFrame(ref.copy(name = other + suffix), destination, from, to, card, now, consume)
-            ?: readFrame(ref.copy(name = PREFIX + suffix, archive = true), destination, from, to, card, now, consume)
+        attempt(ref.copy(name = other + suffix))?.let { return it }
+        attempt(ref.copy(name = PREFIX + suffix, archive = true))?.let { return it }
+        // Preserve the player's distinction between unreadable and unavailable.
+        failure?.let { throw it }
+        return null
     }
 
     private fun <T> readFrame(ref: Ref, destination: String?, from: Long, to: Long, card: JSONObject?, now: Long,

@@ -6101,21 +6101,29 @@ can last. At one every ten seconds that is about 43 minutes.
 App switches can shorten it. With retention off, the summary still
 explains pending pictures and offers the setting for future captures.
 
-A single activity now says 離線畫面較少 when its first and last verified
-capture times are at least a minute apart on average, even counting
-every candidate between the activity bounds. The minute threshold
-matches the player's gap cue. The index cannot establish that each
-file will decode. Giving an exact count would overstate the evidence.
-An activity with enough unrelated files can still lack the hint.
-The player checks each picture when opening it.
+An offline card says 離線畫面較少 when even the upper bound on the
+picture count implies an average gap of at least one minute between
+the earliest and latest verified captures. This matches the player's
+gap cue. Grouped cards count candidates from all apps within the
+member intervals. Overlaps can count twice. The player still checks
+each picture at opening time.
 
 In the 20-minute unit fixture, the first and last minutes had one
 eligible entry each. Adding a middle entry for another destination
-kept the sparse cue. Adding 19 entries at 50-second intervals cleared
-it. Each scan read two metadata records. Switching destinations
+kept the sparse cue with two metadata reads. Adding 19 entries at
+50-second intervals cleared it with three reads. Switching destinations
 left only one eligible picture and cleared the cue. Provisional
-scans cleared stale hints. The Android 16 emulator checked the
-visible wording and the two times in the accessible name.
+scans cleared stale hints.
+
+A second fixture reproduced a missing hint with 20 intervening
+captures from another app. For a single visit near the threshold,
+Android can now check interior metadata after finding both endpoints.
+In this case two additional reads proved the gap. At most twelve
+extra lookups are shared across the entire offline day. The check
+stops at a matching app or an unknown record. A missing lookup file
+did not cause a full picture read. A larger unrelated backlog can
+still hide the hint. The Android 16 fixture checked the visible cue
+and accessible time range for single and grouped activities.
 
 ### Full screen during opening recovery
 
@@ -6168,3 +6176,32 @@ and unexpected slider movement. The next two complete runs passed
 with those diagnostics and unchanged time limits. The separate
 period fixture passed with 22 saved and two pending pictures.
 All 227 Android unit tests, debug and sandbox builds and lint passed.
+
+### Recovering an older phone copy
+
+On upgrade a capture can have a queued file and a separate saved
+copy. A test with a bad authentication tag in the queue failed to
+find the only picture in a period. The reader now checks the other
+queue location and the saved copy after a read or format failure.
+It checks each file independently, including its destination, card
+scope and expiry. A fallback record never enters the queue's legacy
+metadata cache. A cancellation stops the read. When no file can
+recover the picture, the original error survives.
+
+Tests covered an authentication error, a second I/O failure, a
+malformed envelope, a different destination and app, saved-copy
+expiry and clearing the saved copy while the damaged file remained.
+The Android 16 period fixture encrypted a malformed queue entry
+beside a valid saved image. It found one entry and decoded the saved
+picture. The entry remained pending with deletion disabled. The test
+removed its synthetic damaged file before running the rest of the
+20-minute period checks. This change only affects reading a replay.
+It cannot repair or upload damaged data.
+
+Both Android 16 emulator suites passed, along with all 231 Android
+unit tests, debug and sandbox builds and lint. Rust formatting, clippy
+with warnings denied, tests (115 passed, one ignored) and audit
+(six allowed warnings) passed. The Web code and screenshots are
+unchanged. This round used synthetic Android data and did not
+measure physical touch, cold reads after reboot, battery impact,
+cellular latency or spoken feedback.

@@ -2103,7 +2103,7 @@ class MainActivity : Activity() {
             firstPicture < lastPicture -> {
                 val firstTime = sourceClock(firstPicture)
                 val lastTime = sourceClock(lastPicture)
-                val sparse = single && first.optBoolean("phone_sparse")
+                val sparse = CardCapture.sparsePeriod(cards, firstPicture, lastPicture)
                 val label = if (sparse) "離線畫面較少" else "離線畫面"
                 bounds = "$label，最早 $firstTime，最晚 $lastTime"
                 // Keep the capture times visible when the range is clipped.

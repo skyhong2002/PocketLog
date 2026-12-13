@@ -74,6 +74,15 @@ internal object CardCapture {
         if (start < end) add(TimelineMath.Interval(start, end))
     }
 
+    // A group can include other apps and overlapping intervals. Counting
+    // every candidate, even twice, can only make this hint more conservative.
+    fun sparsePeriod(cards: List<JSONObject>, first: Long, last: Long): Boolean {
+        if (cards.size == 1) return cards.first().optBoolean("phone_sparse")
+        if (last <= first || cards.any { !it.has("phone_candidate_limit") }) return false
+        val maximum = cards.sumOf { it.getInt("phone_candidate_limit").toLong() }
+        return maximum >= 2 && last - first >= (maximum - 1) * 60_000L
+    }
+
     /** A period gallery covers recorded instants only. Activity-specific source links stay on each record. */
     fun periodScope(cards: List<JSONObject>, title: String): JSONObject? {
         val ranges = cards.flatMap(::intervals).sortedBy { it.start }

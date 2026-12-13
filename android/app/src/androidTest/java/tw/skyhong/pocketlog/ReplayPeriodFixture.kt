@@ -162,6 +162,21 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             check(pending().size == 2)
             val period = JSONObject().put("id", "garden").put("app", app).put("start_ms", start).put("end_ms", end)
                 .put("category", "learning").put("source", "user").put("title", "整理花園筆記").put("summary", "安排週末的播種工作")
+            // An upgrade can leave a corrupt queue envelope next to an
+            // independently encrypted, still readable copy of the same capture.
+            if (!talkBack) {
+                val broken = saved.first().replaceFirst("preview_", "q_")
+                check(files.size(broken) == 0L)
+                try {
+                    files.write(broken, byteArrayOf(0))
+                    val at = System.currentTimeMillis()
+                    val item = replay.index(start, start + 1, at, destination, period, emptyList(), null, preview = null).single()
+                    val ref = checkNotNull(item.local)
+                    check(ref.name == broken && item.unsynced && !item.removable)
+                    val image = checkNotNull(replay.picture(ref, destination, start, start + 1, period, at, 512))
+                    try { check(image.width > 0 && image.height > 0) } finally { image.recycle() }
+                } finally { files.remove(broken) }
+            }
             val snapshot = JSONObject().put("cards", org.json.JSONArray().put(period))
             if (!talkBack) cancelEmptyDayShortcut(activity as MainActivity, JSONObject(snapshot.toString()))
             val date = TimelineMath.journalDay(java.time.Instant.ofEpochMilli(start).atZone(now.zone))
@@ -252,6 +267,14 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val sparse = method.invoke(activity, listOf(few)) as View
                 check(views(sparse).filterIsInstance<TextView>().any { it.text == "離線畫面較少" })
                 check(sparse.contentDescription.contains("離線畫面較少，最早 ") && sparse.contentDescription.contains("，最晚 "))
+                val pair = listOf(start, end - 1).mapIndexed { i, at ->
+                    JSONObject(period.toString()).put("id", "part-$i").put("source", "app_only")
+                        .put("start_ms", start + i * 600_000L).put("end_ms", start + (i + 1) * 600_000L)
+                        .put("phone_first_ms", at).put("phone_last_ms", at).put("phone_candidate_limit", 1)
+                }
+                val grouped = method.invoke(activity, pair) as View
+                check(views(grouped).filterIsInstance<TextView>().any { it.text == "離線畫面較少" })
+                check(grouped.contentDescription.contains("離線畫面較少，最早 "))
                 val clipped = JSONObject(period.toString()).put("phone_first_ms", start + 120_000)
                 val partial = method.invoke(activity, listOf(clipped)) as View
                 check(views(partial).filterIsInstance<TextView>().single { it.text.startsWith("離線畫面 ") }.text.contains("–"))

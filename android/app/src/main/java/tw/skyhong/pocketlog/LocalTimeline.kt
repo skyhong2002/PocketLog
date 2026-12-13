@@ -130,6 +130,7 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
                             remove("phone_first_ms")
                             remove("phone_last_ms")
                             remove("phone_sparse")
+                            remove("phone_candidate_limit")
                         }
                         publish(snapshot)
                     }
@@ -277,7 +278,12 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
                 }
                 return moment(ref)
             }
-            checkCards(cards, refs, ::rangeMoment, ranges = true) { matched = true }
+            fun sidecar(ref: LocalReplay.Ref): ReplayMoment? {
+                if (ref.name in checked) return checked[ref.name]
+                return runCatching { store.moment(ref, destination, from, to, null, now, indexOnly = true) }.getOrNull()
+            }
+            checkCards(cards, refs, ::rangeMoment, ranges = true,
+                densityProbe = if (offline) ::sidecar else null) { matched = true }
         }
         return result.put("phone_scan_complete", true)
     }
@@ -333,7 +339,9 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
     }
 
     private fun checkCards(cards: List<JSONObject>, refs: List<LocalReplay.Ref>,
-                           moment: (LocalReplay.Ref) -> ReplayMoment?, ranges: Boolean, onMatch: ((Long) -> Unit)? = null) {
+                           moment: (LocalReplay.Ref) -> ReplayMoment?, ranges: Boolean,
+                           densityProbe: ((LocalReplay.Ref) -> ReplayMoment?)? = null, onMatch: ((Long) -> Unit)? = null) {
+        var remaining = PREVIEW_BATCH
         val candidates = refs.mapNotNull { ref ->
             (if (ref.exactTime) ref.at else moment(ref)?.at)?.let { it to ref }
         }.sortedBy { it.first }
@@ -382,11 +390,29 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
             card.put("phone_probe_ms", first.takeUnless { ranges })
             card.put("phone_first_ms", first.takeIf { ranges })
             card.put("phone_last_ms", last)
-            // The candidate count is an upper bound. Even if all decode,
-            // an average gap of a minute or more warrants a sparse hint.
-            // Match the player's gap cue without opening any more files.
+            // Grouped playback spans apps. Keep the original upper bound
+            // for groups even if this individual visit excludes other apps.
+            card.put("phone_candidate_limit", possiblePictures.takeIf { ranges && it <= 31 })
             val spanMs = (last ?: 0L) - (first ?: 0L)
-            val sparse = ranges && possiblePictures >= 2 && spanMs >= (possiblePictures - 1) * 60_000L
+            val limit = spanMs / 60_000L + 1
+            // Only refine a borderline result. Share one batch across the
+            // entire day, stop at a match or an unknown, and never read pixels.
+            if (densityProbe != null && !crossApp && spanMs >= 60_000 && parts.isEmpty() &&
+                possiblePictures - limit in 1L..remaining.toLong()) {
+                val start = checkNotNull(first)
+                val end = checkNotNull(last)
+                val gaps = CardCapture.gaps(card)
+                for (i in lowerBound(start + 1) until lowerBound(end)) {
+                    if (possiblePictures <= limit || remaining == 0) break
+                    val (at, ref) = candidates[i]
+                    if (!ref.exactTime || gaps.any { at in it.start until it.end }) continue
+                    remaining--
+                    val interior = densityProbe(ref) ?: break
+                    if (interior.at != at || interior.app == app) break
+                    possiblePictures--
+                }
+            }
+            val sparse = ranges && possiblePictures >= 2 && possiblePictures <= limit
             if (sparse) card.put("phone_sparse", true) else card.remove("phone_sparse")
         }
     }

@@ -458,8 +458,60 @@ class RecordingTest {
         for (i in 1..19) save(from + i * 50_000L, "local")
         reads = 0
         day.render(from, now, data, destination = "journal")
-        assertEquals(2, reads)
+        assertEquals(3, reads) // The first interior sidecar matches. Stop refining.
         assertFalse(card.has("phone_sparse"))
+    }
+
+    @Test fun groupedSparseHintCountsAllAppsAndRespectsUnknownBounds() {
+        val files = MemoryFiles()
+        val store = LocalReplay(files)
+        val end = System.currentTimeMillis()
+        val start = end - 1_200_000L
+        val visits = listOf("a", "b").mapIndexed { i, app ->
+            val at = if (i == 0) start else end - 1
+            val body = JSONObject().put("at_ms", at).put("app", app).put("image_consent", true).put("jpeg_base64", "test")
+            store.save("q_${at}_sample_${at}_ctx", JSONObject().put("destination", "local").put("body", body))
+            JSONObject().put("app", app).put("start_ms", start + i * 600_000L).put("end_ms", start + (i + 1) * 600_000L)
+        }
+        LocalTimeline(files).render(start, end, JSONObject().put("cards", JSONArray(visits)))
+        assertTrue(CardCapture.sparsePeriod(visits, start, end - 1))
+        visits.last().put("phone_candidate_limit", 21)
+        assertFalse(CardCapture.sparsePeriod(visits, start, end - 1))
+        visits.last().remove("phone_candidate_limit")
+        assertFalse(CardCapture.sparsePeriod(visits, start, end - 1))
+    }
+
+    @Test fun sparseVisitWithTwentyOtherAppCapturesUsesOnlyEnoughSidecarsToProveTheGap() {
+        val files = MemoryFiles()
+        val replay = LocalReplay(files)
+        val now = System.currentTimeMillis()
+        val from = now - 1_200_000L
+        val card = JSONObject().put("app", "notes").put("start_ms", from).put("end_ms", now)
+        val data = JSONObject().put("cards", JSONArray().put(card))
+        val reads = mutableListOf<String>()
+        val day = LocalTimeline(object : JournalFiles by files {
+            override fun read(name: String): ByteArray? {
+                if (name.startsWith("preview_")) reads.add(name)
+                return files.read(name)
+            }
+        })
+        fun save(at: Long, app: String) {
+            val body = JSONObject().put("at_ms", at).put("app", app).put("image_consent", true).put("jpeg_base64", "test")
+            replay.save("q_${at}_sample_${at}_ctx", JSONObject().put("destination", "local").put("body", body))
+        }
+        save(from, "notes")
+        save(now - 1, "notes")
+        for (i in 1..20) save(from + i * 50_000L, "other")
+        day.render(from, now, data)
+        assertTrue(card.optBoolean("phone_sparse"))
+        assertEquals(4, reads.size)
+        assertTrue(reads.all { it.endsWith("_ctxmeta") })
+        // No extra picture reads to refine a hint when an interior sidecar is missing.
+        files.remove(reads[2])
+        reads.clear()
+        day.render(from, now, data)
+        assertTrue(reads.all { it.endsWith("_ctxmeta") })
+        assertFalse(card.optBoolean("phone_sparse"))
     }
 
     @Test fun indexedDayPublishesVerifiedCardsBeforeFinishingALongRangeCheck() {
@@ -864,6 +916,62 @@ class RecordingTest {
         assertNull(replay.withFrame(saved, target, now - 20, now, null, now + RecordingRules.RAW_TTL) { _, _, _ -> true })
         replay.prune(now + RecordingRules.RAW_TTL)
         assertTrue(files.names("preview_").isEmpty())
+    }
+
+    @Test fun damagedPendingRecordDoesNotHideItsValidSavedCopy() {
+        val now = System.currentTimeMillis()
+        val suffix = "${now}_old_ctx"
+        val name = "q_$suffix"
+        val files = MemoryFiles()
+        val card = JSONObject().put("start_ms", now).put("end_ms", now + 1).put("app", "reader")
+        val body = JSONObject().put("app", "reader").put("at_ms", now).put("id", "example")
+            .put("image_consent", true).put("jpeg_base64", "AQID")
+        val entry = JSONObject().put("destination", "owner").put("body", body).put("path", "/v1/observations")
+        files.write(name, byteArrayOf(0))
+        val broken = object : JournalFiles by files {
+            override fun read(name: String): ByteArray? = when (name) {
+                "q_$suffix" -> throw javax.crypto.AEADBadTagException()
+                "r_$suffix" -> throw java.io.IOException()
+                else -> files.read(name)
+            }
+        }
+        for (source in listOf(broken, files)) {
+            val store = LocalReplay(source, LocalReplay.LegacyIndex())
+            store.save(name, entry)
+            val ref = store.candidates(now, now + 1, now).single()
+            fun index(target: String, time: Long = now) =
+                store.index(now, now + 1, time, target, card, emptyList(), null, preview = null)
+            assertTrue(index("owner").single().unsynced)
+            assertTrue(index("other").isEmpty())
+            assertTrue(index("owner", now + RecordingRules.RAW_TTL).isEmpty())
+            assertArrayEquals(byteArrayOf(1, 2, 3), store.withFrame(ref, "owner", now, now + 1, card, now) { _, data, offset ->
+                data.copyOfRange(offset, data.size)
+            })
+            card.put("app", "other")
+            assertTrue(index("owner").isEmpty())
+            card.put("app", "reader")
+            store.clearCopies()
+            assertTrue(index("owner").isEmpty())
+            assertTrue(files.size(name) > 0)
+        }
+    }
+
+    @Test fun damagedPendingReadKeepsTheErrorWhenNoCopyCanRecoverIt() {
+        val now = System.currentTimeMillis()
+        val ref = LocalReplay.Ref("q_${now}_old_ctx", now, false)
+        for (failure in listOf(java.io.IOException(), java.io.InterruptedIOException(), InterruptedException())) {
+            val attempts = mutableListOf<String>()
+            val store = LocalReplay(object : JournalFiles by MemoryFiles() {
+                override fun read(name: String): ByteArray? {
+                    attempts.add(name)
+                    if (name == ref.name) throw failure
+                    return null
+                }
+            })
+            val result = runCatching { store.withFrame(ref, null, now, now + 1, null, now) { _, _, _ -> true } }
+            assertSame(failure, result.exceptionOrNull())
+            assertEquals(if (failure is InterruptedException || failure is java.io.InterruptedIOException) 1 else 3, attempts.size)
+        }
     }
 
     @Test fun offlineSlotsUseTheQueueUntilAcknowledgementAndClearingRevokesPendingSaves() {
