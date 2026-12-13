@@ -142,7 +142,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
         val destination = JournalQueue.destination(connection)
         fun pending() = queue.entries(connection).filter {
             it.data.optString("destination") == destination &&
-                it.data.optJSONObject("body")?.optString("id") in setOf("demo-22", "demo-23", "landscape-0", "landscape-1")
+                it.data.optJSONObject("body")?.optString("id") in setOf("demo-22", "demo-23", "landscape-0", "landscape-1", "older-queued")
         }
         val notes = List(7, ::note)
         var replacement: android.app.Activity? = null
@@ -807,9 +807,60 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(windows().filterIsInstance<TextView>().any { it.isShown && it.text == "這個時段已超過回放保存期限。" })
             }
             test.waitForIdleSync()
+            // While a provisional menu is open, a second preview can
+            // precede the completed scan. Neither may detach the picker.
+            val oldSplit = System.currentTimeMillis() - 120_000L
+            val split = oldSplit - RecordingRules.RAW_TTL
+            fun selectAfterScan(previous: View, queued: Boolean): View {
+                val provisional = rebuild(previous, checking = true, expiringAt = oldSplit)
+                test.waitForIdleSync()
+                main { check(views(provisional).single { it.tag == "card:expiring:choose" }.performClick()) }
+                test.waitForIdleSync()
+                val day = JSONObject(snapshot.toString()).put("local_preview", true)
+                day.getJSONArray("cards").put(JSONObject(period.toString()).apply {
+                    put("id", "expiring")
+                    put("start_ms", split - 1_350_000L)
+                    put("end_ms", split + 1_350_000L)
+                })
+                val completed = LocalTimeline(files).render(split - 1_350_000L, end, day, destination = destination)
+                val parts = completed.getJSONArray("cards").getJSONObject(0).getJSONArray("phone_parts")
+                check(parts.toString() == if (queued) "[0]" else "[]")
+                main {
+                    val list = windows().filterIsInstance<android.widget.ListView>().single { it.isShown }
+                    check(list.getItemAtPosition(0).toString().startsWith("查找 "))
+                    val replace = MainActivity::class.java.getDeclaredMethod("replaceTimeline", LinearLayout::class.java,
+                        JSONObject::class.java, Function0::class.java).apply { isAccessible = true }
+                    replace.invoke(activity, slot, JSONObject(completed.toString()).put("phone_scan_complete", false), {})
+                    replace.invoke(activity, slot, completed, {})
+                    check(provisional.isAttachedToWindow && list.isShown)
+                    check(list.performItemClick(list.getChildAt(0), 0, list.getItemIdAtPosition(0)))
+                    if (!queued) check(views(provisional).none { it is ScreenshotCanvas }) { "Ignored completed scan" }
+                }
+                if (queued) {
+                    val deadline = SystemClock.uptimeMillis() + 5000
+                    while (!main { views(provisional).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null } }) {
+                        check(SystemClock.uptimeMillis() < deadline) { "Missed queued picture after 24 hours" }
+                        SystemClock.sleep(40)
+                    }
+                    main { check(provisional.performClick()) }
+                }
+                test.waitForIdleSync()
+                return main {
+                    check(!provisional.isAttachedToWindow)
+                    val loaded = MainActivity::class.java.getDeclaredField("loaded").apply { isAccessible = true }
+                    check(loaded.get(activity) === completed)
+                    views(slot).single { it.tag == "card:garden" }
+                }
+            }
+            val emptyRange = selectAfterScan(expiring, queued = false)
+            val older = split - 60_000L
+            queue.enqueue(connection, "/v1/observations", JSONObject().put("id", "older-queued").put("app", app)
+                .put("at_ms", older).put("image_consent", true).put("screenshot", notes[0]))
+            val refreshed = selectAfterScan(emptyRange, queued = true)
+            queue.acknowledge(pending().single())
             // A late day scan must not detach a three-range picker or
             // steal the selected part while its player is open.
-            val searching = rebuild(expiring, checking = true, extended = true)
+            val searching = rebuild(refreshed, checking = true, extended = true)
             test.waitForIdleSync()
             main {
                 check(!views(searching).single { it.tag == "card:long:primary" }.isShown)

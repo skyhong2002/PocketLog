@@ -5804,8 +5804,23 @@ Android picker before the first range reached 24 hours and chose
 that range just after the cutoff. The first test reproduced the
 bug by opening a player for the expired range. With the fix, the
 same test found the expiry message, no new player and a primary
-button for the second range. A phone match or an unfinished phone
-scan still allows the normal queue lookup within 72 hours. The
+button for the second range.
+
+An Android picker opened during the phone scan can outlive that
+scan. In a separate fixture, the first range ended 24 hours and two
+minutes ago. We delivered an intermediate preview and the completed
+day while the menu was open. Previously, choosing 查找 opened an
+empty player. The updated picker checks the completed scan for the
+same visit ID, app and exact bounds. With no phone match it rejected
+the expired choice. With a queued picture captured one minute before
+that range ended, it displayed the picture. In both cases the final
+day replaced the provisional list after closing the menu or player.
+The test injected the timeline updates directly. It did not time a
+live scan or measure network traffic. Android normally skips the
+server lookup more than a minute past the 24-hour cutoff.
+
+When the scan is incomplete or the visit bounds have changed, the
+normal scoped phone lookup remains available within 72 hours. The
 player checks the eligibility of each picture before displaying it.
 
 Two runs during development reported an assertion failure. One

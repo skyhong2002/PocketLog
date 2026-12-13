@@ -134,7 +134,8 @@ class MainActivity : Activity() {
     @Volatile private var legacyIndex = LocalReplay.LegacyIndex()
     private var reopenPeriod: ReplayPlayer.Reopen? = null
     private var partPicker: AlertDialog? = null
-    private var afterReplay: (() -> Unit)? = null
+    private class DeferredTimeline(val slot: LinearLayout, val data: JSONObject, val watch: () -> Unit)
+    private var afterReplay: DeferredTimeline? = null
     private var albumDialog: AlertDialog? = null
     private var activityDetail: android.app.Dialog? = null
     private var reviewWeekly = false
@@ -1224,7 +1225,9 @@ class MainActivity : Activity() {
                         early = snapshot
                         slot.removeAllViews()
                         renderTimeline(slot, snapshot)
-                    } else if (loaded === early && inlineReplay == null) {
+                    } else if (loaded === early && inlineReplay == null && partPicker == null) {
+                        // Only advance the displayed preview when it can be installed.
+                        // Otherwise the final scan would no longer match loaded.
                         early = snapshot
                         replaceTimeline(slot, snapshot) {}
                     }
@@ -1831,16 +1834,17 @@ class MainActivity : Activity() {
         if (inlineReplay != null || partPicker != null) return
         val refresh = afterReplay
         afterReplay = null
-        refresh?.invoke()
+        refresh?.let { replaceTimeline(it.slot, it.data, it.watch) }
     }
 
     private fun replaceTimeline(slot: LinearLayout, data: JSONObject, watch: () -> Unit) {
         if ((inlineReplay != null || partPicker != null) && slot.isAttachedToWindow) {
             // Keep the picker or player attached to its current card. A local refresh must
             // never overwrite an already arrived server snapshot while both are deferred.
-            if (afterReplay == null || !data.optBoolean("local_preview")) {
-                afterReplay = { replaceTimeline(slot, data, watch) }
-            }
+            val pending = afterReplay?.data
+            if (pending != null && data === loaded) return
+            if (pending != null && !pending.optBoolean("local_preview") && data.optBoolean("local_preview")) return
+            afterReplay = DeferredTimeline(slot, data, watch)
             return
         }
         val oldY = scroll.scrollY
@@ -2423,6 +2427,18 @@ class MainActivity : Activity() {
                 setCompoundDrawablesRelative(scaled(R.drawable.ic_play, 14, Palette.ACCENT_DARK), null, null, null)
                 compoundDrawablePadding = ui.dp(4)
             }
+            fun canCheckPhone(index: Int?): Boolean {
+                if (!scanning) return if (index == null) phone.isNotEmpty() else index in phone
+                // A finished scan can rule out a queued picture only for the
+                // exact visit. Changed bounds imply different part numbers.
+                val day = afterReplay?.data?.takeIf { it.optBoolean("phone_scan_complete") } ?: return true
+                val id = scope.optString("id").ifBlank { return true }
+                val latest = cardsOf(day).singleOrNull {
+                    it.optString("id") == id && it.optString("app") == scope.optString("app") &&
+                        it.optLong("start_ms") == scope.getLong("start_ms") && it.optLong("end_ms") == scope.getLong("end_ms")
+                }?.optJSONArray("phone_parts") ?: return true
+                return if (index == null) latest.length() > 0 else (0 until latest.length()).any { latest.optInt(it) == index }
+            }
             val chooser = ui.button(row, "選擇時段 ▾", Tone.CHIP) { trigger ->
                 // Keep explicit selection separate from automatic recovery.
                 // Even a provisional card offers every recent range here.
@@ -2439,9 +2455,10 @@ class MainActivity : Activity() {
                     // A phone match or unfinished scan can still find queued captures.
                     val index = ranges.getOrNull(which)
                     val range = index?.let(::partRange) ?: scope
-                    val checkPhone = scanning || (if (index == null) phone.isNotEmpty() else index in phone)
-                    val ttl = if (checkPhone) RecordingRules.CONTEXT_TTL else RecordingRules.RAW_TTL
-                    if (range.getLong("end_ms") <= System.currentTimeMillis() - ttl) {
+                    val end = range.getLong("end_ms")
+                    val now = System.currentTimeMillis()
+                    if (end <= now - RecordingRules.RAW_TTL && (end <= now - RecordingRules.CONTEXT_TTL ||
+                            !canCheckPhone(index))) {
                         refreshParts?.invoke()
                         notice("這個時段已超過回放保存期限。", Kind.INFO)
                     } else open(range, trigger)
