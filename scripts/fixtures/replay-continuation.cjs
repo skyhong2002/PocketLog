@@ -419,6 +419,11 @@ async function check(browser, action) {
     await dialog.locator(".replay-info").waitFor();
     const fullInfo = await dialog.locator(".replay-info").boundingBox();
     assert(fullInfo.y + fullInfo.height <= (await dialog.locator(".replay-stage").boundingBox()).y);
+    const closeBox = await dialog.locator(".replay-close").boundingBox();
+    const zoomBox = await dialog.locator(".replay-zoom").boundingBox();
+    assert.equal(closeBox.y, zoomBox.y);
+    assert(zoomBox.height >= 44 && zoomBox.width >= 44);
+    assert.equal(await dialog.locator(".replay-zoom .icon").getAttribute("data-icon"), "zoomIn");
     await dialog.locator(".replay-read-picture").tap();
     await dialog.locator(".replay-delete").tap();
     await dialog.getByRole("button", { name: "取消" }).click();
@@ -1136,7 +1141,7 @@ async function check(browser, action) {
     await page.setViewportSize({ width: 844, height: 390 });
     const landscape = await page.locator(".replay-stage").boundingBox();
     const transport = await page.locator(".replay-actions").boundingBox();
-    assert(landscape.height >= 312 && landscape.x + landscape.width <= transport.x);
+    assert(landscape.width >= 844 * .6 && landscape.height >= 312 && landscape.x + landscape.width <= transport.x);
     assert(transport.y + transport.height <= 390 && transport.x + transport.width <= 844);
     await page.locator(".replay-speed").selectOption("慢讀");
     await page.locator(".replay-zoom").tap();

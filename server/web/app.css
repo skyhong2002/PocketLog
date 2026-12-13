@@ -3955,7 +3955,8 @@ button.secondary:not(:disabled) {
 .replay-info:has(.replay-retry-list:not([hidden])) .replay-stamp { min-width: 5em; }
 .replay-info .replay-retry-list[hidden] { display: none; }
 .replay-info .replay-retry-list[aria-disabled="true"] { opacity: .6; }
-.replay-info .replay-read-picture { font-size: 14px; }
+.replay-info :is(.replay-read-picture, .replay-zoom) { display: inline-grid; place-items: center; }
+.replay-info :is(.replay-read-picture, .replay-zoom) .icon { width: 22px; height: 22px; }
 .replay-info .replay-stamp.is-expanded { order: 1; flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
 .replay-player .replay-info .replay-minutes { flex: none; width: 4.8em; font-size: 14px; }
 .replay-info .replay-minutes:not([hidden]) + .replay-stamp:not(.is-expanded) { min-width: 0; margin-inline-start: 0; }
@@ -4101,7 +4102,14 @@ html.replay-filling { overflow: hidden; }
 /* A tap answers with a brief mark in the stage corner. */
 .replay-stage.is-pinching canvas { transition: none; }
 .replay-stage.is-zoomed { touch-action: none; cursor: grab; }
-/* Full screen has its own header. Inline players share the period header. */
+/* A portrait period keeps the close button on the caption line. Leave
+   room for wrapped text, retries and the expanded picture description. */
+.replay-header { display: contents; }
+@media (orientation: portrait) and (min-width: 320px) {
+  .replay-player:is(:fullscreen, .is-filling):not(.is-idle) .period-header { display: flex; align-items: flex-start; }
+  .replay-player:is(:fullscreen, .is-filling) .period-header .replay-title { display: none; }
+  .replay-player:is(:fullscreen, .is-filling) .period-header .replay-info { flex: 1; min-width: 0; flex-wrap: wrap; gap: 0; padding: 0; }
+}
 .replay-player .replay-top { display: none; }
 .replay-player:is(:fullscreen, .is-filling) .replay-top { display: flex; align-items: center; gap: 8px; color: #fff; transition: opacity 0.25s ease; }
 .replay-top .replay-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
@@ -4127,7 +4135,7 @@ html.replay-filling { overflow: hidden; }
 @media (orientation: landscape) and (min-width: 560px) and (max-height: 500px) {
   .replay-player:is(:fullscreen, .is-filling):not(.is-idle) {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) clamp(280px, 40vw, 368px);
+    grid-template-columns: minmax(0, 1fr) clamp(280px, 33.333vw, 336px);
     grid-template-rows: 1fr repeat(5, auto) 1fr;
     column-gap: 12px;
     overflow-y: auto;

@@ -2387,7 +2387,8 @@ next valid position displayed its image.
 | How do I find a particular minute? | Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. The ± buttons move by playback seconds. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
 | Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
 | What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
-| What has been tested? | [Six synthetic examples](#0451-period-player-validation-android-16-and-chromium), [keyboard and accessibility checks](#retrying-a-list-without-interrupting-playback) and [landscape reading](#reading-a-paused-picture-in-landscape). Human listening and mobile Safari with VoiceOver remain unverified. |
+| What fits on a phone? | [Full-screen dimensions](#more-room-for-the-picture-in-full-screen) and the [current synthetic examples](#0451-period-player-validation-android-16-and-chromium). |
+| What has been tested? | [Keyboard and accessibility checks](#retrying-a-list-without-interrupting-playback) and [landscape reading](#reading-a-paused-picture-in-landscape). Human listening and mobile Safari with VoiceOver remain unverified. |
 
 The sections below record successive builds. Earlier timings and layouts
 describe the build tested at the time.
@@ -4666,3 +4667,41 @@ Rust fmt, clippy with warnings denied, tests (115 passed, one ignored)
 and audit (six allowed warnings) passed. These checks did not measure
 human speech comprehension, mobile Safari with VoiceOver, battery use,
 cellular performance, or cold caches after a reboot.
+
+### More room for the picture in full screen
+
+In a portrait period, Close, the capture time, picture information and
+zoom now fit on one row when there is space. The Android pane title
+still names the period. The circled i opens picture information and
+the magnifying glass switches between zoom and fit. Both players give
+these controls accessible names and tooltips. An interrupted list
+request now says 重試其他畫面 to clarify that the picture on screen
+remains available.
+
+- The Android 16 emulator reported a 136 px camera cutout inset and
+  zero visible system bar inset on a 1080 × 2400 display. The close
+  button started at y = 136 in both builds. With two pending captures
+  and the retry action, the picture started at y = 262 instead of 388.
+  The stage grew from 1,571 to 1,697 px high. The fixture checks the
+  close button against the reported insets and the caption against
+  the measured button height. An earlier screenshot had a darker patch
+  behind the caption. The refreshed sample shows one continuous background
+  with no keyboard focus on the time selector.
+- In landscape, both players now target a third of the width for the
+  controls, bounded to 280–336 dp or CSS pixels. With controls visible,
+  the emulator measured a 1,465 px stage and a 798 px panel on a 2,400 px
+  display. The remaining 137 px include the cutout and an announcement
+  view. Chromium verified at least 60% stage width at 844 × 390.
+  With controls hidden, enlarged pictures still get at least 90%.
+- Chromium verified that Close and Zoom share the same top edge in
+  full screen at 390 CSS pixels. The emulator repeated the 260 dp,
+  200% text checks with the longer retry label. Muted TalkBack selected
+  a minute, enlarged the picture, returned to fit, opened information
+  and focused the delete control. Accessibility was restored to off.
+
+All 214 Android unit tests, debug and sandbox builds and lint passed.
+Web timeline tests and all 33 Chromium cases passed. Rust fmt, clippy
+with warnings denied, tests (115 passed, one ignored) and audit (six
+allowed warnings) passed. These layout checks used synthetic data.
+Human listening, mobile Safari with VoiceOver, battery use and cellular
+performance remain unverified.

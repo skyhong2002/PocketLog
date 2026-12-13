@@ -55,7 +55,7 @@ final class ReplayOwnershipChecks {
             if(imageAttached(preview) || preview()!=null) throw new IllegalStateException("Dismiss did not release bitmap/dialog");
             Bitmap second=syntheticBitmap(); show(second); settle();
             ReplayPlayer oldDialog=preview();
-            test.runOnMainSync(()->find(oldDialog.getWindow().getDecorView(), Button.class, "查看畫面資訊").performClick());settle();
+            test.runOnMainSync(()->find(oldDialog.getWindow().getDecorView(), android.widget.ImageButton.class, "查看畫面資訊").performClick());settle();
             test.runOnMainSync(()->{
                 for (View root : android.view.inspector.WindowInspector.getGlobalWindowViews()) {
                     Button delete = find(root, Button.class, "刪除這張回放畫面");

@@ -1058,7 +1058,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 main {
                     checkRestart()
                     val retryLoad = views(host).filterIsInstance<android.widget.Button>().single { it.contentDescription == "重試載入其他回放畫面" }
-                    check(retryLoad.text == "重試載入" && retryLoad.width >= Ui(activity).dp(48) &&
+                    check(retryLoad.text == "重試其他畫面" && retryLoad.width >= Ui(activity).dp(48) &&
                         retryLoad.height >= Ui(activity).dp(48))
                     val title = views(host).filterIsInstance<android.widget.TextView>().single { it.text == "時段回放" }
                     fun requireSingleLine(text: android.widget.TextView) {
@@ -1074,11 +1074,14 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                     }
                     requireSingleLine(retryLoad)
                     requireSingleLine(title)
-                    val header = views(host).filterIsInstance<android.widget.TextView>().filter {
-                        it.isShown && it.text in listOf("資訊", "放大", "1 個尚未上傳")
-                    }.toList()
-                    check(header.size == 3)
-                    header.forEach(::requireSingleLine)
+                    requireSingleLine(views(host).filterIsInstance<android.widget.TextView>().single {
+                        it.isShown && it.text == "1 個尚未上傳"
+                    })
+                    for (label in listOf("查看畫面資訊", "放大畫面")) {
+                        val action = views(host).filterIsInstance<android.widget.ImageButton>().single { it.contentDescription == label }
+                        check(action.isShown && action.tooltipText == label && action.width >= Ui(activity).dp(48) &&
+                            action.height >= Ui(activity).dp(48))
+                    }
                     val caption = views(host).filterIsInstance<android.widget.TextView>().single {
                         it.isShown && it.text.toString() == TimelineReading.keepTokens("09:41", "Synthetic long application name")
                     }

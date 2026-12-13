@@ -191,9 +191,9 @@ internal class ReplayPlayer(
     private lateinit var fade: ImageView
     private lateinit var info: LinearLayout
     private lateinit var directions: LinearLayout
-    private lateinit var details: android.widget.Button
+    private lateinit var details: ImageButton
     private var pictureInfo: AlertDialog? = null
-    private lateinit var zoom: android.widget.Button
+    private lateinit var zoom: ImageButton
     private lateinit var bar: LinearLayout
     private var sidePanel: android.widget.ScrollView? = null
     private var chromeHidden = false
@@ -436,7 +436,7 @@ internal class ReplayPlayer(
             ellipsize = android.text.TextUtils.TruncateAt.END
             isAccessibilityHeading = true
         }
-        refresh = ui.button(headingGroup, "重試載入", Ui.Tone.TEXT) { retryIndex?.invoke() }.apply {
+        refresh = ui.button(headingGroup, "重試其他畫面", Ui.Tone.TEXT) { retryIndex?.invoke() }.apply {
             contentDescription = "重試載入其他回放畫面"
             tooltipText = contentDescription
             setTextColor(ink)
@@ -447,7 +447,7 @@ internal class ReplayPlayer(
             visibility = View.GONE
         }
         // Allow a late retry action to move below the heading at large font sizes.
-        val retryWidth = maxOf(ui.dp(48).toFloat(), refresh.paint.measureText("重試載入") + ui.dp(8))
+        val retryWidth = maxOf(ui.dp(48).toFloat(), refresh.paint.measureText("重試其他畫面") + ui.dp(8))
         val headingWidth = title.paint.measureText("時段回放") + ui.dp(6) + retryWidth
         headingGroup.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
             val stack = right - left < headingWidth
@@ -546,29 +546,23 @@ internal class ReplayPlayer(
             layoutParams = ui.lp(-2)
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
         }
-        details = ui.button(actions, "資訊", Ui.Tone.TEXT) { showPictureInfo() }.apply {
-            layoutParams = ui.lp(-2)
-            contentDescription = "查看畫面資訊"
-            setTextColor(ink)
-            setPadding(ui.dp(6), 0, ui.dp(6), 0)
+        details = icon(actions, R.drawable.ic_replay_info, "查看畫面資訊", ink) { showPictureInfo() }.apply {
+            tooltipText = contentDescription
         }
-        zoom = ui.button(actions, "放大", Ui.Tone.TEXT) {
+        zoom = icon(actions, R.drawable.ic_replay_zoom_in, "放大畫面", ink) {
             tapUndo = null
             canvas.toggleZoom()
-        }.apply {
-            layoutParams = ui.lp(-2)
-            contentDescription = "放大畫面"
-            setTextColor(ink)
-            setPadding(ui.dp(6), 0, ui.dp(6), 0)
-        }
-        if (inline) {
-            // Reserve room for a late retry and the largest pending count. At
-            // smaller widths the caption keeps its own row above the picture.
-            val actionWidth = maxOf(ui.dp(48).toFloat(), details.paint.measureText("資訊") + ui.dp(12))
+        }.apply { tooltipText = contentDescription }
+        val config = activity.resources.configuration
+        val landscape = dark && config.screenWidthDp >= 560 && config.screenHeightDp <= 500 && config.screenWidthDp > config.screenHeightDp
+        if (inline || (onExitFullscreen != null && !landscape)) {
+            // A period already has a heading on its card and a pane title in
+            // full screen. Keep one row whenever a late retry will also fit.
+            val actionWidth = ui.dp(48)
             val captionWidth = maxOf(stamp.paint.measureText("00:00 ▾ · Notes"), pending.paint.measureText("999 個尚未上傳"))
             val compactWidth = ui.dp(48) + ui.dp(4) + ui.dp(6) + 2 * actionWidth + retryWidth + captionWidth
             bar.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
-                val compact = right - left >= compactWidth
+                val compact = right - left - bar.paddingLeft - bar.paddingRight >= compactWidth
                 if (compact != (info.parent === headingGroup)) {
                     (info.parent as ViewGroup).removeView(info)
                     title.visibility = if (compact) View.GONE else View.VISIBLE
@@ -586,7 +580,7 @@ internal class ReplayPlayer(
             // Keep the time and the upload count legible even with a long
             // app name. At large font sizes move the actions below both.
             val available = right - left - info.paddingLeft - info.paddingRight
-            val actionWidth = maxOf(ui.dp(48).toFloat(), details.paint.measureText("資訊") + ui.dp(12)) * 2
+            val actionWidth = ui.dp(48).toFloat() * 2
             val countWidth = pending.paint.measureText("999 個尚未上傳")
             val lineWidth = stamp.paint.measureText("00:00 ▾ · Notes") + ui.dp(4) + countWidth
             val stackActions = available < maxOf(countWidth, stamp.paint.measureText("00:00 ▾ · App")) + ui.dp(6) + actionWidth
@@ -784,8 +778,7 @@ internal class ReplayPlayer(
         // On short landscape screens, a vertical stack leaves very little
         // room for the picture. Keep the controls beside it and scroll them
         // independently if large text needs more than the available height.
-        val config = activity.resources.configuration
-        if (dark && config.screenWidthDp >= 560 && config.screenHeightDp <= 500 && config.screenWidthDp > config.screenHeightDp) {
+        if (landscape) {
             root.orientation = LinearLayout.HORIZONTAL
             stage.layoutParams = ui.lp(0, height = -1, weight = 1f)
             val panel = ui.column().apply { gravity = Gravity.CENTER_VERTICAL }
@@ -796,7 +789,7 @@ internal class ReplayPlayer(
             sidePanel = android.widget.ScrollView(activity).apply {
                 isFillViewport = true
                 addView(panel)
-                val width = (config.screenWidthDp * 2 / 5).coerceIn(280, 368)
+                val width = (config.screenWidthDp / 3).coerceIn(280, 336)
                 root.addView(this, ui.lp(ui.dp(width), height = -1))
             }
         }
@@ -1498,8 +1491,9 @@ internal class ReplayPlayer(
 
     private fun labelZoom(enlarged: Boolean) {
         directions.visibility = if (enlarged) View.VISIBLE else View.GONE
-        zoom.text = if (enlarged) "縮回" else "放大"
+        zoom.setImageResource(if (enlarged) R.drawable.ic_replay_zoom_out else R.drawable.ic_replay_zoom_in)
         zoom.contentDescription = if (enlarged) "縮回全圖" else "放大畫面"
+        zoom.tooltipText = zoom.contentDescription
     }
 
     private fun showGap(message: String) {

@@ -882,11 +882,11 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         onMain { canvas.performAccessibilityAction(R.id.replay_zoom, null) }
         until("fit action") { onMain { !canvas.enlarged } }
         mark("TalkBack custom action zoomed in and back to fit")
-        activateControl("放大")
+        activateControl("放大畫面")
         until("Zoom button did not magnify") { onMain { canvas.enlarged } }
-        activateControl("縮回")
+        activateControl("縮回全圖")
         until("Fit button did not reset zoom") { onMain { !canvas.enlarged } }
-        activateControl("資訊")
+        activateControl("查看畫面資訊")
         val remove = waitFor { views().filterIsInstance<Button>().firstOrNull {
             it.contentDescription?.endsWith("刪除這張回放畫面") == true
         } }

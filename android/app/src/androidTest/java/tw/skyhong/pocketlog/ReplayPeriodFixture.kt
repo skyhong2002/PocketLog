@@ -296,7 +296,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val seek = views(card).filterIsInstance<SeekBar>().single()
                 check(seek.progress == 12000)
                 check(views(card).filterIsInstance<android.widget.Button>().any {
-                    it.isShown && it.text == "重試載入" && it.lineCount == 1 &&
+                    it.isShown && it.text == "重試其他畫面" && it.lineCount == 1 &&
                         it.contentDescription == "重試載入其他回放畫面"
                 })
                 val transport = views(card).single { it.tag == ReplayPlayer.CONTROLS_TAG }
@@ -497,6 +497,20 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val bottom = top[1] + fullZoom.height
                 large.getLocationOnScreen(top)
                 check(bottom <= top[1])
+                val insets = root.rootWindowInsets
+                val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
+                val cutout = insets.getInsets(android.view.WindowInsets.Type.displayCutout())
+                val close = views(root).single { it.contentDescription == "關閉回放" }
+                val closeTop = IntArray(2).also(close::getLocationOnScreen)[1]
+                check(closeTop == maxOf(bars.top, cutout.top))
+                check(top[1] - closeTop == close.height && fullZoom.height == close.height) {
+                    "Period caption did not fit in one safe row"
+                }
+                test.sendStatus(1, android.os.Bundle().apply {
+                    putString("stream", "Portrait height=${root.height}, bars=${bars.top}, cutout=${cutout.top}, " +
+                        "padding=${root.paddingTop}, close=$closeTop, picture=${top[1]}, height=${large.height}, " +
+                        "caption focus=${views(root).single { it.contentDescription == "跳至時間" }.hasFocus()}\n")
+                })
                 check(views(root).none { it.contentDescription == "刪除這張回放畫面" })
                 val output = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
                 root.draw(Canvas(output))
@@ -765,7 +779,10 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val panel = android.graphics.Rect()
                 val pictureBounds = android.graphics.Rect()
                 check(transport.getGlobalVisibleRect(panel) && stage.getGlobalVisibleRect(pictureBounds))
-                check(pictureBounds.right <= panel.left)
+                check(pictureBounds.right <= panel.left && pictureBounds.width() >= window.width * .6f)
+                test.sendStatus(1, android.os.Bundle().apply {
+                    putString("stream", "Landscape width=${window.width}, picture=${pictureBounds.width()}, panel=${panel.width()}\n")
+                })
                 val output = Bitmap.createBitmap(window.width, window.height, Bitmap.Config.ARGB_8888)
                 window.draw(Canvas(output))
                 File(ctx.getExternalFilesDir(null), "synthetic-landscape.png").outputStream().use {

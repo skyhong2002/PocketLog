@@ -142,6 +142,8 @@ const icons = {
   check: "M5 12.5l4.5 4.5L19 7.5",
   settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5",
   search: "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM15.3 15.3L20 20",
+  zoomIn: "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM15.3 15.3L20 20M7.5 10.5h6M10.5 7.5v6",
+  zoomOut: "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM15.3 15.3L20 20M7.5 10.5h6",
   refresh: "M19.5 11a7.5 7.5 0 1 0-2.2 5.6M19.5 4.5V11H13",
   prev: "M14.5 5.5L8 12l6.5 6.5",
   next: "M9.5 5.5L16 12l-6.5 6.5",
@@ -3296,10 +3298,11 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   spinner.setAttribute("aria-hidden", "true");
   add(stage, spinner);
   const gapHint = el("span", "", "replay-gap");
-  const zoom = el("button", "放大", "replay-zoom");
+  const zoom = add(el("button", null, "replay-zoom"), icon("zoomIn"));
   zoom.type = "button";
-  zoom.setAttribute("aria-label", "放大畫面");
-  const readPicture = el("button", "資訊", "replay-read-picture");
+  zoom.title = "放大畫面";
+  zoom.setAttribute("aria-label", zoom.title);
+  const readPicture = add(el("button", null, "replay-read-picture"), icon("info"));
   readPicture.type = "button";
   readPicture.title = "顯示並朗讀畫面資訊";
   readPicture.setAttribute("aria-label", "朗讀畫面資訊");
@@ -3330,7 +3333,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     caption(item, expand);
     if (expand) say(stamp.textContent);
   };
-  const retryList = el("button", "重試載入", "replay-retry-list");
+  const retryList = el("button", "重試其他畫面", "replay-retry-list");
   retryList.type = "button";
   retryList.hidden = true;
   retryList.setAttribute("aria-label", "重試載入其他回放畫面");
@@ -3496,7 +3499,9 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     }
   };
   const actions = add(el("div", null, "replay-actions"), back, play, ahead, add(el("span", null, "replay-actions-end"), speedBtn, full));
-  const player = add(el("div", null, "replay-player"), top, info, stageWrap, directions, slider, actions, announcer);
+  const header = add(el("div", null, "replay-header"), top, info);
+  header.classList.toggle("period-header", !!inlineHeading);
+  const player = add(el("div", null, "replay-player"), header, stageWrap, directions, slider, actions, announcer);
   placeHeader(false);
   stage.setAttribute("aria-keyshortcuts", "Space K J L Z I");
 
@@ -3949,8 +3954,9 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     scale = on ? Math.max(1, Math.min(6, amount)) : 1;
     if (directions.hidden === (scale > 1)) {
       directions.hidden = scale <= 1;
-      zoom.textContent = scale > 1 ? "縮回" : "放大";
-      zoom.setAttribute("aria-label", scale > 1 ? "縮回全圖" : "放大畫面");
+      zoom.replaceChildren(icon(scale > 1 ? "zoomOut" : "zoomIn"));
+      zoom.title = scale > 1 ? "縮回全圖" : "放大畫面";
+      zoom.setAttribute("aria-label", zoom.title);
     }
     stage.classList.toggle("is-zoomed", scale > 1);
     stage.style.setProperty("--zoom-scale", scale);
