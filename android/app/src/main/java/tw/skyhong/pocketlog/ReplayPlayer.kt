@@ -135,6 +135,7 @@ internal class ReplayPlayer(
             speed == ReplaySpeed.READING -> "每張 2 秒"
             else -> "縮時播放"
         }
+        updatePanControls()
         chapters.text = when {
             showingPreview() -> "預覽 ▾"
             resumeAfterIndex -> "確認後續"
@@ -204,6 +205,8 @@ internal class ReplayPlayer(
     private lateinit var fade: ImageView
     private lateinit var info: LinearLayout
     private lateinit var directions: LinearLayout
+    private lateinit var panToggle: android.widget.Button
+    private var panExpanded = false
     private lateinit var details: ImageButton
     private var pictureInfo: AlertDialog? = null
     private lateinit var zoom: ImageButton
@@ -733,6 +736,15 @@ internal class ReplayPlayer(
             gravity = Gravity.CENTER
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        panToggle = ui.button(clocks, "平移 ▾", Ui.Tone.TEXT) {
+            panExpanded = !panExpanded
+            updatePanControls()
+        }.apply {
+            layoutParams = ui.lp(0, weight = 1f)
+            setPadding(0, 0, 0, 0)
+            setTextColor(ink)
+            visibility = View.GONE
         }
         chapters = ui.button(clocks, "跳至時段 ▾", Ui.Tone.TEXT) { chooseChapter() }.apply {
             layoutParams = ui.lp(0, weight = 1f)
@@ -1466,7 +1478,7 @@ internal class ReplayPlayer(
         clearJump.run()
         scheduleExpiry()
         chapters.visibility = if (timeline.chapters.size > 1) View.VISIBLE else View.GONE
-        gapHint.visibility = if (chapters.visibility == View.GONE) View.VISIBLE else View.GONE
+        updatePanControls()
         // A late index can add a minute or introduce chapters without changing the visible picture.
         val minutes = frames.isNotEmpty() && timeline.chapters.size < 2 &&
             frames.first().at / 60_000 != frames.last().at / 60_000
@@ -1575,8 +1587,24 @@ internal class ReplayPlayer(
         if (!assisted()) main.postDelayed(hideChrome, delay)
     }
 
+    // In a short side panel use the existing status slot. Keep the
+    // chapter picker and direct panning actions available on long days.
+    private fun updatePanControls() {
+        val compact = sidePanel != null && canvas.enlarged && chapters.visibility == View.GONE &&
+            !showingPreview() && !resumeAfterIndex && !awaitingIndex
+        panToggle.visibility = if (compact) View.VISIBLE else View.GONE
+        gapHint.visibility = if (!compact && chapters.visibility == View.GONE) View.VISIBLE else View.GONE
+        directions.visibility = if (canvas.enlarged && (!compact || panExpanded) &&
+            (!chromeHidden || sidePanel != null)) View.VISIBLE else View.GONE
+        if (compact) {
+            panToggle.text = if (panExpanded) "平移 ▴" else "平移 ▾"
+            panToggle.contentDescription = if (panExpanded) "收合平移按鈕" else "展開平移按鈕"
+        }
+    }
+
     private fun labelZoom(enlarged: Boolean) {
-        directions.visibility = if (enlarged && !chromeHidden) View.VISIBLE else View.GONE
+        if (!enlarged) panExpanded = false
+        updatePanControls()
         if (!enlarged) {
             directions.animate().cancel()
             directions.alpha = 1f
@@ -1589,6 +1617,7 @@ internal class ReplayPlayer(
     private fun showGap(message: String) {
         gapHint.text = message
         chapters.text = message
+        panToggle.text = message
         main.removeCallbacks(clearGap)
         main.postDelayed(clearGap, 1_100)
     }

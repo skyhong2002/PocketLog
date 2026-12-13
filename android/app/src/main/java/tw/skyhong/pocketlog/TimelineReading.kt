@@ -125,7 +125,7 @@ object TimelineReading {
 
     fun noPhoneReplay(enabled: Boolean) = if (enabled)
         "手機上沒有這天可播的畫面。已開啟離線回放，最多保存最近 256 張、24 小時。"
-    else "手機上沒有這天可播的畫面。開啟離線回放後，新截圖上傳後也能在手機查看。"
+    else "手機上沒有這天可播的畫面。離線回放未開啟，目前只能離線看待傳的截圖。開啟後，新截圖上傳後也會保留在手機。"
 
     fun noReplayNote(cards: Int, replayable: Int): String? = when {
         cards == 0 || replayable > 0 -> null

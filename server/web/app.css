@@ -3965,7 +3965,7 @@ button.secondary:not(:disabled) {
 .replay-info:has(.replay-stamp[hidden], .replay-stamp.is-expanded) .replay-minutes,
 .replay-info:has(.replay-confirm:not([hidden])) .replay-minutes { display: none; }
 .replay-pan { justify-content: center; flex-wrap: wrap; }
-.replay-pan[hidden] { display: none; }
+.replay-pan[hidden], .replay-player .replay-pan-toggle { display: none; }
 .replay-pan button[aria-disabled="true"] { opacity: .35; cursor: default; }
 .replay-info button, .replay-pan button { min-width: 44px; min-height: 44px; padding: 4px 8px; color: var(--accent-deep); background: transparent; border-color: transparent; }
 .replay-info button { flex: none; white-space: nowrap; }
@@ -4062,7 +4062,7 @@ button.secondary:not(:disabled) {
   .replay-ends > :last-child { grid-area: 1 / 4; text-align: end; }
   .replay-ends > .replay-picture-step { grid-area: 2 / 1 / 3 / 3; }
   .replay-ends > .replay-picture-step ~ .replay-picture-step { grid-column: 3 / 5; }
-  .replay-ends > :is(.replay-gap, .replay-chapters) { grid-area: 1 / 2 / 2 / 4; }
+  .replay-ends > :is(.replay-gap, .replay-chapters, .replay-pan-toggle) { grid-area: 1 / 2 / 2 / 4; }
 }
 .replay-player .replay-actions { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start; gap: 4px; margin: 4px 0 2px; }
 .replay-player .replay-actions > span { display: inline-flex; flex: 1 0 0; min-width: min-content; }
@@ -4178,6 +4178,16 @@ html.replay-filling { overflow: hidden; }
   .replay-top { grid-area: 2 / 2; flex-wrap: wrap; }
   .replay-info { grid-area: 3 / 2; }
   .replay-pan { grid-area: 4 / 2; }
+  /* Keep the status slot for chapter navigation on long replays.
+     Otherwise let the reader reveal four single-tap pan controls. */
+  .replay-player:is(:fullscreen, .is-filling):has(.is-zoomed):has(.replay-chapters[hidden]) {
+    & .replay-gap { display: none; }
+    & .replay-pan-toggle {
+      display: block; justify-self: center; min-width: 44px; min-height: 44px;
+      padding: 0; color: white; font-size: 14px; background: transparent; border: 0;
+    }
+    &:has(.replay-pan-toggle[aria-expanded="false"]) .replay-pan { display: none; }
+  }
   .replay-progress { grid-area: 5 / 2; }
   .replay-actions { grid-area: 6 / 2; }
 }

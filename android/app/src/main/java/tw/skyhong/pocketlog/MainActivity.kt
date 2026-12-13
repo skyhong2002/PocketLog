@@ -1921,7 +1921,9 @@ class MainActivity : Activity() {
             ui.meta(this, "一天從 04:00 開始 · 空白時段是未記錄，不代表沒有活動", top = 8)
             val now = System.currentTimeMillis()
             val recent = list.any { ReplayFrames.window(it, now) != null }
-            if (offline || !recent) {
+            // Only a finished phone scan can establish absence. The
+            // provisional list intentionally contains no playback hints.
+            if ((offline || !recent) && data.optBoolean("phone_scan_complete")) {
                 val onPhone = list.count { it.optBoolean("phone_replay") }
                 if (offline && recent && onPhone == 0) {
                     val settings = RecordingSettings(this@MainActivity)

@@ -93,8 +93,19 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             val page = MainActivity::class.java.getDeclaredField("page").apply { isAccessible = true }.get(activity) as LinearLayout
             page.removeAllViews()
             val slot = Ui(activity).column(page)
-            MainActivity::class.java.getDeclaredMethod("renderTimeline", LinearLayout::class.java, JSONObject::class.java,
-                java.lang.Boolean.TYPE).apply { isAccessible = true }.invoke(activity, slot, snapshot.put("offline", true), false)
+            val render = MainActivity::class.java.getDeclaredMethod("renderTimeline", LinearLayout::class.java, JSONObject::class.java,
+                java.lang.Boolean.TYPE).apply { isAccessible = true }
+            snapshot.put("offline", true)
+            for (complete in listOf(null, false, true)) {
+                slot.removeAllViews()
+                val day = JSONObject(snapshot.toString()).put("phone_scan_complete", complete)
+                render.invoke(activity, slot, day, false)
+                val labels = views(slot).filterIsInstance<TextView>().map { it.text.toString() }.toList()
+                check(("確認回放中" in labels) == (complete == false))
+                check(("設定離線回放" in labels) == (complete == true))
+                check((TimelineReading.noPhoneReplay(false) in labels) == (complete == true))
+                check(TimelineReading.NO_REPLAY_NOTE !in labels)
+            }
             slot
         }
         test.waitForIdleSync()
@@ -853,8 +864,15 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(jump.performClick())
             }
             val openedBy = SystemClock.uptimeMillis() + 5000
-            while (!main { views(longCard).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null } }) {
-                check(SystemClock.uptimeMillis() < openedBy) { "No picture from long card shortcut" }
+            // A poster can appear before the seek bar is enabled and
+            // before layout gives zoom a nonzero viewport.
+            while (!main {
+                views(longCard).filterIsInstance<ScreenshotCanvas>().any {
+                    it.drawable != null && it.width > 0 && it.height > 0
+                } && views(longCard).filterIsInstance<SeekBar>().any { it.isEnabled && it.max >= 2350 } &&
+                    views(longCard).filterIsInstance<TextView>().any { it.isShown && it.text == "2 個尚未上傳" }
+            }) {
+                check(SystemClock.uptimeMillis() < openedBy) { "Long card shortcut did not become seekable" }
                 SystemClock.sleep(50)
             }
             check(long.getLong("start_ms") == end - 2_700_000L)
@@ -870,7 +888,9 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 SystemClock.sleep(40)
             }
             main {
+                check(views(longCard).filterIsInstance<SeekBar>().single().progress == 2350)
                 check(views(longCard).single { it.contentDescription == "放大畫面" }.performClick())
+                checkNotNull(views(longCard).filterIsInstance<ScreenshotCanvas>().single().readingPoint)
                 check(views(longCard).single { it.contentDescription == "全螢幕" }.performClick())
             }
             fun restoredFull() = windows().firstOrNull { it.contentDescription == "結束全螢幕" }?.rootView?.let { window ->
@@ -931,6 +951,28 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     check(output.compress(Bitmap.CompressFormat.PNG, 100, it))
                 }
                 output.recycle()
+            }
+            // Landscape keeps the drag alternative in the existing clock
+            // row. Opening and closing it must preserve the reading point.
+            fun panControl(label: String) = main {
+                val root = windows().single { it.contentDescription == "結束全螢幕" }.rootView
+                val control = views(root).single { it.isShown && it.contentDescription == label }
+                android.graphics.Rect().also {
+                    check(control.getGlobalVisibleRect(it) && it.width() >= Ui(next).dp(48) && it.height() >= Ui(next).dp(48))
+                }
+            }
+            val beforePan = main {
+                val root = windows().single { it.contentDescription == "結束全螢幕" }.rootView
+                check(views(root).none { it.isShown && it.contentDescription == "向下查看" })
+                checkNotNull(views(root).filterIsInstance<ScreenshotCanvas>().single().viewport())
+            }
+            tapControl(panControl("展開平移按鈕"))
+            panControl("向下查看")
+            tapControl(panControl("收合平移按鈕"))
+            main {
+                val root = windows().single { it.contentDescription == "結束全螢幕" }.rootView
+                check(views(root).none { it.isShown && it.contentDescription == "向下查看" })
+                verify(beforePan, checkNotNull(views(root).filterIsInstance<ScreenshotCanvas>().single().viewport()))
             }
             // Play while enlarged. The first tap after the side panel hides
             // must restore its controls without pausing or dropping zoom.

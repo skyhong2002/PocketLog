@@ -3369,6 +3369,19 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     };
     directions.append(move);
   }
+  const panToggle = el("button", "平移 ▾", "replay-pan-toggle");
+  panToggle.type = "button";
+  const expandPan = expanded => {
+    panToggle.setAttribute("aria-expanded", String(expanded));
+    panToggle.setAttribute("aria-label", expanded ? "收合平移按鈕" : "展開平移按鈕");
+    panToggle.textContent = expanded ? "平移 ▴" : "平移 ▾";
+  };
+  expandPan(false);
+  panToggle.onclick = event => {
+    const expand = panToggle.getAttribute("aria-expanded") !== "true";
+    expandPan(expand);
+    if (expand && !event.detail) directions.querySelector('button:not([aria-disabled="true"])')?.focus();
+  };
   let jumpTimer;
   const clearJump = () => {
     clearTimeout(jumpTimer);
@@ -3433,12 +3446,14 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   let gapTimer;
   const showGap = text => {
     gapHint.textContent = text;
+    panToggle.textContent = text;
     chapters.options[0].text = text;
     clearTimeout(gapTimer);
     gapTimer = setTimeout(clearGap, 1100);
   };
   const clearGap = () => {
     gapHint.textContent = waiting ? "確認後續" : speedBtn.value === "慢讀" ? "每張 2 秒" : "縮時播放";
+    panToggle.textContent = waiting ? "確認後續" : panToggle.getAttribute("aria-expanded") === "true" ? "平移 ▴" : "平移 ▾";
     chapters.options[0].text = waiting ? "確認後續" : "跳至時段";
   };
   const announcer = el("p", "", "sr-only");
@@ -3468,7 +3483,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   }
   labelCaptures();
   const slider = add(el("div", null, "replay-progress"), progress, marks,
-    add(el("div", null, "replay-ends"), elapsed, previousPicture, gapHint, chapters, nextPicture, total));
+    add(el("div", null, "replay-ends"), elapsed, previousPicture, gapHint, panToggle, chapters, nextPicture, total));
   // Short clips use one-second jumps so the controls don't skip the whole movie.
   const back = btn("", () => jump(-timeline.jumpMs), "replay-step");
   const play = el("button", null, "replay-play");
@@ -4060,6 +4075,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     scale = on ? Math.max(1, Math.min(6, amount)) : 1;
     if (directions.hidden === (scale > 1)) {
       directions.hidden = scale <= 1;
+      if (directions.hidden) expandPan(false);
       zoom.replaceChildren(icon(scale > 1 ? "zoomOut" : "zoomIn"));
       zoom.title = scale > 1 ? "縮回全圖" : "放大畫面";
       zoom.setAttribute("aria-label", zoom.title);
@@ -4203,7 +4219,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     // Compensate for the extra scaled width/height so the image follows the finger.
     placeZoom(pan.zx - dx * 100 / ((scale - 1) * pan.w), pan.zy - dy * 100 / ((scale - 1) * pan.h));
   });
-  let resumedScrub = -Infinity;
+  let touchScrubEnd = -Infinity;
   const endPan = (event) => {
     contacts.delete(event.pointerId);
     if (!pan?.resume) offerWhileWaiting();
@@ -4219,10 +4235,10 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     }
     if (pan?.pointer !== event.pointerId) return;
     const ending = pan;
-    if (ending.resume && position < timeline.duration && event.type === "pointerup") {
-      resume();
-      if (event.pointerType === "touch") resumedScrub = event.timeStamp;
-    } else if (ending.moved) describe();
+    if (ending.moved && !ending.zoomed && event.pointerType === "touch" && event.type === "pointerup")
+      touchScrubEnd = event.timeStamp;
+    if (ending.resume && position < timeline.duration && event.type === "pointerup") resume();
+    else if (ending.moved) describe();
     // Keep the click guard until the synthetic click following pointerup has fired.
     setTimeout(() => {
       if (pan === ending) pan = null;
@@ -4250,14 +4266,19 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   player.addEventListener("pointermove", (event) => { if (event.pointerType === "mouse") wake(); });
   // A tap only wakes hidden controls. Let the picture capture the
   // original contact so the same gesture can still scrub, pinch or pan.
-  let swallow = false, pauseTouch = null;
+  const transport = new Set([play, back, ahead, previousPicture, nextPicture]);
+  let swallow = false, quickTap = null;
   player.addEventListener("pointerdown", (event) => {
     if (event.isPrimary) swallow = false;
-    // Chromium can suppress the next click after a fast fling. Accept
-    // only a new, stationary touch released on Pause after resuming.
-    pauseTouch = event.isPrimary && event.pointerType === "touch" && playing &&
-      event.timeStamp - resumedScrub < 350 && play.contains(event.target) ? event : null;
-    resumedScrub = -Infinity;
+    // Chromium can suppress the click after a fling, even on a new
+    // contact. Limit recovery to a tap on the same playback control.
+    quickTap = null;
+    if (event.isPrimary && event.pointerType === "touch" && event.timeStamp - touchScrubEnd < 350) {
+      const button = event.target.closest("button");
+      if (transport.has(button) && !button.disabled && button.getAttribute("aria-disabled") !== "true")
+        quickTap = { button, down: event, state: button.dataset.state };
+    }
+    touchScrubEnd = -Infinity;
     if (!player.classList.contains("is-idle")) { wake(); return; }
     event.preventDefault();
     if (!stage.contains(event.target)) event.stopPropagation();
@@ -4265,16 +4286,18 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     wake();
   }, true);
   player.addEventListener("pointermove", event => {
-    if (pauseTouch && distance([pauseTouch, event]) >= 8) pauseTouch = null;
+    if (quickTap && distance([quickTap.down, event]) >= 8) quickTap = null;
   });
-  player.addEventListener("pointercancel", () => { pauseTouch = null; });
+  player.addEventListener("pointercancel", () => { quickTap = null; });
   player.addEventListener("pointerup", event => {
-    const down = pauseTouch;
-    pauseTouch = null;
-    if (!down || event.pointerId !== down.pointerId || !playing || event.timeStamp - down.timeStamp > 350 ||
-        distance([down, event]) >= 8 || !play.contains(document.elementFromPoint(event.clientX, event.clientY))) return;
-    swallow = true; // A browser that also sends a physical click must not restart playback.
-    pause();
+    if (!quickTap) return;
+    const { button, down, state } = quickTap;
+    quickTap = null;
+    if (event.pointerId !== down.pointerId || event.timeStamp - down.timeStamp > 350 ||
+        distance([down, event]) >= 8 || state !== button.dataset.state ||
+        !button.contains(document.elementFromPoint(event.clientX, event.clientY))) return;
+    swallow = true; // Consume the matching physical click if it also arrives.
+    button.click();
   });
   player.addEventListener("click", (event) => {
     if (!swallow || !event.detail) return;
@@ -4298,8 +4321,18 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     else { expireImages(); applyRefresh(); }
   }, { signal: listeners.signal });
   const fullscreenSupported = document.fullscreenEnabled && player.requestFullscreen;
+  const fullName = heading ? `全螢幕回放，${heading}` : "全螢幕回放";
   const showFull = (on) => {
     placeHeader(on);
+    // The native fullscreen element has no enclosing replay dialog.
+    // Expose the complete title even when portrait hides the visual heading.
+    if (on && !windowDialog) {
+      player.setAttribute("role", "group");
+      player.setAttribute("aria-label", fullName);
+    } else {
+      player.removeAttribute("role");
+      player.removeAttribute("aria-label");
+    }
     full.replaceChildren(icon(on ? "fullscreenExit" : "fullscreen"));
     full.setAttribute("aria-label", on ? "結束全螢幕" : "全螢幕");
     full.title = on ? "結束全螢幕" : "全螢幕";
@@ -4318,7 +4351,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     // Keep the player in its original card. The modal makes even newly inserted
     // background controls inert for touch exploration as well as keyboard focus.
     const dialog = el("dialog", null, "replay-window");
-    dialog.setAttribute("aria-label", "全螢幕回放");
+    dialog.setAttribute("aria-label", fullName);
     dialog.addEventListener("cancel", event => { event.preventDefault(); exitFilling(); });
     dialog.addEventListener("keydown", event => {
       // Escape on a select belongs to the picker or dialog, never the enclosing card.

@@ -444,6 +444,10 @@ async function check(browser, action) {
     await page.locator(".replay-full").tap();
     const dialog = page.getByRole("dialog", { name: "全螢幕回放" });
     await dialog.locator(".replay-info").waitFor();
+    const ax = await page.context().newCDPSession(page);
+    const tree = await ax.send("Accessibility.getFullAXTree");
+    assert(tree.nodes.some(n => !n.ignored && n.role?.value === "dialog" && n.name?.value === "全螢幕回放，合成資料"));
+    await ax.detach();
     const title = await dialog.locator(".replay-stamp").evaluate(node => ({
       text: getComputedStyle(node, "::before").content, height: node.offsetHeight, width: node.offsetWidth,
     }));
@@ -668,6 +672,7 @@ async function check(browser, action) {
       document.body.append(el("button", "背景活動"));
     }
     document.body.append(...replayPlayer(images.slice(0, total || (replace ? 3 : 1)), {
+      heading: action === "fullscreen" ? "合成全螢幕標題" : "",
       memoryKey: action === "missingTail" ? "missing-tail" : null,
       current: () => true, setStop: stop => { window.stopPlayer = stop; }, refreshIndex: total ? null : () => gate,
       onEmpty: () => { window.stopPlayer(); document.body.replaceChildren(); },
@@ -1274,6 +1279,19 @@ async function check(browser, action) {
     assert(transport.y + transport.height <= 390 && transport.x + transport.width <= 844);
     await page.locator(".replay-speed").selectOption("慢讀");
     await page.locator(".replay-zoom").tap();
+    const panToggle = page.locator(".replay-pan-toggle");
+    const arrows = page.locator(".replay-pan");
+    assert(await arrows.isHidden());
+    const panBounds = await panToggle.boundingBox();
+    assert(panBounds.width >= 44 && panBounds.height >= 44);
+    const beforePan = await track.inputValue();
+    await panToggle.press("Enter");
+    assert(await arrows.evaluate(node => node.contains(document.activeElement)));
+    assert.equal(await panToggle.getAttribute("aria-expanded"), "true");
+    await page.getByRole("button", { name: "向下查看" }).tap();
+    await panToggle.tap();
+    assert(await arrows.isHidden());
+    assert.equal(await track.inputValue(), beforePan);
     await play.tap();
     const enlarged = page.locator(".replay-stage.is-zoomed");
     await page.locator(".replay-player.is-idle").waitFor();
@@ -1325,6 +1343,28 @@ async function check(browser, action) {
     assert.equal(await play.getAttribute("data-state"), "pause");
     await play.tap();
     assert.equal(await play.getAttribute("data-state"), "play");
+    // A paused fling must keep the selected point. Verify exact deltas
+    // with both a missing native click and a slow release with a click.
+    for (const [selector, delta] of [[".replay-step", 5000], [".replay-picture-step", 2000]]) {
+      for (const direction of [-1, 1]) {
+        await track.press("Home");
+        await drag("touchStart", 110);
+        await drag("touchMove", 310);
+        await page.locator(".replay-scrub-time").waitFor();
+        if (direction > 0) {
+          await page.waitForTimeout(180);
+          await drag("touchMove", 311);
+        }
+        await drag("touchEnd");
+        await page.locator(".replay-scrub-time").waitFor({ state: "hidden" });
+        const chosen = Number(await track.inputValue());
+        const from = selector === ".replay-step" ? chosen : Math.floor(chosen / 2000) * 2000;
+        await page.locator(selector).nth(direction < 0 ? 0 : 1).tap();
+        await page.waitForTimeout(100);
+        assert.equal(Number(await track.inputValue()), from + direction * delta, selector);
+        assert.equal(await play.getAttribute("data-state"), "play");
+      }
+    }
     await track.press("Home");
     await first.waitFor();
     await page.setViewportSize({ width: 320, height: 740 });
@@ -1357,6 +1397,8 @@ async function check(browser, action) {
     await page.locator(".replay-full").click();
     const stage = page.locator(".replay-stage");
     await page.waitForFunction(() => document.fullscreenElement || document.querySelector(".is-filling"));
+    const fullRole = await page.evaluate(() => !!document.fullscreenElement) ? "group" : "dialog";
+    await page.getByRole(fullRole, { name: "全螢幕回放，合成全螢幕標題", exact: true }).waitFor();
     const before = (await stage.boundingBox()).height;
     await play.click();
     await page.locator(".replay-player.is-idle").waitFor();

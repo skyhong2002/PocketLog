@@ -2390,7 +2390,7 @@ next valid position displayed its image.
 | What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
 | Where will a tap on a long visit start? | The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. |
 | How much of a busy day appears in the first preview? | A [tap during the lookup](#opening-a-period-while-android-is-checking-the-day) starts a scoped search. Android checks [up to twelve period starts](#previewing-several-periods-in-one-batch) and [additional periods and misses](#finding-more-periods-before-the-full-scan) within 48 candidate checks in total. |
-| What fits on a phone? | [Centered playback controls](#centered-playback-controls), [full-screen dimensions](#more-room-for-the-picture-in-full-screen), [enlarged reading](#reading-and-seeking-while-paused) and the [current synthetic examples](#0451-period-player-validation-android-16-and-chromium). |
+| What fits on a phone? | [Centered playback controls](#centered-playback-controls), [full-screen dimensions](#more-room-for-the-picture-in-full-screen), [landscape pan controls](#landscape-pan-controls-and-full-screen-titles) and the [current synthetic examples](#0451-period-player-validation-android-16-and-chromium). |
 | What has been tested? | [Keyboard and accessibility checks](#retrying-a-list-without-interrupting-playback) and [landscape reading](#reading-a-paused-picture-in-landscape). Human listening and mobile Safari with VoiceOver remain unverified. |
 
 The sections below record successive builds. Earlier timings and layouts
@@ -5311,8 +5311,9 @@ In a separate Chromium event trace a 200 CSS pixel drag took 67 ms.
 The next touch on Pause came 105 ms after release. Chromium sent
 pointer-down and pointer-up without a click. Playback paused and
 stayed paused. A second drag with a hold took 251 ms. A tap 66 ms
-later included a click. Playback again paused once. The test covers
-Pause on Chromium, not every control or a physical touch screen.
+later included a click. Playback again paused once. This initial test
+covered Pause. [Later tests](#jumping-immediately-after-a-fling)
+also exercise time jumps and single-picture steps.
 
 The first ordinary Android period test found TalkBack enabled on the
 muted emulator and failed because the retry action remained available.
@@ -5325,3 +5326,68 @@ Chromium passed 39 scenarios including 12 full-page axe scans.
 This round used no physical phone. Human listening, mobile Safari
 with VoiceOver, battery use, cellular performance and cold caches
 after reboot remain unverified.
+
+### Jumping immediately after a fling
+
+A Chromium touch trace reproduced a missed −5 秒 action during
+playback. A 200 CSS pixel drag took 51 ms. The tap began 83 ms
+after release. Chromium delivered pointer down and up without a
+click. The clock advanced 63 ms. With the fix the clock moved back
+4,936 ms while playback continued.
+
+Web now accepts the first stationary touch on Play or Pause, either
+time jump or either single-picture step after a touch scrub. The
+tap must begin within 350 ms, end within another 350 ms on the same
+button and move less than eight CSS pixels. A second contact or a
+cancel event drops the pending action. A matching browser click
+cannot repeat it. Chromium also checked both directions while paused,
+with a fast release and a release after a 180 ms hold. Time jumps
+moved exactly five seconds. Picture steps landed at the adjacent
+two-second boundary in reading mode. Other buttons use normal clicks.
+
+### Landscape pan controls and full-screen titles
+
+When a magnified picture has no chapter selector, the landscape
+panel offers 平移 in the clock row. It reveals the four direction
+buttons. Dragging the picture still works immediately. Android keeps
+the directions visible when the same space carries a preview or
+index message. A chapter selector keeps its original place.
+
+On the Android 16 emulator the picture occupied 1,465 of 2,400 px.
+Expanding and collapsing the arrows kept the reading point. The toggle
+and the tested direction each measured at least 48 dp on both axes.
+The visible and accessible pending counts went from two to one to
+none. One run timed out before rotation while checking full-screen
+state. An unchanged rerun passed. A poster can appear before the
+controls are usable, so the fixture now checks the viewport, enabled
+slider and both queued entries before seeking. It checks the position
+and zoom anchor again before opening full screen.
+
+Chromium at 844 × 390 CSS pixels checked a 44 px minimum target.
+Enter on 平移 moved focus to an available direction. Panning down
+and closing the controls preserved the paused time. The full-screen
+group or fallback dialog now includes the complete period title in
+its accessible name. Chromium checked the name on full-screen entry
+and in the accessibility tree of a 320 px fallback dialog.
+
+### Waiting for the offline day scan
+
+The day summary now waits for a completed phone scan before reporting
+that the phone has no playable pictures or offering the offline
+settings shortcut. With offline replay disabled, the message explains
+that queued pictures can still play offline. The Android fixture
+rendered the same empty offline day with the scan flag absent, false
+and true. Only the last state showed the message and shortcut.
+The provisional card still offered 確認回放中. Cancelling setup left
+recording and offline replay unchanged.
+
+The updated period fixture passed, including the 2,350 ms pause,
+zoom and rotation checks. On the muted emulator TalkBack selected
+the second minute, moved along the timeline, changed speed, zoomed
+and returned from full screen. Accessibility settings were restored
+before shutdown. All 218 Android unit tests, debug and sandbox builds,
+lint and 39 Chromium scenarios including 12 full-page axe scans
+passed. This round used synthetic pictures. It did not measure
+battery use, cellular playback or cold caches after reboot. A
+physical phone, human listening and Safari with VoiceOver remain
+outside this round.
