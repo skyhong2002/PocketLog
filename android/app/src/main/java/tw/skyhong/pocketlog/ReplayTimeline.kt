@@ -8,6 +8,8 @@ package tw.skyhong.pocketlog
 internal class ReplayTimeline(ats: List<Long>, reading: Boolean = false) {
     private val starts: LongArray
     val duration: Long
+    /** Frame under each quarter of the rail. A time-lapse can skip entire minutes. */
+    val captureQuarters: List<Int>
     val size = ats.size
     val chapters = chapterStarts(ats)
     val jumpMs get() = if (duration < 15_000L) 1_000L else 5_000L
@@ -31,6 +33,8 @@ internal class ReplayTimeline(ats: List<Long>, reading: Boolean = false) {
             }
         }
         duration = clock
+        captureQuarters = if (size < 3) emptyList() else (1..3).map { frameAt(duration * it / 4) }
+            .takeIf { indices -> indices.distinctBy { ats[it] / 60_000 }.size == 3 }.orEmpty()
     }
 
     fun startOf(index: Int): Long = starts[index.coerceIn(0, size - 1)]

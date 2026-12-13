@@ -5,7 +5,9 @@ import android.app.AlertDialog
 import android.app.Dialog
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Handler
@@ -239,6 +241,7 @@ internal class ReplayPlayer(
     private lateinit var message: TextView
     private lateinit var retry: android.widget.Button
     private lateinit var seek: SeekBar
+    private var captureMarks = emptyList<String>()
     private lateinit var times: LinearLayout
     private lateinit var steps: LinearLayout
     private lateinit var elapsed: TextView
@@ -644,7 +647,27 @@ internal class ReplayPlayer(
             }
         }
         // 3. Continuous progress with elapsed and total time under its ends.
-        seek = SeekBar(activity).apply {
+        // Draw within the existing target. The slider still owns the whole
+        // gesture, and its accessible value already names the exact capture.
+        seek = object : SeekBar(activity) {
+            private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = muted
+                textAlign = Paint.Align.CENTER
+                textSize = ui.sp(13f)
+            }
+            private val baseline = ui.dp(2) - mark.ascent()
+            private val spacing = mark.measureText("00:00") + ui.dp(8)
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val step = (width - paddingLeft - paddingRight) / 4f
+                if (!isEnabled || step < spacing || baseline + mark.descent() > ui.dp(18)) return
+                captureMarks.forEachIndexed { i, label ->
+                    val quarter = if (layoutDirection == View.LAYOUT_DIRECTION_RTL) 3 - i else i + 1
+                    canvas.drawText(label, paddingLeft + quarter * step, baseline, mark)
+                }
+            }
+        }.apply {
+            setPaddingRelative(paddingStart, ui.dp(10), paddingEnd, 0)
             contentDescription = "回放進度"
             // The platform track applies an additional translucent mask
             // even to an opaque background tint. Draw both rails at full opacity.
@@ -1470,6 +1493,8 @@ internal class ReplayPlayer(
         pending.text = "$count 個${TimelineReading.UNSYNCED}"
         pending.visibility = if (count > 0) View.VISIBLE else View.GONE
         pending.importantForAccessibility = if (minutes) View.IMPORTANT_FOR_ACCESSIBILITY_NO else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        captureMarks = timeline.captureQuarters.map { frames[it].time.take(5) }
+        seek.invalidate()
         seek.max = timeline.duration.toInt()
         seek.keyProgressIncrement = 1000
     }

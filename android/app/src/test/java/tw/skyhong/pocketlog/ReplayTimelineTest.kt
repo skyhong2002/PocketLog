@@ -13,6 +13,18 @@ class ReplayTimelineTest {
         assertEquals(listOf(0, 1), ReplayTimeline(listOf(0L, 86_399_000L)).chapters)
     }
 
+    @Test fun captureMarksFollowThePlaybackClockAcrossGapsAndSpeedChanges() {
+        val garden = List(24) { it * 50_000L }
+        assertEquals(listOf(6, 12, 18), ReplayTimeline(garden).captureQuarters)
+        val sparse = listOf(0L, 10_000L, 20_000L, 300_000L, 600_000L, 900_000L)
+        assertEquals(listOf(1, 3, 4), ReplayTimeline(sparse).captureQuarters)
+        assertEquals(emptyList<Int>(), ReplayTimeline(garden.take(2)).captureQuarters)
+        assertEquals(emptyList<Int>(), ReplayTimeline(List(8) { it * 5_000L }).captureQuarters)
+        val dense = List(121) { it * 10_000L }
+        assertEquals(listOf(25, 57, 89), ReplayTimeline(dense).captureQuarters)
+        assertEquals(listOf(30, 60, 90), ReplayTimeline(dense, reading = true).captureQuarters)
+    }
+
     @Test fun tenSecondCapturesPlayAsATimeLapse() {
         val timeline = ReplayTimeline((0 until 31).map { 1_000_000L + it * 10_000L })
         assertEquals(9_500, timeline.duration)

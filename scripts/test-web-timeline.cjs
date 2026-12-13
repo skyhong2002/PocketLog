@@ -663,6 +663,12 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
   assert.deepEqual(m.replayTimeline(long).chapters, [0, 135]);
   assert.deepEqual(m.replayTimeline(long, true).chapters, [0, 135]);
   assert.deepEqual(m.replayTimeline([...long, 7200000]).chapters, [0, 135, 271]);
+  const dense = Array.from({length: 121}, (_, i) => i * 10000);
+  assert.deepEqual(m.replayTimeline(dense).captureQuarters, [25, 57, 89]);
+  assert.deepEqual(m.replayTimeline(dense, true).captureQuarters, [30, 60, 90]);
+  assert.deepEqual(m.replayTimeline([0, 10000, 20000, 300000, 600000, 900000]).captureQuarters, [1, 3, 4]);
+  assert.deepEqual(m.replayTimeline([0, 50000]).captureQuarters, []);
+  assert.deepEqual(m.replayTimeline([0, 5000, 10000, 15000]).captureQuarters, []);
   const gaps = m.replayTimeline([0, 10000, 20000, 30000, 32000, 1832000, 1842000]);
   assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map(gaps.startOf), [0, 1000, 1750, 2300, 2700, 2875, 3875]);
   assert.equal(gaps.duration, 4125);

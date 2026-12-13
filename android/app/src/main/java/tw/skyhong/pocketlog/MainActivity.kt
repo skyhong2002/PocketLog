@@ -1211,25 +1211,27 @@ class MainActivity : Activity() {
                 data.put("local_preview", connection != null)
                 prepareApps(cardsOf(data).asSequence().map { it.getString("app") })
             }
+            fun showPreview(snapshot: JSONObject) {
+                prepareDay(snapshot)
+                handler.post {
+                    if (token != generation || isDestroyed) return@post
+                    if (early == null) {
+                        early = snapshot
+                        slot.removeAllViews()
+                        renderTimeline(slot, snapshot)
+                    } else if (loaded === early && inlineReplay == null) {
+                        early = snapshot
+                        replaceTimeline(slot, snapshot) {}
+                    }
+                }
+            }
             val local = runCatching {
                 val saved = connection?.let {
                     runCatching { SyncEngine.dayPreview(this, "/v1/timeline?from_ms=$from&to_ms=$to", it) }.getOrNull()
                 }
                 LocalTimeline(PrivateFiles(this), legacyIndex).render(from, to, saved, offline = connection == null || saved != null, preview = usagePreview(to),
-                    destination = connection?.let(JournalQueue::destination)) { snapshot ->
-                    prepareDay(snapshot)
-                    handler.post {
-                        if (token != generation || isDestroyed) return@post
-                        if (early == null) {
-                            early = snapshot
-                            slot.removeAllViews()
-                            renderTimeline(slot, snapshot)
-                        } else if (loaded === early && inlineReplay == null) {
-                            early = snapshot
-                            replaceTimeline(slot, snapshot) {}
-                        }
-                    }
-                }.also(::prepareDay)
+                    destination = connection?.let(JournalQueue::destination), onChecking = ::showPreview,
+                    onPlayable = ::showPreview).also(::prepareDay)
             }
             handler.post {
                 if (token != generation || isDestroyed) return@post
@@ -2152,12 +2154,12 @@ class MainActivity : Activity() {
                     setPadding(ui.dp(8), 0, ui.dp(8), 0)
                     contentDescription = "活動詳情，${clock(start)} 至 ${clock(end)}"
                 }
-                bindPeriodReplay(this, scope, remoteReplay, preview)
+                bindPeriodReplay(this, scope, remoteReplay, preview, checking)
             } else setOnClickListener { details() }
         }
     }
 
-    private fun bindPeriodReplay(card: LinearLayout, scope: JSONObject, includeRemote: Boolean, preview: List<View>) {
+    private fun bindPeriodReplay(card: LinearLayout, scope: JSONObject, includeRemote: Boolean, preview: List<View>, checking: Boolean) {
         val host = ui.column(null)
         val actionLabel = card.contentDescription
         var refreshParts: (() -> Unit)? = null
@@ -2329,8 +2331,17 @@ class MainActivity : Activity() {
         data class Selection(val target: Int?, val resume: Boolean, val last: Int?, val alternatives: List<Int>)
         fun select(current: List<Int>, cutoff: Long): Selection {
             fun remembered(choices: List<Int>) = ReplayPlayer.rememberedPart(scope.getLong("start_ms"), parts, choices,
-                eligible = { i, at -> i in phone || at > cutoff }) { i ->
+                eligible = { i, at -> checking || i in phone || at > cutoff }) { i ->
                 replayKey(parts[i].start, parts[i].end, partRange(i))
+            }
+            if (checking && current.isEmpty() && parts.isNotEmpty()) {
+                // Preserve the segment key even before a phone match. The
+                // ordinary local miss path verifies siblings before switching.
+                val oldest = System.currentTimeMillis() - RecordingRules.CONTEXT_TTL
+                val recent = parts.indices.filter { parts[it].end > oldest }
+                val resume = remembered(recent)
+                val target = resume ?: recent.firstOrNull()
+                return Selection(target, resume != null, resume, recent.filter { it != target })
             }
             val local = current.filter { it in phone }
             val last = remembered(current)

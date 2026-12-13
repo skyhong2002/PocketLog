@@ -707,14 +707,21 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             // The old server list advertises part zero even though the
             // loopback destination is unavailable. Only part one is local.
             long.put("has_replay", true).put("replay_parts", org.json.JSONArray().put(0))
-            fun rebuild(previous: View) = main {
+            fun rebuild(previous: View, checking: Boolean = false) = main {
                 val page = previous.parent as LinearLayout
                 page.removeView(previous)
                 val method = MainActivity::class.java.getDeclaredMethod("timelineBlock", List::class.java).apply { isAccessible = true }
                 val loaded = MainActivity::class.java.getDeclaredField("loaded").apply { isAccessible = true }
                 val before = loaded.get(activity)
-                loaded.set(activity, longerDay.put("offline", false).put("local_preview", false))
-                val fresh = try { method.invoke(activity, listOf(long)) as View } finally { loaded.set(activity, before) }
+                val input = if (checking) JSONObject(long.toString()).apply {
+                    remove("phone_parts")
+                    remove("phone_replay")
+                    remove("phone_first_ms")
+                    remove("phone_last_ms")
+                } else long
+                loaded.set(activity, JSONObject().put("offline", checking).put("local_preview", checking)
+                    .put("phone_scan_complete", !checking))
+                val fresh = try { method.invoke(activity, listOf(input)) as View } finally { loaded.set(activity, before) }
                 page.addView(fresh, Ui(activity).lp())
                 fresh
             }
@@ -765,8 +772,24 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(longCard.performClick())
             }
             check(resumePart().isEmpty()) // An unavailable request never started.
+            // Start without a bookmark or hints. The first half is empty,
+            // so the first visible picture must come from the second half.
+            longCard = rebuild(longCard, checking = true)
+            test.waitForIdleSync()
+            openLong("card:long", end - 2_700_000L, end - 1_350_000L)
+            longCard = rebuild(longCard)
+            test.waitForIdleSync()
+            check(resumePart() == listOf("card:long:part:1"))
             openLong("card:long", end - 1_350_000L)
             check(resumePart() == listOf("card:long:part:1"))
+            // A provisional card without part hints reuses the same segment
+            // window and bookmark. It must not default to all 45 minutes.
+            longCard = rebuild(longCard, checking = true)
+            test.waitForIdleSync()
+            main { check(longCard.contentDescription.contains("查找並播放")) }
+            openLong("card:long", end - 1_350_000L)
+            longCard = rebuild(longCard)
+            test.waitForIdleSync()
             openLong("card:long:whole", end - 2_700_000L)
             // Both parts are now on the phone. Rebuilding must retain the
             // second part's position even with an earlier playable choice.

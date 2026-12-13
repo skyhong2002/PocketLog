@@ -2384,7 +2384,7 @@ next valid position displayed its image.
 | --- | --- |
 | What plays offline? | Android plays eligible queued pictures and opted-in saved copies. [Offline labels](#offline-availability-on-a-period-card) explain which periods have pictures. Saved copies share 256 slots with reservations and expire within 24 hours. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
 | How soon can I see a picture? | In six [Pixel 7 trials](#offline-startup-from-touch-to-frame-submission), 181–218 ms from injected tap release to frame submission. The [emulator backlog trial](#sparse-local-days-and-queued-captures) used 2,169 queued pictures. |
-| How do I find a particular minute? | Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. [Move up during a horizontal drag](#fine-seeking-on-the-picture) to make small adjustments. The ± buttons move by playback seconds. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
+| How do I find a particular minute? | [Capture times above the track](#capture-times-above-the-track) show where to drag. Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. [Move up during a horizontal drag](#fine-seeking-on-the-picture) to make small adjustments. The ± buttons move by playback seconds. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
 | What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
 | Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
 | What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
@@ -4662,7 +4662,7 @@ A programmatic click also left keyboard focus on the new menu, keeping
 the side panel visible. The test verified that keyboard focus stayed
 on the visible time menu after 3.6 seconds. It then injected a touch on
 Play and verified the zoomed picture regained at least 90% of the width.
-That build used an 11:00–11:20 garden visit. The current examples use 13:00–13:20.
+That build used an 11:00–11:20 garden visit. The current examples use 13:30–13:50.
 
 Android passed 214 unit tests, debug and sandbox builds and lint.
 The emulator passed ownership, period and muted TalkBack checks.
@@ -4999,7 +4999,7 @@ the row. The other four controls were at least 44 × 44 CSS pixels.
 The regression test allows one pixel of rounding. When the row has
 room, extra space separates each clock from the adjacent step label.
 The chapter test measures the outer touch target including its border.
-The six synthetic screenshots use the same 13:00–13:20 garden visit.
+The six synthetic screenshots use the same 13:30–13:50 garden visit.
 
 Android passed 216 unit tests, debug and sandbox assembly, lint, the
 emulator ownership and period scenarios, and muted TalkBack actions
@@ -5205,7 +5205,7 @@ the emulator both 整理花園筆記 and 2 個尚未上傳 fit without truncatio
 alongside the retry icon. The stage still started at pixel 262 and
 measured 1,697 pixels high below the 136-pixel camera cutout. Longer
 titles can truncate. The pane name keeps the full title. The six
-examples use the same synthetic 13:00–13:20 period.
+examples use the same synthetic 13:30–13:50 period.
 
 Web also displays the period title with the app in portrait full
 screen. Chromium at 320 and 390 CSS pixels wide showed the complete
@@ -5237,9 +5237,9 @@ pointer-down and pointer-up on Pause about 65 ms later without
 dispatching a click. Removing the player's call to preventDefault
 did not change the result. The regression test holds the contact
 at the selected position for 180 ms and moves one more pixel before
-release. This allows a subsequent tap to generate a click. A quick
-tap immediately after a fling can still be missed. No application
-delay or synthetic click was added.
+release. This allowed a subsequent tap to generate a click. The
+[later quick pause test](#pausing-immediately-after-a-fling) also
+covers releasing without that hold.
 
 Android passed 217 unit tests, debug and sandbox builds, lint, both
 emulator fixtures and muted TalkBack actions. The progress node
@@ -5250,3 +5250,78 @@ clippy with warnings denied, tests (115 passed, one ignored) and
 audit (six allowed warnings) passed. No physical phone was used in
 this round. Human listening, mobile Safari with VoiceOver, cellular
 service, battery use and cold caches after reboot remain unverified.
+
+### Capture times above the track
+
+Three labels above the slider show the capture minutes at a quarter,
+half and three quarters of the playback duration. Elapsed and total
+playback times stay below. Dragging shows the exact target second.
+The slider keeps its existing touch area and accessible value. The
+labels have no separate tab stops or live announcements.
+
+The labels come from the picture the slider would select, so a gap
+in real time cannot produce a label for a missing minute. When two
+positions share a minute, both players omit the set. Android also
+omits it if the text would crowd the thumb or the next label. Web
+keeps the native track in forced colors and hides the labels on
+narrow tracks.
+
+The Kotlin and JavaScript tests use 121 pictures ten seconds apart.
+Counting from zero, the labels refer to pictures 25, 57 and 89 in
+time-lapse playback and 30, 60 and 90 in slow reading. A second test
+with long gaps reaches pictures 1, 3 and 4. Chromium at 320 and 390
+CSS pixels checked each center within one pixel of the thumb position
+and verified that the range input receives touches over the text.
+
+### Searchable cards on a sparse day
+
+When no verified preview has been published by the twelfth candidate
+read and another read is needed, Android publishes a copy of the day
+with all earlier phone availability hints removed. A reader can tap
+確認回放中 while the rest of the scan runs. This adds at most one
+provisional snapshot. A verified hit within the first batch or a
+short scan avoids that extra render.
+
+In the 60-visit test with only visit 48 eligible, the provisional
+list appeared after 12 metadata reads, the verified preview after
+38 and the final result after 60. The tests also passed with the
+first match at positions 13, 14, 59 and 60. These are read counts.
+Opening the directory, preparing app names, UI scheduling and the
+scoped player lookup can still delay the first picture.
+
+A provisional long card now starts with the remembered segment or
+first recent segment. On a local miss the automatic choice can
+switch to a verified sibling. The emulator checked a 45-minute
+visit with only the second half on the phone. Without hints or a
+bookmark the first window covered the first 22½ minutes. The
+picture and resulting bookmark came from the second segment.
+Opening another provisional card for the same visit with that
+bookmark started directly in the second half. The separate whole
+activity action still opened all 45 minutes.
+
+### Pausing immediately after a fling
+
+After a touch scrub resumes playback, Web accepts the first touch on
+Pause within 350 ms if it ends on the button within 350 ms and moves
+less than eight CSS pixels. A following physical click from that touch
+is consumed. Keyboard activation and direct assistive clicks still
+use the normal button action.
+
+In a separate Chromium event trace a 200 CSS pixel drag took 67 ms.
+The next touch on Pause came 105 ms after release. Chromium sent
+pointer-down and pointer-up without a click. Playback paused and
+stayed paused. A second drag with a hold took 251 ms. A tap 66 ms
+later included a click. Playback again paused once. The test covers
+Pause on Chromium, not every control or a physical touch screen.
+
+The first ordinary Android period test found TalkBack enabled on the
+muted emulator and failed because the retry action remained available.
+The ordinary and touch exploration cases passed separately with their
+intended settings. Accessibility was off before shutdown. The six
+synthetic images show 13:35, 13:40 and 13:45 above the track.
+
+Android passed 218 unit tests, debug and sandbox builds and lint.
+Chromium passed 39 scenarios including 12 full-page axe scans.
+This round used no physical phone. Human listening, mobile Safari
+with VoiceOver, battery use, cellular performance and cold caches
+after reboot remain unverified.

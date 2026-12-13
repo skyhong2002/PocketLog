@@ -4011,7 +4011,21 @@ button.secondary:not(:disabled) {
     background: var(--rail-color);
   }
 }
-.replay-player .replay-progress { container: replay-progress / inline-size; }
+/* The three labels sit over the corresponding thumb centres. The
+   native range keeps the entire touch target, including the labels. */
+.replay-player .replay-progress { position: relative; container: replay-progress / inline-size; }
+.replay-capture-marks { display: none; }
+@media (forced-colors: none) {
+  @container replay-progress (min-width: 17em) {
+    .replay-progress input:has(+ .replay-capture-marks:not(:empty)) { padding-top: 10px; box-sizing: border-box; }
+    .replay-capture-marks:not(:empty) {
+      position: absolute; inset: 1px 8px auto; display: grid; pointer-events: none;
+      grid-template-columns: 1fr repeat(3, 2fr) 1fr; text-align: center;
+      font-size: 13px; line-height: 1.2; font-variant-numeric: tabular-nums;
+    }
+    .replay-capture-marks > :first-child { grid-column: 2; }
+  }
+}
 .replay-player .replay-ends {
   /* Keep the picture, track and transport fixed when pause reveals the steps. */
   min-height: 44px;

@@ -44,7 +44,8 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
     }
 
     fun render(from: Long, to: Long, cached: JSONObject? = null, offline: Boolean = true, preview: List<Session> = emptyList(),
-               destination: String? = null, onPlayable: ((JSONObject) -> Unit)? = null): JSONObject {
+               destination: String? = null, onChecking: ((JSONObject) -> Unit)? = null,
+               onPlayable: ((JSONObject) -> Unit)? = null): JSONObject {
         val existing = cached?.optJSONArray("cards") ?: JSONArray()
         val server = (0 until existing.length()).map(existing::getJSONObject)
         // Include sessions crossing the day boundary. UsageStats does not retain an unbounded open session.
@@ -109,8 +110,28 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
             val refs = store.candidates(from, to, now)
             val deleted = destination?.let { store.deleted(it, now) }.orEmpty()
             val checked = mutableMapOf<String, ReplayMoment?>()
+            var checking = onChecking
+            fun emit(snapshot: JSONObject) {
+                checking = null
+                onPlayable?.invoke(snapshot)
+            }
             fun moment(ref: LocalReplay.Ref): ReplayMoment? {
                 if (ref.name !in checked) {
+                    // After a batch without a published hit, make the cards
+                    // searchable. Never copy an earlier pass's phone hints.
+                    if (checked.size == PREVIEW_BATCH) checking?.let { publish ->
+                        checking = null
+                        val snapshot = JSONObject(result.toString())
+                        val rows = snapshot.getJSONArray("cards")
+                        for (i in 0 until rows.length()) rows.getJSONObject(i).apply {
+                            remove("phone_parts")
+                            remove("phone_replay")
+                            remove("phone_probe_ms")
+                            remove("phone_first_ms")
+                            remove("phone_last_ms")
+                        }
+                        publish(snapshot)
+                    }
                     checked[ref.name] = runCatching { store.moment(ref, destination, from, to, null, now) }
                         .getOrNull()?.takeUnless { item -> deleted.any { it.matches(item) } }
                 }
@@ -137,7 +158,7 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
                         val probes = sampled.mapTo(linkedSetOf()) { indexed[it.span.first] }
                         fun checkProbes() = checkCards(cards, probes.toList(), ::moment, ranges = false)
                         fun publish() {
-                            onPlayable(JSONObject(result.toString()))
+                            emit(JSONObject(result.toString()))
                             previewIndexed = false
                         }
                         checkProbes()
@@ -198,7 +219,7 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
                     }
                     checkCards(cards, probes.toList(), ::moment, ranges = false)
                     if (cards.any { it.optBoolean("phone_replay") }) {
-                        onPlayable(JSONObject(result.toString()))
+                        emit(JSONObject(result.toString()))
                         // One early match elsewhere on the day should not hide
                         // a sparse visit until the full scan. Probe a bounded
                         // set of additional centers and edges, then publish at
@@ -218,7 +239,7 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
                         }
                         if (probes.size > before) {
                             checkCards(missing, probes.toList(), ::moment, ranges = false)
-                            if (missing.any { it.optBoolean("phone_replay") }) onPlayable(JSONObject(result.toString()))
+                            if (missing.any { it.optBoolean("phone_replay") }) emit(JSONObject(result.toString()))
                         }
                         break
                     }
@@ -250,7 +271,7 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
                     checkCards(partial, refs.filter { it.name in checked }, { checked[it.name] }, ranges = false)
                     if (partial.any { it.optBoolean("phone_replay") }) {
                         previewIndexed = false
-                        onPlayable?.invoke(snapshot)
+                        emit(snapshot)
                     }
                 }
                 return moment(ref)

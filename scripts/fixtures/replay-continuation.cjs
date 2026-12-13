@@ -411,6 +411,17 @@ async function check(browser, action) {
         assert(Math.abs(bounds.offset) <= 1 && bounds.targets.length === 5 &&
           bounds.targets.every(([w, h]) => w >= 44 && h >= 44), JSON.stringify({ width, speed, bounds }));
       }
+      const ticks = await page.locator(".replay-capture-marks span").evaluateAll(nodes => {
+        const input = document.querySelector(".replay-slider-input");
+        const box = input.getBoundingClientRect();
+        return nodes.map((node, i) => {
+          const r = node.getBoundingClientRect();
+          const x = box.left + 8 + (box.width - 16) * (i + 1) / 4;
+          return [node.textContent, Math.abs(r.left + r.width / 2 - x) < 1,
+            r.bottom <= box.top + 19, document.elementFromPoint(x, r.top + 5) === input];
+        });
+      });
+      assert.deepEqual(ticks, ["09:20", "09:30", "09:39"].map(label => [label, true, true, true]));
       for (const button of await toolbar.locator("button:visible").all()) {
         const b = await button.boundingBox();
         assert(b.width >= 44 && b.height >= 44 && b.x >= 0 && b.x + b.width <= width);
@@ -1293,8 +1304,20 @@ async function check(browser, action) {
     await drag("touchMove", 310);
     await page.locator(".replay-scrub-time").waitFor({ timeout: 1500 });
     assert(Number(await track.inputValue()) > beforeDrag + 8000);
-    // Settle at the chosen time before lifting. With an instantaneous
-    // fling Chromium can suppress the click on a subsequent touch.
+    // Release immediately, then tap Pause while Chromium can still
+    // suppress the native click after the fling.
+    await drag("touchEnd");
+    await page.locator(".replay-scrub-time").waitFor({ state: "hidden" });
+    assert.equal(await play.getAttribute("data-state"), "pause");
+    await play.tap();
+    assert.equal(await play.getAttribute("data-state"), "play");
+    await page.waitForTimeout(200);
+    assert.equal(await play.getAttribute("data-state"), "play");
+    await track.press("Home");
+    await play.tap();
+    await drag("touchStart", 110);
+    await drag("touchMove", 310);
+    await page.locator(".replay-scrub-time").waitFor();
     await page.waitForTimeout(180);
     await drag("touchMove", 311);
     await drag("touchEnd");

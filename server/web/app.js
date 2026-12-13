@@ -3461,7 +3461,13 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   };
   const previousPicture = pictureStep("上一張", -1);
   const nextPicture = pictureStep("下一張", 1);
-  const slider = add(el("div", null, "replay-progress"), progress,
+  const marks = el("div", null, "replay-capture-marks");
+  marks.setAttribute("aria-hidden", "true");
+  function labelCaptures() {
+    marks.replaceChildren(...timeline.captureQuarters.map(i => el("span", time(images[i].at_ms))));
+  }
+  labelCaptures();
+  const slider = add(el("div", null, "replay-progress"), progress, marks,
     add(el("div", null, "replay-ends"), elapsed, previousPicture, gapHint, chapters, nextPicture, total));
   // Short clips use one-second jumps so the controls don't skip the whole movie.
   const back = btn("", () => jump(-timeline.jumpMs), "replay-step");
@@ -4197,6 +4203,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     // Compensate for the extra scaled width/height so the image follows the finger.
     placeZoom(pan.zx - dx * 100 / ((scale - 1) * pan.w), pan.zy - dy * 100 / ((scale - 1) * pan.h));
   });
+  let resumedScrub = -Infinity;
   const endPan = (event) => {
     contacts.delete(event.pointerId);
     if (!pan?.resume) offerWhileWaiting();
@@ -4212,8 +4219,10 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     }
     if (pan?.pointer !== event.pointerId) return;
     const ending = pan;
-    if (ending.resume && position < timeline.duration && event.type === "pointerup") resume();
-    else if (ending.moved) describe();
+    if (ending.resume && position < timeline.duration && event.type === "pointerup") {
+      resume();
+      if (event.pointerType === "touch") resumedScrub = event.timeStamp;
+    } else if (ending.moved) describe();
     // Keep the click guard until the synthetic click following pointerup has fired.
     setTimeout(() => {
       if (pan === ending) pan = null;
@@ -4241,15 +4250,32 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   player.addEventListener("pointermove", (event) => { if (event.pointerType === "mouse") wake(); });
   // A tap only wakes hidden controls. Let the picture capture the
   // original contact so the same gesture can still scrub, pinch or pan.
-  let swallow = false;
+  let swallow = false, pauseTouch = null;
   player.addEventListener("pointerdown", (event) => {
     if (event.isPrimary) swallow = false;
+    // Chromium can suppress the next click after a fast fling. Accept
+    // only a new, stationary touch released on Pause after resuming.
+    pauseTouch = event.isPrimary && event.pointerType === "touch" && playing &&
+      event.timeStamp - resumedScrub < 350 && play.contains(event.target) ? event : null;
+    resumedScrub = -Infinity;
     if (!player.classList.contains("is-idle")) { wake(); return; }
     event.preventDefault();
     if (!stage.contains(event.target)) event.stopPropagation();
     swallow = true;
     wake();
   }, true);
+  player.addEventListener("pointermove", event => {
+    if (pauseTouch && distance([pauseTouch, event]) >= 8) pauseTouch = null;
+  });
+  player.addEventListener("pointercancel", () => { pauseTouch = null; });
+  player.addEventListener("pointerup", event => {
+    const down = pauseTouch;
+    pauseTouch = null;
+    if (!down || event.pointerId !== down.pointerId || !playing || event.timeStamp - down.timeStamp > 350 ||
+        distance([down, event]) >= 8 || !play.contains(document.elementFromPoint(event.clientX, event.clientY))) return;
+    swallow = true; // A browser that also sends a physical click must not restart playback.
+    pause();
+  });
   player.addEventListener("click", (event) => {
     if (!swallow || !event.detail) return;
     swallow = false;
@@ -4357,6 +4383,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     timeline = replayTimeline(images.map(i => i.at_ms), speedBtn.value === "慢讀");
     labelSteps();
     labelChapters();
+    labelCaptures();
     progress.max = String(timeline.duration);
     progress.replayStarts = images.map((_, i) => timeline.startOf(i));
     total.textContent = replayClock(timeline.duration);
@@ -4646,6 +4673,12 @@ function replayTimeline(ats, reading = false) {
   const holdAt = i => (starts[i + 1] ?? clock) - starts[i];
   return {
     chapters,
+    // Label actual captures, even when a long idle gap was compressed.
+    get captureQuarters() {
+      if (ats.length < 3) return [];
+      const indices = [1, 2, 3].map(q => this.frameAt(Math.floor(clock * q / 4)));
+      return new Set(indices.map(i => Math.floor(ats[i] / 60000))).size === 3 ? indices : [];
+    },
     duration: clock,
     jumpMs: clock < 15000 ? 1000 : 5000,
     holdAt,

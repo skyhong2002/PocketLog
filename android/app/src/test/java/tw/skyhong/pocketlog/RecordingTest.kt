@@ -377,11 +377,25 @@ class RecordingTest {
                 }
             })
             val previews = mutableListOf<JSONObject>()
-            day.render(from, now, JSONObject().put("cards", JSONArray(visits))) {
+            val checking = mutableListOf<JSONObject>()
+            day.render(from, now, JSONObject().put("cards", JSONArray(visits)), onChecking = {
+                assertEquals(12, reads)
+                checking.add(it)
+            }) {
                 assertEquals(when (skipped) { 0 -> 12; 13, 58 -> 16; 47 -> 38; else -> 14 }, reads)
                 previews.add(it)
             }
             assertEquals(count, reads)
+            if (skipped == 0) assertTrue(checking.isEmpty()) else {
+                val provisional = checking.single()
+                assertFalse(provisional.getBoolean("phone_scan_complete"))
+                val rows = provisional.getJSONArray("cards")
+                assertEquals(count, rows.length())
+                repeat(count) { i ->
+                    val card = rows.getJSONObject(i)
+                    assertFalse(card.has("phone_replay") || card.has("phone_last_ms") || card.has("phone_probe_ms"))
+                }
+            }
             if (count == 4) assertTrue(previews.isEmpty()) else {
                 val partial = previews.single().getJSONArray("cards")
                 assertEquals(from + skipped * 10_000L, partial.getJSONObject(skipped).getLong("phone_probe_ms"))
