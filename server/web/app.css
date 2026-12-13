@@ -3950,7 +3950,10 @@ button.secondary:not(:disabled) {
 .replay-period-heading[hidden] { display: none; }
 .replay-info.replay-toolbar { flex-wrap: wrap; gap: 0; padding: 0; }
 .replay-info.replay-toolbar .replay-stamp { min-width: 5em; margin-inline: 4px; }
-.replay-info:has(.is-expanded, .replay-confirm:not([hidden])) { flex-wrap: wrap; }
+.replay-info:has(.is-expanded, .replay-confirm:not([hidden]), .replay-retry-list:not([hidden])) { flex-wrap: wrap; }
+.replay-info:has(.replay-retry-list:not([hidden])) .replay-stamp { min-width: 5em; }
+.replay-info .replay-retry-list[hidden] { display: none; }
+.replay-info .replay-retry-list[aria-disabled="true"] { opacity: .6; }
 .replay-info .replay-read-picture { font-size: 14px; }
 .replay-info .replay-stamp.is-expanded { order: 1; flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
 .replay-pan { justify-content: center; flex-wrap: wrap; }

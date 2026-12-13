@@ -420,18 +420,18 @@ internal class ReplayPlayer(
             ellipsize = android.text.TextUtils.TruncateAt.END
             isAccessibilityHeading = true
         }
-        refresh = ui.button(headingGroup, "更新回放", Ui.Tone.TEXT) { retryIndex?.invoke() }.apply {
-            contentDescription = "更新回放，重新檢查尚未載入的畫面"
+        refresh = ui.button(headingGroup, "重試載入", Ui.Tone.TEXT) { retryIndex?.invoke() }.apply {
+            contentDescription = "重試載入其他回放畫面"
             tooltipText = contentDescription
             setTextColor(muted)
             setPadding(ui.dp(4), 0, ui.dp(4), 0)
             textSize = 14f
             layoutParams = ui.lp(-2)
             setOnKeyListener { _, code, event -> code != KeyEvent.KEYCODE_SPACE && key(code, event) }
-            visibility = if (retryIndex != null) View.VISIBLE else View.GONE
+            visibility = View.GONE
         }
         // Allow a late retry action to move below the heading at large font sizes.
-        val retryWidth = maxOf(ui.dp(48).toFloat(), refresh.paint.measureText("更新回放") + ui.dp(8))
+        val retryWidth = maxOf(ui.dp(48).toFloat(), refresh.paint.measureText("重試載入") + ui.dp(8))
         val headingWidth = title.paint.measureText("時段回放") + ui.dp(6) + retryWidth
         headingGroup.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
             val stack = right - left < headingWidth
@@ -1033,8 +1033,16 @@ internal class ReplayPlayer(
     private fun offerRetry(action: (() -> Unit)?) {
         retryOnReturn = null
         retryIndex = action
-        if (::refresh.isInitialized) refresh.visibility = if (action != null) View.VISIBLE else View.GONE
+        if (::refresh.isInitialized) updateRetry()
         fullscreen?.offerRetry(action)
+    }
+
+    // An interrupted background lookup should not compete with the
+    // caption during playback. Keep recovery available when paused,
+    // while blocked, and when exploring controls with assistive input.
+    private fun updateRetry() {
+        val show = retryIndex != null && (!playing || shownBitmap == null || assisted())
+        refresh.visibility = if (show) View.VISIBLE else View.GONE
     }
 
     private fun finishLocalPlayback() {
@@ -1758,7 +1766,9 @@ internal class ReplayPlayer(
         val note = if (checkpoint != null && saved)
             "停在這張離開時，手機可加密記住最後一個續播位置。移除副本時也會清除位置。"
         else "收合後可在這次使用期間續播。重新開啟 App 可能會從頭播放。"
-        return pictureText(frame) + "\n\n快轉和倒退以播放時間計算。" + note
+        val pace = if (speed == ReplaySpeed.READING) "慢讀時每張停留 2 秒。" else
+            "縮時播放會加快擷取畫面並跳過空檔。"
+        return pictureText(frame) + "\n\n" + pace + "快轉和倒退以播放時間計算。" + note
     }
 
     private fun showPictureInfo() {
@@ -1941,6 +1951,7 @@ internal class ReplayPlayer(
     }
 
     private fun updateControls() {
+        updateRetry()
         updatePictureSteps()
         val ready = indexed && frames.isNotEmpty()
         canvas.isEnabled = ready
@@ -2140,6 +2151,20 @@ internal class ReplayPlayer(
 
         /** Where a replay of this range was left (capture time), for 「從 0:12 繼續」 on its entry. */
         fun rememberedAt(key: String, from: Long = 0L): Long? = positions.get(key)?.time?.plus(from)
+
+        // Inspect in recency order without promoting every part on a list
+        // rebuild. A growing visit can move the old capture outside its part.
+        fun rememberedPart(origin: Long, parts: List<TimelineMath.Interval>, choices: List<Int>,
+                           key: (Int) -> String): Int? {
+            if (choices.size < 2) return choices.firstOrNull()
+            val keys = mutableMapOf<Int, String>()
+            for ((digest, point) in positions.snapshot().entries.toList().asReversed()) {
+                val at = origin + point.time
+                val part = choices.firstOrNull { at in parts[it].start until parts[it].end } ?: continue
+                if (keys.getOrPut(part) { key(part) } == digest) return part
+            }
+            return null
+        }
 
         fun rememberedIndex(key: String, from: Long, moments: List<ReplayMoment>): Int? {
             val point = positions.get(key) ?: return null

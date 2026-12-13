@@ -2144,7 +2144,6 @@ class MainActivity : Activity() {
         val host = ui.column(null)
         val actionLabel = card.contentDescription
         var active: ReplayPlayer? = null
-        var selectedPart: Int? = null
         // Reading position before the first open, so collapsing returns to where the reader started.
         var originY = -1
         fun open(range: JSONObject, trigger: View, restored: ReplayPlayer.Reopen? = null) {
@@ -2159,7 +2158,6 @@ class MainActivity : Activity() {
             val keyboardFocus = trigger.isFocused
             // One replay for the period: the phone's and the server's moments on one timeline.
             reopenPeriod = null
-            if (range.has("replay_part_index")) selectedPart = range.getInt("replay_part_index")
             val periodDay = if (!range.has("replay_part_index") && CardCapture.timelineEntry(range).canGroup)
                 ReplayPeriodDay(credentials?.let(JournalQueue::destination), TimelineMath.dayStart(day, zone)) else null
             val browser = replayPlayer(start, end, range, periodDay = periodDay)
@@ -2316,11 +2314,13 @@ class MainActivity : Activity() {
                 player.dismiss()
                 return@setOnClickListener
             }
-            // Prefer a playable phone segment even if the last server request
-            // succeeded. The connection may have disappeared since then.
-            val firstPhone = available.firstOrNull { it in phone }
-            val selected = selectedPart?.takeIf { it in phone || firstPhone == null || !networkDown() }
-            val part = selected ?: firstPhone ?: available.firstOrNull()
+            // Network capabilities cannot tell us if this journal is reachable.
+            // The main card always chooses among phone parts when present.
+            // Explicit time buttons can still select any listed part.
+            val choices = available.filter { it in phone }.ifEmpty { available }
+            val part = ReplayPlayer.rememberedPart(scope.getLong("start_ms"), parts, choices) { i ->
+                replayKey(parts[i].start, parts[i].end, partRange(i))
+            } ?: choices.firstOrNull()
             open(part?.let(::partRange) ?: scope, card)
         }
     }

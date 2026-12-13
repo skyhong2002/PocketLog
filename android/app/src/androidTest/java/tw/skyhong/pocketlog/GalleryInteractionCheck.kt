@@ -291,15 +291,22 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         val app = "org.example.startup"
         val id = "synthetic-startup"
         val marker = "synthetic_startup_fixture"
-        if (action == "seed" || action == "seedPending") {
+        val sparse = action == "seedSparse" || action == "sparse"
+        if (sparse) check(dedicated)
+        if (action == "seed" || action == "seedPending" || action == "seedSparse") {
             check(!RecordingSettings(context).localReplay && files.size(marker) == 0L)
             check(listOf("local_timeline_", "preview_", "q_", "r_", "replayposition_").all { files.names(it).isEmpty() })
             val from = System.currentTimeMillis() - 1_210_000L
             files.write(marker, from.toString().toByteArray())
-            val activity = org.json.JSONObject().put("id", id).put("app", app)
-                .put("start_ms", from).put("end_ms", from + 1_200_001L)
-            timeline.recordActivities(org.json.JSONArray().put(activity))
-            repeat(121) { i ->
+            val count = if (sparse) 60 else 121
+            val visits = org.json.JSONArray()
+            repeat(if (sparse) count else 1) { i ->
+                val at = from + i * 10_000L
+                visits.put(org.json.JSONObject().put("id", if (sparse) "$id-$i" else id).put("app", app)
+                    .put("start_ms", at).put("end_ms", if (sparse) at + 10_000L else from + 1_200_001L))
+            }
+            timeline.recordActivities(visits)
+            repeat(count) { i ->
                 val at = from + i * 10_000L
                 val (format, bytes) = sample(i)
                 val image = org.json.JSONObject().put("format", format)
@@ -307,14 +314,15 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
                 val body = org.json.JSONObject().put("id", "$id-$i").put("app", app).put("at_ms", at)
                     .put("image_consent", true).put("screenshot", image)
                 val name = "q_${at}_startup_${at}_ctx"
-                val entry = org.json.JSONObject().put("destination", "local").put("body", body)
+                val target = if (sparse && i != 47) "other" else "local"
+                val entry = org.json.JSONObject().put("destination", target).put("body", body)
                 if (action == "seedPending" && i == 57) {
                     files.write(name, entry.toString().toByteArray())
                     store.indexQueued(name, entry)
                     store.reserve(name)
                 } else store.save(name, entry)
             }
-            return "Prepared 121 encrypted synthetic pictures for the next process."
+            return "Prepared $count encrypted synthetic pictures for the next process."
         }
         val from = files.read(marker)?.let { String(it).toLong() }
         if (action == "clean" && from == null) return "No synthetic startup records."
@@ -331,17 +339,21 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             files.remove(pending)
             files.remove(LocalReplay.queueIndex(pending))
             store.release(pending)
-            if (name in files.names("local_timeline_")) {
-                val rows = org.json.JSONArray(String(checkNotNull(files.read(name))))
-                if (rows.length() == 1 && rows.getJSONObject(0).optString("id") == "usage-$id" &&
-                    rows.getJSONObject(0).optString("app") == app) files.remove(name)
+            val buckets = if (dedicated) files.names("local_timeline_") else listOf(name)
+            for (bucket in buckets) {
+                val rows = org.json.JSONArray(String(files.read(bucket) ?: continue))
+                if ((0 until rows.length()).all {
+                    val row = rows.getJSONObject(it)
+                    val key = row.optString("id")
+                    row.optString("app") == app && (key == "usage-$id" || dedicated && key.startsWith("usage-$id-"))
+                }) files.remove(bucket)
             }
             RecordingSettings(context).localReplay = false
             check(files.names("replayposition_").isEmpty())
             files.remove(marker)
             return "Removed synthetic startup records."
         }
-        check(action in setOf("run", "bookmark", "resume", "pinch"))
+        check(action in setOf("run", "bookmark", "resume", "pinch", "sparse"))
         if (action == "bookmark") RecordingSettings(context).localReplay = true
         val saved = if (action == "resume") checkNotNull(ReplayCheckpoint.read(files, System.currentTimeMillis())) else null
         if (saved != null) check(ReplayPlayer.rememberedAt(saved.key) == null)
@@ -352,7 +364,13 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             var first = 0L
             var second = 0L
             var previous: android.graphics.Bitmap? = null
-            val card = waitFor { views().firstOrNull { it.tag == "card:usage-$id" && it.contentDescription?.contains("播放時段回放") == true } }
+            val card = waitFor {
+                views().firstOrNull {
+                    val tag = it.tag as? String
+                    (tag == "card:usage-$id" || sparse && tag?.startsWith("card:usage-$id-") == true) &&
+                        it.contentDescription?.contains("播放時段回放") == true
+                }
+            }
             if (saved != null) check(ReplayPlayer.rememberedAt(saved.key) == 570_000L && saved.fraction == .5)
             val playerField = MainActivity::class.java.getDeclaredField("inlineReplay").apply { isAccessible = true }
             var firstTime: Long? = null
@@ -370,6 +388,12 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             val click = onMain {
                 card.viewTreeObserver.addOnDrawListener(draw)
                 SystemClock.uptimeMillis().also { check(card.performClick()) }
+            }
+            if (sparse) {
+                waitFor { (first > 0 && descendants(card).filterIsInstance<SeekBar>().any { it.max == 1000 }).takeIf { it } }
+                onMain { card.viewTreeObserver.removeOnDrawListener(draw) }
+                check(firstTime == from + 470_000L)
+                return "Only 48/60 eligible. Process to launch=${launch-began}ms card=${click-began}ms first=${first-began}ms clickToFirst=${first-click}ms."
             }
             waitFor { (second > 0 && descendants(card).filterIsInstance<SeekBar>().any { it.max == 32_000 }).takeIf { it } }
             onMain { card.viewTreeObserver.removeOnDrawListener(draw) }

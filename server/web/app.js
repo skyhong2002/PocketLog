@@ -2715,13 +2715,11 @@ function activityList(parent, cards) {
       detail.setAttribute("aria-label", `活動詳情，${cardTimes(c)}`);
       let collapse = () => {};
       const portions = replayParts(c);
-      let selectedPeriod = portions[0] ?? c;
       // This local disclosure must stay enabled so collapse can restore focus to it.
       const openRange = (clip, trigger) => safe(() => {
         focusKey = trigger.dataset.key;
         if (!host.hidden && trigger.getAttribute("aria-expanded") === "true") { collapse(true); return; }
         closeReplay?.(false);
-        if (clip.replay_part) selectedPeriod = clip;
         if (timelineInspector?.key) timelineInspector.reset(false);
         const returnTop = item.getBoundingClientRect().top, seq = renderSeq;
         const returnHeaderHeight = document.querySelector('.main-timeline .top')?.getBoundingClientRect().height || 0;
@@ -2781,7 +2779,7 @@ function activityList(parent, cards) {
           alignedAt = window.scrollY;
         };
       }, trigger);
-      toggle.onclick = () => openRange(selectedPeriod, toggle);
+      toggle.onclick = () => openRange(preferredReplayPart(portions) ?? c, toggle);
       if (portions.length) {
         const row = el("div", null, "activity-replay-parts");
         for (const part of [...portions, c]) {
@@ -3161,6 +3159,17 @@ function cardReplay(c, current, inlineHeading = null) {
 /* The video player itself. Returns its nodes: the stage, progress, controls and footer. */
 const replayMemory = new Map(); // Page lifetime only. An ID distinguishes simultaneous captures.
 let lastPeriod = null;
+// Use the most recently watched part after a list rebuild. The time
+// must still be inside that part after a growing visit is rebalanced.
+function preferredReplayPart(parts) {
+  if (parts.length < 2) return parts[0];
+  const keys = new Map(parts.map(part => [replayBookmarkKey(part), part]));
+  for (const [key, point] of [...replayMemory].reverse()) {
+    const part = keys.get(key);
+    if (part && point.at >= part.start_ms && point.at < part.end_ms) return part;
+  }
+  return parts[0];
+}
 // Only the last displayed capture may follow a change of grouping. Require
 // an exact match in the new scoped index, never a nearby time or a late jump.
 function regroupedBookmark(images, day) {
@@ -3199,8 +3208,15 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const decoded = new Map(); // id -> ok, failed or disconnected
   const loading = new Map(); // id -> abort controller
   const reduceMotion = matchMedia?.("(prefers-reduced-motion: reduce)");
+  // Reopening the same picture also counts as a visit, even without
+  // advancing far enough to change its ID.
+  const prior = replayMemory.get(memoryKey);
+  if (prior) {
+    replayMemory.delete(memoryKey);
+    replayMemory.set(memoryKey, prior);
+  }
   let position = startId ? timeline.startOf(Math.max(0, images.findIndex(item => item.id === startId)))
-    : replayResume(images, timeline, replayMemory.get(memoryKey) ?? regroupedBookmark(images, periodDay)).position;
+    : replayResume(images, timeline, prior ?? regroupedBookmark(images, periodDay)).position;
   let playing = false, speed = replaySpeed === "慢讀" ? 1 : parseFloat(replaySpeed), shown = -1, wanted = -1, onStage = null;
   let last = 0, frameId = 0, bufferingSince = 0, readyOnce = false, resumeAfterDrag = false, dragging = false, screenLock = null;
   // 1. Stage: the picture and the capture moment as a quiet caption. No play mark over the
@@ -3241,7 +3257,9 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     stamp.setAttribute("aria-hidden", String(!expanded));
     readPicture.setAttribute("aria-expanded", String(expanded));
     remove.hidden = !expanded || !onDelete || !ask.hidden;
-    if (expanded) stamp.textContent = pictureInfo(item) + "。快轉和倒退以播放時間計算。" +
+    if (expanded) stamp.textContent = pictureInfo(item) +
+      (replaySpeed === "慢讀" ? "。慢讀時每張停留 2 秒。" : "。縮時播放會加快擷取畫面並跳過空檔。") +
+      "快轉和倒退以播放時間計算。" +
       (memoryKey === null ? "" : "收合後可在本頁續播。重新整理或關閉網頁會清除位置。");
     else stamp.replaceChildren(...tokenText("span", `${sourceTime(item.at_ms).slice(0, 5)} · ${appName(item.app)}`).childNodes);
   };
@@ -3253,7 +3271,14 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     caption(item, expand);
     if (expand) say(stamp.textContent);
   };
-  const info = add(el("div", null, "replay-info"), stamp, readPicture, zoom);
+  const retryList = el("button", "重試載入", "replay-retry-list");
+  retryList.type = "button";
+  retryList.hidden = true;
+  retryList.setAttribute("aria-label", "重試載入其他回放畫面");
+  retryList.onclick = () => {
+    if (!checking && failedCheck && refreshIndex && !disposed) refresh(true, true);
+  };
+  const info = add(el("div", null, "replay-info"), stamp, readPicture, zoom, retryList);
   const directions = el("div", null, "replay-pan");
   directions.hidden = true;
   for (const [arrow, label, dx, dy] of [["←", "向左", -1, 0], ["↑", "向上", 0, -1], ["↓", "向下", 0, 1], ["→", "向右", 1, 0]]) {
@@ -3572,7 +3597,10 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (!images.length) return;
     const seeking = dragging || (pan?.moved && !pan.zoomed);
     // A temporary pause for dragging must not change the stage under the pointer.
-    if (!seeking) slider.classList.toggle("is-playing", playing);
+    if (!seeking) {
+      slider.classList.toggle("is-playing", playing);
+      updateListRetry();
+    }
     scrubTime.hidden = !seeking || !frameError.hidden;
     stamp.hidden = shown < 0;
     readPicture.disabled = shown < 0;
@@ -4124,6 +4152,11 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   // A long pause or reconnect can outlive both startup checks. Only a
   // viewer action or a network transition can trigger further requests.
   let checking = false, failedCheck = false, lastCheck = -Infinity, lastReturn = -Infinity;
+  function updateListRetry() {
+    const hide = !failedCheck || (playing && shown >= 0);
+    if (hide && document.activeElement === retryList) play.focus({ preventScroll: true });
+    if (retryList.hidden !== hide) retryList.hidden = hide;
+  }
   function checkOnReturn(reconnected = false) {
     const now = performance.now();
     if (!refreshIndex || refreshTimer != null || checking || deferredImages || listeners.signal.aborted ||
@@ -4132,13 +4165,26 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     lastReturn = now;
     refresh(true);
   }
-  async function refresh(late = false) {
+  async function refresh(late = false, manual = false) {
     refreshTimer = null;
     if (!current() || !player.isConnected || !images.length || document.hidden) { refreshPending = false; return; }
     checking = true;
+    retryList.setAttribute("aria-disabled", "true");
     try { deferredImages = await refreshIndex(); failedCheck = false; }
-    catch { failedCheck = true; if (current() && player.isConnected) stopWaiting(); return; }
-    finally { lastCheck = performance.now(); checking = false; refreshPending = false; }
+    catch {
+      failedCheck = true;
+      if (current() && player.isConnected) {
+        stopWaiting();
+        if (manual) say("暫時無法載入其他畫面，可繼續播放已載入的部分。");
+      }
+      return;
+    } finally {
+      lastCheck = performance.now();
+      checking = false;
+      refreshPending = false;
+      retryList.removeAttribute("aria-disabled");
+      if (!disposed && current() && player.isConnected) updateListRetry();
+    }
     applyRefresh();
     if (!late && current() && player.isConnected && images.length && !listeners.signal.aborted) {
       refreshTimer = setTimeout(() => refresh(true), 12000);

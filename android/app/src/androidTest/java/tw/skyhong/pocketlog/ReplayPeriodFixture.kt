@@ -23,7 +23,10 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
     private fun <T> main(block: () -> T): T {
         val task = FutureTask(block)
         test.runOnMainSync(task)
-        return task.get()
+        return try { task.get() } catch (error: java.util.concurrent.ExecutionException) {
+            val line = error.cause?.stackTrace?.firstOrNull { it.fileName == "ReplayPeriodFixture.kt" }?.lineNumber
+            throw IllegalStateException("Period fixture line $line", error.cause)
+        }
     }
 
     private fun views(view: View): Sequence<View> = sequence {
@@ -239,7 +242,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(info.actionList.any { it.id == R.id.replay_describe && it.label == "朗讀擷取時間、App 與活動說明" })
                 check(picture.performAccessibilityAction(R.id.replay_describe, null))
                 check(views(card).none { it.contentDescription == "刪除這張回放畫面" })
-                check(views(card).filterIsInstance<android.widget.Button>().any { it.isShown && it.text == "更新回放" && it.lineCount == 1 })
+                check(views(card).none { it.isShown && it.contentDescription == "重試載入其他回放畫面" })
             }
             test.waitForIdleSync()
             main {
@@ -273,6 +276,10 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             main {
                 val seek = views(card).filterIsInstance<SeekBar>().single()
                 check(seek.progress == 12000)
+                check(views(card).filterIsInstance<android.widget.Button>().any {
+                    it.isShown && it.text == "重試載入" && it.lineCount == 1 &&
+                        it.contentDescription == "重試載入其他回放畫面"
+                })
                 val transport = views(card).single { it.tag == ReplayPlayer.CONTROLS_TAG }
                 val collapse = views(card).single { it.contentDescription == "收合時段回放" }
                 for (view in listOf(collapse, picture, transport)) {
@@ -512,14 +519,21 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             val longerDay = JSONObject().put("cards", org.json.JSONArray().put(long))
             LocalTimeline(files).render(end - 2_700_000L, end, longerDay, destination = destination)
             check(long.getJSONArray("phone_parts").toString() == "[1]")
-            val longCard = main {
-                val page = card.parent as LinearLayout
-                page.removeView(card)
+            // The old server list advertises part zero even though the
+            // loopback destination is unavailable. Only part one is local.
+            long.put("has_replay", true).put("replay_parts", org.json.JSONArray().put(0))
+            fun rebuild(previous: View) = main {
+                val page = previous.parent as LinearLayout
+                page.removeView(previous)
                 val method = MainActivity::class.java.getDeclaredMethod("timelineBlock", List::class.java).apply { isAccessible = true }
-                val fresh = method.invoke(activity, listOf(long)) as View
+                val loaded = MainActivity::class.java.getDeclaredField("loaded").apply { isAccessible = true }
+                val before = loaded.get(activity)
+                loaded.set(activity, longerDay.put("offline", false).put("local_preview", false))
+                val fresh = try { method.invoke(activity, listOf(long)) as View } finally { loaded.set(activity, before) }
                 page.addView(fresh, Ui(activity).lp())
                 fresh
             }
+            var longCard = rebuild(card)
             test.waitForIdleSync()
             fun openLong(tag: String, from: Long) {
                 main {
@@ -539,8 +553,26 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 }
                 main { check(views(longCard).single { it.tag == "card:long" }.performClick()) }
             }
+            main {
+                val remote = checkNotNull(views(longCard).singleOrNull { it.tag == "card:long:part:0" }) { "Missing server segment" }
+                check(remote.performClick())
+                check(longCard.performClick())
+            }
             openLong("card:long", end - 1_350_000L)
             openLong("card:long:whole", end - 2_700_000L)
+            // Both parts are now on the phone. Rebuilding must retain the
+            // second part's position even with an earlier playable choice.
+            val earlier = end - 2_000_000L
+            val extra = "q_${earlier}_earlier_${earlier}_ctx"
+            val body = JSONObject().put("id", "earlier").put("app", app).put("at_ms", earlier)
+                .put("image_consent", true).put("screenshot", notes[0])
+            saved.add(extra.replaceFirst("q_", "preview_"))
+            replay.save(extra, JSONObject().put("destination", destination).put("body", body))
+            LocalTimeline(files).render(end - 2_700_000L, end, longerDay, destination = destination)
+            check(long.getJSONArray("phone_parts").length() == 2)
+            longCard = rebuild(longCard)
+            test.waitForIdleSync()
+            openLong("card:long", end - 1_350_000L)
             main {
                 val jump = views(longCard).single { it.tag == "card:long:part:1" }
                 check(jump.isShown && jump.height >= Ui(activity).dp(48))
@@ -617,6 +649,8 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 }
                 output.recycle()
             }
+            // Restore the original 23-picture day before checking its clock.
+            replay.delete(LocalReplay.Ref(extra.replaceFirst("q_", "preview_"), earlier, archive = true))
             // Exercise both standalone entry paths through real Activity
             // recreation. Bind only synthetic scopes and loopback credentials.
             val dayScope = MainActivity::class.java.getDeclaredMethod("dayReplayScope", java.time.LocalDate::class.java)
@@ -643,7 +677,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     entry.invoke(host, panel, scope.getLong("start_ms"), scope.getLong("end_ms"), scope)
                     check(views(panel).filterIsInstance<ReplayEntryView>().single().performClick())
                 }
-                await("Standalone player did not open") {
+                await("Standalone player did not open with 23 pictures (day=$wholeDay)") {
                     standalone()?.let { w -> views(w).filterIsInstance<SeekBar>().single().max == 23000 } == true
                 }
                 main {

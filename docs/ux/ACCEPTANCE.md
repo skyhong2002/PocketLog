@@ -2378,6 +2378,13 @@ next valid position displayed its image.
 
 ## One replay player for phone and server copies
 
+The following sections record successive builds. For current behavior
+and the latest measurements, see [starting a new process on Pixel 7](#opening-offline-in-a-new-process-on-pixel-7),
+[one eligible picture among 60](#sparse-offline-startup-on-pixel-7),
+[resuming a regrouped period](#same-picture-after-an-automatic-period-changes),
+[choosing a long visit's segment](#a-phone-part-remains-playable-when-only-the-server-is-unreachable)
+and [retry controls and accessibility](#retrying-a-list-without-interrupting-playback).
+
 The owner asked that a replay from the server and a replay from the phone's own
 saved captures behave exactly alike, and that neither should look like a set of
 screenshots. Android combines both sources. Web uses the same controls for
@@ -2395,7 +2402,7 @@ phone's saved or pending captures with the server's copies by ID, app and captur
 time. It prefers the phone when both copies match, reads the server list in
 parallel and starts playback as soon as the phone index is ready. Late arrivals
 extend the playing index at its current capture and offset. A failed request leaves
-local playback available with a retry action. The entry and the caption row show a quiet
+local playback available. Pause to use 重試載入. The entry and the caption row show a quiet
 「N 個尚未上傳」 when uploads are pending, including during playback. Deleting an identified
 moment removes its matching copies. For an old phone copy without a capture
 ID the confirmation specifies that deletion applies only to the phone. The phone setting that keeps copies for offline
@@ -4160,11 +4167,9 @@ grid opens a detail viewer as before.
   and rotation restored its paused, zoomed position at 2,350 ms.
 - At 320 CSS pixels Chromium checked the server request windows for the
   first 22½ minutes, the full 45 minutes and the last 22½ minutes.
-  The original card regained focus after collapse. After the activity
-  grew to 46 minutes, pressing the second time button restored 1,000 ms
-  before the first animation frame. Closing it and pressing the main
-  card opened the same second part. A full list rebuild can reset which
-  part the main card opens. Individual part bookmarks remain separate.
+  The original card regained focus after collapse. In this earlier build,
+  a full list rebuild could reset which part the main card opened.
+  The updated behavior and tests are described below.
 
 The combined build passed 211 Android unit tests, debug and sandbox
 assembly and lint, the emulator ownership and period checks, Web timeline
@@ -4175,3 +4180,94 @@ playback, progress, picture information, zoom and focus return. It ended
 with accessibility restored to off. Human listening, mobile Safari and
 VoiceOver, cellular performance, battery impact and startup after reboot
 remain unverified. The quotas and opt-in rules are unchanged.
+
+### A phone part remains playable when only the server is unreachable
+
+Network availability does not establish that a private journal is
+reachable. The main Android list card now always chooses among known
+phone parts if present. This also applies after explicitly choosing a
+server-only part and closing it. The time buttons can still request any
+advertised part and 完整回放 uses the whole visit. A phone part can
+still become unavailable after the list was built, for example through
+expiry. Reads always recheck eligibility.
+
+On a rebuilt list both clients look for the most recently used bookmark
+among eligible parts. The capture must still lie inside the part after
+rebalancing. If none qualifies, the main card opens the first available
+choice. This uses existing bookmarks and adds no storage. Recency is
+local to the current process or page. Android task restoration does not
+guarantee recency order among several restored positions.
+
+- On the emulator an injected server list offered the first half of a
+  45-minute visit. Only the second half had phone pictures. After opening
+  and closing the first half, the main card opened the latter 22½ minutes
+  and displayed a local picture. Adding a local picture to the first
+  half and rebuilding the list still opened the second half. This test
+  uses an unreachable loopback endpoint and injected availability.
+  It does not cycle Wi-Fi or require a real remote outage. The first
+  fixture attempt lacked the server listing in the current day state.
+  A second attempt left the extra picture in the subsequent day test.
+  The fixture now restores the original 23-picture day before testing
+  the standalone players.
+- Chromium opened part two, closed it at 1,000 ms, rebuilt a 45-minute
+  visit as a 46-minute visit and activated the main card. It requested
+  the second 23 minutes and restored 1,000 ms before the first animation
+  frame. Selecting the first part and rebuilding again changed the
+  main card's request to the first 23 minutes.
+
+### Sparse offline startup on Pixel 7
+
+The indexed unit fixture with only capture 48 of 60 eligible needed 49
+metadata reads to publish a preview. To measure this case separately
+from the dense 121-picture test, the unpaired startup package on Android
+16 received 60 synthetic ten-second visits and 60 encrypted pictures.
+Only picture 48 matched the local destination. Each new process had to
+discover the card, open it and draw the expected capture. The player
+reported one second of footage. No journal service was configured.
+
+| Run | Launch (ms) | Card click (ms) | First draw (ms) | Click to draw (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 201 | 887 | 1,061 | 174 |
+| 2 | 213 | 888 | 1,072 | 184 |
+| 3 | 214 | 875 | 1,059 | 184 |
+
+The first three columns are relative to process start. The same 75 ms
+polling, programmatic click and view draw callback limitations apply.
+The phone test measured timings. The read count comes from the unit
+fixture. Arbitrary isolated matches can still require a full search and
+legacy files without sidecars may be substantially slower. Cleanup
+removed the synthetic records and both temporary packages. TalkBack
+remained off on the phone.
+
+### Retrying a list without interrupting playback
+
+The earlier 更新回放 label could look like an upload action next to the
+pending count. After an interrupted list lookup, both clients now show
+重試載入 when paused, with the accessible name 重試載入其他回放畫面.
+It requests the list again and does not submit pictures. During ordinary
+playback with a picture visible this action stays out of the header.
+Android keeps it available with touch exploration. A failed picture
+and a failed initial list still have their own recovery controls.
+Picture information distinguishes time-lapse playback from two-second
+reading mode. The six synthetic examples now cover the same 09:30–09:50
+period. The examples show different playback positions.
+
+- With a controlled clock at 320 × 568, Chromium failed a background
+  lookup while playing. Pausing exposed a retry target at least 44 CSS
+  pixels in each dimension. Enter loaded another picture, retained the
+  paused offset and moved focus to Play. The total increased from 1,750
+  to 2,300 ms. After 60 more simulated seconds the request count was
+  still two. The separate online-event recovery case also passed.
+- At 260 dp and 200% text, the emulator checked the late retry, title,
+  information and zoom buttons and pending count for wrapping, clipping
+  and ellipsis. It checked that the capture clock survived truncation
+  of a long app name. The retry target measured at least 48 dp each way.
+
+The final run passed 211 Android unit tests, debug and sandbox builds
+and lint, emulator ownership and period checks, Web timeline tests and
+31 Chromium cases with player-scoped axe. Muted emulator TalkBack
+playback, progress, zoom, information and focus checks passed and
+accessibility returned to off. Rust fmt, clippy with warnings denied,
+tests (115 passed, one ignored) and audit (six allowed warnings) passed.
+Human listening, mobile Safari with VoiceOver, cellular performance,
+battery use and rebooted cold caches remain unverified.

@@ -172,7 +172,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 }
                 main { check(views(checkNotNull(window())).single { it.contentDescription == "結束全螢幕" }.performClick()) }
                 waitFor("Reopened player lost retry") { window() == null }
-                main { check(views(host).single { it.isShown && it.contentDescription == "更新回放，重新檢查尚未載入的畫面" }.performClick()) }
+                main { check(views(host).single { it.isShown && it.contentDescription == "重試載入其他回放畫面" }.performClick()) }
             }
             val expected = all[if (seekAway) 0 else 1]
             waitFor("Late index did not respect bookmark or manual seek") {
@@ -642,7 +642,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
         try {
             val seek = main { views(host).filterIsInstance<SeekBar>().single() }
-            fun retry(root: View = host) = views(root).single { it.contentDescription == "更新回放，重新檢查尚未載入的畫面" }
+            fun retry(root: View = host) = views(root).single { it.contentDescription == "重試載入其他回放畫面" }
             waitFor("Interrupted first read did not offer retry") { seek.max == 1000 && retry().isShown }
             if (fullScreen) {
                 main { check(views(host).single { it.contentDescription == "全螢幕" }.performClick()) }
@@ -739,7 +739,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                         it.isShown && it.text.contains("尚未確認可回放")
                     })
                     check(ReplayPlayer.rememberedAt(key) == at)
-                    val retry = views(host).single { it.isShown && it.contentDescription == "更新回放，重新檢查尚未載入的畫面" }
+                    val retry = views(host).single { it.isShown && it.contentDescription == "重試載入其他回放畫面" }
                     if (!automatic) check(retry.performClick())
                     if (background) player.background()
                 }
@@ -761,7 +761,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             check(reads.get() == 1 && lookups.get() == if (automatic) 2 else 0)
             if (automatic) main {
                 check(!player.isPlaying())
-                check(views(host).none { it.isShown && it.contentDescription == "更新回放，重新檢查尚未載入的畫面" })
+                check(views(host).none { it.isShown && it.contentDescription == "重試載入其他回放畫面" })
             }
         } finally {
             release.countDown()
@@ -1041,12 +1041,13 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             gate.countDown()
             if (failOnce) {
                 waitFor("Missing retry action") {
-                    views(host).single { it.contentDescription == "更新回放，重新檢查尚未載入的畫面" }.isShown
+                    views(host).single { it.contentDescription == "重試載入其他回放畫面" }.isShown
                 }
                 main {
                     checkRestart()
-                    val retryLoad = views(host).filterIsInstance<android.widget.Button>().single { it.contentDescription == "更新回放，重新檢查尚未載入的畫面" }
-                    check(retryLoad.text == "更新回放" && retryLoad.width >= Ui(activity).dp(48))
+                    val retryLoad = views(host).filterIsInstance<android.widget.Button>().single { it.contentDescription == "重試載入其他回放畫面" }
+                    check(retryLoad.text == "重試載入" && retryLoad.width >= Ui(activity).dp(48) &&
+                        retryLoad.height >= Ui(activity).dp(48))
                     val title = views(host).filterIsInstance<android.widget.TextView>().single { it.text == "時段回放" }
                     fun requireSingleLine(text: android.widget.TextView) {
                         val bounds = android.graphics.Rect()
@@ -1061,6 +1062,16 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                     }
                     requireSingleLine(retryLoad)
                     requireSingleLine(title)
+                    val header = views(host).filterIsInstance<android.widget.TextView>().filter {
+                        it.isShown && it.text in listOf("資訊", "放大", "1 個尚未上傳")
+                    }.toList()
+                    check(header.size == 3)
+                    header.forEach(::requireSingleLine)
+                    val caption = views(host).filterIsInstance<android.widget.TextView>().single {
+                        it.isShown && it.text.toString() == TimelineReading.keepTokens("09:41", "Synthetic long application name")
+                    }
+                    check(caption.layout.getEllipsisCount(0) == 0 ||
+                        caption.layout.getEllipsisStart(0) >= TimelineReading.unbreakable("09:41").length)
                     retryLoad.performClick()
                 }
             }
