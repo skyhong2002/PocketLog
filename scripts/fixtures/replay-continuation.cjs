@@ -8,16 +8,16 @@ async function check(browser, action) {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   page.setDefaultTimeout(5000);
-  async function auditPlayer() {
+  async function auditPlayer(state = null) {
     if (!process.env.AXE_PATH) return;
-    await page.addScriptTag({ path: process.env.AXE_PATH });
+    if (!await page.evaluate(() => !!window.axe)) await page.addScriptTag({ path: process.env.AXE_PATH });
     for (const width of [320, 390, 960, 1280]) {
       await page.setViewportSize({ width, height: 740 });
-      const issues = await page.evaluate(async () => {
-        const report = await axe.run(document.querySelector(".replay-player"));
-        return report.violations.map(v => [v.id, v.nodes.map(node => node.target)]);
-      });
-      assert.deepEqual(issues, [], `${action} at ${width}px: ${JSON.stringify(issues)}`);
+      const issues = await page.evaluate(async wholePage => {
+        const report = await axe.run(wholePage ? document : document.querySelector(".replay-player"));
+        return report.violations.map(v => [v.id, v.nodes.map(node => [node.target, node.failureSummary])]);
+      }, state !== null);
+      assert.deepEqual(issues, [], `${state ?? action} at ${width}px: ${JSON.stringify(issues)}`);
     }
     await page.setViewportSize({ width: 320, height: 740 });
   }
@@ -47,6 +47,28 @@ async function check(browser, action) {
   await page.route("**/*", async route => {
     const url = new URL(route.request().url());
     if (url.host !== "fixture.invalid") return route.abort();
+    if (action === "dayAccessibility" || action === "gridParts") {
+      // Boot the shipped page, including navigation, dialogs and sticky bars. No live endpoints.
+      if (["/", "/app.css", "/app.js", "/logo.png", "/fonts/notosans.woff2", "/fonts/notosanstc.woff2"].includes(url.pathname))
+        return route.fulfill({ path: "server/web" + (url.pathname === "/" ? "/index.html" : url.pathname) });
+      const start = Date.UTC(2026, 0, 1, 9);
+      const app = "org.example.notes";
+      const long = action === "gridParts";
+      const from = Number(url.searchParams.get("from_ms")), to = Number(url.searchParams.get("to_ms"));
+      if (long && url.pathname === "/v1/replay") requests.push([from, to, url.searchParams.get("card_id")]);
+      const data = {
+        "/v1/workspace": { onboarding_version: 1, categories: [{ id: "learning", name: "學習", color: "#425545" }] },
+        "/v1/ai": { configured: false },
+        "/v1/collection": { paused: false },
+        "/v1/devices": { devices: [] },
+        "/v1/timeline": { cards: [{ id: "garden", start_ms: start, end_ms: start + (long ? 2700000 : 1200000), app,
+          ...(long ? { replay_parts: [0, 1], replay_linked: true } : {}),
+          title: "整理花園筆記", summary: "安排週末的播種工作", category: "learning", source: "user", has_replay: true }] },
+        "/v1/replay": { images: Array.from({ length: long ? 54 : 24 }, (_, i) =>
+          ({ id: "garden-" + i, at_ms: start + i * 50000, app })).filter(i => i.at_ms >= from && i.at_ms < to) },
+      }[url.pathname];
+      if (data) return route.fulfill({ json: data });
+    }
     if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" });
     if (action === "poster" && url.pathname === "/v1/replay") {
       return route.fulfill({ json: { images: [
@@ -81,8 +103,88 @@ async function check(browser, action) {
   } else if (action === "expiry" || action === "poster") {
     await page.clock.install({ time: new Date("2026-01-02T08:59:00Z") });
     await page.clock.pauseAt(new Date("2026-01-02T08:59:59Z"));
-  } else await page.clock.setFixedTime(new Date(["parts", "toolbar", "viewport", "explicitPlay"].includes(action) ? "2026-01-01T10:00:00Z" : "2026-01-01T09:10:00Z"));
+  } else await page.clock.setFixedTime(new Date(["parts", "toolbar", "viewport", "explicitPlay", "dayAccessibility", "gridParts"].includes(action) ? "2026-01-01T10:00:00Z" : "2026-01-01T09:10:00Z"));
   await page.goto("https://fixture.invalid/");
+  if (action === "gridParts") {
+    const start = Date.UTC(2026, 0, 1, 9);
+    const second = [start + 1350000, start + 2700000, "garden"];
+    const latest = () => requests.filter(Array.isArray).at(-1);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.locator(".activity-replay-parts button").nth(1).click();
+    const pause = page.locator('.replay-play[data-state="pause"]');
+    await pause.click();
+    assert.deepEqual(latest(), second);
+    const track = page.locator(".replay-slider-input");
+    await track.evaluate(node => { node.value = 5000; node.dispatchEvent(new Event("input")); });
+    await page.locator(".replay-collapse").click();
+    await page.getByRole("button", { name: "時間表", exact: true }).click();
+    for (const width of [1280, 960]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.locator(".event").click();
+      await pause.click();
+      assert.deepEqual(latest(), second);
+      assert.equal(await track.getAttribute("max"), "27000");
+      assert(Number(await track.inputValue()) >= 5000);
+      assert(await page.getByText("修改文字", { exact: true }).isVisible());
+      const chosen = page.locator('.activity-replay-parts button[aria-pressed="true"]');
+      assert.equal(await chosen.textContent(), "09:22–09:45");
+      await chosen.click();
+      await pause.click();
+      await page.getByRole("button", { name: "播放整段活動回放" }).click();
+      await pause.click();
+      assert.deepEqual(latest(), [start, start + 2700000, "garden"]);
+      assert.equal(await track.getAttribute("max"), "54000");
+      await page.keyboard.press("Escape");
+      await track.waitFor({ state: "detached" });
+    }
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
+  if (action === "dayAccessibility") {
+    const card = page.locator(".activity-replay-toggle");
+    await card.waitFor();
+    await page.evaluate(() => Object.defineProperty(document, "fullscreenEnabled", { value: false }));
+    const summary = card.locator(".activity-summary");
+    assert(await summary.isVisible());
+    await auditPlayer("day");
+    await card.press("Enter");
+    assert(await summary.isHidden());
+    await page.locator('.replay-play[data-state="pause"]').press("Space");
+    await page.locator('.replay-play[data-state="play"]').waitFor();
+    const speed = page.getByRole("combobox", { name: "播放速度" });
+    assert.equal(await speed.inputValue(), "1×");
+    assert.deepEqual(await speed.locator("option").allTextContents(), ["慢讀 · 每張 2 秒", "0.5×", "1×", "2×", "4×"]);
+    await speed.press("Home");
+    assert.equal(await speed.inputValue(), "慢讀");
+    const info = page.locator(".replay-read-picture");
+    await info.press("Enter");
+    await page.locator(".replay-delete").waitFor();
+    await auditPlayer("day with picture information");
+    await info.press("Enter");
+    const full = page.locator(".replay-full");
+    await full.press("Enter");
+    const modal = page.getByRole("dialog", { name: "全螢幕回放" });
+    await modal.waitFor();
+    await auditPlayer("day with full screen dialog");
+    const close = modal.locator(".replay-close");
+    await close.press("Shift+Tab");
+    assert(await full.evaluate(node => node === document.activeElement));
+    await page.keyboard.press("Tab");
+    assert(await close.evaluate(node => node === document.activeElement));
+    await page.keyboard.press("Escape");
+    await modal.waitFor({ state: "detached" });
+    assert(await full.evaluate(node => node === document.activeElement));
+    assert.equal(await speed.inputValue(), "慢讀");
+    await page.keyboard.press("Escape");
+    assert(await card.evaluate(node => node === document.activeElement));
+    assert(await summary.isVisible());
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
   await page.addStyleTag({ path: "server/web/app.css" });
   await page.addScriptTag({ content: fs.readFileSync("server/web/app.js", "utf8").split("if (inBrowser) {")[0] });
   if (action === "poster") {
@@ -522,7 +624,26 @@ async function check(browser, action) {
     await page.locator(".replay-pan").waitFor();
     await page.waitForFunction(at => +document.querySelector(".replay-slider-input").value > at + 250, before);
     assert.equal(await play.getAttribute("data-state"), "pause");
-    await play.click();
+    // Start with a real one-finger scrub. Only then introduce the second contact.
+    for (const running of [true, false]) {
+      await zoom.click();
+      if (!running) await play.click();
+      const one = (type, dx) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: [
+        { id: 0, x: box.x + box.width / 2 + dx, y: box.y + box.height / 2 },
+      ] });
+      await one("touchStart", -65);
+      await one("touchMove", -30);
+      await page.locator(".replay-scrub-time").waitFor();
+      const at = Number(await track.inputValue());
+      await pinch("touchStart", 30);
+      await pinch("touchMove", 65);
+      await pinch("touchEnd");
+      await page.locator(".replay-pan").waitFor();
+      assert.equal(await play.getAttribute("data-state"), running ? "pause" : "play");
+      assert(await page.locator(".replay-scrub-time").isHidden());
+      if (running) await page.waitForFunction(value => +document.querySelector(".replay-slider-input").value > value, at);
+      else assert.equal(Number(await track.inputValue()), at);
+    }
     assert.deepEqual(errors, []);
     await page.close();
     console.log("Passed", action);
@@ -1078,6 +1199,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["explicitPlay", "zoomPlayback", "viewport", "indexTimeout", "toolbar", "deleteRefresh", "scrub", "poster", "parts", "late", "reconnect", "manualRetry", "tail", "chapters", "resume", "regroup", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen", "fallback"]) await check(browser, action);
+    for (const action of ["gridParts", "dayAccessibility", "explicitPlay", "zoomPlayback", "viewport", "indexTimeout", "toolbar", "deleteRefresh", "scrub", "poster", "parts", "late", "reconnect", "manualRetry", "tail", "chapters", "resume", "regroup", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen", "fallback"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

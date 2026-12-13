@@ -198,10 +198,19 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val method = MainActivity::class.java.getDeclaredMethod("timelineBlock", List::class.java).apply { isAccessible = true }
                 val initial = field("loaded").get(activity)
                 field("loaded").set(activity, JSONObject().put("local_preview", true))
-                val empty = JSONObject(period.toString()).put("phone_replay", false)
-                val unavailable = method.invoke(activity, listOf(empty)) as View
-                check(unavailable.contentDescription?.contains("播放時段回放") != true)
+                // A cached server flag alone must never offer Play while offline or still probing.
+                val empty = JSONObject(period.toString()).put("phone_replay", false).put("has_replay", true)
+                empty.remove("phone_first_ms")
+                empty.remove("phone_last_ms")
+                fun verifyDetailsOnly() {
+                    val unavailable = method.invoke(activity, listOf(empty)) as View
+                    check(unavailable.isClickable && unavailable.contentDescription.contains("開啟活動詳情"))
+                    check(!unavailable.contentDescription.contains("播放時段回放"))
+                    check(views(unavailable).none { it.contentDescription?.startsWith("活動詳情，") == true })
+                }
+                verifyDetailsOnly()
                 field("loaded").set(activity, JSONObject().put("offline", true))
+                verifyDetailsOnly()
                 val card = method.invoke(activity, listOf(period)) as View
                 check(card.contentDescription.contains("離線畫面首末"))
                 field("loaded").set(activity, initial)
@@ -238,6 +247,9 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 return GalleryInteractionCheck(test).verifyTalkBack(picture)
             }
             main {
+                check(views(card).filterIsInstance<TextView>().none {
+                    it.isShown && (it.text.startsWith("離線畫面首末") || it.text == "安排週末的播種工作")
+                })
                 val info = picture.createAccessibilityNodeInfo()
                 check(info.actionList.any { it.id == R.id.replay_describe && it.label == "朗讀擷取時間、App 與活動說明" })
                 check(picture.performAccessibilityAction(R.id.replay_describe, null))
@@ -514,7 +526,11 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(views(card).filterIsInstance<TextView>().none { it.isShown && it.text.contains("尚未上傳") })
                 check(views(card).filterIsInstance<SeekBar>().single().max == 23_000)
             }
-            main { check(card.performClick()) }
+            main {
+                check(card.performClick())
+                val restored = views(card).filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
+                check(restored.any { it.startsWith("離線畫面首末") } && "安排週末的播種工作" in restored)
+            }
             val long = JSONObject(period.toString()).put("id", "long").put("start_ms", end - 2_700_000L)
             val longerDay = JSONObject().put("cards", org.json.JSONArray().put(long))
             LocalTimeline(files).render(end - 2_700_000L, end, longerDay, destination = destination)

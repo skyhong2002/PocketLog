@@ -4271,3 +4271,78 @@ accessibility returned to off. Rust fmt, clippy with warnings denied,
 tests (115 passed, one ignored) and audit (six allowed warnings) passed.
 Human listening, mobile Safari with VoiceOver, cellular performance,
 battery use and rebooted cold caches remain unverified.
+
+### Opening a period and returning to the same control
+
+An expanded period keeps its title, time, category, exception badges and
+Details button. On Android and Web it hides the Play icon and summary
+until collapse. Android also hides the offline bounds while the player
+shows its own clock. The pending count stays beside the current capture.
+An offline card without a phone picture still opens Details. The Android
+fixture supplies a stale positive server hint and checks that both a
+provisional list and a disconnected list omit the Play action.
+
+The Android speed button now identifies itself to accessibility services
+as a popup and includes the selected speed in its name. The full-screen
+exit callback runs before the dialog window goes away. An initial muted
+TalkBack run failed to confirm focus and position together on return.
+The inline player now waits for window focus before restoring keyboard
+or accessibility focus, for up to one second. Closing the player or
+opening a new full-screen window cancels that attempt.
+
+The new Chromium case boots the actual page, stylesheet and script
+against intercepted synthetic responses. It runs axe on the document
+with the day list visible, with picture information open in the paused
+player, and with the fallback full-screen dialog active. All 12 scans
+(320, 390, 960 and 1280 CSS pixels per state) reported zero violations.
+Keyboard checks opened the period, paused it, selected 慢讀 from the
+five options under 播放速度, wrapped focus both ways in the dialog and
+returned via Escape to full screen's trigger and then the period card.
+The 32 Chromium cases and Web timeline tests passed. The replay-only
+scans remain in place for the other layouts.
+
+On the muted emulator, early attempts to double tap the exit control
+sometimes left the dialog open. The fixture now waits for the picture
+and focused window, allows TalkBack to set its initial focus and checks
+the target again after the double-tap interval before injecting either
+tap. Two consecutive runs passed with this change. Starting with the
+card's accessibility action, the test paused, stepped to the next
+picture, opened the five-item speed menu and chose 慢讀 · 每張 2 秒.
+It checked the popup attribute, updated name and doubled time offset,
+entered full screen and verified the unchanged offset and speed there.
+It checked focus on the full-screen button after exit and on the
+original card after collapse. It also tested zoom, fit
+and picture information. Accessibility was restored to off. This is
+service interaction with synthetic content. No human listened to speech
+and TalkBack stayed off on the Pixel 7.
+
+### Switching between the Web list and schedule, and from scrubbing to zoom
+
+Two Chromium cases reproduced these problems before the fixes.
+
+- A 45-minute linked visit played the second half in the list, but
+  switching to the schedule requested the full 45 minutes. The inspector
+  and dialog now use the list's segment selection and bookmark. At 1280
+  and 960 CSS pixels the player opened the
+  last 22½ minutes with the original card ID. The 27-second replay resumed
+  at or after five seconds. Selecting 完整回放 requested the original
+  interval and played the 54-second timeline. The activity editor still
+  uses the complete visit.
+- Adding a second finger after a horizontal scrub left the Web player
+  paused. The second contact now completes the seek and resumes a
+  previously running clock. The touch fixture performed this transition
+  from both states, checked the zoom controls and verified that the
+  clock advanced only when playback had been running.
+
+The six synthetic images now show the same 10:00–10:20 visit at
+different positions. Only Android has a phone upload queue. Its paused
+full-screen example includes an interrupted list lookup and its retry
+action. The Web examples use an available synthetic service.
+
+The final local run passed 33 Chromium cases, Web timeline tests,
+211 Android unit tests, debug and sandbox builds and lint, and the
+emulator ownership and period fixtures. Rust formatting, clippy with
+warnings denied, tests (115 passed and one ignored) and audit (six
+allowed warnings) passed. No new phone measurements were made.
+Human listening, mobile Safari and VoiceOver, cellular performance,
+power use and cold caches after reboot remain unverified.

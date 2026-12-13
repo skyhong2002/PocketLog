@@ -2670,6 +2670,14 @@ function replayParts(c, now = Date.now()) {
     .map(n => ({ ...c, start_ms: edge(n), end_ms: edge(n + 1), replay_part: true, replay_part_index: n, replay_part_origin: c.start_ms }))
     .filter(part => replayAvailable(part, now));
 }
+function replayPartButton(c, part) {
+  const label = part === c ? "完整回放" : cardTimes(part);
+  const jump = keyed(el("button", label), part === c ? `whole-${cardKey(c)}` : `replay-part-${cardKey(part)}`);
+  jump.type = "button";
+  if (part !== c) jump.prepend(icon("play"));
+  jump.setAttribute("aria-label", part === c ? "播放整段活動回放" : `播放 ${label} 時段回放`);
+  return jump;
+}
 function activityList(parent, cards) {
   const list = el("ol", null, "activity-list");
   let closeReplay = null;
@@ -2783,11 +2791,7 @@ function activityList(parent, cards) {
       if (portions.length) {
         const row = el("div", null, "activity-replay-parts");
         for (const part of [...portions, c]) {
-          const label = part === c ? "完整回放" : cardTimes(part);
-          const jump = keyed(el("button", label), part === c ? `whole-${cardKey(c)}` : `replay-part-${cardKey(part)}`);
-          jump.type = "button";
-          if (part !== c) jump.prepend(icon("play"));
-          jump.setAttribute("aria-label", part === c ? "播放整段活動回放" : `播放 ${label} 時段回放`);
+          const jump = replayPartButton(c, part);
           jump.setAttribute("aria-controls", host.id);
           jump.setAttribute("aria-expanded", "false");
           jump.onclick = () => openRange(part, jump);
@@ -2837,6 +2841,40 @@ function announceSaved(scope) {
   if (!line) return;
   setTimeout(() => { if (line.isConnected) line.textContent = SAVED_TEXT; }, 60);
 }
+// A schedule cell opens the editable visit. Scope only its player to
+// the same segment as the list, leaving edits attached to the full visit.
+function detailReplay(c, current) {
+  const parts = page === "timeline" && !search && currentView() === "grid" ? replayParts(c) : [];
+  if (!parts.length) return cardReplay(c, current);
+  const host = el("div");
+  const choices = el("div", null, "activity-replay-parts");
+  const clips = [...parts, c];
+  let movie, selected;
+  function choose(clip) {
+    if (clip === selected) return;
+    selected = clip;
+    const previous = movie;
+    const next = cardReplay(clip, () => current() && movie === next);
+    movie = next;
+    if (previous) {
+      previous.stop();
+      previous.replaceWith(movie);
+    } else host.append(movie);
+    clips.forEach((item, i) => choices.children[i].setAttribute("aria-pressed", String(item === clip)));
+  }
+  for (const clip of clips) {
+    const button = replayPartButton(c, clip);
+    button.onclick = () => {
+      choose(clip);
+      if (!movie.open) movie.playReplay();
+      else movie.querySelector('.replay-play:not([data-state="pause"])')?.click();
+    };
+    choices.append(button);
+  }
+  host.append(choices);
+  choose(preferredReplayPart(parts));
+  return host;
+}
 /* Card content shared by the desktop inspector and the card dialog. */
 const DISCLAIMER = "AI 整理，可能有誤，請核對。";
 function cardDetail(box, c, { current, saved, openVisit }) {
@@ -2874,7 +2912,7 @@ function cardDetail(box, c, { current, saved, openVisit }) {
   if (c.source === "ai") add(box, el("p", DISCLAIMER, "hint"));
   if (c.protected_screen === true) add(box, el("p", PROTECTED_HELP, "hint"));
   if (c.pending_context === true) add(box, el("p", PENDING_HELP, "hint"));
-  if (!c.members) add(box, cardReplay(c, current));
+  if (!c.members) add(box, detailReplay(c, current));
   const picker = el("div", null, "category-picker");
   picker.setAttribute("role", "group");
   picker.setAttribute("aria-label", "分類，點一下就會儲存");
@@ -3901,9 +3939,14 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       pinch = { scale, span: Math.max(1, distance(points)),
         x: ((a.clientX + b.clientX) / 2 - box.left) * 100 / box.width,
         y: ((a.clientY + b.clientY) / 2 - box.top) * 100 / box.height };
+      // A second contact commits a one-finger scrub. Restore only the
+      // playback it interrupted, as on Android. Pinching itself never pauses.
+      const continuePlaying = pan?.resume && position < timeline.duration;
       pan = null;
       tapUndo = null;
       stage.classList.add("is-pinching");
+      if (continuePlaying) resume();
+      else sync();
       return;
     }
     pan = { x: event.clientX, y: event.clientY, w: box.width, h: box.height, moved: false,

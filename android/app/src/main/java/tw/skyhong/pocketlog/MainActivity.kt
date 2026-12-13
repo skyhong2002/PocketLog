@@ -2101,15 +2101,17 @@ class MainActivity : Activity() {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
             val scope = if (single) first else CardCapture.periodScope(cards, "時段 ${clock(start)}–${clock(end)}")
+            // Retain the period, category and any warnings while the player replaces the preview.
+            val preview = mutableListOf<View>()
             ui.flow(this, 6).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 (layoutParams as LinearLayout.LayoutParams).apply { topMargin = ui.dp(2); bottomMargin = 0 }
                 ui.text(this, time, 12f, Palette.MUTED).layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 if (chip != null) categoryChip(this, chip)
-                if (replayRange != null) ui.badge(this, replayRange)
+                if (replayRange != null) preview += ui.badge(this, replayRange)
                 badgeList.forEach { ui.badge(this, it, badgeKind(it)) }
             }
-            if (summary.isNotBlank()) ui.text(this, summary, 14f, Palette.INK, top = 4).apply {
+            if (summary.isNotBlank()) preview += ui.text(this, summary, 14f, Palette.INK, top = 4).apply {
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -2124,6 +2126,7 @@ class MainActivity : Activity() {
             if (scope != null && (phoneReplay || (remoteReplay && ReplayFrames.window(scope, System.currentTimeMillis()) != null))) {
                 contentDescription = TimelineReading.cardDescription(title, appName, meta, summary, listOf("播放時段回放"))
                 row.addView(ImageView(this@MainActivity).apply {
+                    preview += this
                     setImageDrawable(scaled(R.drawable.ic_play, 18, Palette.ACCENT_DARK))
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, 0, LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)))
@@ -2135,12 +2138,12 @@ class MainActivity : Activity() {
                     setPadding(ui.dp(8), 0, ui.dp(8), 0)
                     contentDescription = "活動詳情，${clock(start)} 至 ${clock(end)}"
                 }
-                bindPeriodReplay(this, scope, remoteReplay)
+                bindPeriodReplay(this, scope, remoteReplay, preview)
             } else setOnClickListener { details() }
         }
     }
 
-    private fun bindPeriodReplay(card: LinearLayout, scope: JSONObject, includeRemote: Boolean) {
+    private fun bindPeriodReplay(card: LinearLayout, scope: JSONObject, includeRemote: Boolean, preview: List<View>) {
         val host = ui.column(null)
         val actionLabel = card.contentDescription
         var active: ReplayPlayer? = null
@@ -2168,11 +2171,13 @@ class MainActivity : Activity() {
             inlineReplay = browser
             updateBackHandler()
             card.contentDescription = "收合時段回放，${clock(start)} 至 ${clock(end)}"
+            preview.forEach { it.visibility = View.GONE }
             browser.showIn(host) {
                 if (replayDialog === browser) replayDialog = null
                 if (inlineReplay === browser) { inlineReplay = null; updateBackHandler() }
                 active = null
                 host.removeAllViews()
+                preview.forEach { it.visibility = View.VISIBLE }
                 card.contentDescription = actionLabel
                 scroll.post {
                     if (token == generation && host.isAttachedToWindow && active == null) {

@@ -693,15 +693,20 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             }
             send(MotionEvent.ACTION_DOWN); SystemClock.sleep(45); send(MotionEvent.ACTION_UP)
         }
-        fun activateControl(label: String) {
-            val target = button(label)
+        fun activateControl(label: String, target: View = button(label)) {
             onMain { target.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id, null) }
             until("Off-screen control: $label") { onMain { target.getGlobalVisibleRect(android.graphics.Rect()) } }
-            focus(target)
-            until("control not focused: $label") { focused()?.contentDescription == label || focused()?.text == label }
-            // Let TalkBack process the focus event before sending a new gesture. Android's
-            // accessibility tree can report focus before the service has received the event.
-            SystemClock.sleep(android.view.ViewConfiguration.getDoubleTapTimeout().toLong() + 100)
+            // Android exposes the PopupMenu row as a focusable container, with
+            // its label and selection state on separate descendants.
+            fun named(node: AccessibilityNodeInfo): Boolean = node.contentDescription == label || node.text == label ||
+                (0 until node.childCount).any { node.getChild(it)?.let(::named) == true }
+            // TalkBack can assign its initial dialog focus after the first focus
+            // event. Require a stable target for a full double-tap interval.
+            until("control not focused: $label") {
+                if (focused()?.let(::named) != true) focus(target)
+                SystemClock.sleep(android.view.ViewConfiguration.getDoubleTapTimeout().toLong() + 100)
+                focused()?.let(::named) == true && onMain { target.isAccessibilityFocused }
+            }
             val bounds = onMain { android.graphics.Rect().also { check(target.getGlobalVisibleRect(it)) } }
             stroke(bounds.exactCenterX(), bounds.exactCenterY())
             SystemClock.sleep(72)
@@ -733,6 +738,42 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         until("progress did not move forward") { onMain { seek.progress } > before }
         until("progress has no spoken position") { onMain { seek.stateDescription?.toString().orEmpty() }.contains("共") }
         mark("TalkBack scroll moved the progress and updated the accessible elapsed time")
+        val paused = onMain { seek.progress }
+        activateControl("下一張")
+        until("Next picture while paused") { onMain { seek.progress == (paused / 1000 + 1) * 1000 } }
+        val stepped = onMain { seek.progress }
+        val speed = button("1× ▾")
+        activateControl("播放速度 縮時 1×", speed)
+        val menu = waitFor { views().filterIsInstance<android.widget.ListView>().firstOrNull { it.count == 5 } }
+        val reading = onMain {
+            val labels = descendants(menu).filterIsInstance<TextView>().map { it.text.toString() }.toList()
+            check(labels.containsAll(ReplaySpeed.entries.map { it.description }))
+            val choice = descendants(menu).filterIsInstance<TextView>().first { it.text == "慢讀 · 每張 2 秒" }
+            menu.getChildAt(menu.getPositionForView(choice) - menu.firstVisiblePosition)
+        }
+        activateControl("慢讀 · 每張 2 秒", reading)
+        until("Speed selection did not update position and label") {
+            onMain { !menu.isAttachedToWindow && speed.contentDescription == "播放速度 慢讀 · 每張 2 秒" && seek.progress == stepped * 2 }
+        }
+        focus(speed)
+        until("Service cannot identify the playback speed menu") {
+            focused()?.let { it.canOpenPopup() && it.contentDescription == "播放速度 慢讀 · 每張 2 秒" } == true
+        }
+        activateControl("全螢幕")
+        val exit = button("結束全螢幕")
+        until("Full screen lost the selected picture or speed") {
+            onMain {
+                val screen = descendants(exit.rootView)
+                exit.hasWindowFocus() && screen.filterIsInstance<ScreenshotCanvas>().any { it.drawable != null } &&
+                    screen.filterIsInstance<SeekBar>().any { it.progress == stepped * 2 } &&
+                    screen.any { it.contentDescription == "播放速度 慢讀 · 每張 2 秒" }
+            }
+        }
+        activateControl("結束全螢幕", exit)
+        until("Full screen did not dismiss") { onMain { !exit.isAttachedToWindow } }
+        until("Full screen lost paused position") { onMain { seek.progress == stepped * 2 } }
+        until("Accessibility focus did not return to full screen button") { focused()?.contentDescription == "全螢幕" }
+        mark("TalkBack stepped forward, chose reading speed and returned from full screen at the same picture")
         onMain { canvas.performAccessibilityAction(R.id.replay_zoom, null) }
         until("zoom action") { onMain { canvas.enlarged } }
         onMain { canvas.performAccessibilityAction(R.id.replay_zoom, null) }

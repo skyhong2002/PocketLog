@@ -722,6 +722,12 @@ internal class ReplayPlayer(
             setPadding(ui.dp(4), 0, ui.dp(4), 0)
             isSingleLine = true
             contentDescription = "播放速度 ${speed.description}"
+            accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.setCanOpenPopup(true)
+                }
+            }
             setOnKeyListener { _, code, event -> code != KeyEvent.KEYCODE_SPACE && key(code, event) }
         }
         if (!dark) {
@@ -2029,10 +2035,22 @@ internal class ReplayPlayer(
                         pendingBookmark = unplayed
                         if (awaitingIndex) waitUntil = waitingUntil
                         if (wasPlaying) resume() else describe()
-                        fullButton?.post {
-                            if (restoreKeyboard) fullButton?.requestFocus()
-                            if (restoreAccessibility) fullButton?.performAccessibilityAction(
-                                android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+                        // This callback runs before Dialog.dismiss removes the window.
+                        // Wait for the activity to own focus again before returning it.
+                        val button = fullButton
+                        if (button != null && (restoreKeyboard || restoreAccessibility)) {
+                            val until = SystemClock.uptimeMillis() + 1_000
+                            fun restoreFocus() {
+                                if (closed || fullscreen != null || !button.isShown) return
+                                if (!button.hasWindowFocus()) {
+                                    if (SystemClock.uptimeMillis() < until) button.postOnAnimation(::restoreFocus)
+                                    return
+                                }
+                                if (restoreKeyboard) button.requestFocus()
+                                if (restoreAccessibility) button.performAccessibilityAction(
+                                    android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+                            }
+                            button.postOnAnimation(::restoreFocus)
                         }
                     }
                 }
