@@ -62,7 +62,7 @@ async function check(browser, action) {
     }
     return route.abort();
   });
-  if (action === "stall") {
+  if (action === "stall" || action === "late") {
     await page.clock.install({ time: new Date("2026-01-01T09:09:00Z") });
     await page.clock.pauseAt(new Date("2026-01-01T09:10:00Z"));
   } else if (action === "expiry" || action === "poster") {
@@ -104,6 +104,9 @@ async function check(browser, action) {
     assert.deepEqual(requests[0], [from + 1350000, from + 2700000, "long"]);
     assert.equal(await parts.nth(1).getAttribute("aria-expanded"), "true");
     const remove = page.getByRole("button", { name: "刪除這張回放畫面" });
+    const collapse = await page.locator(".replay-collapse").boundingBox();
+    const deletion = await remove.boundingBox();
+    assert(deletion.x - collapse.x - collapse.width > 44);
     await remove.tap();
     await page.locator(".replay-confirm").getByRole("button", { name: "取消" }).click();
     assert(await remove.evaluate(node => node === document.activeElement && node.offsetWidth >= 44));
@@ -159,6 +162,14 @@ async function check(browser, action) {
     window.openClip = key => document.body.replaceChildren(...replayPlayer(images.slice(), {
       memoryKey: key, current: () => true, setStop: stop => { window.stopPlayer = stop; },
     }));
+    if (action === "late") {
+      window.checks = 0;
+      document.body.append(...replayPlayer(images.slice(0, 2), {
+        current: () => true, setStop: stop => { window.stopPlayer = stop; },
+        refreshIndex: async () => images.slice(0, ++window.checks === 1 ? 2 : 3),
+      }));
+      return;
+    }
     if (action === "simultaneous") {
       images[1].at_ms = images[0].at_ms;
       window.removeSecond = () => images.splice(1, 1);
@@ -178,6 +189,25 @@ async function check(browser, action) {
   const play = page.locator(".replay-play");
   const first = page.locator('.replay-stage canvas[data-position="0"]');
   await first.waitFor();
+  if (action === "late") {
+    await track.press("ArrowRight");
+    await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
+    await page.clock.runFor(2000);
+    assert.equal(await page.evaluate(() => window.checks), 1);
+    assert.equal(await track.getAttribute("max"), "1750");
+    await page.clock.runFor(12000);
+    assert.equal(await track.getAttribute("max"), "2300");
+    assert.equal(await track.inputValue(), "1000");
+    assert.equal(await play.getAttribute("data-state"), "play");
+    await track.press("ArrowRight");
+    await page.locator('.replay-stage canvas[data-position="2"]').waitFor();
+    await page.clock.fastForward(60000);
+    assert.equal(await page.evaluate(() => window.checks), 2);
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
   if (action === "tail") {
     const held = page.locator('.replay-stage canvas[data-position="1"]');
     await play.click();
@@ -209,7 +239,7 @@ async function check(browser, action) {
     assert(await menu.evaluate(node => node.clientHeight >= 42 && document.documentElement.scrollWidth <= innerWidth));
     await menu.selectOption("demo-45");
     await page.locator('.replay-stage canvas[data-position="45"]').waitFor();
-    assert.equal(await track.inputValue(), "34750");
+    assert.equal(await track.inputValue(), "34700");
     assert.equal(await play.getAttribute("data-state"), "play");
     await page.locator(".replay-speed").selectOption("慢讀");
     await menu.selectOption("demo-0");
@@ -238,6 +268,16 @@ async function check(browser, action) {
   }
   if (action === "resume") {
     const speed = page.locator(".replay-speed");
+    await play.click();
+    for (let i = 1; i <= 8; i++) {
+      await track.press("ArrowRight");
+      await page.locator(`.replay-stage canvas[data-position="${i}"]`).waitFor();
+      assert.equal(await play.getAttribute("data-state"), "play");
+    }
+    await track.press("ArrowLeft");
+    assert.equal(await track.inputValue(), "3500");
+    await track.press("Home");
+    await first.waitFor();
     await speed.selectOption("2×");
     await page.locator(".replay-zoom").click();
     await play.click();
@@ -247,7 +287,7 @@ async function check(browser, action) {
       .some(canvas => Number(canvas.dataset.position) >= 2 && canvas.getBoundingClientRect().width > 0));
     await play.click();
     assert(await page.locator(".replay-stage.is-zoomed").isVisible());
-    await track.evaluate(input => { input.value = 8700; input.dispatchEvent(new Event("input")); });
+    await track.evaluate(input => { input.value = 7450; input.dispatchEvent(new Event("input")); });
     await page.evaluate(() => { window.stopPlayer(); window.openClip("second"); });
     assert.equal(await speed.inputValue(), "2×");
     await speed.selectOption("慢讀");
@@ -256,9 +296,10 @@ async function check(browser, action) {
     assert.equal(await speed.inputValue(), "慢讀");
     assert.equal(await page.locator(".replay-gap").textContent(), "每張 2 秒");
     assert.equal(await track.inputValue(), "45600");
+    assert.equal(await track.evaluate(input => input.style.getPropertyValue("--played")), "95%");
     await speed.selectOption("1×");
     assert.equal(await page.locator(".replay-gap").textContent(), "縮時");
-    assert.equal(await track.inputValue(), "8700");
+    assert.equal(await track.inputValue(), "7450");
     await speed.selectOption("慢讀");
     await play.click();
     await page.locator('.replay-play[data-state="restart"]').waitFor();
@@ -308,7 +349,7 @@ async function check(browser, action) {
       await play.click();
       await seek(4);
       await page.locator(".replay-frame-error:visible").waitFor();
-      assert.equal(await track.inputValue(), "4000");
+      assert.equal(await track.inputValue(), "2700");
       assert.deepEqual(errors, []);
       await page.close();
       console.log("Passed", action);
@@ -457,7 +498,8 @@ async function check(browser, action) {
     await page.locator('.replay-stage canvas[data-position="2"]').waitFor();
     assert.match(await track.getAttribute("aria-valuetext"), /09:00:30/);
   } else if (action === "replace") {
-    await track.evaluate(input => { input.value = 1500; input.dispatchEvent(new Event("input")); });
+    // Halfway through the second hold (750 ms) becomes half of the first (1 s).
+    await track.evaluate(input => { input.value = 1375; input.dispatchEvent(new Event("input")); });
     await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
     await page.evaluate(() => window.releaseIndex());
     await page.waitForFunction(() => document.querySelector(".replay-slider-input").value === "500");
@@ -506,6 +548,7 @@ async function check(browser, action) {
     await page.locator(".replay-gap").filter({ hasText: "確認後續" }).waitFor();
     assert.equal(await page.getByText("0:01", { exact: true }).count(), 2);
     assert.equal(await play.getAttribute("aria-label"), "取消續播");
+    assert.match(await page.locator(".replay-stage").getAttribute("aria-label"), /取消續播/);
     if (action === "timeout") {
       await page.locator('.replay-play[data-state="restart"]').waitFor({ timeout: 1800 });
       assert.equal(await page.locator(".replay-gap").textContent(), "縮時");
@@ -513,7 +556,7 @@ async function check(browser, action) {
     if (action === "cancel") await play.click();
     await page.evaluate(() => window.releaseIndex());
   }
-  await page.waitForFunction(() => document.querySelector(".replay-slider-input").max === "3000");
+  await page.waitForFunction(() => document.querySelector(".replay-slider-input").max === "2300");
   if (action === "continue") {
     await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
     assert.equal(await play.getAttribute("data-state"), "pause");
@@ -530,6 +573,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["poster", "parts", "tail", "chapters", "resume", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen", "fallback"]) await check(browser, action);
+    for (const action of ["poster", "parts", "late", "tail", "chapters", "resume", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen", "fallback"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

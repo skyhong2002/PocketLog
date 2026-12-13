@@ -3509,3 +3509,63 @@ online event retries a disconnected picture and keeps playback paused.
   (six allowed warnings) passed. Human speech comprehension, mobile
   Safari and VoiceOver, cellular connections and cold startup remain
   outside these checks.
+
+### Reading the progress bar and stepping through dense captures
+
+- Sampled the center of the remaining track against the surrounding
+  background in the synthetic PNGs. In the earlier inline samples the
+  Android and Chromium ratios were 1.08:1 and 1.13:1. Android full screen
+  measured 1.35:1. The replacement opaque track measures 3.60:1 against
+  the light panel and 4.50:1 against the dark stage. Played and remaining
+  portions measure 3.41:1 against each other inline and 3.67:1 in full
+  screen. Both use a 4 dp or 4 CSS pixel line inside the existing 48 dp
+  or 44 CSS pixel control. Web retains the platform slider in forced
+  colors. The samples cover Android and Chromium in ordinary colors.
+- Both clients put collapse on the left and deletion on the right, with
+  the title between them. Android identifies a failed lookup with 重試載入.
+  At 260 dp and 200% text the Android fixture checks the pending count
+  fits on one line and the capture time survives truncation of a long
+  app name. The full name is available from 資訊. Chromium checked the
+  separation of the actions at 320 CSS pixels and cancellation of a
+  deletion. The speed menu now explains 慢讀 as two seconds per picture.
+- With the progress control focused, Left and Right pause and move one
+  picture at a time. The jump buttons and J and L still move by one or
+  five seconds. On the 10-second capture sequence, both fixtures stepped
+  forward to index eight, then back to index seven at 3,500 ms. The
+  Android fixture dispatches D-pad key events to the progress control.
+  Chromium sends arrow presses to the focused slider.
+- The opening now eases into dense playback. At a ten-second capture
+  interval, successive holds are 1,000, 750, 550, 400, 300 and then
+  250 ms. This replaces the abrupt change from 1,000 to 250 ms at
+  picture five. Appending the fifth and thirteenth pictures extends
+  2.70 to 3.00 seconds and 4.75 to 5.00 seconds respectively. Tests
+  retain the one-through-256 prefix checks. A separate deterministic
+  Node run inserted a picture into each of 11 gaps in 10,000 generated
+  sequences without shortening any clip. The web resume case now maps
+  7,450 ms to 45,600 ms in reading mode and back. Android resumed 35%
+  into the second simultaneous picture at 1,219 ms.
+- Repeated the Pixel 7 sandbox test with the 65,750 ms clock. At 4×,
+  two runs took 17,046 and 16,490 ms against an ideal 16,437.5 ms.
+  Both observed all 255 bitmap changes. Longest draw gaps were 262
+  and 260 ms. As above, the fixture rereads one encrypted synthetic
+  JPEG. These runs preceded the D-pad and retry label changes.
+- A successful web index check now schedules one more check 12 seconds
+  later while the player stays open. This does not extend the wait at
+  the end of playback. A controlled Chromium clock returned the same
+  two pictures on the first check and a third picture on the second.
+  The paused 1,000 ms position remained intact as the duration grew
+  from 1,750 to 2,300 ms. Right selected the new picture. Advancing
+  another minute produced no third check. Validation after the second
+  check can still require reopening. This fixture uses simulated
+  responses and does not measure worker delay.
+- Passed 200 Android unit tests, assembly, lint, the emulator ownership
+  and rotation fixtures, web timeline tests and 21 Chromium cases. The
+  replacement case now seeks to the midpoint of the revised second hold.
+  The initial attempt at the D-pad fixture failed to compile and an older
+  instrumentation run was interrupted by reinstalling. Both fixtures
+  passed with the corrected build. The muted emulator TalkBack run passed
+  playback, progress, zoom and focus checks. Accessibility settings were
+  restored. Pixel 7 TalkBack remained off. Rust formatting, clippy with
+  warnings denied, tests (115 passed, one ignored) and audit (six allowed
+  warnings) passed. Cold startup, battery use, mobile Safari and VoiceOver,
+  human speech comprehension and cellular performance remain unverified.

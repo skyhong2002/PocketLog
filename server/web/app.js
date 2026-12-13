@@ -2725,7 +2725,7 @@ function activityList(parent, cards) {
         const close = keyed(iconBtn("close", "收合時段回放", () => collapse(true), "quiet-icon replay-collapse"), `collapse-${cardKey(c)}`);
         close.id = `replay-collapse-${c.id}`;
         const source = el("span", clip.replay_part ? cardTimes(clip) : "時段回放", "replay-source");
-        const heading = add(el("div", null, "replay-heading"), source, close);
+        const heading = add(el("div", null, "replay-heading"), close, source);
         replay = cardReplay(clip, () => seq === renderSeq && !host.hidden && host.isConnected && host.contains(replay), heading);
         host.hidden = false;
         item.classList.add("is-replaying");
@@ -3255,7 +3255,10 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   labelSteps();
   const speedBtn = el("select", null, "replay-speed");
   speedBtn.setAttribute("aria-label", "播放速度");
-  for (const label of REPLAY_SPEEDS) speedBtn.add(new Option(label, label));
+  for (const label of REPLAY_SPEEDS) {
+    const choice = new Option(label === "慢讀" ? "慢讀 · 每張 2 秒" : label, label);
+    speedBtn.add(choice);
+  }
   speedBtn.value = replaySpeed;
   stage.style.setProperty("--replay-fade", `${Math.round(90 / speed)}ms`);
   const full = iconBtn("fullscreen", "全螢幕", () => toggleFullscreen(), "replay-full");
@@ -3274,7 +3277,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   add(ask, askText, confirmDelete, cancelDelete);
   const top = add(el("div", null, "replay-top"), closeFull, el("strong", heading, "replay-title"), remove, ask);
   const placeRemoval = (fullScreen) => {
-    if (inlineHeading && !fullScreen) inlineHeading.lastElementChild.before(remove, ask);
+    if (inlineHeading && !fullScreen) inlineHeading.append(remove, ask);
     else top.append(remove, ask);
   };
   placeRemoval(false);
@@ -3501,6 +3504,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       }
     }
     if (!dragging) progress.value = String(Math.round(position));
+    progress.style.setProperty("--played", (100 * progress.valueAsNumber / timeline.duration) + "%");
     const clock = replayClock(position);
     if (elapsed.textContent !== clock) elapsed.textContent = clock;
     const length = replayClock(timeline.duration);
@@ -3901,7 +3905,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     progress.replayStarts = images.map((_, i) => timeline.startOf(i));
     total.textContent = replayClock(timeline.duration);
   }
-  // One bounded recheck per opening catches uploads that completed during startup.
+  // An early check catches uploads during startup. One later check
+  // catches slower validation without extending the end-of-clip wait.
   // Keep the picture, fractional hold, zoom and pause state. A deletion invalidates
   // the response even when it completes before the older HTTP request.
   let deleted = false, refreshPending = !!refreshIndex, deferredImages = null;
@@ -3962,13 +3967,16 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (continuing) resume();
     else if (fraction >= 1 && target === next.length - 1) say("播放結束");
   }
-  async function refresh() {
+  async function refresh(late = false) {
     refreshTimer = null;
     if (!current() || !player.isConnected || deleted || document.hidden) { refreshPending = false; return; }
     try { deferredImages = await refreshIndex(); }
-    catch { if (current() && player.isConnected) stopWaiting(); }
+    catch { if (current() && player.isConnected) stopWaiting(); return; }
     finally { refreshPending = false; }
     applyRefresh();
+    if (!late && current() && player.isConnected && images.length && !deleted && !listeners.signal.aborted) {
+      refreshTimer = setTimeout(() => refresh(true), 12000);
+    }
   }
   let refreshTimer = refreshIndex ? setTimeout(refresh, Math.min(4000, timeline.duration * 0.65)) : null;
   const closeAsk = () => { ask.hidden = true; remove.hidden = !onDelete; asked = null; };
@@ -4048,12 +4056,20 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   progress.addEventListener("pointerup", release);
   progress.addEventListener("pointercancel", release);
   progress.addEventListener("change", release);
-  // Arrow keys move one second, the same step as the Android D-pad.
+  // Step picture by picture with the same controls as the Android D-pad.
+  progress.setAttribute("aria-keyshortcuts", "ArrowLeft ArrowRight");
   progress.addEventListener("keydown", (event) => {
-    const step = { ArrowLeft: -1000, ArrowDown: -1000, ArrowRight: 1000, ArrowUp: 1000 }[event.key];
-    if (!step) return;
-    event.preventDefault();
-    jump(step);
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      const index = position >= timeline.duration ? images.length : timeline.frameAt(position);
+      const target = index + (event.key === "ArrowLeft" ? -1 : 1);
+      pause(false);
+      seek(target >= images.length ? timeline.duration : timeline.startOf(target), true);
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      jump(event.key === "ArrowDown" ? -1000 : 1000);
+    }
   });
   player.addEventListener("keydown", (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -4095,13 +4111,15 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
 /* Same time-lapse clock as Android's ReplayTimeline. Short clips slow down for readability. */
 function replayTimeline(ats, reading = false) {
   const starts = [];
+  const openingMs = [500, 300, 150, 50];
   let clock = 0;
   ats.forEach((at, i) => {
     starts.push(clock);
     // Match ReplayTimeline. Appending captures cannot retime earlier
     // pictures. Round up so inserting one cannot shorten the total.
     const gap = i ? at - ats[i - 1] : 0;
-    clock += reading ? 2000 : i < 4 ? 1000 : Math.ceil(Math.max(5000, Math.min(40000, gap)) / 40);
+    const interval = Math.ceil(Math.max(5000, Math.min(40000, gap)) / 40);
+    clock += reading ? 2000 : i === 0 ? 1000 : Math.min(1000, interval + (openingMs[i - 1] ?? 0));
   });
   // Match Android. Only actual captures are jump targets, including across idle gaps.
   const chapters = [];

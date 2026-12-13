@@ -97,8 +97,8 @@ internal class KeyboardTraversalCheck(private val test: Instrumentation, private
             check(focused() === seek) { "Slider not reachable by keyboard" }
             onMain { seek.progress = seek.max }
             key(KeyEvent.KEYCODE_DPAD_LEFT, "D-pad left")
-            val position = waitFor("one second before end") {
-                ReplayTimeline.clock(seek.progress.toLong()).takeIf { seek.progress == seek.max - 1000 }
+            val position = waitFor("last picture before end") {
+                ReplayTimeline.clock(seek.progress.toLong()).takeIf { seek.progress in (seek.max - 1000) until seek.max }
             }
             log += "elapsed -> $position; spoken -> ${onMain { seek.stateDescription }}"
             val play = waitFor("play control") { views().firstOrNull { it.contentDescription == "播放" && it.isFocusable } }

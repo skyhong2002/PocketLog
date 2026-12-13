@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -215,7 +216,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             gate.countDown()
             waitFor("Tied bookmark lost on late index") {
                 val seek = views(host).filterIsInstance<SeekBar>().single()
-                seek.max == 2000 && seek.progress == 1350
+                seek.max == 1625 && seek.progress == 1219
             }
         } finally {
             gate.countDown()
@@ -412,8 +413,21 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 player.currentAt()
             }
             scan.countDown()
-            waitFor("Later phone batches stalled on server") { seek.max == 33_250 }
-            main { check(!player.isPlaying() && player.currentAt() == at) }
+            waitFor("Later phone batches stalled on server") { seek.max == 32_000 }
+            main {
+                check(!player.isPlaying() && player.currentAt() == at)
+                fun step(code: Int) {
+                    check(seek.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)))
+                    check(seek.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code)))
+                }
+                check(views(host).single { it.contentDescription == "播放" }.performClick())
+                for (i in 2..8) {
+                    step(KeyEvent.KEYCODE_DPAD_RIGHT)
+                    check(!player.isPlaying() && player.currentAt() == frames[i].at)
+                }
+                step(KeyEvent.KEYCODE_DPAD_LEFT)
+                check(player.currentAt() == frames[7].at && seek.progress == 3500)
+            }
             server.countDown()
             waitFor("Completed playback range still marked provisional") {
                 views(host).filterIsInstance<android.widget.TextView>().any { it.text == "縮時" } &&
@@ -666,7 +680,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
 
     private fun checkIndex(append: Boolean, paused: Boolean, cancelWait: Boolean = false, bookmark: Boolean = false, failOnce: Boolean = false, slow: Boolean = false) {
         val gate = CountDownLatch(1)
-        fun frame(at: Long) = ReplayFrame(at.toString(), at, "09:41", "Synthetic") {
+        fun frame(at: Long) = ReplayFrame(at.toString(), at, "09:41", "Synthetic long application name", unsynced = true) {
             Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
         }
         val local = frame(20_000)
@@ -725,6 +739,13 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                     val pause = views(host).filterIsInstance<android.widget.ImageButton>().single { it.contentDescription == "取消續播" }
                     if (cancelWait) check(pause.performClick())
                 }
+                val texts = views(host).filterIsInstance<android.widget.TextView>()
+                val count = texts.single { it.isShown && it.text == "1 個尚未上傳" }
+                val caption = texts.single { it.isShown && it.text.toString() == TimelineReading.keepTokens("09:41", "Synthetic long application name") }
+                check(count.lineCount == 1 && count.layout.getEllipsisCount(0) == 0)
+                check(caption.layout.getEllipsisStart(0) >= TimelineReading.unbreakable("09:41").length || caption.layout.getEllipsisCount(0) == 0)
+                val collapse = views(host).single { it.contentDescription == "收合時段回放" }
+                check(collapse.right <= texts.single { it.text == "時段回放" }.left)
                 val controls = views(host).single { it.tag == ReplayPlayer.CONTROLS_TAG }
                 val buttons = views(controls).filter { it.isClickable }.toList()
                 check(buttons.size == 5)
@@ -769,10 +790,12 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 }
                 main {
                     checkRestart()
-                    views(host).single { it.contentDescription == "部分時段尚未載入，重試" }.performClick()
+                    val retryLoad = views(host).filterIsInstance<android.widget.Button>().single { it.contentDescription == "部分時段尚未載入，重試" }
+                    check(retryLoad.text == "重試載入" && retryLoad.width >= Ui(activity).dp(48))
+                    retryLoad.performClick()
                 }
             }
-            waitFor("Index extension missing") { seek.max == if (bookmark) 3000 else 2000 }
+            waitFor("Index extension missing") { seek.max == if (bookmark) 2300 else 1750 }
             main {
                 when {
                     failOnce -> check(!player.isPlaying() && player.currentAt() == 40_000L)
@@ -782,7 +805,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                         check(kotlin.math.abs(seek.progress - position) <= 1)
                     }
                     append -> check(player.isPlaying() && seek.progress >= 1000)
-                    else -> check(!player.isPlaying() && seek.progress == 2000)
+                    else -> check(!player.isPlaying() && seek.progress == 1750)
                 }
             }
         } finally {

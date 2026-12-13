@@ -6,6 +6,8 @@ import android.app.Dialog
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.ClipDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -223,7 +225,7 @@ internal class ReplayPlayer(
     private lateinit var speedButton: android.widget.Button
     private var fullButton: ImageButton? = null
     private var deleteButton: ImageButton? = null
-    private lateinit var refresh: ImageButton
+    private lateinit var refresh: android.widget.Button
     private var retryIndex: (() -> Unit)? = null
     private var retryAction: (() -> Unit)? = null
     private lateinit var buffered: android.widget.Button
@@ -381,19 +383,25 @@ internal class ReplayPlayer(
             gravity = Gravity.CENTER_VERTICAL
             if (dark) setPadding(ui.dp(8), 0, ui.dp(8), 0)
         }
-        if (dark) icon(bar, R.drawable.ic_close, "關閉回放", ink) { dismiss() }
+        icon(bar, R.drawable.ic_close, if (dark) "關閉回放" else "收合時段回放", ink) { dismiss() }
         ui.text(bar, if (dark) heading else "時段回放", 15f, ink, bold = true).apply {
             layoutParams = ui.lp(0, weight = 1f)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             isAccessibilityHeading = true
         }
-        refresh = icon(bar, R.drawable.ic_sync, "部分時段尚未載入，重試", ink) { retryIndex?.invoke() }.apply {
+        refresh = ui.button(bar, "重試載入", Ui.Tone.TEXT) { retryIndex?.invoke() }.apply {
+            contentDescription = "部分時段尚未載入，重試"
             tooltipText = contentDescription
+            setTextColor(ink)
+            setPadding(ui.dp(4), 0, ui.dp(4), 0)
+            textSize = 14f
+            layoutParams = ui.lp(-2)
+            maxWidth = ui.dp(78)
+            setOnKeyListener { _, code, event -> code != KeyEvent.KEYCODE_SPACE && key(code, event) }
             visibility = if (retryIndex != null) View.VISIBLE else View.GONE
         }
         if (remove != null) deleteButton = icon(bar, R.drawable.ic_delete_frame, "刪除這張回放畫面", muted) { confirmRemoval() }
-        if (!dark) icon(bar, R.drawable.ic_close, "收合時段回放", ink) { dismiss() }
         // 2. The picture: a dark video stage, with the capture moment as a quiet caption.
         stage = FrameLayout(activity).apply {
             background = ui.shape(STAGE, if (dark) 0f else 10f); clipToOutline = true
@@ -465,7 +473,6 @@ internal class ReplayPlayer(
         }
         pending = ui.text(labels, "", 12f, muted).apply {
             layoutParams = ui.lp(-2)
-            maxWidth = ui.dp(112)
             visibility = View.GONE
         }
         val actions = ui.horizontal(info, 0).apply {
@@ -488,13 +495,22 @@ internal class ReplayPlayer(
             setPadding(ui.dp(6), 0, ui.dp(6), 0)
         }
         info.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
-            val needed = ui.dp(12 + 6 + 4) + maxOf(ui.dp(48).toFloat(), details.paint.measureText("資訊") + ui.dp(12).toFloat()) * 2 +
-                stamp.paint.measureText("00:00 內容") + minOf(ui.dp(112).toFloat(), pending.paint.measureText("99 個尚未上傳"))
-            val stacked = right - left < needed
-            if (stacked != (info.orientation == LinearLayout.VERTICAL)) {
-                info.orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-                labels.layoutParams = if (stacked) ui.lp() else ui.lp(0, weight = 1f)
-                actions.layoutParams = ui.lp(if (stacked) -1 else -2)
+            // Keep the time and the upload count legible even with a long
+            // app name. At large font sizes move the actions below both.
+            val available = right - left - info.paddingLeft - info.paddingRight
+            val actionWidth = maxOf(ui.dp(48).toFloat(), details.paint.measureText("資訊") + ui.dp(12)) * 2
+            val countWidth = pending.paint.measureText("999 個尚未上傳")
+            val lineWidth = stamp.paint.measureText("00:00 · Notes") + ui.dp(4) + countWidth
+            val stackActions = available < maxOf(countWidth, stamp.paint.measureText("00:00 · App")) + ui.dp(6) + actionWidth
+            val stackLabels = (if (stackActions) available.toFloat() else available - ui.dp(6) - actionWidth) < lineWidth
+            if (stackActions != (info.orientation == LinearLayout.VERTICAL)) {
+                info.orientation = if (stackActions) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+                labels.layoutParams = if (stackActions) ui.lp() else ui.lp(0, weight = 1f)
+                actions.layoutParams = ui.lp(if (stackActions) -1 else -2)
+            }
+            if (stackLabels != (labels.orientation == LinearLayout.VERTICAL)) {
+                labels.orientation = if (stackLabels) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+                stamp.layoutParams = if (stackLabels) ui.lp() else ui.lp(0, weight = 1f)
             }
         }
         // Keep a single-tap alternative to dragging a magnified picture.
@@ -524,12 +540,41 @@ internal class ReplayPlayer(
         // 3. Continuous progress with elapsed and total time under its ends.
         seek = SeekBar(activity).apply {
             contentDescription = "回放進度"
-            progressTintList = ColorStateList.valueOf(if (dark) Color.WHITE else Palette.ACCENT)
-            thumbTintList = ColorStateList.valueOf(if (dark) Color.WHITE else Palette.ACCENT_DARK)
-            progressBackgroundTintList = ColorStateList.valueOf(if (dark) 0x66FFFFFF else Palette.BORDER)
-            keyProgressIncrement = 1000
+            // The platform track applies an additional translucent mask
+            // even to an opaque background tint. Draw both rails at full opacity.
+            val played = if (dark) Color.WHITE else 0xFF173A2A.toInt()
+            val remaining = 0xFF778A7D.toInt()
+            progressDrawable = LayerDrawable(arrayOf(
+                ui.shape(remaining, 2f),
+                ClipDrawable(ui.shape(played, 2f), Gravity.START, ClipDrawable.HORIZONTAL)
+            )).apply {
+                setId(0, android.R.id.background)
+                setId(1, android.R.id.progress)
+                for (i in 0..1) {
+                    setLayerHeight(i, ui.dp(4))
+                    setLayerGravity(i, Gravity.CENTER_VERTICAL or Gravity.FILL_HORIZONTAL)
+                }
+            }
+            progressTintList = ColorStateList.valueOf(played)
+            progressBackgroundTintList = ColorStateList.valueOf(remaining)
+            thumbTintList = ColorStateList.valueOf(played)
             isEnabled = false
-            setOnKeyListener { _, code, event -> key(code, event) }
+            setOnKeyListener { _, code, event ->
+                if (frames.isEmpty() || !event.hasNoModifiers() ||
+                    (code != KeyEvent.KEYCODE_DPAD_LEFT && code != KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                    key(code, event)
+                } else {
+                    // A one-second jump can skip several dense pictures.
+                    // Pause here so a single press reliably selects one.
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        val current = if (progress == max) frames.size else timeline.frameAt(progress.toLong())
+                        val target = current + if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
+                        pause(announce = false)
+                        seekTo(if (target >= frames.size) timeline.duration else timeline.startOf(target), announce = true)
+                    }
+                    true
+                }
+            }
             // While playing the spoken position is not refreshed every frame; refresh it on focus.
             accessibilityDelegate = object : View.AccessibilityDelegate() {
                 override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
@@ -1153,7 +1198,7 @@ internal class ReplayPlayer(
         pump()
     }
 
-    /** D-pad and keyboard move one second; AbsSeekBar resets the step whenever the range changes. */
+    /** Keep the platform step for other keys when AbsSeekBar changes its range. */
     private fun setRange() {
         scheduleExpiry()
         chapters.visibility = if (timeline.chapters.size > 1) View.VISIBLE else View.GONE

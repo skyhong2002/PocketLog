@@ -15,21 +15,28 @@ class ReplayTimelineTest {
 
     @Test fun tenSecondCapturesPlayAsATimeLapse() {
         val timeline = ReplayTimeline((0 until 31).map { 1_000_000L + it * 10_000L })
-        assertEquals(10_750, timeline.duration)
+        assertEquals(9_500, timeline.duration)
         assertEquals(1000, timeline.jumpMs)
         assertEquals(5000, ReplayTimeline(List(60) { it * 10_000L }).jumpMs)
         assertEquals(0, timeline.frameAt(0))
         assertEquals(0, timeline.frameAt(999))
         assertEquals(1, timeline.frameAt(1000))
-        assertEquals(30, timeline.frameAt(10_750))
-        assertEquals(6_000, timeline.startOf(12))
+        assertEquals(30, timeline.frameAt(9_500))
+        assertEquals(4_750, timeline.startOf(12))
+    }
+
+    @Test fun denseOpeningReachesCruiseSpeedWithoutAnAbruptJump() {
+        val clip = ReplayTimeline(List(121) { it * 10_000L })
+        assertEquals(listOf(1000L, 750L, 550L, 400L, 300L, 250L),
+            (0..5).map { clip.startOf(it + 1) - clip.startOf(it) })
+        assertEquals(32_000, clip.duration)
     }
 
     @Test fun gapsAreCompressedAndBurstsStayVisible() {
         val timeline = ReplayTimeline(listOf(0L, 10_000L, 20_000L, 30_000L, 32_000L, 1_832_000L, 1_842_000L))
-        assertEquals(listOf(0L, 1000L, 2000L, 3000L, 4000L, 4125L, 5125L), (0 until 7).map(timeline::startOf))
-        assertEquals(5375, timeline.duration)
-        assertEquals(4, timeline.frameAt(4124))
+        assertEquals(listOf(0L, 1000L, 1750L, 2300L, 2700L, 2875L, 3875L), (0 until 7).map(timeline::startOf))
+        assertEquals(4125, timeline.duration)
+        assertEquals(4, timeline.frameAt(2874))
     }
 
     @Test fun addingCapturesNeverShortensTheClipOrRetimesAnAppendedPrefix() {
@@ -40,8 +47,8 @@ class ReplayTimelineTest {
             assertEquals(before.duration, after.startOf(count - 1))
             for (i in 0 until count - 1) assertEquals(before.startOf(i), after.startOf(i))
         }
-        assertEquals(4250, ReplayTimeline(times.take(5)).duration)
-        assertEquals(6250, ReplayTimeline(times.take(13)).duration)
+        assertEquals(3000, ReplayTimeline(times.take(5)).duration)
+        assertEquals(5000, ReplayTimeline(times.take(13)).duration)
         val mixed = listOf(0L, 1L, 2L, 3L, 10_004L, 30_005L, 60_006L, 500_000L)
         val clip = ReplayTimeline(mixed)
         for (at in mixed + listOf(15_005L, 45_007L, 400_000L)) {
@@ -59,7 +66,7 @@ class ReplayTimelineTest {
     @Test fun mergedIndexKeepsTheSameMomentIncludingPartialHoldAndEnd() {
         val local = ReplayTimeline(listOf(10_000L, 20_000L, 40_000L))
         val merged = ReplayTimeline(List(5) { it * 10_000L })
-        assertEquals(2500, local.transfer(1500, merged, 2))
+        assertEquals(2116, local.transfer(1500, merged, 2))
         assertEquals(merged.duration, local.transfer(local.duration, merged, 4))
     }
 

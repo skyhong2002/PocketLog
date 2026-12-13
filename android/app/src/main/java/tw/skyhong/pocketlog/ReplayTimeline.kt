@@ -17,13 +17,17 @@ internal class ReplayTimeline(ats: List<Long>, reading: Boolean = false) {
         var clock = 0L
         for (i in ats.indices) {
             starts[i] = clock
-            // Pace each picture using only the prefix already known. Keep
-            // the first four readable, then use the preceding capture gap
-            // at 40×. Rounding up prevents splitting a gap from losing time.
+            // Let the viewer settle on the first picture, then ease into
+            // 40× without retiming earlier pictures as the index grows.
+            // Add the opening allowance after rounding up each interval so
+            // splitting a gap across two captures cannot shorten the clip.
             clock += when {
                 reading -> 2000L
-                i < 4 -> 1000L
-                else -> ((ats[i] - ats[i - 1]).coerceIn(5_000L, 40_000L) + 39L) / 40L
+                i == 0 -> 1000L
+                else -> {
+                    val interval = ((ats[i] - ats[i - 1]).coerceIn(5_000L, 40_000L) + 39L) / 40L
+                    minOf(1000L, interval + (openingMs.getOrNull(i - 1) ?: 0L))
+                }
             }
         }
         duration = clock
@@ -66,6 +70,8 @@ internal class ReplayTimeline(ats: List<Long>, reading: Boolean = false) {
     }
 
     companion object {
+        private val openingMs = longArrayOf(500, 300, 150, 50)
+
         /** Navigation only. Keep the original activity, scope, gaps and playback clock intact. */
         private fun chapterStarts(ats: List<Long>): List<Int> = buildList {
             val minimum = 15 * 60_000L
