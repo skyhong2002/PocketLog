@@ -2286,6 +2286,10 @@ async function check(browser, action) {
     // picture. Returning must reveal the same column we were reading.
     await page.setViewportSize({ width: 1280, height: 390 });
     await page.waitForFunction(() => document.querySelector(".replay-stage").style.getPropertyValue("--zoom-x") === "50%");
+    // Reading another line in landscape must not discard the portrait column.
+    await stage.press("ArrowUp");
+    assert((await axes())[1] < center[1]);
+    await stage.press("ArrowDown");
     await page.setViewportSize({ width: 390, height: 860 });
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const restored = await axes();

@@ -2385,7 +2385,7 @@ next valid position displayed its image.
 | Question | Behavior and evidence |
 | --- | --- |
 | What plays offline? | Android plays [eligible queued pictures](#queued-picture-storage) and opted-in saved copies. [Offline labels](#offline-availability-on-a-period-card) use the phone index. A [failed playback](#when-an-offline-card-cannot-read-any-pictures) can replace the hint with a retry action. A [sparse period](#sparse-pictures-on-an-offline-card) has its own label. [Collapsed card example](screenshots/android-offline-card.png) Saved copies share 256 slots with reservations and expire within 24 hours. At ten-second intervals those slots cover about 43 minutes. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
-| How soon can I see a picture? | In six [Pixel 7 trials](#offline-startup-from-touch-to-frame-submission), 181–218 ms from injected tap release to frame submission. The [emulator backlog trial](#sparse-local-days-and-queued-captures) used 2,169 queued pictures. |
+| How soon can I see a picture? | The [Android 16 emulator trial](#playback-duration-labels-and-retention-shortcut) with only pending pictures measured 333–418 ms from release to frame submission. In six earlier [Pixel 7 trials](#offline-startup-from-touch-to-frame-submission), 181–218 ms from injected tap release to frame submission. The [emulator backlog trial](#sparse-local-days-and-queued-captures) used 2,169 queued pictures. |
 | How do I find a particular minute? | Drag or focus the slider with the keyboard to see [capture times above the track](#capture-times-above-the-track). Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. [Move up during a horizontal drag](#fine-seeking-on-the-picture) to make small adjustments. [Check the destination minute](#jump-destinations-during-playback) under 倒退 and 快轉 during playback or while paused. Nearby jumps show playback seconds. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
 | Where does the recording skip time? | [Triangles below the track](#gaps-on-the-playback-track) show intervals of a minute or more between listed captures. Open 畫面資訊 for the longest interval. A [completed offline playback index](#resume-targets-and-displayed-pictures) can also refine the closed card. |
 | What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [unreadable neighbours at startup](#opening-a-period-with-many-unreadable-pictures), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). Entering full screen before or during a [phone preview](#previewing-before-the-opening-deadline) keeps the original read and deadline. [Jumping past broken pictures in full screen](#when-an-offline-card-cannot-read-any-pictures) uses the same search budget. After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
@@ -2410,7 +2410,7 @@ motion enabled. Details opens the individual visits and editing tools.
   playback seconds, or one second for clips shorter than 15 seconds.
 - Choose 0.5×, 1×, 2× or 4× for time-lapse playback, or 慢讀 to hold each
   picture for two seconds. In the 24-picture garden example, switching
-  to 慢讀 at 0:12 of 0:24 kept the picture at 0:24 of 0:48.
+  to 慢讀 at 12 秒 of 24 秒 kept the picture at 24 秒 of 48 秒.
 - Full screen keeps the position, speed and playing state.
 
 Android matches saved, pending and server copies by capture ID, app and
@@ -6933,40 +6933,63 @@ prevented the warning. Other breaks can still go undetected,
 especially across apps or after the daily lookup budget is spent.
 
 The [Android gap example](screenshots/android-replay-gaps.png)
-comes from a separate synthetic 00:30–00:50 visit. An upload
+originally used a separate synthetic 00:30–00:50 visit. An upload
 removed one picture, leaving a 100-second gap. At 12 seconds
 of playback the paused card and the slider's accessibility value
 both reported one gap. The test checked the triangle under the
 rail at 22 of 23 seconds before seeking to 5 seconds and immediately
 closing the card. The [Web example](screenshots/web-replay-gaps.png)
-shows two gaps in a different visit.
+shows two gaps in a separate version of the garden example.
 
-The Android 16 period suite passed cleanly in 67 seconds with no
-overlapping instrumentation process. A separate earlier repeat stopped
-responding during severe host memory pressure. The local test client
-was stopped and that run did not count as a pass. No deadline changed.
+The Android 16 period suite passed in 68 seconds with another
+instrumentation process detected. A repeat stopped responding
+during severe host memory pressure. The local test client was
+stopped and that run did not count as a pass. No deadline changed.
+No fresh startup measurement was available from this run.
 All 242 Android unit tests, both builds and lint passed (35 warnings
 and zero errors each). Rust formatting, clippy with warnings denied,
 115 tests (one ignored) and audit with six allowed warnings passed.
-The Web player changed in this round. Targeted Web timeline tests passed. Full Chromium replay coverage was not rerun here.
+The Web code did not change and its tests were not rerun here.
 
 ### Playback duration labels and retention shortcut
 
-Both players now show playback durations as 12 秒 or 1分05秒
-and keep the jump destinations in capture time, such as 00:44.
-The offline day summary offers 設定離線回放 after the phone scan
-even if pictures are still available. The existing confirmation
-explains that opting in only affects future captures.
+All nine current examples use the synthetic 01:00–01:20 visit.
+Both players show durations as 12 秒 or 1分05秒 and jump destinations
+as capture times like 01:14. On Android, reserving space for minutes
+on a short clip exposed a second row of controls during playback.
+Sizing the row by duration fixed that failure. The Android 16 period
+suite passed in 67 seconds without detected overlap. The offline day
+summary now offers 設定離線回放 even when pictures are available.
+Canceling leaves both retention and recording unchanged.
 
-On 395cc01 six Android 16 emulator taps with 120 saved pictures
-and one pending picture took 333–418 ms from release to frame
-submission and 196–347 ms to the full slider. The updated fixture
-found 續播時段回放 in a separate process, displayed picture 58 of 121
-after upload and verified the half-picture offset. The tests cleared
-the synthetic data. These are injected events on an emulator with
-warm storage.
+On 395cc01 six emulator taps with 120 saved pictures and one pending
+picture took 379–526 ms from release to frame submission. The resume
+test then timed out looking for 播放時段回放. After requiring the
+續播時段回放 action on a resumed card, a new process opened picture
+58 of 121 after upload and verified the half-picture offset.
 
-In the same isolated run, all 121 pictures were pending in the new
-queue format. Compressed images totaled 16,536,179 bytes. Encrypted
-records and indexes totaled 16,583,270 bytes, excluding filesystem
-allocation.
+A separate unpaired startup fixture with retention off wrote 121
+pending pictures in the new queue format. Compressed images totaled
+16,536,179 bytes. Encrypted records and indexes totaled 16,583,270
+bytes, excluding filesystem allocation. In six fresh processes with
+alternating short and held taps, release to frame submission took
+404, 333, 418, 356, 395 and 352 ms. Release to the full slider took
+196–347 ms. These are injected events on Android 16 with warm storage,
+before the final row spacing adjustment. The fixture was cleaned.
+
+Web checks and all 44 Chromium scenarios passed, including 16 axe
+scans. One earlier run returned to portrait with the horizontal
+reading point centered after two animation frames. The unmodified
+zoom check passed on the next full run. The cause remains uncertain.
+
+A separate reproducible case moved up and back down in landscape
+while the picture fit the full width. Returning to portrait changed
+the horizontal origin from 75.43% to 50%. A fitted axis now retains
+the chosen reading point, and keyboard and button panning update only
+the requested axis. The new regression case passed five consecutive
+times. It does not explain the earlier failure without a pan.
+
+All 242 Android unit tests, debug and sandbox builds and lint passed.
+Both lint reports had 34 warnings and zero errors. Rust formatting,
+clippy with warnings denied, tests (115 passed, one ignored) and
+audit with six allowed warnings passed.

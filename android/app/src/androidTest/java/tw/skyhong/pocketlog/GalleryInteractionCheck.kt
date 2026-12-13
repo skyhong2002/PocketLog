@@ -293,8 +293,9 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         val marker = "synthetic_startup_fixture"
         val sparse = action == "seedSparse" || action == "sparse"
         val backlog = action == "seedBacklog"
-        if (sparse || backlog) check(dedicated)
-        if (action == "seed" || action == "seedPending" || action == "seedSparse" || backlog) {
+        val queuedOnly = action == "seedQueued"
+        if (sparse || backlog || queuedOnly) check(dedicated)
+        if (action == "seed" || action == "seedPending" || action == "seedSparse" || backlog || queuedOnly) {
             check(!RecordingSettings(context).localReplay && files.size(marker) == 0L)
             check(listOf("local_timeline_", "preview_", "q_", "r_", "replayposition_").all { files.names(it).isEmpty() })
             val from = System.currentTimeMillis() - 1_210_000L
@@ -311,6 +312,8 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             // sample for its older records, with distinct encrypted envelopes.
             val repeated = if (backlog) sample(0) else null
             val older = if (backlog) 2048 else 0
+            var compressed = 0L
+            var encrypted = 0L
             for (i in -older until count) {
                 val at = from + i * 10_000L
                 val (format, bytes) = if (i < 0) checkNotNull(repeated) else sample(i)
@@ -321,12 +324,26 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
                 val name = "q_${at}_startup_${at}_ctx"
                 val target = if (sparse && i != 47) "other" else "local"
                 val entry = org.json.JSONObject().put("destination", target).put("body", body)
-                if (backlog || action == "seedPending" && i == 57) {
+                if (queuedOnly) {
+                    entry.put("created", at).put("path", "/v1/observations")
+                    val record = QueueRecord.encode(entry)
+                    try {
+                        check(QueueRecord.read(record).second > 0)
+                        files.write(name, record)
+                    } finally { record.fill(0) }
+                    store.indexQueued(name, entry)
+                    compressed += bytes.size
+                    encrypted += files.size(name) + files.size(LocalReplay.queueIndex(name))
+                } else if (backlog || action == "seedPending" && i == 57) {
                     entry.put("created", at).put("path", "/v1/observations")
                     files.write(name, entry.toString().toByteArray())
                     store.indexQueued(name, entry)
                     if (!backlog) store.reserve(name)
                 } else store.save(name, entry)
+            }
+            if (queuedOnly) {
+                check(files.names("preview_").isEmpty() && files.names("q_").size == count && encrypted > compressed)
+                return "Prepared $count queued pictures. Compressed bytes=$compressed, encrypted records and indexes=$encrypted."
             }
             return "Prepared ${count + older} encrypted synthetic pictures for the next process."
         }

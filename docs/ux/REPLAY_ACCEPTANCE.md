@@ -27,6 +27,12 @@ includes earlier builds and measurements.
 - **Before downgrading, finish uploads.** An older build can discard queued
   pictures saved in the new format. [Storage evidence](ACCEPTANCE.md#queued-picture-storage)
 
+The [Android 16 startup test](ACCEPTANCE.md#playback-duration-labels-and-retention-shortcut)
+measured 333–418 ms from injected tap release to frame submission
+with 121 pending pictures and no saved copies or server connection.
+The new queue and encrypted indexes added 47,091 bytes to 16,536,179
+bytes of synthetic compressed images.
+
 ## Evidence still needed
 
 Earlier [Pixel 7 trials](ACCEPTANCE.md#offline-startup-from-touch-to-frame-submission)

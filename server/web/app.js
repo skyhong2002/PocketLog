@@ -4323,7 +4323,9 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
       const room = Math.max(0, (extent - 1) * 50 / (scale - 1));
       const requested = origin ?? 50 + readingPoint[axis] * extent / (scale - 1);
       const value = Math.min(50 + room, Math.max(50 - room, requested));
-      if (origin !== undefined) readingPoint[axis] = (value - 50) * (scale - 1) / extent;
+      // A fitted axis has no user-selectable offset. Panning the other
+      // axis in landscape must not replace the portrait reading point.
+      if (origin !== undefined && room > 0) readingPoint[axis] = (value - 50) * (scale - 1) / extent;
       // Keep keyboard focus on the button when reaching an edge.
       before.setAttribute("aria-disabled", String(value <= 50 - room));
       after.setAttribute("aria-disabled", String(value >= 50 + room));
@@ -4336,8 +4338,8 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   function moveZoom(dx, dy) {
     if (scale <= 1) return;
     const step = 50 / (scale - 1);
-    placeZoom(parseFloat(stage.style.getPropertyValue("--zoom-x")) + dx * step,
-      parseFloat(stage.style.getPropertyValue("--zoom-y")) + dy * step);
+    placeZoom(dx ? parseFloat(stage.style.getPropertyValue("--zoom-x")) + dx * step : undefined,
+      dy ? parseFloat(stage.style.getPropertyValue("--zoom-y")) + dy * step : undefined);
   }
   function toggleZoom() {
     const on = scale === 1;
