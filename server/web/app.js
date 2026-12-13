@@ -2768,7 +2768,17 @@ function activityList(parent, cards) {
         const target = last ?? current[0];
         const action = last ? "續播" : "播放";
         const label = target ? `${action} ${cardTimes(target)}` : null;
-        const description = label ? `${label} 時段回放` : "播放時段回放";
+        let description = label ? `${label} 時段回放` : "播放時段回放";
+        if (!portions.length) {
+          // The saved capture minute needs no index fetch or speed conversion.
+          toggle.querySelector(".replay-resume")?.remove();
+          const point = replayMemory.get(replayBookmarkKey(c));
+          if (point && point.at > now - REPLAY_WINDOW_MS && point.at >= c.start_ms && point.at < c.end_ms) {
+            const minute = time(point.at);
+            toggle.querySelector(".activity-head").append(el("span", `續播 ${minute}`, "badge replay-resume"));
+            description = `從 ${minute} 續播時段回放`;
+          }
+        }
         if (primary) {
           primary.hidden = !target;
           primary.querySelector("span").textContent = label;
@@ -3415,7 +3425,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
     caption(item, expand);
     if (expand) say(stamp.textContent);
   };
-  const retryList = el("button", "重試", "replay-retry-list");
+  const retryList = el("button", "重試載入", "replay-retry-list");
   retryList.type = "button";
   retryList.hidden = true;
   retryList.title = "重試載入其他回放畫面";

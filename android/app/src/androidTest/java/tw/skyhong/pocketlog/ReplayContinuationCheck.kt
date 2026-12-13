@@ -1352,7 +1352,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                                 "width=${text.width}, text=${text.paint.measureText(text.text.toString())}"
                         }
                     }
-                    check(retryLoad.text == "重試")
+                    check(retryLoad.text == "重試載入")
                     requireSingleLine(retryLoad)
                     requireSingleLine(title)
                     requireSingleLine(views(host).filterIsInstance<android.widget.TextView>().single {

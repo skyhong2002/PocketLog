@@ -170,6 +170,7 @@ async function check(browser, action) {
     await page.evaluate(() => Object.defineProperty(document, "fullscreenEnabled", { value: false }));
     const summary = card.locator(".activity-summary");
     assert(await summary.isVisible());
+    assert((await card.getAttribute("aria-label")).endsWith("播放時段回放"));
     await auditPlayer("day");
     await card.press("Enter");
     assert(await summary.isHidden());
@@ -202,6 +203,24 @@ async function check(browser, action) {
     await page.keyboard.press("Escape");
     assert(await card.evaluate(node => node === document.activeElement));
     assert(await summary.isVisible());
+    const cue = card.locator(".replay-resume");
+    await cue.waitFor();
+    assert.equal(await cue.textContent(), "續播 09:00");
+    assert((await card.getAttribute("aria-label")).endsWith("從 09:00 續播時段回放"));
+    await card.press("Enter");
+    await page.locator(".replay-stage canvas").waitFor();
+    assert(await cue.isHidden());
+    await page.locator(".replay-play").press("Space");
+    await page.locator(".replay-slider-input").press("ArrowRight");
+    await page.locator(".replay-slider-input").press("ArrowRight");
+    await page.keyboard.press("Escape");
+    assert.equal(await cue.textContent(), "續播 09:01");
+    await card.press("Enter");
+    await page.locator(".replay-play").press("Space");
+    await page.locator(".replay-slider-input").press("End");
+    await page.keyboard.press("Escape");
+    assert.equal(await cue.count(), 0);
+    assert((await card.getAttribute("aria-label")).endsWith("播放時段回放"));
     assert.deepEqual(errors, []);
     await page.close();
     console.log("Passed", action);
@@ -1308,7 +1327,7 @@ async function check(browser, action) {
     await play.press("Enter");
     assert(await retry.isVisible());
     assert.equal(await retry.getAttribute("title"), "重試載入其他回放畫面");
-    assert.equal(await retry.innerText(), "重試");
+    assert.equal(await retry.innerText(), "重試載入");
     assert(await retry.evaluate(node => node.offsetHeight >= 44 && node.offsetWidth >= 44 &&
       node.getBoundingClientRect().right <= innerWidth && document.documentElement.scrollWidth <= innerWidth));
     const paused = await track.inputValue();

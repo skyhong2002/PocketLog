@@ -336,7 +336,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val seek = views(card).filterIsInstance<SeekBar>().single()
                 check(seek.progress == 12000)
                 check(views(card).filterIsInstance<android.widget.Button>().any {
-                    it.isShown && it.text == "重試" && it.lineCount == 1 && it.contentDescription == "重試載入其他回放畫面" && it.tooltipText == it.contentDescription &&
+                    it.isShown && it.text == "重試載入" && it.lineCount == 1 && it.contentDescription == "重試載入其他回放畫面" && it.tooltipText == it.contentDescription &&
                         it.width >= Ui(activity).dp(48) && it.height >= Ui(activity).dp(48)
                 })
                 val transport = views(card).single { it.tag == ReplayPlayer.CONTROLS_TAG }
@@ -726,7 +726,8 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(result !== card && !card.isAttachedToWindow)
                 val restored = views(result).filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
                 check(restored.any { it.startsWith("離線畫面首末") } && "安排週末的播種工作" in restored)
-                check("確認回放中" !in restored && result.contentDescription.contains("播放時段回放"))
+                val resume = restored.single { it.startsWith("續播 ") }.removePrefix("續播 ")
+                check("確認回放中" !in restored && result.contentDescription.endsWith("從 $resume 續播時段回放"))
                 result
             }
             check(pending().isEmpty())

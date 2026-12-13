@@ -501,7 +501,7 @@ internal class ReplayPlayer(
             ellipsize = android.text.TextUtils.TruncateAt.END
             isAccessibilityHeading = true
         }
-        refresh = ui.button(headingGroup, "重試", Ui.Tone.TEXT) {
+        refresh = ui.button(headingGroup, "重試載入", Ui.Tone.TEXT) {
             clearGap.run()
             retryIndex?.invoke(true)
         }.apply {
@@ -514,7 +514,7 @@ internal class ReplayPlayer(
             visibility = View.GONE
         }
         // Allow a late retry action to move below the heading at large font sizes.
-        val retryWidth = maxOf(ui.dp(48), kotlin.math.ceil(refresh.paint.measureText("重試")).toInt() + ui.dp(14))
+        val retryWidth = maxOf(ui.dp(48), kotlin.math.ceil(refresh.paint.measureText(refresh.text.toString())).toInt() + ui.dp(14))
         refresh.layoutParams = ui.lp(retryWidth)
         val headingWidth = title.paint.measureText("時段回放") + ui.dp(6) + retryWidth
         headingGroup.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
@@ -2663,6 +2663,13 @@ internal class ReplayPlayer(
 
         /** Where a replay of this range was left (capture time), for 「從 0:12 繼續」 on its entry. */
         fun rememberedAt(key: String, from: Long = 0L): Long? = positions.get(key)?.time?.plus(from)
+
+        // Rendering a day must not change which bookmark is most recent.
+        fun cardResumeAt(from: Long, to: Long, cutoff: Long, key: () -> String): Long? {
+            if (positions.size() == 0) return null
+            val point = positions.snapshot()[key()] ?: return null
+            return (from + point.time).takeIf { it in from until to && it > cutoff }
+        }
 
         // Inspect in recency order without promoting every part on a list
         // rebuild. A growing visit can move the old capture outside its part.

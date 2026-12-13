@@ -2138,7 +2138,7 @@ class MainActivity : Activity() {
             val scope = if (single) first else CardCapture.periodScope(cards, "時段 ${clock(start)}–${clock(end)}")
             // Retain the period, category and any warnings while the player replaces the preview.
             val preview = mutableListOf<View>()
-            ui.flow(this, 6).apply {
+            val metadata = ui.flow(this, 6).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 (layoutParams as LinearLayout.LayoutParams).apply { topMargin = ui.dp(2); bottomMargin = 0 }
                 ui.text(this, time, 12f, Palette.MUTED).layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -2173,12 +2173,13 @@ class MainActivity : Activity() {
                     setPadding(ui.dp(8), 0, ui.dp(8), 0)
                     contentDescription = "活動詳情，${clock(start)} 至 ${clock(end)}"
                 }
-                bindPeriodReplay(this, scope, remoteReplay, preview, scanning)
+                bindPeriodReplay(this, scope, remoteReplay, preview, scanning, metadata, phoneReplay)
             } else setOnClickListener { details() }
         }
     }
 
-    private fun bindPeriodReplay(card: LinearLayout, scope: JSONObject, includeRemote: Boolean, preview: List<View>, scanning: Boolean) {
+    private fun bindPeriodReplay(card: LinearLayout, scope: JSONObject, includeRemote: Boolean,
+                                 preview: List<View>, scanning: Boolean, metadata: ViewGroup, phoneReplay: Boolean) {
         val host = ui.column(null)
         val actionLabel = card.contentDescription
         var refreshParts: (() -> Unit)? = null
@@ -2491,6 +2492,26 @@ class MainActivity : Activity() {
             }
             refreshParts()
             if (reopenPeriod != null) for (i in initial + unresolved) restoreIfMatching(partRange(i), chooser)
+        } else if (parts.isEmpty() && (phoneReplay || !scanning)) {
+            // Use the capture minute, which stays meaningful at every speed
+            // and does not require reading a picture index on the UI thread.
+            val from = scope.getLong("start_ms")
+            val to = scope.getLong("end_ms")
+            val ttl = if (phoneReplay) RecordingRules.CONTEXT_TTL else RecordingRules.RAW_TTL
+            var badge: TextView? = null
+            refreshParts = {
+                badge?.let { metadata.removeView(it) }
+                badge = null
+                if (active == null) {
+                    val at = ReplayPlayer.cardResumeAt(from, to, System.currentTimeMillis() - ttl) { replayKey(from, to, scope) }
+                    if (at != null) {
+                        val minute = clock(at)
+                        badge = ui.badge(metadata, "續播 $minute", Ui.Badge.ACCENT)
+                        card.contentDescription = actionLabel.toString().removeSuffix("播放時段回放") + "從 $minute 續播時段回放"
+                    }
+                }
+            }
+            refreshParts()
         }
         card.addView(host, ui.lp())
         restoreIfMatching(scope, card)
