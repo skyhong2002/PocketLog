@@ -2219,6 +2219,14 @@ class MainActivity : Activity() {
                         }
                     }
                 })
+            // An authenticated header can outlive a readable picture. Let
+            // the reader retry it or explicitly play a different phone part.
+            alternatives.firstOrNull { it in phone }?.let { i ->
+                browser.offerOtherPart("改播 ${clock(parts[i].start)}–${clock(parts[i].end)}") {
+                    if (active === browser && token == generation && credentials == connection && visible)
+                        open(partRange(i), trigger)
+                }
+            }
             if (restored != null) browser.reopen(restored)
             replayDialog?.dismiss()
             active = browser
@@ -2370,20 +2378,34 @@ class MainActivity : Activity() {
         if (initial.isNotEmpty() || unresolved.isNotEmpty()) {
             val row = ui.flow(card, 6)
             fun rangeLabel(i: Int) = "${clock(parts[i].start)}–${clock(parts[i].end)}"
-            val buttons = initial.associateWith { i ->
-                ui.button(row, "", Tone.CHIP) { trigger -> open(partRange(i), trigger) }.apply {
+            val compact = initial.isNotEmpty() && initial.size + unresolved.size > 2
+            fun playButton(onClick: (View) -> Unit) = ui.button(row, "", Tone.CHIP, onClick = onClick).apply {
+                setCompoundDrawablesRelative(scaled(R.drawable.ic_play, 14, Palette.ACCENT_DARK), null, null, null)
+                compoundDrawablePadding = ui.dp(4)
+            }
+            var displayedPart: Int? = null
+            val primaryButton = if (compact) playButton { trigger ->
+                displayedPart?.let { open(partRange(it), trigger) }
+            }.apply { tag = "${card.tag}:primary" } else null
+            val buttons = if (compact) emptyMap() else initial.associateWith { i ->
+                playButton { trigger -> open(partRange(i), trigger) }.apply {
                     if (reopenPeriod != null) restoreIfMatching(partRange(i), this)
                     tag = "${card.tag}:part:$i"
-                    setCompoundDrawablesRelative(scaled(R.drawable.ic_play, 14, Palette.ACCENT_DARK), null, null, null)
-                    compoundDrawablePadding = ui.dp(4)
                 }
             }
+            fun connectionHint(i: Int) = if (i in phone) "" else " · 需連線"
             refreshParts = {
                 val at = System.currentTimeMillis()
                 val current = available(at - RecordingRules.RAW_TTL)
                 val choice = select(at, current)
                 if (active == null) card.contentDescription = actionLabel
-                for ((i, button) in buttons) {
+                val visible = if (primaryButton == null) buttons else {
+                    val target = choice.target?.takeIf { it in current }
+                    displayedPart = target
+                    primaryButton.visibility = if (target == null) View.GONE else View.VISIBLE
+                    if (target == null) emptyMap() else mapOf(target to primaryButton)
+                }
+                for ((i, button) in visible) {
                     button.visibility = if (i in current) View.VISIBLE else View.GONE
                     val label = rangeLabel(i)
                     val needsConnection = i !in phone
@@ -2395,7 +2417,7 @@ class MainActivity : Activity() {
                         resume -> "上次 "
                         else -> ""
                     }
-                    button.text = prefix + label + if (needsConnection) " · 需連線" else ""
+                    button.text = prefix + label + connectionHint(i)
                     val spoken = "$action $label 時段回放" + if (needsConnection) "，需連線" else ""
                     button.contentDescription = if (!primary && resume) "上次觀看，$spoken" else spoken
                     if (primary && active == null)
@@ -2403,7 +2425,7 @@ class MainActivity : Activity() {
                 }
             }
             refreshParts()
-            if (unresolved.size <= 2) {
+            if (!compact && unresolved.size <= 2) {
                 for (i in unresolved) {
                     ui.button(row, "查找 ${rangeLabel(i)}", Tone.CHIP) { trigger -> open(partRange(i), trigger) }.apply {
                         tag = "${card.tag}:part:$i"
@@ -2412,10 +2434,19 @@ class MainActivity : Activity() {
                     }
                 }
             } else {
-                ui.button(row, "查找其他時段 ▾", Tone.CHIP) { trigger ->
-                    val choices = unresolved.map(::rangeLabel).toTypedArray()
-                    val picker = dialog().setTitle("查找時段回放").setItems(choices) { _, which ->
-                        open(partRange(unresolved[which]), trigger)
+                ui.button(row, if (compact) "選擇時段 ▾" else "查找其他時段 ▾", Tone.CHIP) { trigger ->
+                    // Recheck the ranges when the picker opens. Keep the
+                    // displayed order fixed until this dialog is dismissed.
+                    val at = System.currentTimeMillis()
+                    val current = available(at - RecordingRules.RAW_TTL)
+                    val last = select(at, current).last
+                    val ranges = if (compact) (current + unresolved).sorted() else unresolved
+                    val choices = ranges.map { i ->
+                        if (i in unresolved) "查找 ${rangeLabel(i)}"
+                        else (if (i == last) "上次 " else "") + rangeLabel(i) + connectionHint(i)
+                    } + if (compact) listOf("完整回放") else emptyList()
+                    val picker = dialog().setTitle(if (compact) "選擇時段" else "查找時段回放").setItems(choices.toTypedArray()) { _, which ->
+                        open(ranges.getOrNull(which)?.let(::partRange) ?: scope, trigger)
                     }.setNegativeButton("取消", null).showSecure()
                     partPicker = picker
                     picker.setOnDismissListener {
@@ -2425,11 +2456,14 @@ class MainActivity : Activity() {
                         }
                     }
                 }.apply {
-                    tag = "${card.tag}:search"
-                    if (reopenPeriod != null) for (i in unresolved) restoreIfMatching(partRange(i), this)
+                    tag = if (compact) "${card.tag}:choose" else "${card.tag}:search"
+                    if (reopenPeriod != null) {
+                        for (i in unresolved) restoreIfMatching(partRange(i), this)
+                        if (compact) for (i in initial) restoreIfMatching(partRange(i), this)
+                    }
                 }
             }
-            ui.button(row, if (initial.isEmpty()) "查找整段" else "完整回放", Tone.CHIP) { trigger -> open(scope, trigger) }.apply {
+            if (!compact) ui.button(row, if (initial.isEmpty()) "查找整段" else "完整回放", Tone.CHIP) { trigger -> open(scope, trigger) }.apply {
                 tag = "${card.tag}:whole"
                 contentDescription = if (initial.isEmpty()) "查找整段活動回放" else "播放整段活動回放"
             }

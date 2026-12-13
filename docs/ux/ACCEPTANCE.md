@@ -2388,7 +2388,7 @@ next valid position displayed its image.
 | What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
 | Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
 | What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
-| Where will a tap on a long visit start? | The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. |
+| Where will a tap on a long visit start? | [A compact picker](#choosing-among-many-ranges) keeps other ranges and the full activity available. The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. |
 | How much of a busy day appears in the first preview? | A [tap during the lookup](#opening-a-period-while-android-is-checking-the-day) starts a scoped search. [Search another part](#searching-one-part-before-the-day-scan-finishes) even after a first hit. Android checks [up to twelve period starts](#previewing-several-periods-in-one-batch) and [additional periods and misses](#finding-more-periods-before-the-full-scan) within 48 candidate checks in total. |
 | What fits on a phone? | [Centered playback controls](#centered-playback-controls), [full-screen dimensions](#more-room-for-the-picture-in-full-screen), [landscape pan controls](#landscape-pan-controls-and-full-screen-titles) and the [current synthetic examples](#0451-period-player-validation-android-16-and-chromium). |
 | What happens after a fast scrub? | The [next tap uses native browser activation](#native-taps-after-a-fast-scrub). Vertical swipes on an unzoomed inline picture still scroll the page. |
@@ -5555,3 +5555,67 @@ and human listening remain unverified.
 
 All 220 Android unit tests, debug and sandbox builds, lint and 42
 Chromium scenarios passed, including 12 full-page axe scans.
+
+### Choosing among many ranges
+
+On a card with more than two ranges and at least one known match,
+Android and Web keep the main play or resume range visible. 選擇時段
+opens the list including 完整回放. The card itself still plays the
+indicated range directly. Shorter lists keep the separate buttons.
+
+A four-hour synthetic activity had eight half-hour ranges. In Chromium
+the row above the inline player went from nine controls to two. Its
+height fell from 252 to 52 CSS pixels at 320 px width and from 202 to
+52 at 390 px. At 320 × 568, choosing 08:30–09:00 requested exactly
+that interval. Collapsing returned focus to the picker. Both the
+primary button and card then offered to resume 08:30–09:00. The
+schedule detail at 960 px also played a specific range and the whole
+visit. After advancing the clock, refocusing the picker disabled the
+expired first range and kept the next one available.
+
+On the Android 16 emulator the first seven ranges had server hints.
+Only the eighth had local pictures. The secure picker marked the first
+seven 需連線 and offered the eighth without that label. The picker
+button was at least 48 dp tall. Choosing the eighth showed a picture
+and collapsing brought back the 續播 range. The first run stopped on
+an unset view tag in the new test. The corrected test skips untagged
+views and passed.
+
+### When a header survives a failed picture read
+
+A separate 45-minute Android case kept the authenticated index for
+the only picture in the first half but replaced its synthetic image
+record with unreadable data. The main card offered 改播 with the
+other phone range alongside the existing retry. No picture appeared
+before the tester chose the alternative. The second half then showed
+a picture and became the resume target. This action requires a known
+phone alternative and runs the normal scoped lookup again. An
+explicit time button stays within its chosen range.
+
+### More touch moves before the next tap
+
+Chromium's full-screen fixture now sends five moves along a 200 CSS
+pixel horizontal drag before tapping Pause, zoom, full screen or the
+native speed selector. The single-move inline case still verifies
+trusted clicks on information and retry and page scrolling on a
+vertical swipe. These are emulated gestures. They do not measure a
+physical finger's speed, Android Chrome or mobile Safari.
+
+### Announcing removal after an upload
+
+With two synthetic pictures captured at the same instant, Android
+paused on the queued picture. After upload with no retained copy
+and no server replay requested, the polite live region said
+畫面已上傳，已從回放移除. The remaining picture appeared and
+playback stayed paused. Actual expiry and an upload awaiting
+verification have separate messages. This checks the live-region
+text on the emulator. No human rated the speech.
+
+The period fixture passed before the announcement change. The
+ownership fixture, including upload checks and stalled reads,
+passed after it. A lint run overlapped source edits and reported
+indentation errors at mismatched lines. Debug and sandbox lint
+passed on the final files without suppressions. All 220 Android
+unit tests, both builds and 43 Chromium scenarios passed, including
+12 full-page axe checks. No physical phone, reboot, battery test,
+cellular network or mobile Safari with VoiceOver was used here.

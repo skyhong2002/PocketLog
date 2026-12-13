@@ -719,13 +719,18 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             // loopback destination is unavailable. Only part one is local.
             long.put("has_replay", true).put("replay_parts", org.json.JSONArray().put(0))
             fun rebuild(previous: View, checking: Boolean = false, firstPartOnly: Boolean = false,
-                        extended: Boolean = false) = main {
+                        extended: Boolean = false, many: Boolean = false) = main {
                 val page = previous.parent as LinearLayout
                 page.removeView(previous)
                 val method = MainActivity::class.java.getDeclaredMethod("timelineBlock", List::class.java).apply { isAccessible = true }
                 val loaded = MainActivity::class.java.getDeclaredField("loaded").apply { isAccessible = true }
                 val before = loaded.get(activity)
-                val input = if (checking) JSONObject(long.toString()).apply {
+                val input = if (many) JSONObject(long.toString()).apply {
+                    put("id", "many")
+                    put("start_ms", end - 14_400_000L)
+                    put("phone_parts", org.json.JSONArray().put(7))
+                    put("replay_parts", org.json.JSONArray((0..6).toList()))
+                } else if (checking) JSONObject(long.toString()).apply {
                     remove("phone_parts")
                     remove("phone_replay")
                     remove("phone_first_ms")
@@ -769,7 +774,38 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(!searching.isAttachedToWindow)
                 views(slot).single { it.tag == "card:garden" }
             }
-            var longCard = rebuild(afterSearch)
+            // Eight ranges share one picker. The final range is available
+            // locally, while the first seven only have server hints.
+            val many = rebuild(afterSearch, many = true)
+            test.waitForIdleSync()
+            main {
+                val primary = views(many).single { it.tag == "card:many:primary" } as TextView
+                val chooser = views(many).single { it.tag == "card:many:choose" }
+                check(primary.text.startsWith("播放 ") && !primary.text.contains("需連線"))
+                check(many.contentDescription.endsWith(primary.contentDescription))
+                check(views(many).none { (it.tag as? String)?.startsWith("card:many:part:") == true })
+                check(chooser.height >= Ui(activity).dp(48) && chooser.performClick())
+            }
+            test.waitForIdleSync()
+            val menu = main {
+                val list = windows().filterIsInstance<android.widget.ListView>().single { it.isShown }
+                check(list.count == 9 && list.getItemAtPosition(8) == "完整回放")
+                repeat(7) { check(list.getItemAtPosition(it).toString().endsWith("需連線")) }
+                check(!list.getItemAtPosition(7).toString().contains("需連線"))
+                list.setSelection(7)
+                list
+            }
+            test.waitForIdleSync()
+            main { check(menu.performItemClick(menu.getChildAt(7 - menu.firstVisiblePosition), 7, menu.getItemIdAtPosition(7))) }
+            val untilPicture = SystemClock.uptimeMillis() + 5000
+            while (!main { views(many).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null } }) {
+                check(SystemClock.uptimeMillis() < untilPicture) { "No local picture from the eight-part picker" }
+                SystemClock.sleep(50)
+            }
+            main { check(many.performClick()) }
+            test.waitForIdleSync()
+            main { check((views(many).single { it.tag == "card:many:primary" } as TextView).text.startsWith("續播 ")) }
+            var longCard = rebuild(many)
             test.waitForIdleSync()
             fun resumePart(lastNeedsConnection: Boolean = false) = main {
                 val buttons = views(longCard).filterIsInstance<android.widget.Button>()
@@ -864,6 +900,31 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             test.waitForIdleSync()
             check(resumePart() == listOf("card:long:part:1"))
             openLong("card:long", end - 1_350_000L)
+            openLong("card:long:part:0", end - 2_700_000L, end - 1_350_000L)
+            check(resumePart() == listOf("card:long:part:0"))
+            // A readable header does not guarantee the pixels will decode.
+            // Keep the first half retryable and let the user switch to the second.
+            files.write(extra.replaceFirst("q_", "preview_"), byteArrayOf(1, 2))
+            main { check(longCard.performClick()) }
+            val offerBy = SystemClock.uptimeMillis() + 5000
+            fun alternative() = views(longCard).filterIsInstance<android.widget.Button>()
+                .singleOrNull { it.isShown && it.text.startsWith("改播 ") }
+            while (!main { alternative() != null }) {
+                check(SystemClock.uptimeMillis() < offerBy) { "Unreadable first part had no alternative" }
+                SystemClock.sleep(40)
+            }
+            main {
+                check(views(longCard).filterIsInstance<ScreenshotCanvas>().none { it.drawable != null })
+                check(checkNotNull(alternative()).performClick())
+            }
+            val recoveredBy = SystemClock.uptimeMillis() + 5000
+            while (!main { views(longCard).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null } }) {
+                check(SystemClock.uptimeMillis() < recoveredBy) { "Other range did not supply a picture" }
+                SystemClock.sleep(40)
+            }
+            main { check(longCard.performClick()) }
+            check(resumePart() == listOf("card:long:part:1"))
+            replay.save(extra, JSONObject().put("destination", destination).put("body", body))
             openLong("card:long:part:0", end - 2_700_000L, end - 1_350_000L)
             check(resumePart() == listOf("card:long:part:0"))
             // Evict the last watched picture. Its time button still identifies

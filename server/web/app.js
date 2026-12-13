@@ -2692,6 +2692,30 @@ function replayPartButton(c, part) {
   }
   return jump;
 }
+// Keep a long visit's current range and the picture near the top of
+// the card. A native picker reaches every range and the entire visit.
+function replayPartPicker(card, parts, choose) {
+  const picker = keyed(el("select"), `choose-${cardKey(card)}`);
+  picker.setAttribute("aria-label", "選擇時段");
+  const prompt = new Option("選擇時段", "");
+  prompt.disabled = true;
+  picker.append(prompt);
+  for (const [i, part] of parts.entries()) picker.append(new Option(cardTimes(part), String(i)));
+  picker.append(new Option("完整回放", "whole"));
+  picker.selectedIndex = 0;
+  const update = () => {
+    const now = Date.now();
+    parts.forEach((part, i) => { picker.options[i + 1].disabled = !replayAvailable(part, now); });
+  };
+  picker.onfocus = picker.onpointerdown = update;
+  picker.onchange = () => {
+    const clip = picker.value === "whole" ? card : parts[picker.selectedIndex - 1];
+    picker.selectedIndex = 0;
+    if (clip && replayAvailable(clip)) choose(clip, picker);
+    else update();
+  };
+  return picker;
+}
 function activityList(parent, cards) {
   const list = el("ol", null, "activity-list");
   let closeReplay = null;
@@ -2738,6 +2762,7 @@ function activityList(parent, cards) {
       let collapse = () => {};
       const portions = replayParts(c);
       const jumps = new Map();
+      let primary = null;
       function showResume() {
         // An open list can outlive a segment. Recheck at activation as well as render.
         const now = Date.now();
@@ -2745,6 +2770,13 @@ function activityList(parent, cards) {
         const last = rememberedReplayPart(current, now);
         const target = last ?? current[0];
         const action = last ? "續播" : "播放";
+        if (primary) {
+          primary.hidden = !target;
+          if (target) {
+            labelReplayPart(primary, target, action);
+            primary.onclick = () => openRange(target, primary);
+          }
+        }
         for (const [part, jump] of jumps) {
           jump.hidden = !current.includes(part);
           labelReplayPart(jump, part, part === target ? action : "");
@@ -2756,7 +2788,7 @@ function activityList(parent, cards) {
       // This local disclosure must stay enabled so collapse can restore focus to it.
       const openRange = (clip, trigger) => safe(() => {
         focusKey = trigger.dataset.key;
-        if (!host.hidden && trigger.getAttribute("aria-expanded") === "true") { collapse(true); return; }
+        if (!host.hidden && trigger.matches('button[aria-expanded="true"]')) { collapse(true); return; }
         closeReplay?.(false);
         if (timelineInspector?.key) timelineInspector.reset(false);
         const returnTop = item.getBoundingClientRect().top, seq = renderSeq;
@@ -2768,7 +2800,7 @@ function activityList(parent, cards) {
           item.classList.remove("is-replaying");
           host.replaceChildren(); host.hidden = true;
           toggle.setAttribute("aria-expanded", "false");
-          trigger.setAttribute("aria-expanded", "false");
+          if (trigger.matches("button")) trigger.setAttribute("aria-expanded", "false");
           if (closeReplay === collapse) closeReplay = null;
           if (restore) {
             (trigger.hidden ? toggle : trigger).focus({ preventScroll: true });
@@ -2795,7 +2827,7 @@ function activityList(parent, cards) {
         host.focus({ preventScroll: true });
         replay.playReplay();
         toggle.setAttribute("aria-expanded", "true");
-        trigger.setAttribute("aria-expanded", "true");
+        if (trigger.matches("button")) trigger.setAttribute("aria-expanded", "true");
         toggle.setAttribute("aria-label", `${eventLabel(c)}，收合時段回放`);
         // Follow changes in the bars only until the reader scrolls away.
         let alignedAt = window.scrollY;
@@ -2817,7 +2849,14 @@ function activityList(parent, cards) {
       toggle.onclick = () => openRange(host.hidden ? showResume() : c, toggle);
       if (portions.length) {
         const row = el("div", null, "activity-replay-parts");
-        for (const part of [...portions, c]) {
+        if (portions.length > 2) {
+          primary = keyed(replayPartButton(c, portions[0]), `primary-${cardKey(c)}`);
+          primary.setAttribute("aria-controls", host.id);
+          primary.setAttribute("aria-expanded", "false");
+          const picker = replayPartPicker(c, portions, openRange);
+          picker.setAttribute("aria-controls", host.id);
+          row.append(primary, picker);
+        } else for (const part of [...portions, c]) {
           const jump = replayPartButton(c, part);
           jump.setAttribute("aria-controls", host.id);
           jump.setAttribute("aria-expanded", "false");
@@ -2877,7 +2916,7 @@ function detailReplay(c, current) {
   const host = el("div");
   const choices = el("div", null, "activity-replay-parts");
   const clips = [...parts, c];
-  let movie, selected;
+  let movie, selected, primary;
   function choose(clip) {
     if (clip === selected) return;
     selected = clip;
@@ -2888,15 +2927,22 @@ function detailReplay(c, current) {
       previous.stop();
       previous.replaceWith(movie);
     } else host.append(movie);
-    clips.forEach((item, i) => choices.children[i].setAttribute("aria-pressed", String(item === clip)));
+    if (primary) {
+      primary.textContent = clip === c ? "完整回放" : cardTimes(clip);
+      primary.setAttribute("aria-label", clip === c ? "播放完整回放" : `播放 ${primary.textContent} 時段回放`);
+    } else clips.forEach((item, i) => choices.children[i].setAttribute("aria-pressed", String(item === clip)));
   }
-  for (const clip of clips) {
+  function playClip(clip) {
+    choose(clip);
+    if (!movie.open) movie.playReplay();
+    else movie.querySelector('.replay-play:not([data-state="pause"])')?.click();
+  }
+  if (parts.length > 2) {
+    primary = btn("", () => playClip(selected));
+    choices.append(primary, replayPartPicker(c, parts, playClip));
+  } else for (const clip of clips) {
     const button = replayPartButton(c, clip);
-    button.onclick = () => {
-      choose(clip);
-      if (!movie.open) movie.playReplay();
-      else movie.querySelector('.replay-play:not([data-state="pause"])')?.click();
-    };
+    button.onclick = () => playClip(clip);
     choices.append(button);
   }
   host.append(choices);

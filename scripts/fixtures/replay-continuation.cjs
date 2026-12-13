@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright-core");
 
 async function check(browser, action) {
-  const page = await browser.newPage({ hasTouch: ["parts", "scrub", "toolbar", "viewport", "zoomPlayback", "fineScrub", "fling", "fallback"].includes(action), viewport: { width: 390, height: 860 }, timezoneId: "UTC", reducedMotion: "reduce" });
+  const page = await browser.newPage({ hasTouch: ["parts", "manyParts", "scrub", "toolbar", "viewport", "zoomPlayback", "fineScrub", "fling", "fallback"].includes(action), viewport: { width: 390, height: 860 }, timezoneId: "UTC", reducedMotion: "reduce" });
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   page.setDefaultTimeout(5000);
@@ -75,7 +75,7 @@ async function check(browser, action) {
         { id: "cover", at_ms: Date.UTC(2026, 0, 1, 9), app: "org.example.notes" },
       ] } });
     }
-    if (["parts", "toolbar", "viewport", "explicitPlay"].includes(action) && url.pathname === "/v1/replay") {
+    if (["parts", "manyParts", "toolbar", "viewport", "explicitPlay"].includes(action) && url.pathname === "/v1/replay") {
       const from = Number(url.searchParams.get("from_ms")), to = Number(url.searchParams.get("to_ms"));
       requests.push([from, to, url.searchParams.get("card_id")]);
       return route.fulfill({ json: { images: [
@@ -467,6 +467,64 @@ async function check(browser, action) {
     await page.keyboard.press("Escape");
     await collapse.tap();
     assert(await card.evaluate(node => node === document.activeElement));
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
+  if (action === "manyParts") {
+    await page.setViewportSize({ width: 320, height: 568 });
+    const start = Date.UTC(2026, 0, 1, 5);
+    await page.evaluate(start => {
+      prefs = { categories: [{ id: "learning", name: "學習", color: "#425545" }] };
+      window.fourHours = { id: "four", start_ms: start, end_ms: start + 14400000, category: "learning",
+        app: "org.example.notes", title: "合成資料", source: "user", replay_linked: true, has_replay: true,
+        replay_parts: Array.from({ length: 8 }, (_, i) => i) };
+      activityList(document.body, [fourHours]);
+    }, start);
+    const row = page.locator(".activity-replay-parts");
+    const primary = row.locator("button");
+    const picker = row.getByRole("combobox", { name: "選擇時段" });
+    const card = page.locator(".activity-replay-toggle");
+    assert.equal(await primary.textContent(), "播放 05:00–05:30");
+    assert.equal(await picker.locator("option").count(), 10);
+    assert((await picker.boundingBox()).height >= 44);
+    assert((await row.boundingBox()).height <= 102);
+    assert.equal(requests.length, 0);
+    const latest = () => requests.filter(Array.isArray).at(-1);
+    await picker.selectOption({ label: "08:30–09:00" });
+    await page.locator(".replay-stage canvas").waitFor();
+    assert.deepEqual(latest(), [start + 12600000, start + 14400000, "four"]);
+    await page.locator(".replay-play").tap();
+    await page.locator(".replay-collapse").click();
+    assert(await picker.evaluate(node => node === document.activeElement && node.selectedIndex === 0));
+    assert.equal(await primary.textContent(), "續播 08:30–09:00");
+    assert((await card.getAttribute("aria-label")).endsWith("續播 08:30–09:00 時段回放"));
+    await card.click();
+    await page.locator(".replay-stage canvas").waitFor();
+    assert.deepEqual(latest(), [start + 12600000, start + 14400000, "four"]);
+    await picker.selectOption({ label: "完整回放" });
+    await page.locator(".replay-stage canvas").waitFor();
+    assert.deepEqual(latest(), [start, start + 14400000, "four"]);
+    await page.locator(".replay-collapse").click();
+    await page.setViewportSize({ width: 960, height: 800 });
+    await page.evaluate(() => {
+      view = "grid";
+      document.body.replaceChildren(detailReplay(fourHours, () => true));
+    });
+    await picker.selectOption({ label: "06:00–06:30" });
+    await page.locator(".replay-stage canvas").waitFor();
+    assert.deepEqual(latest(), [start + 3600000, start + 5400000, "four"]);
+    assert.equal(await primary.textContent(), "06:00–06:30");
+    await picker.selectOption({ label: "完整回放" });
+    await page.locator(".replay-stage canvas").waitFor();
+    assert.equal(await primary.textContent(), "完整回放");
+    assert.deepEqual(latest(), [start, start + 14400000, "four"]);
+    await page.clock.setFixedTime(new Date("2026-01-02T05:30:00Z"));
+    await primary.focus();
+    await picker.focus();
+    assert(await picker.locator("option").nth(1).isDisabled());
+    assert(await picker.locator("option").nth(2).isEnabled());
     assert.deepEqual(errors, []);
     await page.close();
     console.log("Passed", action);
@@ -1461,12 +1519,16 @@ async function check(browser, action) {
     const flingAndTap = async control => {
       await track.press("Home");
       await drag("touchStart", 110);
-      await drag("touchMove", 310);
+      for (const x of [126, 155, 197, 250, 310]) await drag("touchMove", x);
       await page.locator(".replay-scrub-time").waitFor();
       await drag("touchEnd");
       await page.locator(".replay-scrub-time").waitFor({ state: "hidden" });
       await control.tap();
     };
+    await track.press("Home");
+    await play.tap();
+    await flingAndTap(play);
+    assert.equal(await play.getAttribute("data-state"), "play");
     const zoomAfterDrag = page.locator(".replay-zoom");
     await flingAndTap(zoomAfterDrag);
     assert.equal(await zoomAfterDrag.getAttribute("aria-label"), "縮回全圖");
@@ -1730,6 +1792,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["panNotice", "chapterNotice", "gridParts", "dayAccessibility", "explicitPlay", "zoomPlayback", "viewport", "indexTimeout", "toolbar", "deleteRefresh", "scrub", "readiness", "fineScrub", "fling", "poster", "parts", "late", "reconnect", "manualRetry", "tail", "missingTail", "chapters", "resume", "regroup", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "blockedWindow", "stall", "pausedStall", "pausedFailure", "evict", "fullscreen", "fallback"]) await check(browser, action);
+    for (const action of ["panNotice", "chapterNotice", "gridParts", "dayAccessibility", "explicitPlay", "zoomPlayback", "viewport", "indexTimeout", "toolbar", "deleteRefresh", "scrub", "readiness", "fineScrub", "fling", "poster", "parts", "manyParts", "late", "reconnect", "manualRetry", "tail", "missingTail", "chapters", "resume", "regroup", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "blockedWindow", "stall", "pausedStall", "pausedFailure", "evict", "fullscreen", "fallback"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

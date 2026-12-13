@@ -69,7 +69,8 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkServerWait(cancel = true)
             checkInterruptedOpening()
             checkSuccessfulReturn()
-            checkTiedUploadReturn()
+            checkTiedUploadReturn(saveCopy = true)
+            checkTiedUploadReturn(saveCopy = false)
             checkInterruptedReturn(fullScreen = false)
             checkInterruptedReturn(fullScreen = true)
             checkValidationHandoff(verified = false)
@@ -677,7 +678,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         } finally { main { player.dismiss(); (host.parent as ViewGroup).removeView(host) } }
     }
 
-    private fun checkTiedUploadReturn() {
+    private fun checkTiedUploadReturn(saveCopy: Boolean) {
         val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
         val at = System.currentTimeMillis() - 1000
         fun moment(name: String) = ReplayMoment(at, "Synthetic", LocalReplay.Ref(name, at, name.startsWith("preview_")),
@@ -710,8 +711,19 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             val cooldown = ReplayPlayer::class.java.getDeclaredField("nextReturnCheck").apply { isAccessible = true }
             fun onB() = (picture.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap === bitmapB && seek.progress == 1250
             waitFor("Pending B was not shown") { onB() }
-            main { ReplayUpload.publish(ReplayUpload("${at}_b_ctx", true, false)) }
+            main { ReplayUpload.publish(ReplayUpload("${at}_b_ctx", saveCopy, false)) }
             test.waitForIdleSync()
+            if (!saveCopy) {
+                waitFor("An upload without retention should announce removal and show the remaining picture") {
+                    (picture.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap === bitmapA &&
+                        views(host).filterIsInstance<android.widget.TextView>().any {
+                            it.accessibilityLiveRegion == View.ACCESSIBILITY_LIVE_REGION_POLITE &&
+                                it.text == "畫面已上傳，已從回放移除"
+                        }
+                }
+                main { check(!player.isPlaying() && reads.get() == 1) }
+                return
+            }
             main {
                 check(onB())
                 cooldown.setLong(player, 0)

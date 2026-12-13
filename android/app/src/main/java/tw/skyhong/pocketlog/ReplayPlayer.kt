@@ -313,6 +313,12 @@ internal class ReplayPlayer(
     fun currentAt(): Long? = frames.getOrNull(timeline.frameAt(position))?.at?.takeIf { indexed }
     fun isPlaying() = playing
     fun awaitingFirstPlay() = usable() && !backgrounded && !indexed && playWhenReady
+
+    // Only the main card offers another range after a failed opening.
+    // A manual part selection always stays within its own time bounds.
+    private var otherPart: Pair<String, () -> Unit>? = null
+    fun offerOtherPart(label: String, open: () -> Unit) { otherPart = label to open }
+
     private fun clockFor(list: List<ReplayFrame>) =
         ReplayTimeline(list.map { it.at }, reading = speed == ReplaySpeed.READING)
 
@@ -1346,7 +1352,14 @@ internal class ReplayPlayer(
         }
         val anchor = frames.getOrNull(timeline.frameAt(position))
         val visible = frames.getOrNull(shown)
-        if (anchor?.key in expired) announce(if (pendingValidation) "畫面已上傳，尚未確認可回放" else "原畫面已到期")
+        if (anchor != null && anchor.key in expired) {
+            val reason = when {
+                anchor.key != removed || anchor.expiresAt <= now -> "原畫面已到期"
+                pendingValidation -> "畫面已上傳，尚未確認可回放"
+                else -> "畫面已上傳，已從回放移除"
+            }
+            announce(reason)
+        }
         val remaining = frames.filterNot { it.key in expired }
         expired.forEach(cache::remove)
         confirmation?.dismiss()
@@ -1751,6 +1764,13 @@ internal class ReplayPlayer(
             want(wanted)
         })
         offerPicture(index, visible)
+        if (indexed && !announcedReady && shownBitmap == null && buffered.visibility != View.VISIBLE) {
+            otherPart?.let { (label, open) ->
+                buffered.text = label
+                buffered.visibility = View.VISIBLE
+                buffered.setOnClickListener { if (usable() && !playing && !backgrounded) open() }
+            }
+        }
         updateControls()
     }
 

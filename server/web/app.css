@@ -3742,7 +3742,8 @@ button.week-chart-day:hover {
 .badge.continued { background: #e6eef5; color: #2f4a5f; }
 .activity-details { display: inline-flex; align-items: center; gap: 4px; align-self: start; margin: 8px 8px 0 0; min-height: 44px; min-width: 44px; padding: 0.35em 0.8em; border-radius: 999px; background: transparent; border-color: var(--edge); color: var(--accent-deep); font-weight: 600; }
 .activity-replay-parts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 8px; }
-.activity-replay-parts button { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; border-radius: 999px; padding: 6px 12px; color: var(--accent-deep); background: var(--panel); border-color: var(--edge); font-size: 14px; }
+.activity-replay-parts select { width: 7.5em; max-width: 100%; }
+.activity-replay-parts :is(button, select) { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; border-radius: 999px; padding: 6px 12px; color: var(--accent-deep); background: var(--panel); border-color: var(--edge); font-size: 14px; }
 .activity-replay-parts button:is([aria-expanded=true], [aria-pressed=true]) { background: var(--wash); }
 .activity-replay-parts .icon { width: 14px; height: 14px; fill: currentColor; }
 .activity-item.is-replaying .activity-replay-toggle :is(.activity-summary, .activity-title .icon) { display: none; }
