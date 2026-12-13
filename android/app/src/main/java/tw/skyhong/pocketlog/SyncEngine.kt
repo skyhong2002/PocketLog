@@ -335,7 +335,11 @@ object SyncEngine {
             RecordingSettings(context).apply { enabled = false; contextEnabled = false; imagesEnabled = false; localReplay = false; replayConsent = false; analysisConsent = false; forgetLegacyAiGrant(); nextAttempt = 0 }
             WorkManager.getInstance(context).cancelAllWork()
             ReplayPlayer.clearNavigation()
-            synchronized(ReplayCheckpoint) { PrivateFiles(context).clear() }
+            synchronized(ReplayCheckpoint) {
+                val files = PrivateFiles(context)
+                ReplayCheckpoint.clear(files)
+                files.clear()
+            }
             afterClear()
         }
     }

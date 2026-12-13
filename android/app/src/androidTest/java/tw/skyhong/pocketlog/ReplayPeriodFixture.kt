@@ -200,7 +200,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(unavailable.contentDescription?.contains("播放時段回放") != true)
                 field("loaded").set(activity, JSONObject().put("offline", true))
                 val card = method.invoke(activity, listOf(period)) as View
-                check(card.contentDescription.contains("離線可播"))
+                check(card.contentDescription.contains("離線畫面首末"))
                 field("loaded").set(activity, initial)
                 page.addView(card, Ui(activity).lp())
                 card

@@ -284,7 +284,7 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
         val app = "org.example.startup"
         val id = "synthetic-startup"
         val marker = "synthetic_startup_fixture"
-        if (action == "seed") {
+        if (action == "seed" || action == "seedPending") {
             check(!RecordingSettings(context).localReplay && files.size(marker) == 0L)
             check(listOf("local_timeline_", "preview_", "q_", "r_", "replayposition_").all { files.names(it).isEmpty() })
             val from = System.currentTimeMillis() - 1_210_000L
@@ -299,13 +299,21 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
                     .put("base64", java.util.Base64.getEncoder().encodeToString(bytes))
                 val body = org.json.JSONObject().put("id", "$id-$i").put("app", app).put("at_ms", at)
                     .put("image_consent", true).put("screenshot", image)
-                store.save("q_${at}_startup_${at}_ctx", org.json.JSONObject().put("destination", "local").put("body", body))
+                val name = "q_${at}_startup_${at}_ctx"
+                val entry = org.json.JSONObject().put("destination", "local").put("body", body)
+                if (action == "seedPending" && i == 57) {
+                    files.write(name, entry.toString().toByteArray())
+                    store.indexQueued(name, entry)
+                    store.reserve(name)
+                } else store.save(name, entry)
             }
             return "Prepared 121 encrypted synthetic pictures for the next process."
         }
         val from = files.read(marker)?.let { String(it).toLong() }
         if (action == "clean" && from == null) return "No synthetic startup records."
         checkNotNull(from)
+        val stamp = from + 570_000L
+        val pending = "q_${stamp}_startup_${stamp}_ctx"
         val name = "local_timeline_" + from / 300_000L
         if (action == "clean") {
             repeat(121) { i ->
@@ -313,6 +321,9 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
                 val preview = "preview_${at}_startup_${at}_ctx"
                 store.delete(LocalReplay.Ref(preview, at, archive = true))
             }
+            files.remove(pending)
+            files.remove(LocalReplay.queueIndex(pending))
+            store.release(pending)
             if (name in files.names("local_timeline_")) {
                 val rows = org.json.JSONArray(String(checkNotNull(files.read(name))))
                 if (rows.length() == 1 && rows.getJSONObject(0).optString("id") == "usage-$id" &&
@@ -366,6 +377,12 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
                     player.dismiss()
                 }
                 ReplayCheckpoint.writer.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS)
+                files.read(pending)?.let { bytes ->
+                    check(files.names("replayposition_").isEmpty())
+                    val entry = JournalQueue.Entry(pending, org.json.JSONObject(String(bytes)))
+                    JournalQueue(files) { error("Could not save synthetic picture") }.acknowledge(entry, allowSavedCopy = true)
+                    check(files.size(pending) == 0L && files.size("preview_${stamp}_startup_${stamp}_ctx") > 0L)
+                }
                 val point = checkNotNull(ReplayCheckpoint.read(files, System.currentTimeMillis()))
                 check(point.offset == 570_000L && point.fraction == .5)
                 return "Saved encrypted position at 16125ms and closed the card."

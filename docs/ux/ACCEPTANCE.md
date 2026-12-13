@@ -3865,3 +3865,76 @@ online event retries a disconnected picture and keeps playback paused.
   TalkBack stayed off. Human listening, mobile Safari, VoiceOver,
   physical cold starts, cellular performance and battery impact
   remain unverified.
+
+### Keeping inline controls visible as the date bar appears
+
+- In a synthetic Chromium day, a card midway down the list opened at
+  390 × 844 CSS pixels. When the compact date row appeared after the
+  first layout, its bottom was at 53 px and the collapse button started
+  at 12.6 px. The playback row already cleared the bottom tabs. The
+  player now reserves the measured date row before opening and responds
+  to changes in the heights of both navigation bars.
+- The fixture checked the collapse button, the playback row and a
+  picture area at least 160 px high at heights 844, 700, 740 and 568.
+  The date button grew from 44 to 72 px and the collapse button stayed
+  clear. After scrolling 380 px away, resizing the viewport left the
+  scroll position unchanged. This uses the app's CSS with synthetic
+  bars and a Chromium viewport. It does not exercise Safari toolbars.
+
+### From pending capture to saved playback position
+
+- In a clean unpaired Android emulator, a synthetic 121-picture period
+  included one pending capture at position 58 with a reservation. The
+  card closed at 16,125 ms, halfway through that picture. The test waited
+  for the writer, checked that there was no position on disk, then
+  acknowledged that capture and checked that its saved copy existed.
+  Before the change there was still no position. After the change a new
+  process restored the 570,000 ms capture offset and 0.5 fraction and
+  drew picture 58 first. The original already-saved case also passed.
+- The handoff lives only in memory until the corresponding saved copy is
+  eligible. The phone still keeps one encrypted position. Killing the
+  process before acknowledgement or before the write completes can lose
+  this position. Queue-only and server-only playback has no new disk
+  state. Web positions still end with the page. No retention limit,
+  capture format, default setting or consent requirement changed.
+- In-memory tests covered acknowledgement before and after the writer,
+  quarantine and retry, two files with the same capture time, an
+  unreserved capture, clearing, completion, replacement, expiry, queue
+  discard and a missing archive. The upload and bookmark tests simulate
+  acknowledgement locally. No worker or cellular network was involved.
+
+### A later first match and a newer index on return
+
+- On the indexed Android day, the early preview used to be skipped when
+  all twelve initial reads were out of scope. Two synthetic 60-visit
+  unit cases first matched on read 13 and read 48. Each published one
+  preview at that point, before the next read. Neither an unchecked
+  visit nor an earlier visit for another destination was shown as
+  playable. The full check still took 60 reads. A first match on the
+  final read still takes the whole pass. These are read counts, not
+  latency measurements.
+- On a completed offline day, the label 離線畫面首末 describes the first
+  and last available times. Gaps are possible. A single time uses
+  離線畫面. The Android emulator checked the range label, and measured
+  full visibility of the collapse button, picture and playback controls
+  together on the expanded period.
+- On a connected Android player, returning to the foreground or pressing
+  Play can refresh an already successful index after 15 seconds. There
+  is no timer polling the server. The emulator started with one picture,
+  returned during the cooldown and did not refetch. The test then set
+  the cooldown deadline to zero and returned again. A controlled index
+  inserted one picture before and one after the original. The paused
+  player stayed on the original picture at 1,000 of 2,300 ms. An
+  immediate further return made no third request. As before, a refresh
+  can require another phone index pass and a scoped server request.
+- Passed 209 Android unit tests, debug and sandbox assembly and lint,
+  emulator ownership and period checks, Web timeline checks, 27
+  Chromium cases including player-scoped axe, Rust fmt, clippy with
+  warnings denied, 115 Rust tests (one ignored) and audit (six allowed
+  warnings). During an earlier run lint crashed in the Kotlin parser
+  while the test source was changing, and the muted TalkBack fixture
+  timed out waiting for picture focus. Separate reruns passed, including
+  TalkBack actions and focus return. Emulator accessibility was restored
+  to off. Pixel 7 TalkBack stayed off. Human listening, VoiceOver,
+  mobile Safari, physical cold starts, cellular performance and battery
+  impact remain unverified.

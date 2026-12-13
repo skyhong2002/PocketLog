@@ -282,7 +282,7 @@ internal class LocalReplay @JvmOverloads constructor(private val files: JournalF
         private const val PREFIX = "preview_"
         private const val META = "meta"
         private const val HOLD = "hold"
-        private fun reservation(name: String) = PREFIX + name.substringAfter('_') + HOLD
+        fun reservation(name: String) = PREFIX + name.substringAfter('_') + HOLD
         private const val DELETED = "replaydeleted_"
         private fun timestamp(name: String) = name.substringAfter('_').substringBefore('_').toLongOrNull() ?: 0L
         fun hasImage(body: JSONObject) = body.optBoolean("image_consent") && !body.optBoolean("protected_screen") &&

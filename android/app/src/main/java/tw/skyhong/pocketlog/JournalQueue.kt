@@ -77,11 +77,13 @@ class JournalQueue internal constructor(private val files: JournalFiles, private
 
     fun pendingNames(): List<String> = files.names("q_")
 
-    private fun discard(name: String) {
+    private fun discard(name: String, allowSavedCopy: Boolean = false) {
         files.remove(name)
         if (name.endsWith(CONTEXT_SUFFIX)) {
             files.remove(LocalReplay.queueIndex(name))
             LocalReplay(files).release(name)
+            // A failed bookmark must never turn a successful upload into a retry.
+            runCatching { ReplayCheckpoint.released(files, name, allowSavedCopy, System.currentTimeMillis()) }
         }
     }
     fun acknowledge(entry: Entry) = acknowledge(entry, allowSavedCopy = false)
@@ -92,7 +94,7 @@ class JournalQueue internal constructor(private val files: JournalFiles, private
             try { LocalReplay(files).finishUpload(entry.name, entry.data, System.currentTimeMillis()) }
             catch (_: Exception) { dropped() }
         }
-        discard(entry.name)
+        discard(entry.name, allowSavedCopy)
         if (entry.name.endsWith(CONTEXT_SUFFIX) && LocalReplay.hasImage(entry.data.getJSONObject("body"))) {
             val suffix = entry.name.substringAfter('_')
             ReplayUpload.publish(ReplayUpload(suffix, files.size("preview_$suffix") > 0L,

@@ -177,11 +177,13 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
                     divisions *= 2
                 }
             }
-            // An indexed day often needs just the two endpoints. Only build a
-            // provisional view when the full pass actually needs a 13th read.
-            // Recompute hints on a separate snapshot using only verified refs.
+            // Keep short passes to a single render. If the first batch is all
+            // out of scope, publish after the first real match instead. Never
+            // infer availability from a sidecar or a stale card flag alone.
+            var matched = false
             fun rangeMoment(ref: LocalReplay.Ref): ReplayMoment? {
-                if (previewIndexed && checked.size == 12 && ref.name !in checked) {
+                if (previewIndexed && matched && checked.size >= 12 && ref.name !in checked) {
+                    previewIndexed = false
                     val snapshot = JSONObject(result.toString())
                     val rows = snapshot.getJSONArray("cards")
                     val partial = List(rows.length(), rows::getJSONObject)
@@ -190,13 +192,13 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
                 }
                 return moment(ref)
             }
-            checkCards(cards, refs, ::rangeMoment, ranges = true)
+            checkCards(cards, refs, ::rangeMoment, ranges = true) { matched = true }
         }
         return result
     }
 
     private fun checkCards(cards: List<JSONObject>, refs: List<LocalReplay.Ref>,
-                           moment: (LocalReplay.Ref) -> ReplayMoment?, ranges: Boolean) {
+                           moment: (LocalReplay.Ref) -> ReplayMoment?, ranges: Boolean, onMatch: (() -> Unit)? = null) {
         val candidates = refs.mapNotNull { ref ->
             (if (ref.exactTime) ref.at else moment(ref)?.at)?.let { it to ref }
         }.sortedBy { it.first }
@@ -224,7 +226,10 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
                         (crossApp || it.app == app) && it.at in start until end && !CardCapture.excludes(card, it.captureId)
                     }?.at
                     val at = range.firstNotNullOfOrNull(::matching) ?: return
-                    if (first == null) first = at
+                    if (first == null) {
+                        first = at
+                        onMatch?.invoke()
+                    }
                     if (ranges) last = range.reversed().firstNotNullOfOrNull(::matching)
                     if (index != null) available.add(index)
                 }

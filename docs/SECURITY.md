@@ -148,8 +148,14 @@ report suspected vulnerabilities privately through the repository owner.
   The filename on disk uses a digest of that file's name. Removal,
   eviction or clearing of the copy also removes the point. Reading
   the position never bypasses normal scope, consent and image checks.
-  A queued or server-only picture is ineligible. No position goes to the
-  server or browser storage.
+  A queued or server-only picture is ineligible for a disk position.
+  If a queued capture has a reservation or an existing copy, the current
+  process can hold one pending position, its expiry and the digest of the
+  expected archive name in memory. After acknowledgement, a write still
+  requires offline retention, the matching archive on disk, no pending or
+  rejected entry for the same file and an unexpired position. A newer
+  request or clearing retained copies cancels the handoff. No position
+  goes to the server or browser storage.
   A phone copy can use a server picture as a fallback only when its
   capture ID, capture time and app match that picture. For an older
   phone copy without an ID the confirmation offers local deletion only.

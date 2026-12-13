@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright-core");
 
 async function check(browser, action) {
-  const page = await browser.newPage({ hasTouch: ["parts", "scrub", "toolbar"].includes(action), viewport: { width: 390, height: 860 }, timezoneId: "UTC", reducedMotion: "reduce" });
+  const page = await browser.newPage({ hasTouch: ["parts", "scrub", "toolbar", "viewport"].includes(action), viewport: { width: 390, height: 860 }, timezoneId: "UTC", reducedMotion: "reduce" });
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   page.setDefaultTimeout(5000);
@@ -53,7 +53,7 @@ async function check(browser, action) {
         { id: "cover", at_ms: Date.UTC(2026, 0, 1, 9), app: "org.example.notes" },
       ] } });
     }
-    if ((action === "parts" || action === "toolbar") && url.pathname === "/v1/replay") {
+    if (["parts", "toolbar", "viewport"].includes(action) && url.pathname === "/v1/replay") {
       const from = Number(url.searchParams.get("from_ms")), to = Number(url.searchParams.get("to_ms"));
       requests.push([from, to, url.searchParams.get("card_id")]);
       return route.fulfill({ json: { images: [
@@ -81,7 +81,7 @@ async function check(browser, action) {
   } else if (action === "expiry" || action === "poster") {
     await page.clock.install({ time: new Date("2026-01-02T08:59:00Z") });
     await page.clock.pauseAt(new Date("2026-01-02T08:59:59Z"));
-  } else await page.clock.setFixedTime(new Date((action === "parts" || action === "toolbar") ? "2026-01-01T10:00:00Z" : "2026-01-01T09:10:00Z"));
+  } else await page.clock.setFixedTime(new Date(["parts", "toolbar", "viewport"].includes(action) ? "2026-01-01T10:00:00Z" : "2026-01-01T09:10:00Z"));
   await page.goto("https://fixture.invalid/");
   await page.addStyleTag({ path: "server/web/app.css" });
   await page.addScriptTag({ content: fs.readFileSync("server/web/app.js", "utf8").split("if (inBrowser) {")[0] });
@@ -144,6 +144,54 @@ async function check(browser, action) {
     await page.getByText("正在準備回放…").waitFor();
     await close.click();
     assert.deepEqual(await page.evaluate(() => aborted), [1, 3, 5]);
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
+  if (action === "viewport") {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => {
+      prefs = { categories: [{ id: "learning", name: "學習", color: "#425545" }] };
+      const main = el("main", null, "main-timeline compact-top");
+      const bar = add(el("div", null, "compact-bar"), el("button", "今天", "compact-date"));
+      const space = () => Object.assign(el("div"), { style: "height: 950px" });
+      main.append(bar, space());
+      document.body.append(main, add(el("nav"), el("button", "時間軸")));
+      activityList(main, [{ id: "mid", start_ms: Date.UTC(2026, 0, 1, 9, 20), end_ms: Date.UTC(2026, 0, 1, 9, 40),
+        app: "org.example.notes", title: "合成資料", category: "learning", source: "user", has_replay: true }]);
+      main.append(space());
+    });
+    const card = page.locator(".activity-replay-toggle");
+    await card.evaluate(node => node.scrollIntoView({ block: "center" }));
+    await card.tap();
+    await page.locator(".replay-stage canvas").waitFor();
+    const settle = () => page.evaluate(() => new Promise(resolve =>
+      requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))));
+    // Scrolling the player into view can reveal the date bar after the first layout.
+    await settle();
+    await page.evaluate(() => document.querySelector(".compact-bar").classList.add("is-shown"));
+    for (const height of [844, 700, 740, 568]) {
+      await page.setViewportSize({ width: 390, height });
+      await settle();
+      const bounds = await page.evaluate(() => {
+        const rect = selector => document.querySelector(selector).getBoundingClientRect();
+        return { top: rect(".compact-bar").bottom, close: rect(".replay-collapse").top,
+          bottom: rect("nav").top, controls: rect(".replay-actions").bottom, stage: rect(".replay-stage").height };
+      });
+      assert(bounds.close >= bounds.top && bounds.controls <= bounds.bottom && bounds.stage >= 160,
+        JSON.stringify({ height, ...bounds }));
+    }
+    // A taller date bar after text reflow still leaves the dismiss button reachable.
+    await page.evaluate(() => { document.querySelector(".compact-date").style.minHeight = "72px"; });
+    await settle();
+    assert(await page.evaluate(() => document.querySelector(".replay-collapse").getBoundingClientRect().top >=
+      document.querySelector(".compact-bar").getBoundingClientRect().bottom));
+    await page.evaluate(() => window.scrollBy(0, -380));
+    const away = await page.evaluate(() => window.scrollY);
+    await page.setViewportSize({ width: 390, height: 740 });
+    await settle();
+    assert.equal(await page.evaluate(() => window.scrollY), away);
     assert.deepEqual(errors, []);
     await page.close();
     console.log("Passed", action);
@@ -826,6 +874,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["indexTimeout", "toolbar", "deleteRefresh", "scrub", "poster", "parts", "late", "reconnect", "tail", "chapters", "resume", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen", "fallback"]) await check(browser, action);
+    for (const action of ["viewport", "indexTimeout", "toolbar", "deleteRefresh", "scrub", "poster", "parts", "late", "reconnect", "tail", "chapters", "resume", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "stall", "evict", "fullscreen", "fallback"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

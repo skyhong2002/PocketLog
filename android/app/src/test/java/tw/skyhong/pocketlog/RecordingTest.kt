@@ -82,6 +82,69 @@ class RecordingTest {
         assertTrue(files.names("replayposition_").isEmpty())
     }
 
+    @Test fun savedPositionFollowsOnlyItsOwnAcknowledgedCaptureInEitherOrder() {
+        val now = System.currentTimeMillis()
+        val point = ReplayCheckpoint.Point(RecordingRules.digest("range"), 570_000L, .5)
+        val owner = Credentials("https://example.com", "a".repeat(64))
+        for (ackFirst in listOf(false, true)) {
+            val files = MemoryFiles()
+            val queue = JournalQueue(files) { fail("Unexpected queue loss") }
+            val store = LocalReplay(files)
+            repeat(2) { i ->
+                val body = JSONObject().put("app", "reader").put("at_ms", now - 1000)
+                    .put("image_consent", true).put("jpeg_base64", "test")
+                queue.enqueue(owner, "/v1/observations", body, now + i, true)
+            }
+            val (first, other) = queue.entries(owner)
+            val ref = LocalReplay.Ref(first.name, now - 1000, false)
+            if (ackFirst) queue.acknowledge(first, true)
+            else queue.reject(first)
+            ReplayCheckpoint.remember(files, point.key, point, ref, now)
+            if (!ackFirst) {
+                assertTrue(files.names("replayposition_").isEmpty())
+                queue.acknowledge(other, true)
+                assertNull(ReplayCheckpoint.read(files, now))
+                queue.retryRejected(owner)
+                queue.acknowledge(queue.entries(owner).single(), true)
+            }
+            assertEquals(point, ReplayCheckpoint.read(files, now))
+            assertNull(ReplayCheckpoint.read(files, now - 1000 + RecordingRules.RAW_TTL))
+            store.clearCopies()
+        }
+    }
+
+    @Test fun delayedReceiptCannotRestoreCancelledExpiredOrSupersededPosition() {
+        val now = System.currentTimeMillis()
+        val point = ReplayCheckpoint.Point(RecordingRules.digest("range"), 20L, .25)
+        for (reason in listOf("no reservation", "clear", "finish", "newer", "expired", "discard", "no copy")) {
+            val files = MemoryFiles()
+            val store = LocalReplay(files)
+            val ref = LocalReplay.Ref("q_${now}_first_${now}_ctx", now, false)
+            val copy = ref.name.replaceFirst("q_", "preview_")
+            files.write(ref.name, byteArrayOf(1))
+            if (reason != "no reservation") store.reserve(ref.name)
+            ReplayCheckpoint.remember(files, point.key, point, ref, now)
+            assertTrue(files.names("replayposition_").isEmpty())
+            val newer = point.copy(offset = 45)
+            when (reason) {
+                "clear" -> store.clearCopies()
+                "finish" -> ReplayCheckpoint.remember(files, point.key, null, null, now)
+                "newer" -> {
+                    val next = LocalReplay.Ref("preview_${now}_second_${now}_ctx", now, true)
+                    files.write(next.name, byteArrayOf(2))
+                    ReplayCheckpoint.remember(files, newer.key, newer, next, now)
+                }
+                "discard" -> JournalQueue(files) {}.clearContexts()
+            }
+            files.remove(ref.name)
+            if (reason != "no copy") files.write(copy, byteArrayOf(1))
+            val receipt = if (reason == "expired") now + RecordingRules.RAW_TTL else now
+            ReplayCheckpoint.released(files, ref.name, true, receipt)
+            assertEquals(reason, if (reason == "newer") newer else null, ReplayCheckpoint.read(files, now))
+            store.clearCopies()
+        }
+    }
+
     @Test fun archiveCheckpointExpiresWithCaptureOrEarlierEvictionAndClearsOnOptOut() {
         val files = MemoryFiles()
         val store = LocalReplay(files)
@@ -201,13 +264,13 @@ class RecordingTest {
     @Test fun indexedDayPublishesVerifiedCardsBeforeFinishingALongRangeCheck() {
         val now = System.currentTimeMillis()
         val from = now - 1_200_000L
-        for (count in listOf(4, 60)) {
+        for ((count, skipped) in listOf(4 to 0, 60 to 0, 60 to 12, 60 to 47)) {
             val files = MemoryFiles()
             val replay = LocalReplay(files)
             val visits = List(count) { i ->
                 val at = from + i * 10_000L
                 val body = JSONObject().put("at_ms", at).put("app", "notes").put("image_consent", true).put("jpeg_base64", "test")
-                val target = if (i == 1) "other" else "local"
+                val target = if (i == 1 || i < skipped) "other" else "local"
                 replay.save("q_${at}_demo_${at}_ctx", JSONObject().put("destination", target).put("body", body))
                 JSONObject().put("id", "card-$i").put("app", "notes").put("start_ms", at).put("end_ms", at + 10_000)
                     .put("phone_replay", true).put("phone_last_ms", at)
@@ -221,17 +284,18 @@ class RecordingTest {
             })
             val previews = mutableListOf<JSONObject>()
             day.render(from, now, JSONObject().put("cards", JSONArray(visits))) {
-                assertEquals(12, reads)
+                assertEquals(maxOf(12, skipped + 1), reads)
                 previews.add(it)
             }
             assertEquals(count, reads)
             if (count == 4) assertTrue(previews.isEmpty()) else {
                 val partial = previews.single().getJSONArray("cards")
-                assertEquals(from, partial.getJSONObject(0).getLong("phone_probe_ms"))
-                assertFalse(partial.getJSONObject(1).getBoolean("phone_replay"))
-                assertTrue(partial.getJSONObject(11).getBoolean("phone_replay"))
-                assertFalse(partial.getJSONObject(12).getBoolean("phone_replay"))
-                assertFalse(partial.getJSONObject(12).has("phone_last_ms"))
+                assertEquals(from + skipped * 10_000L, partial.getJSONObject(skipped).getLong("phone_probe_ms"))
+                repeat(count) { i ->
+                    val card = partial.getJSONObject(i)
+                    assertEquals(i != 1 && i in skipped..maxOf(11, skipped), card.getBoolean("phone_replay"))
+                    assertFalse(card.has("phone_last_ms"))
+                }
             }
             assertFalse(visits[1].getBoolean("phone_replay"))
             assertEquals(from + (count - 1) * 10_000L, visits.last().getLong("phone_last_ms"))

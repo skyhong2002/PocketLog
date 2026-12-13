@@ -850,7 +850,9 @@ function replayAvailable(c, now = Date.now()) {
 // When even a small preview cannot fit, keep it legible and let the page scroll.
 function fitReplayPanel(host) {
   const header = document.querySelector('.main-timeline .top');
-  const compact = document.querySelector('.compact-bar.is-shown');
+  // The first scroll can reveal the compact date bar. Reserve its measured height
+  // even while the full header is still visible, as syncCompactBar does.
+  const compact = document.querySelector('main.compact-top .compact-bar');
   const safeTop = compact ? compact.getBoundingClientRect().bottom + 8
     : header && getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().bottom + 8 : 0;
   const nav = document.querySelector('nav');
@@ -2754,16 +2756,21 @@ function activityList(parent, cards) {
         toggle.setAttribute("aria-expanded", "true");
         trigger.setAttribute("aria-expanded", "true");
         toggle.setAttribute("aria-label", `${eventLabel(c)}，收合時段回放`);
-        // Once the first screenshot is laid out, bring the card and its panel into view
-        // between the sticky date bar and the phone tab bar; 收合 restores returnTop.
+        // Follow changes in the bars only until the reader scrolls away.
+        let alignedAt = window.scrollY;
         replay.onready = () => {
           if (host.hidden || !host.isConnected) return;
           const { safeTop, limit } = fitReplayPanel(host);
-          window.scrollBy(0, replayScroll({
-            card: item.getBoundingClientRect(), panel: host.getBoundingClientRect(),
-            // The control row and the open-original link under it clear the tab bar together.
-            controls: host.querySelector('.replay-actions')?.getBoundingClientRect() || null,
-          }, safeTop, limit));
+          if (Math.abs(window.scrollY - alignedAt) > 1) return;
+          const panel = host.getBoundingClientRect();
+          const delta = panel.height <= limit - safeTop && panel.top < safeTop
+            ? panel.top - safeTop
+            : replayScroll({
+              card: item.getBoundingClientRect(), panel,
+              controls: host.querySelector('.replay-actions')?.getBoundingClientRect() || null,
+            }, safeTop, limit);
+          window.scrollBy(0, delta);
+          alignedAt = window.scrollY;
         };
       }, trigger);
       toggle.onclick = () => openRange(c, toggle);
@@ -3727,10 +3734,13 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       cancelAnimationFrame(resizePanel);
       resizePanel = requestAnimationFrame(() => {
         const host = inlineHeading.closest(".inline-card-replay");
-        if (host && current() && host.contains(player)) fitReplayPanel(host);
+        if (!host || !current() || !host.contains(player) || player.matches(":fullscreen, .is-filling")) return;
+        if (readyOnce) onReady?.();
+        else fitReplayPanel(host);
       });
     };
     const observer = new ResizeObserver(fit);
+    document.querySelectorAll(".main-timeline .top, main .compact-bar, nav").forEach(bar => observer.observe(bar));
     observer.observe(inlineHeading);
     observer.observe(player);
     listeners.signal.addEventListener("abort", () => observer.disconnect(), { once: true });

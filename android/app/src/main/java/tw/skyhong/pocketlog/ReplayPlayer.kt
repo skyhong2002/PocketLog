@@ -996,13 +996,19 @@ internal class ReplayPlayer(
                     if (validating.isNotEmpty()) {
                         offerRetry { offerRetry(null); restoreStage(); start() }
                         scheduleVerification()
+                    } else if (verifiedUploads != null && list.isNotEmpty()) {
+                        // A different device may upload more pictures after a successful read.
+                        // Only a later Play or foreground return can request a fresh index.
+                        nextReturnCheck = SystemClock.elapsedRealtime() + 15_000L
+                        retryOnReturn = ::refreshOnReturn
+                        fullscreen?.retryOnReturn = retryOnReturn
                     }
                 }.onFailure {
                     if (indexed && frames.isNotEmpty()) {
                         finishLocalPlayback()
                         val failure = if (it is java.util.concurrent.ExecutionException) it.cause ?: it else it
                         if (ReplayUpload.interruptedLookup(failure)) {
-                            retryOnReturn = ::retryInterruptedIndex
+                            retryOnReturn = ::refreshOnReturn
                             fullscreen?.retryOnReturn = retryOnReturn
                         }
                     } else {
@@ -1018,15 +1024,14 @@ internal class ReplayPlayer(
         }
     }
 
-    // Play and foreground return may recover an interrupted lookup. The
-    // owning player shares one budget across full-screen transitions.
-    private fun retryInterruptedIndex() {
+    // The owning player shares one budget across full-screen transitions.
+    private fun refreshOnReturn() {
         val now = SystemClock.elapsedRealtime()
-        if (!usable() || backgrounded || loading || checking || now < nextReturnCheck ||
+        if (!usable() || backgrounded || loading || checking || validating.isNotEmpty() || now < nextReturnCheck ||
             confirmation?.isShowing == true || fullscreen?.confirmation?.isShowing == true ||
             SyncEngine.networkStatus(SyncEngine.activeNetwork(activity), false) != null) return
         nextReturnCheck = now + 15_000L
-        retryIndex?.invoke()
+        retryIndex?.invoke() ?: start()
     }
 
     private fun offerRetry(action: (() -> Unit)?) {

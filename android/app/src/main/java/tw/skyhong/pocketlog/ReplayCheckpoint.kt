@@ -12,8 +12,45 @@ internal object ReplayCheckpoint {
     private val archive = Regex("preview_[a-zA-Z0-9_-]{1,140}_ctx")
     private fun name(copy: String) = PREFIX + RecordingRules.digest(copy)
 
+    // Only in this process, while a reserved capture is still in the queue.
+    private data class Pending(val record: String, val point: Point, val until: Long)
+    private var waiting: Pending? = null
+
     private fun Point.valid() = digest.matches(key) && offset in 0..RecordingRules.CONTEXT_TTL &&
         fraction >= 0 && fraction < 1 && (tie == null || digest.matches(tie))
+
+    @Synchronized fun remember(files: JournalFiles, key: String, point: Point?, ref: LocalReplay.Ref?, now: Long) {
+        waiting = null
+        if (point == null || point.key != key || !point.valid() || ref == null) {
+            forget(files, key, now)
+            return
+        }
+        val suffix = ref.name.substringAfter('_')
+        val copy = "preview_$suffix"
+        val until = ref.at + RecordingRules.RAW_TTL
+        if (!archive.matches(copy) || until <= now) {
+            forget(files, key, now)
+            return
+        }
+        // The queue can have moved to quarantine or completed the upload while
+        // this operation waited on the writer. Never persist a pending position.
+        if (files.size("q_$suffix") > 0L || files.size("r_$suffix") > 0L) {
+            forget(files, key, now)
+            if (files.size(LocalReplay.reservation(ref.name)) > 0L || files.size(copy) > 0L) {
+                waiting = Pending(name(copy), point, until)
+            }
+        } else if (files.size(copy) > 0L) write(files, point, copy, until, now)
+        else forget(files, key, now)
+    }
+
+    @Synchronized fun released(files: JournalFiles, queueName: String, saved: Boolean, now: Long) {
+        val pending = waiting ?: return
+        if (pending.until <= now) { waiting = null; return }
+        val copy = "preview_" + queueName.substringAfter('_')
+        if (name(copy) != pending.record) return
+        waiting = null
+        if (saved) write(files, pending.point, copy, pending.until, now)
+    }
 
     @Synchronized fun read(files: JournalFiles, now: Long): Point? {
         val record = files.names(PREFIX).singleOrNull() ?: return null
@@ -34,7 +71,9 @@ internal object ReplayCheckpoint {
 
     @Synchronized fun write(files: JournalFiles, point: Point, copy: String, expiresAt: Long, now: Long) {
         if (!archive.matches(copy) || !point.valid() || files.size(copy) == 0L) return
-        val created = copy.substringAfter('_').substringBefore('_').toLongOrNull() ?: return
+        val suffix = copy.substringAfter('_')
+        if (files.size("q_$suffix") > 0L || files.size("r_$suffix") > 0L) return
+        val created = suffix.substringBefore('_').toLongOrNull() ?: return
         val until = minOf(expiresAt, created + RecordingRules.RAW_TTL)
         if (until <= now || until > now + RecordingRules.RAW_TTL + 60_000) return
         val record = name(copy)
@@ -56,5 +95,8 @@ internal object ReplayCheckpoint {
         if (copy.endsWith("_ctx")) files.remove(name(copy))
     }
 
-    @Synchronized fun clear(files: JournalFiles) = files.names(PREFIX).forEach(files::remove)
+    @Synchronized fun clear(files: JournalFiles) {
+        waiting = null
+        files.names(PREFIX).forEach(files::remove)
+    }
 }

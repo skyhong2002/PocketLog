@@ -59,6 +59,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkMixedResolutionZoom()
             checkProgressivePlayback()
             checkScopedReplacement()
+            checkSuccessfulReturn()
             checkInterruptedReturn(fullScreen = false)
             checkInterruptedReturn(fullScreen = true)
             checkValidationHandoff(verified = false)
@@ -445,6 +446,41 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             server.countDown()
             main { player.dismiss(); (host.parent as ViewGroup).removeView(host) }
         }
+    }
+
+    private fun checkSuccessfulReturn() {
+        val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        fun frame(at: Long) = ReplayFrame(at.toString(), at, "09:41", "Synthetic") {
+            Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
+        }
+        val first = frame(20_000L)
+        val player = main {
+            ReplayPlayer(activity, "合成資料", { true }, { _, _ ->
+                if (reads.incrementAndGet() == 1) listOf(first) else listOf(frame(10_000L), first, frame(30_000L))
+            }, "無回放", verifiedUploads = { error("No local receipt") }).also { it.showIn(host) {} }
+        }
+        try {
+            val seek = main { views(host).filterIsInstance<SeekBar>().single() }
+            waitFor("First index did not load") { seek.max == 1000 && player.currentAt() == first.at }
+            main {
+                player.background()
+                player.foreground()
+                check(reads.get() == 1 && !player.isPlaying())
+                val cooldown = ReplayPlayer::class.java.getDeclaredField("nextReturnCheck").apply { isAccessible = true }
+                check(cooldown.getLong(player) > SystemClock.elapsedRealtime())
+                cooldown.setLong(player, 0)
+                player.background()
+                player.foreground()
+            }
+            waitFor("Foreground return missed newly validated pictures") { seek.max == 2300 && reads.get() == 2 }
+            main {
+                check(!player.isPlaying() && player.currentAt() == first.at && seek.progress == 1000)
+                player.background()
+                player.foreground()
+                check(reads.get() == 2)
+            }
+        } finally { main { player.dismiss(); (host.parent as ViewGroup).removeView(host) } }
     }
 
     private fun checkInterruptedReturn(fullScreen: Boolean) {

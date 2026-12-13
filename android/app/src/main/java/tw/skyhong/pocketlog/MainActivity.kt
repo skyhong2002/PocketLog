@@ -2070,7 +2070,7 @@ class MainActivity : Activity() {
         // is enough to play, but cannot establish the extent of the replay.
         val replayRange = if (loaded?.optBoolean("offline") == true && firstPicture <= lastPicture) {
             val span = TimelineReading.phoneReplaySpan(sourceClock(firstPicture), sourceClock(lastPicture))
-            "離線可播 $span"
+            if (firstPicture == lastPicture) "離線畫面 $span" else "離線畫面首末 $span"
         } else null
         val meta = (listOfNotNull(time, chip?.let(::label), replayRange) + badgeList).joinToString(" · ")
         val appName = app.takeIf { it.isNotBlank() }?.let(appNames::name)?.takeIf { it != title }
@@ -2699,16 +2699,12 @@ class MainActivity : Activity() {
             checkpoint = if (!RecordingSettings(this).localReplay) null else { point, moment ->
                 // Serialize with opt-out, credential rejection and reset. No disk I/O on the UI thread.
                 val context = applicationContext
-                val copy = moment?.local?.takeIf { it.archive && !it.pending }?.name
-                val expiry = moment?.expiresAt ?: 0L
+                val ref = moment?.local?.copy(at = moment.at)
                 ReplayCheckpoint.writer.execute {
                     runCatching {
                         synchronized(ReplayCheckpoint) {
                             if (!RecordingSettings(context).localReplay) return@synchronized
-                            val files = PrivateFiles(context)
-                            val now = System.currentTimeMillis()
-                            if (point == null || copy == null) ReplayCheckpoint.forget(files, key, now)
-                            else ReplayCheckpoint.write(files, point, copy, expiry, now)
+                            ReplayCheckpoint.remember(PrivateFiles(context), key, point, ref, System.currentTimeMillis())
                         }
                     }
                 }
