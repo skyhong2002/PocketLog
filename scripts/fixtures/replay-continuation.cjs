@@ -1843,11 +1843,21 @@ async function check(browser, action) {
     assert(+await track.inputValue() < 1000);
     if (action === "timeout") {
       await page.locator('.replay-player [role="status"]').filter({ hasText: "已新增後續畫面，按播放可繼續" }).waitFor();
-      await page.waitForTimeout(4200); // Outlast the transient notice over the picture.
-      assert.equal(await page.locator(".replay-notice").textContent(), "");
       assert.equal(await page.locator(".replay-gap:visible").textContent(), "可續播");
+      assert(await page.locator(".replay-notice").isHidden());
+      await page.setViewportSize({ width: 844, height: 390 });
+      await page.locator(".replay-full").press("Enter");
+      await page.locator(".replay-zoom").press("Enter");
+      await page.locator(".replay-stage").focus();
+      await page.locator(".replay-player.is-idle").waitFor();
+      assert(await page.locator(".replay-notice").isHidden());
+      await page.waitForTimeout(1200); // Outlast the former four-second timeout.
+      await page.mouse.move(100, 100);
+      assert.equal(await page.locator(".replay-notice:visible").textContent(), "可續播");
+      assert.equal(await page.locator(".replay-pan-toggle:visible").textContent(), "平移 ▾");
       assert.equal(await play.getAttribute("aria-label"), "播放後續畫面");
-      await play.click();
+      await play.press("Enter");
+      assert(await page.locator(".replay-notice").isHidden());
       await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
       assert.notEqual(await page.locator(".replay-gap").textContent(), "可續播");
     } else assert.notEqual(await page.locator(".replay-gap").textContent(), "可續播");

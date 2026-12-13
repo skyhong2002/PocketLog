@@ -379,6 +379,47 @@ class RecordingTest {
         assertNull(find(listOf(LocalReplay.Deletion(parts[3].start, "notes", "frame-3", "mark"))))
     }
 
+    @Test fun damagedPartSearchChecksOtherRangesBeforeABurstAndBoundsReads() {
+        val now = System.currentTimeMillis()
+        val card = JSONObject().put("start_ms", now - 7_200_000L).put("end_ms", now).put("app", "notes")
+        val parts = CardCapture.replayParts(card)
+        val files = MemoryFiles()
+        var checks = 0
+        val store = LocalReplay(object : JournalFiles by files {
+            override fun read(name: String): ByteArray? {
+                if (name.endsWith("_ctxmeta")) checks++
+                return files.read(name)
+            }
+        })
+        fun save(i: Int, offset: Int = 0) {
+            val at = parts[i].start + offset * 10_000L
+            val body = JSONObject().put("at_ms", at).put("app", "notes").put("id", "frame-$i-$offset")
+                .put("image_consent", true).put("jpeg_base64", "test")
+            store.save("q_${at}_demo_${at}_ctx", JSONObject().put("destination", "journal").put("body", body))
+        }
+        repeat(90) { save(1, it) }
+        save(2)
+        save(3)
+        val probes = mutableListOf<Long>()
+        val deleted = LocalReplay.Deletion(parts[2].start, "notes", "frame-2-0", "mark")
+        fun search(target: String, hit: Long) = store.firstAvailablePart(card, parts, listOf(1, 2, 3), target, listOf(deleted)) { ref, part ->
+            assertTrue(ref.at in part.start until part.end)
+            probes.add(ref.at)
+            ref.at == hit
+        }
+        assertEquals(3, search("journal", parts[3].start))
+        assertEquals(listOf(parts[1].start, parts[3].start), probes)
+        assertEquals(3, checks)
+        probes.clear()
+        assertNull(search("journal", -1))
+        assertEquals(12, probes.distinct().size)
+        checks = 0
+        probes.clear()
+        assertNull(search("other", -1))
+        assertTrue(probes.isEmpty())
+        assertEquals(48, checks)
+    }
+
     @Test fun indexedDayPublishesVerifiedCardsBeforeFinishingALongRangeCheck() {
         val now = System.currentTimeMillis()
         val from = now - 1_200_000L

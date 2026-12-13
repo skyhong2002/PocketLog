@@ -152,8 +152,8 @@ internal class ReplayPlayer(
     // Bound the wait at the local end independently of the network deadline.
     // Full screen inherits the same deadline. A later index can still extend the paused replay.
     private var timedOutTail: String? = null
-    // Keep the quiet clock-row cue for this paused capture even after
-    // the temporary notice over the picture has cleared.
+    // A late continuation belongs to this paused capture. Its cue
+    // stays with the controls until the viewer plays or moves.
     private var continuationKey: String? = null
         set(value) {
             if (field == value) return
@@ -325,11 +325,35 @@ internal class ReplayPlayer(
     fun isPlaying() = playing
     fun awaitingFirstPlay() = usable() && !backgrounded && !indexed && playWhenReady
 
-    private var otherPart: Pair<String, (Boolean) -> Unit>? = null
-    private var automaticPart = false
-    fun offerOtherPart(label: String, automatic: Boolean, open: (Boolean) -> Unit) {
+    private var otherPart: Pair<String, () -> Unit>? = null
+    private var automaticPart: (() -> Unit)? = null
+    private var partProbe: java.util.concurrent.Future<*>? = null
+
+    fun offerOtherPart(label: String, open: () -> Unit) {
         otherPart = label to open
-        automaticPart = automatic
+    }
+
+    fun recoverOpening(find: () -> Int?, open: (Int) -> Unit) {
+        automaticPart = {
+            // Do not queue this behind a server lookup. Dismissal stops
+            // the image workers, and user input supersedes the search.
+            partProbe = imageWorker.submit {
+                val next = runCatching(find).getOrNull()
+                main.post {
+                    if (partProbe == null) return@post
+                    partProbe = null
+                    if (next != null && usable() && !backgrounded && !playing && !dragging &&
+                        !announcedReady && shownBitmap == null && fullscreen == null &&
+                        frames.isNotEmpty() && frames.all { it.onPhone && it.key in failed }) open(next)
+                }
+            }
+        }
+    }
+
+    private fun cancelRecovery() {
+        automaticPart = null
+        partProbe?.cancel(true)
+        partProbe = null
     }
 
     private fun clockFor(list: List<ReplayFrame>) =
@@ -364,6 +388,7 @@ internal class ReplayPlayer(
     }
 
     fun pauseForDetails() {
+        cancelRecovery()
         timedOutTail = null
         resumeAfterDrag = false
         waitUntil = 0L
@@ -1115,6 +1140,7 @@ internal class ReplayPlayer(
     }
 
     private fun start(manualRetry: Boolean = false) {
+        if (partProbe != null) cancelRecovery()
         if (afterUpload != null) ReplayUpload.observe(uploadListener)
         main.removeCallbacks(verify)
         loading = true
@@ -1321,7 +1347,6 @@ internal class ReplayPlayer(
             waitUntil = 0L
             describe()
             if (offerContinuation) {
-                showGap("可續播", 4_000)
                 announce("已新增後續畫面，按播放可繼續")
             }
         }
@@ -1632,6 +1657,7 @@ internal class ReplayPlayer(
         main.removeCallbacks(hideChrome)
         if (inline || !::bar.isInitialized) return
         chromeHidden = !visible
+        if (::gapHint.isInitialized) updateStageNotice()
         val chrome = sidePanel?.let { listOf<View>(it) } ?: listOfNotNull(
             bar, seek, times, controls, info, directions.takeIf { canvas.enlarged }
         )
@@ -1685,6 +1711,7 @@ internal class ReplayPlayer(
         val notice = transientNotice ?: when {
             showingPreview() -> "預覽"
             resumeAfterIndex -> "確認後續"
+            continuationKey != null && !chromeHidden -> "可續播"
             else -> null
         }
         val visible = notice != null && gapHint.visibility != View.VISIBLE
@@ -1692,12 +1719,12 @@ internal class ReplayPlayer(
         stageNotice.visibility = if (visible) View.VISIBLE else View.GONE
     }
 
-    private fun showGap(message: String, duration: Long = 1_100) {
+    private fun showGap(message: String) {
         transientNotice = message
         gapHint.text = message
         updateStageNotice()
         main.removeCallbacks(clearGap)
-        main.postDelayed(clearGap, duration)
+        main.postDelayed(clearGap, 1_100)
     }
 
     private fun display(index: Int, bitmap: Bitmap) {
@@ -1786,6 +1813,7 @@ internal class ReplayPlayer(
         }
         val reason = if (failed[frame.key] == true) "暫時無法載入" else "已到期或移除"
         status("${frame.time} $reason", retry = {
+            cancelRecovery()
             retryingTail = frame.key.takeIf { visible != null }
             failed.remove(frame.key)
             missingLocal.remove(frame.key)
@@ -1797,7 +1825,7 @@ internal class ReplayPlayer(
             otherPart?.let { (label, open) ->
                 buffered.text = label
                 buffered.visibility = View.VISIBLE
-                buffered.setOnClickListener { if (usable() && !playing && !backgrounded) open(false) }
+                buffered.setOnClickListener { if (usable() && !playing && !backgrounded) open() }
             }
         }
         updateControls()
@@ -2008,11 +2036,11 @@ internal class ReplayPlayer(
             wanted = target
             // A failed bookmark near the tail must not skip earlier usable
             // pictures. Recover only if every phone picture here failed.
-            val switch = if (automaticPart && !announcedReady && shownBitmap == null && pendingBookmark == null &&
-                frames.all { it.onPhone && it.key in failed }) otherPart?.second else null
+            val switch = if (!announcedReady && shownBitmap == null && pendingBookmark == null &&
+                frames.all { it.onPhone && it.key in failed }) automaticPart else null
             pause()
             renderClock()
-            switch?.invoke(true)
+            switch?.invoke()
             return
         }
         if (target != shown && !ready(target) && openingKey == null && bufferingSince != 0L &&
@@ -2068,7 +2096,7 @@ internal class ReplayPlayer(
 
     private fun seekTo(to: Long, announce: Boolean) {
         continuationKey = null
-        automaticPart = false
+        cancelRecovery()
         timedOutTail = null
         if (transientNotice != null) clearGap.run()
         clearJump.run()
@@ -2233,6 +2261,7 @@ internal class ReplayPlayer(
     }
 
     private fun resume() {
+        if (partProbe != null) cancelRecovery()
         continuationKey = null
         timedOutTail = null
         if (frames.isEmpty() || !indexed || closed) return
@@ -2252,7 +2281,7 @@ internal class ReplayPlayer(
     }
 
     private fun pause(announce: Boolean = true, keepBookmark: Boolean = false) {
-        automaticPart = false
+        cancelRecovery()
         timedOutTail = null
         if (!keepBookmark) pendingBookmark = null
         waitUntil = 0L

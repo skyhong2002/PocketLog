@@ -60,6 +60,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkSlowPhoneOpening(nextOnPhone = false)
             checkSlowPhoneOpening(nextOnPhone = true)
             checkPhoneReadLimit()
+            checkCancelledPartSearch()
             checkMixedStart(quick = false, lostLocal = true)
             checkMixedStart(quick = false, full = true)
             checkMixedResolutionZoom()
@@ -94,6 +95,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkIndex(append = true, paused = false, bookmark = true)
             checkIndex(append = true, paused = false, bookmark = true, failOnce = true)
             checkIndex(append = true, paused = false, slow = true)
+            checkIndex(append = true, paused = false, slow = true, chapters = true)
         } finally {
             main { resources.updateConfiguration(original, null) }
         }
@@ -958,6 +960,36 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
+    private fun checkCancelledPartSearch() {
+        val started = CountDownLatch(1)
+        val stopped = CountDownLatch(1)
+        val gate = CountDownLatch(1)
+        val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
+        var moved = false
+        val player = main {
+            ReplayPlayer(activity, "合成資料", { true }, { _, _ ->
+                listOf(ReplayFrame("broken", 10000L, "09:00:10", "Synthetic", onPhone = true) { null })
+            }, "無回放", startPlaying = true).also { player ->
+                player.recoverOpening(find = {
+                    started.countDown()
+                    try { gate.await(5, TimeUnit.SECONDS) } catch (_: InterruptedException) { stopped.countDown() }
+                    2 // An uncooperative decoder can still return a match after cancellation.
+                }) { moved = true }
+                player.showIn(host) {}
+            }
+        }
+        try {
+            check(started.await(3, TimeUnit.SECONDS)) { "No recovery search" }
+            main { player.pauseForDetails() }
+            check(stopped.await(2, TimeUnit.SECONDS)) { "Search kept reading after opening details" }
+            test.waitForIdleSync()
+            main { check(!moved) }
+        } finally {
+            gate.countDown()
+            main { player.dismiss(); (host.parent as ViewGroup).removeView(host) }
+        }
+    }
+
     private fun checkPhoneReadLimit() {
         val gate = CountDownLatch(1)
         val both = CountDownLatch(2)
@@ -1148,7 +1180,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
-    private fun checkIndex(append: Boolean, paused: Boolean, cancelWait: Boolean = false, bookmark: Boolean = false, failOnce: Boolean = false, slow: Boolean = false) {
+    private fun checkIndex(append: Boolean, paused: Boolean, cancelWait: Boolean = false, bookmark: Boolean = false, failOnce: Boolean = false, slow: Boolean = false, chapters: Boolean = false) {
         val gate = CountDownLatch(1)
         fun frame(at: Long) = ReplayFrame(at.toString(), at, "09:41", "Synthetic long application name", unsynced = true) {
             Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
@@ -1186,6 +1218,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 }
                 when {
                     bookmark -> listOf(local, frame(30_000), frame(40_000))
+                    chapters -> listOf(local, frame(2_720_000))
                     append -> listOf(local, frame(30_000))
                     else -> listOf(frame(10_000), local)
                 }
@@ -1311,7 +1344,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                     retryLoad.performClick()
                 }
             }
-            waitFor("Index extension missing") { seek.max == if (bookmark) 2300 else 1750 }
+            waitFor("Index extension missing") { seek.max == when { bookmark -> 2300; chapters -> 2000; else -> 1750 } }
             if (slow) waitFor("Late continuation not announced") {
                 views(host).filterIsInstance<android.widget.TextView>().any {
                     it.accessibilityLiveRegion == View.ACCESSIBILITY_LIVE_REGION_POLITE && it.text == "已新增後續畫面，按播放可繼續"
@@ -1331,6 +1364,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                     else -> check(!player.isPlaying() && seek.progress == 1750)
                 }
                 if (slow) {
+                    check(views(host).filterIsInstance<android.widget.Button>().any { it.isShown && it.text == "跳至時段 ▾" } == chapters)
                     check(views(host).single { it.contentDescription == "播放後續畫面" }.performClick())
                     check(player.isPlaying())
                     check(views(host).filterIsInstance<android.widget.TextView>().none { it.isShown && it.text == "可續播" })

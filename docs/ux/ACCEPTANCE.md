@@ -2388,7 +2388,7 @@ next valid position displayed its image.
 | What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
 | Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
 | What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
-| Where will a tap on a long visit start? | [A compact picker](#choosing-among-many-ranges) keeps other ranges and the full activity available. The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. [Recovery at opening and after a late response](#recovering-a-long-visit-and-showing-a-late-continuation) |
+| Where will a tap on a long visit start? | [A compact picker](#choosing-among-many-ranges) keeps other ranges and the full activity available. The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. [Checking for a readable phone picture](#checking-for-a-readable-phone-picture) and [late continuations](#late-continuations-with-pan-or-chapter-controls) |
 | How much of a busy day appears in the first preview? | A [tap during the lookup](#opening-a-period-while-android-is-checking-the-day) starts a scoped search. [Search another part](#searching-one-part-before-the-day-scan-finishes) even after a first hit. Android checks [up to twelve period starts](#previewing-several-periods-in-one-batch) and [additional periods and misses](#finding-more-periods-before-the-full-scan) within 48 candidate checks in total. |
 | What fits on a phone? | [Centered playback controls](#centered-playback-controls), [full-screen dimensions](#more-room-for-the-picture-in-full-screen), [landscape pan controls](#landscape-pan-controls-and-full-screen-titles) and the [current synthetic examples](#0451-period-player-validation-android-16-and-chromium). |
 | What happens after a fast scrub? | The [next tap uses native browser activation](#native-taps-after-a-fast-scrub). Vertical swipes on an unzoomed inline picture still scroll the page. |
@@ -5643,8 +5643,10 @@ Afterward one tap on the primary range reached the third half hour
 and collapsing offered resume. The card and its compact primary
 button share the same selection path. To limit server requests, each
 tap opens at most three ranges automatically, including the initial
-one. 改播 excludes ranges already tried in that sequence. If all three fail,
-reaching a playable fourth range requires a further action.
+one. 改播 excludes ranges already tried in that sequence. In that build
+reaching a playable fourth range required a further action. The
+[phone picture check](#checking-for-a-readable-phone-picture) below
+now skips damaged ranges before opening another player.
 
 On Web, a list with eight half-hour ranges stayed open as the first
 range expired. Before the fix the primary button produced no picture
@@ -5666,7 +5668,7 @@ leaving full screen during the wait.
 The earlier four-second message could be missed. The clock row now
 keeps 可續播 and the play button is named 播放後續畫面 until playback
 or a seek. If a chapter or pan control occupies the clock row, the
-notice over the picture still clears after four seconds. Both tests
+notice over the picture used to clear after four seconds. Both tests
 checked the clock row and play button after 4.2 seconds and checked
 that pressing Play cleared the hint.
 
@@ -5699,3 +5701,60 @@ how to choose 慢讀 for two seconds per picture.
 - The schedule detail test also advanced beyond all eight ranges.
   Opening the expired visit showed the message 「這段活動已超過回放保存期限。」
   There was no new list or picture request and no remaining image.
+
+### Checking for a readable phone picture
+
+A two-hour synthetic Android activity had four half-hour ranges.
+The first three had valid encrypted metadata and unreadable picture
+files. On the previous build, tapping the primary time button failed
+to show a picture within five seconds. The Android 16 emulator now
+reaches the fourth range with one tap and offers 續播 after collapse.
+
+The extra work starts only after every picture in an automatically
+selected phone range has failed before the first frame. A background
+worker checks candidates from different ranges first. It verifies
+the destination, time, app, gaps, excluded captures and deletion
+marks, then tries a small decode and discards the result. A match
+selects a range. The new player checks it again before displaying
+anything. The search makes no server request. Each tap still opens
+at most three players including the first one.
+
+- A unit test put 90 candidates in the second range and a deleted
+  picture in the third. The search reached the fourth after three
+  metadata checks and two decode callbacks. The callbacks simulated
+  decode results. The emulator exercised the actual decoder.
+- Each search stops at 48 candidate checks or 12 decode attempts.
+  A match beyond the budget can still require manual selection.
+  A file without a metadata index may require reading the full record.
+  These limits bound work, without guaranteeing a response time.
+- Explicit selection keeps the chosen range and its retry action.
+  The separate 改播 action only switches ranges on request.
+  In a separate emulator check, opening details interrupted an
+  in-flight search. Returning a match after cancellation did not
+  move the player to that range.
+
+### Late continuations with pan or chapter controls
+
+If a delayed list adds pictures after the player has given up
+waiting at the end, the picture stays paused. The clock row shows
+可續播. When a chapter or pan control needs that space, the same
+cue appears above the picture while controls are visible. It goes
+away with the controls for unobstructed zoomed reading and comes
+back when they return. Playing or seeking clears it.
+
+- At 844 by 390 CSS pixels, Chromium previously lost the cue after
+  four seconds with the pan control visible. The test now zooms in,
+  lets the controls hide, checks that the picture is unobstructed,
+  and wakes the controls after the old timeout. It found both 可續播
+  and 平移 ▾. Pressing Play cleared the cue and reached the next image.
+- At 260 dp and 200% font size, the Android 16 emulator received an
+  additional picture 45 capture minutes later. Both 跳至時段 ▾ and
+  可續播 were visible after 4.2 seconds. Pressing 播放後續畫面 started
+  playback and cleared the cue. The same test passed without chapters.
+
+The Android checks used synthetic data. All 221 unit tests, debug
+and sandbox builds and lint passed. The Chromium suite passed all
+43 scenarios including 12 full-page axe checks. This run did not
+measure physical device performance, battery use, cellular networks,
+storage after reboot, human screen reader comprehension or mobile
+Safari with VoiceOver.

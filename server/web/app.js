@@ -3508,16 +3508,18 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     say("跳至 " + sourceTime(images[index].at_ms));
   };
   let gapTimer;
-  const showGap = (text, duration = 1100) => {
+  const showGap = text => {
     gapHint.textContent = text;
+    stageNotice.removeAttribute("data-continuation");
     stageNotice.textContent = text;
     clearTimeout(gapTimer);
-    gapTimer = setTimeout(clearGap, duration);
+    gapTimer = setTimeout(clearGap, 1100);
   };
   const clearGap = () => {
     gapHint.textContent = waiting ? "確認後續" : hasContinuation ? "可續播"
       : speedBtn.value === "慢讀" ? "每張 2 秒" : "縮時播放";
-    stageNotice.textContent = waiting ? "確認後續" : "";
+    stageNotice.toggleAttribute("data-continuation", hasContinuation && !waiting);
+    stageNotice.textContent = waiting || hasContinuation ? gapHint.textContent : "";
   };
   const announcer = el("p", "", "sr-only");
   announcer.setAttribute("role", "status");
@@ -4559,7 +4561,6 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     seek(timeline.startOf(target) + offset, !playing, offerContinuation || keepContinuation);
     if (continuing) resume();
     else if (offerContinuation) {
-      showGap("可續播", 4000);
       say("已新增後續畫面，按播放可繼續");
     } else if (fraction >= 1 && target === next.length - 1) say("播放結束");
   }

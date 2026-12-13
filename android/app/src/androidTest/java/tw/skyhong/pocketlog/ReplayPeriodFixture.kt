@@ -746,8 +746,8 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val before = loaded.get(activity)
                 val input = if (damaged) JSONObject(long.toString()).apply {
                     put("id", "damaged")
-                    put("start_ms", end - 5_400_000L)
-                    put("phone_parts", org.json.JSONArray(listOf(0, 1, 2)))
+                    put("start_ms", end - 7_200_000L)
+                    put("phone_parts", org.json.JSONArray(listOf(0, 1, 2, 3)))
                     remove("replay_parts")
                 } else if (many) JSONObject(long.toString()).apply {
                     put("id", "many")
@@ -829,9 +829,9 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             main { check(many.performClick()) }
             test.waitForIdleSync()
             main { check((views(many).single { it.tag == "card:many:primary" } as TextView).text.startsWith("續播 ")) }
-            // Both earlier half hours still have verified headers but
-            // neither has readable pixels. The last half hour is intact.
-            val damaged = listOf(end - 5_000_000L, end - 3_000_000L).mapIndexed { i, at ->
+            // The first three half hours have verified headers but unreadable
+            // pixels. A single tap should reach the intact fourth range.
+            val damaged = listOf(end - 7_000_000L, end - 5_000_000L, end - 3_000_000L).mapIndexed { i, at ->
                 val name = "q_${at}_damaged_${at}_ctx"
                 val archive = name.replaceFirst("q_", "preview_")
                 saved.add(archive)
@@ -841,24 +841,24 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 files.write(archive, byteArrayOf(1, 2))
                 LocalReplay.Ref(archive, at, archive = true)
             }
-            val triple = rebuild(many, damaged = true)
+            val fourParts = rebuild(many, damaged = true)
             test.waitForIdleSync()
             main {
-                val primary = views(triple).single { it.tag == "card:damaged:primary" } as TextView
+                val primary = views(fourParts).single { it.tag == "card:damaged:primary" } as TextView
                 check(primary.text.startsWith("播放 ") && primary.performClick())
             }
-            val thirdBy = SystemClock.uptimeMillis() + 5000
-            while (!main { views(triple).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null } }) {
-                check(SystemClock.uptimeMillis() < thirdBy) { "No picture after two unreadable ranges" }
+            val fourthBy = SystemClock.uptimeMillis() + 5000
+            while (!main { views(fourParts).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null } }) {
+                check(SystemClock.uptimeMillis() < fourthBy) { "No picture after three unreadable ranges" }
                 SystemClock.sleep(40)
             }
             main {
-                check(triple.performClick())
-                val primary = views(triple).single { it.tag == "card:damaged:primary" } as TextView
+                check(fourParts.performClick())
+                val primary = views(fourParts).single { it.tag == "card:damaged:primary" } as TextView
                 check(primary.text.startsWith("續播 "))
             }
             damaged.forEach(replay::delete)
-            var longCard = rebuild(triple)
+            var longCard = rebuild(fourParts)
             test.waitForIdleSync()
             fun resumePart(lastNeedsConnection: Boolean = false) = main {
                 val buttons = views(longCard).filterIsInstance<android.widget.Button>()

@@ -191,16 +191,32 @@ internal class LocalReplay @JvmOverloads constructor(private val files: JournalF
     /** On a stale main-card choice, stop at the first verified sibling.
      * Only the selected part gets a player, its own index and bookmark. */
     fun firstAvailablePart(card: JSONObject, parts: List<TimelineMath.Interval>, alternatives: List<Int>,
-                           target: String?, deleted: List<Deletion>): Int? {
+                           target: String?, deleted: List<Deletion>,
+                           readable: ((Ref, TimelineMath.Interval) -> Boolean)? = null): Int? {
         val now = System.currentTimeMillis()
         val from = parts[alternatives.first()].start
         val to = parts[alternatives.last()].end
         fun part(at: Long) = alternatives.firstOrNull { at in parts[it].start until parts[it].end }
-        for (ref in candidates(from, to, now)) {
+        val refs = candidates(from, to, now)
+        // For a failed decode, spread the bounded search across ranges.
+        // Use filenames only to schedule work. Legacy entries may belong
+        // to any range, so recheck the authenticated time in every case.
+        val ordered = if (readable == null) refs else {
+            val first = mutableSetOf<Int>()
+            val (heads, rest) = refs.partition { ref -> part(ref.at)?.let(first::add) == true }
+            heads + rest
+        }
+        var checked = 0
+        var probes = 0
+        for (ref in ordered) {
             if (Thread.currentThread().isInterrupted) throw InterruptedException()
             if (ref.exactTime && part(ref.at) == null) continue
+            if (readable != null && ++checked > MAX_PART_CHECKS) break
             val item = runCatching { moment(ref, target, from, to, card, now) }.getOrNull() ?: continue
-            if (deleted.none { it.matches(item) }) part(item.at)?.let { return it }
+            if (deleted.any { it.matches(item) }) continue
+            val i = part(item.at) ?: continue
+            if (readable == null || readable(ref, parts[i])) return i
+            if (++probes >= MAX_PART_PROBES) break
         }
         return null
     }
@@ -340,6 +356,8 @@ internal class LocalReplay @JvmOverloads constructor(private val files: JournalF
             !CardCapture.excludes(card, id))
 
     companion object {
+        private const val MAX_PART_CHECKS = 48
+        private const val MAX_PART_PROBES = 12
         const val QUEUE_META = "queuedmeta_"
         fun queueIndex(name: String) = QUEUE_META + name.substringAfter('_')
         private const val PREFIX = "preview_"

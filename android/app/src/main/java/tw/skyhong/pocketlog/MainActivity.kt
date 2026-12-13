@@ -2235,10 +2235,26 @@ class MainActivity : Activity() {
                 val other = parts.indices.firstOrNull { it != selected && it !in tried && it in phone }
                 if (other != null) {
                     val label = "改播 ${clock(parts[other].start)}–${clock(parts[other].end)}"
-                    browser.offerOtherPart(label, automatic = other in alternatives) { automatic ->
+                    browser.offerOtherPart(label) {
                         if (active === browser && token == generation && credentials == connection && visible)
-                            switchPart(other, automatic)
+                            switchPart(other, automatic = false)
                     }
+                }
+                if (alternatives.isNotEmpty()) browser.recoverOpening(find = {
+                    val store = LocalReplay(PrivateFiles(this), legacyIndex)
+                    val target = connection?.let(JournalQueue::destination)
+                    val deleted = target?.let { store.deleted(it, System.currentTimeMillis()) }.orEmpty()
+                    store.firstAvailablePart(scope, parts, alternatives, target, deleted) { ref, part ->
+                        // A small decode is only a selection hint. The new
+                        // player rechecks the range before showing any pixels.
+                        runCatching {
+                            store.picture(ref, target, part.start, part.end, scope, System.currentTimeMillis(), 96)
+                                ?.also { it.recycle() } != null
+                        }.getOrDefault(false)
+                    }
+                }) { next ->
+                    if (active === browser && token == generation && credentials == connection && visible)
+                        switchPart(next, automatic = true)
                 }
             }
             if (restored != null) browser.reopen(restored)

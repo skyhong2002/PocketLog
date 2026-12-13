@@ -4170,6 +4170,7 @@ html.replay-filling { overflow: hidden; }
 /* Remove idle controls from the layout while keeping keyboard focus able to wake them. */
 .replay-player.is-idle :is(.replay-top, .replay-progress, .replay-actions, .replay-info, .replay-pan) { position: absolute; inset-inline: 0; opacity: 0; pointer-events: none; transition: opacity 0.25s ease; }
 .replay-player.is-idle { cursor: none; }
+.replay-player.is-idle .replay-notice[data-continuation] { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .replay-player:is(:fullscreen, .is-filling, .is-idle) :is(.replay-top, .replay-progress, .replay-actions, .replay-info, .replay-pan),
   .replay-player :is(.replay-progress, .replay-actions) { transition: none; }
