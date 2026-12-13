@@ -350,11 +350,24 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(views(card).count { it.isShown && it.contentDescription in listOf("上一張", "下一張") } == 2)
             }
             // Five playback seconds here span five pictures, or 250 seconds of capture time.
+            val tooltip = main {
+                val forward = views(card).single { it.contentDescription == "回放快轉 5 秒" }
+                check(forward.performLongClick()) { "Jump control did not consume the long press" }
+                forward.tooltipText
+            }
+            test.waitForIdleSync()
             main {
+                check(android.view.inspector.WindowInspector.getGlobalWindowViews().any { window ->
+                    views(window).filterIsInstance<TextView>().any { it.isShown && it.text == tooltip }
+                }) { "Jump destination tooltip missing" }
+                check(views(card).filterIsInstance<SeekBar>().single().progress == 12000)
                 fun jump(label: String, index: Int) {
-                    check(views(card).single { it.contentDescription == label }.performClick())
+                    val button = views(card).single { it.contentDescription == label }
                     val time = java.time.Instant.ofEpochMilli(start + index * 50_000L).atZone(now.zone)
                         .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
+                    check(button.tooltipText == "$label，目標擷取時間 $time")
+                    check(button.createAccessibilityNodeInfo().stateDescription == "目標擷取時間 $time")
+                    check(button.performClick())
                     check(views(card).filterIsInstance<TextView>().single { it.text == "目標 $time" }.isShown)
                     check(views(card).filterIsInstance<SeekBar>().single().progress == index * 1000)
                 }
@@ -435,7 +448,8 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val dialog = android.view.inspector.WindowInspector.getGlobalWindowViews().single { view ->
                     views(view).filterIsInstance<TextView>().any { it.text == "畫面資訊" }
                 }
-                check(views(dialog).filterIsInstance<TextView>().any { it.text.startsWith("回放畫面，") && it.text.contains("Notes。活動說明，整理花園筆記，安排週末的播種工作") && it.text.contains("重新開啟 App") })
+                check(views(dialog).filterIsInstance<TextView>().any { it.text.startsWith("回放畫面，") && it.text.contains("Notes。活動說明，整理花園筆記，安排週末的播種工作") && it.text.contains("重新開啟 App") &&
+                    it.text.contains("點倍速選「慢讀」") && it.text.contains("長按可查看目標擷取時間") })
                 val delete = views(dialog).filterIsInstance<android.widget.Button>().single { it.text == "刪除這張" }
                 check(delete.isEnabled && delete.createAccessibilityNodeInfo().contentDescription == "刪除這張回放畫面")
                 check(views(dialog).filterIsInstance<TextView>().single { it.text == "關閉" }.performClick())
@@ -490,6 +504,11 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(views(card).filterIsInstance<TextView>().any { it.isShown && it.text == "每張 2 秒" })
                 check(views(card).filterIsInstance<TextView>().any { it.isShown && it.text == "慢讀 ▾" })
                 check(seek.max == 48000 && seek.progress == position * 2 && (picture.drawable as android.graphics.drawable.BitmapDrawable).bitmap === original)
+                val index = ((seek.progress + 5000) / 2000).coerceAtMost(23)
+                val time = java.time.Instant.ofEpochMilli(start + index * 50_000L).atZone(now.zone)
+                    .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
+                val forward = views(card).single { it.contentDescription == "回放快轉 5 秒" }
+                check(forward.createAccessibilityNodeInfo().stateDescription == "目標擷取時間 $time")
             }
             controls.selectSpeed("縮時 1×")
             main {

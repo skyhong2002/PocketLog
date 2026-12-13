@@ -2384,7 +2384,7 @@ next valid position displayed its image.
 | --- | --- |
 | What plays offline? | Android plays eligible queued pictures and opted-in saved copies. [Offline labels](#offline-availability-on-a-period-card) explain which periods have pictures. Saved copies share 256 slots with reservations and expire within 24 hours. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
 | How soon can I see a picture? | In six [Pixel 7 trials](#offline-startup-from-touch-to-frame-submission), 181–218 ms from injected tap release to frame submission. The [emulator backlog trial](#sparse-local-days-and-queued-captures) used 2,169 queued pictures. |
-| How do I find a particular minute? | [Capture times above the track](#capture-times-above-the-track) show where to drag. Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. [Move up during a horizontal drag](#fine-seeking-on-the-picture) to make small adjustments. The ± buttons move by playback seconds. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
+| How do I find a particular minute? | [Capture times above the track](#capture-times-above-the-track) show where to drag. Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. [Move up during a horizontal drag](#fine-seeking-on-the-picture) to make small adjustments. The ± buttons move by playback seconds. [Preview the target capture time](#previewing-a-jump-before-moving) while paused. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
 | What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
 | Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
 | What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
@@ -5658,12 +5658,17 @@ control after replacement.
 
 On both platforms a one-picture replay reached its natural end while
 the rest of the list was held back. After the wait timed out, adding
-later pictures kept the old picture paused. The player displayed
-可續播 for up to four seconds and put 已新增後續畫面，按播放可繼續
-in its polite status region. Cancelling the wait or pausing earlier
-did not trigger that message. Chromium also checked that Play moved
-to the next picture and cleared the hint. The Android check included
-entering and leaving full screen during the wait.
+later pictures kept the old picture paused. Both players put 已新增後續畫面，按播放可繼續
+in their polite status regions. Cancelling the wait or pausing earlier
+did not trigger that message. The Android check included entering and
+leaving full screen during the wait.
+
+The earlier four-second message could be missed. The clock row now
+keeps 可續播 and the play button is named 播放後續畫面 until playback
+or a seek. If a chapter or pan control occupies the clock row, the
+notice over the picture still clears after four seconds. Both tests
+checked the clock row and play button after 4.2 seconds and checked
+that pressing Play cleared the hint.
 
 The period and ownership fixtures passed on the emulator. All 220
 Android unit tests, debug and sandbox builds and lint passed, along
@@ -5671,3 +5676,26 @@ with 43 Chromium scenarios including 12 full-page axe checks. These
 checks used synthetic inputs. They do not cover human listening,
 mobile Safari with VoiceOver, battery use, cellular networks or
 cold storage after a reboot.
+
+### Previewing a jump before moving
+
+The ± controls use the playback clock. When paused they also expose
+the destination capture time, calculated from the current timeline
+including gaps, the opening holds and the reading pace. During
+playback and scrubbing the time is omitted to avoid changing the
+accessible description on every frame. Picture information explains
+how to choose 慢讀 for two seconds per picture.
+
+- On the Android 16 emulator the native long-click action displayed
+  the forward button's tooltip while the slider stayed at 0:12.
+  Activating the button moved to 0:17, a capture 250 seconds later.
+  The fixture checked the tooltip and accessibility node against both
+  jump destinations and rechecked the forward target in reading mode.
+- At 320 CSS pixels Chromium reported 目標擷取時間 09:00:10 on the
+  pressed forward button before mouse release. The slider stayed at
+  zero until release. The reading-mode test checked the backward
+  destination 09:03:20 before jumping. These checks do not measure
+  physical touch or human comprehension of screen-reader speech.
+- The schedule detail test also advanced beyond all eight ranges.
+  Opening the expired visit showed the message 「這段活動已超過回放保存期限。」
+  There was no new list or picture request and no remaining image.

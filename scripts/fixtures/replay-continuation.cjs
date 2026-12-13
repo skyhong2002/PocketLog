@@ -559,6 +559,19 @@ async function check(browser, action) {
     assert.equal(await primary.textContent(), "播放 05:30–06:00");
     await page.locator(".replay-collapse").click();
     assert(await primary.evaluate(node => node === document.activeElement));
+    // With no surviving range the detail must not fetch an expired
+    // image or issue a request for an empty time interval.
+    await page.evaluate(() => {
+      view = "grid";
+      document.body.replaceChildren(detailReplay(fourHours, () => true));
+    });
+    await page.locator(".replay-poster img").waitFor();
+    const beforeExpiry = requests.length;
+    await page.clock.setFixedTime(new Date("2026-01-02T09:00:00Z"));
+    await primary.click();
+    await page.getByText("這段活動已超過回放保存期限。").waitFor();
+    assert.equal(await page.locator(".replay-poster img, .replay-stage canvas").count(), 0);
+    assert.equal(requests.length, beforeExpiry);
     assert.deepEqual(errors, []);
     await page.close();
     console.log("Passed", action);
@@ -1237,7 +1250,16 @@ async function check(browser, action) {
     const jumps = page.locator(".replay-step");
     assert.deepEqual(await jumps.allTextContents(), ["−1 秒", "+1 秒"]);
     const destination = page.locator(".replay-scrub-time");
-    await jumps.last().click();
+    const forward = jumps.last();
+    assert.equal(await forward.getAttribute("aria-description"), "目標擷取時間 09:00:10");
+    assert.equal(await forward.getAttribute("title"), "回放快轉 1 秒，目標擷取時間 09:00:10");
+    await page.setViewportSize({ width: 320, height: 740 });
+    const rect = await forward.boundingBox();
+    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    await page.mouse.down();
+    assert.equal(await track.inputValue(), "0");
+    assert.equal(await forward.evaluate(button => getComputedStyle(button, "::after").content), '"目標擷取時間 09:00:10"');
+    await page.mouse.up();
     assert.equal(await track.inputValue(), "1000");
     assert.equal(await destination.innerText(), "目標 09:00:10");
     await page.getByRole("status").filter({ hasText: "目標擷取時間 09:00:10" }).waitFor({ state: "attached" });
@@ -1251,6 +1273,7 @@ async function check(browser, action) {
     assert.deepEqual(await minutes.locator("option").allTextContents(),
       ["09:00", "09:00:00", "09:01:00", "09:02:00", "09:03:00"]);
     await play.click();
+    assert.equal(await forward.getAttribute("aria-description"), null);
     await minutes.dispatchEvent("pointerdown");
     assert.equal(await play.getAttribute("data-state"), "play");
     assert((await minutes.boundingBox()).height >= 44);
@@ -1320,6 +1343,7 @@ async function check(browser, action) {
     assert.equal(await page.locator(".replay-gap").textContent(), "每張 2 秒");
     assert.equal(await track.inputValue(), "45600");
     assert.deepEqual(await jumps.allTextContents(), ["−5 秒", "+5 秒"]);
+    assert.equal(await jumps.first().getAttribute("aria-description"), "目標擷取時間 09:03:20");
     assert.equal(await track.evaluate(input => input.style.getPropertyValue("--played")), "95%");
     await jumps.first().click();
     assert.equal(await track.inputValue(), "40600");
@@ -1819,7 +1843,10 @@ async function check(browser, action) {
     assert(+await track.inputValue() < 1000);
     if (action === "timeout") {
       await page.locator('.replay-player [role="status"]').filter({ hasText: "已新增後續畫面，按播放可繼續" }).waitFor();
+      await page.waitForTimeout(4200); // Outlast the transient notice over the picture.
+      assert.equal(await page.locator(".replay-notice").textContent(), "");
       assert.equal(await page.locator(".replay-gap:visible").textContent(), "可續播");
+      assert.equal(await play.getAttribute("aria-label"), "播放後續畫面");
       await play.click();
       await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
       assert.notEqual(await page.locator(".replay-gap").textContent(), "可續播");

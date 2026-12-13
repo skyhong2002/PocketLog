@@ -134,6 +134,7 @@ internal class ReplayPlayer(
         gapHint.text = when {
             showingPreview() -> "預覽"
             resumeAfterIndex -> "確認後續"
+            continuationKey != null -> "可續播"
             awaitingIndex -> "目前可播"
             speed == ReplaySpeed.READING -> "每張 2 秒"
             else -> "縮時播放"
@@ -151,6 +152,14 @@ internal class ReplayPlayer(
     // Bound the wait at the local end independently of the network deadline.
     // Full screen inherits the same deadline. A later index can still extend the paused replay.
     private var timedOutTail: String? = null
+    // Keep the quiet clock-row cue for this paused capture even after
+    // the temporary notice over the picture has cleared.
+    private var continuationKey: String? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            if (::gapHint.isInitialized) clearGap.run()
+        }
     private val stopWaiting = Runnable {
         timedOutTail = frames.lastOrNull()?.key
         waitUntil = 0L
@@ -917,6 +926,7 @@ internal class ReplayPlayer(
             // A long stationary drag can outlast the delayed loading hint.
             if (spinner.visibility == View.VISIBLE && !ready(wanted)) offerWhileWaiting(wanted)
             updatePictureSteps()
+            updateJumpHints()
             describe()
         }
     }
@@ -1285,6 +1295,7 @@ internal class ReplayPlayer(
         val offerContinuation = timedOutTail != null && timedOutTail == anchor?.key &&
             next[destination].key == timedOutTail && destination < next.lastIndex && restored == null &&
             position >= timeline.duration && !backgrounded && fullscreen == null
+        if (offerContinuation) continuationKey = timedOutTail
         if (!partial || offerContinuation) timedOutTail = null
         if (restored != null || (!partial && validating.none { it.at == bookmark?.time })) pendingBookmark = null
         position = when {
@@ -1528,6 +1539,10 @@ internal class ReplayPlayer(
     /** Keep the platform step for other keys when AbsSeekBar changes its range. */
     private fun setRange() {
         clearJump.run()
+        if (continuationKey != null) {
+            val index = timeline.frameAt(position)
+            if (index !in 0 until frames.lastIndex || frames[index].key != continuationKey) continuationKey = null
+        }
         scheduleExpiry()
         chapters.visibility = if (timeline.chapters.size > 1) View.VISIBLE else View.GONE
         updatePanControls()
@@ -1551,8 +1566,7 @@ internal class ReplayPlayer(
         forward.text = jumpLabel(step)
         rewind.contentDescription = "回放倒退 $step 秒"
         forward.contentDescription = "回放快轉 $step 秒"
-        rewind.tooltipText = rewind.contentDescription
-        forward.tooltipText = forward.contentDescription
+        updateJumpHints()
         val count = frames.count { it.unsynced }
         pending.text = "$count 個${TimelineReading.UNSYNCED}"
         pending.visibility = if (count > 0) View.VISIBLE else View.GONE
@@ -2053,6 +2067,7 @@ internal class ReplayPlayer(
     }
 
     private fun seekTo(to: Long, announce: Boolean) {
+        continuationKey = null
         automaticPart = false
         timedOutTail = null
         if (transientNotice != null) clearGap.run()
@@ -2079,6 +2094,20 @@ internal class ReplayPlayer(
         frames.getOrNull(target)?.let { announce("第 ${target + 1} 張，${it.time}") }
     }
 
+    // A playback second can cross several captures. Expose exact
+    // destinations only while stationary, without live updates during play.
+    private fun updateJumpHints() {
+        val paused = indexed && frames.isNotEmpty() && !playing && !dragging && !resumeAfterIndex
+        fun hint(button: View, delta: Long) {
+            val target = if (paused) "目標擷取時間 ${frames[timeline.frameAt(position + delta)].time}" else null
+            if (button.stateDescription != target) button.stateDescription = target
+            val tooltip = if (target == null) button.contentDescription else "${button.contentDescription}，$target"
+            if (button.tooltipText != tooltip) button.tooltipText = tooltip
+        }
+        hint(rewind, -timeline.jumpMs)
+        hint(forward, timeline.jumpMs)
+    }
+
     private fun jump(delta: Long) {
         if (frames.isEmpty() || !indexed) return
         if (playing) setChrome(true)
@@ -2103,6 +2132,7 @@ internal class ReplayPlayer(
     }
 
     private fun renderClock() {
+        if ((!playing && !dragging) || rewind.stateDescription != null) updateJumpHints()
         if (dragging) {
             val target = timeline.frameAt(position)
             val frame = frames.getOrNull(target)
@@ -2144,8 +2174,8 @@ internal class ReplayPlayer(
             "停在這張離開時，手機可加密記住最後一個續播位置。移除副本時也會清除位置。"
         else "收合後可在這次使用期間續播。重新開啟 App 可能會從頭播放。"
         val pace = if (speed == ReplaySpeed.READING) "慢讀時每張停留 2 秒。" else
-            "縮時播放會加快擷取畫面並跳過空檔。"
-        return pictureText(frame) + "\n\n" + pace + "快轉和倒退以播放時間計算。" +
+            "縮時播放會跳過空檔。點倍速選「慢讀」，每張可看 2 秒。"
+        return pictureText(frame) + "\n\n" + pace + "快轉和倒退以播放時間計算，暫停時長按可查看目標擷取時間。" +
             "在畫面上橫拖可找時間，手指往上移再橫拖可微調。" + note
     }
 
@@ -2203,6 +2233,7 @@ internal class ReplayPlayer(
     }
 
     private fun resume() {
+        continuationKey = null
         timedOutTail = null
         if (frames.isEmpty() || !indexed || closed) return
         if (transientNotice != null) clearGap.run()
@@ -2326,6 +2357,7 @@ internal class ReplayPlayer(
             resumeAfterIndex -> "取消續播"
             playing -> "暫停"
             atEnd -> "重新播放"
+            continuationKey != null -> "播放後續畫面"
             else -> "播放"
         }
         if (play.contentDescription != label) play.contentDescription = label
@@ -2416,6 +2448,7 @@ internal class ReplayPlayer(
                 val lastKey = fullscreen?.let { it.frames.getOrNull(it.shown)?.key }
                 val waitingUntil = fullscreen?.waitUntil ?: 0L
                 val endedInFullscreen = fullscreen?.timedOutTail
+                val continuedInFullscreen = fullscreen?.continuationKey
                 fullscreen = null
                 if (usable()) {
                     changeSpeed(chosenSpeed)
@@ -2424,6 +2457,13 @@ internal class ReplayPlayer(
                         restoreView = lastKey?.let { it to viewport }
                         if (heldTail && at == position && showingPreview() && removed.isEmpty()) render()
                         else seekTo(at, announce = false)
+                        if (continuedInFullscreen != null) {
+                            val index = timeline.frameAt(position)
+                            if (index < frames.lastIndex && frames[index].key == continuedInFullscreen) {
+                                continuationKey = continuedInFullscreen
+                                updatePlayIcon()
+                            }
+                        }
                         pendingBookmark = unplayed
                         if (awaitingIndex) {
                             timedOutTail = endedInFullscreen
@@ -2458,6 +2498,7 @@ internal class ReplayPlayer(
         view.pendingBookmark = bookmark
         view.offerRetry(retryIndex)
         view.retryOnReturn = retryOnReturn
+        view.continuationKey = continuationKey
         view.timedOutTail = endedOn
         view.waitUntil = continueUntil
         view.awaitingIndex = awaitingIndex

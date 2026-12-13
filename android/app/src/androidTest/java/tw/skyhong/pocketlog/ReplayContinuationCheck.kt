@@ -1317,6 +1317,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                     it.accessibilityLiveRegion == View.ACCESSIBILITY_LIVE_REGION_POLITE && it.text == "已新增後續畫面，按播放可繼續"
                 }
             }
+            if (slow) SystemClock.sleep(4200)
             main {
                 check(views(host).filterIsInstance<android.widget.TextView>().any { it.isShown && it.text == "可續播" } == slow)
                 when {
@@ -1328,6 +1329,11 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                     }
                     append -> check(player.isPlaying() && seek.progress >= 1000)
                     else -> check(!player.isPlaying() && seek.progress == 1750)
+                }
+                if (slow) {
+                    check(views(host).single { it.contentDescription == "播放後續畫面" }.performClick())
+                    check(player.isPlaying())
+                    check(views(host).filterIsInstance<android.widget.TextView>().none { it.isShown && it.text == "可續播" })
                 }
             }
         } finally {

@@ -4103,6 +4103,21 @@ button.secondary:not(:disabled) {
 .replay-player:fullscreen .replay-progress input { accent-color: #fff; }
 /* Show the actual jump size even when a late index changes it. */
 .replay-player .replay-actions .replay-step { white-space: nowrap; font-size: 14px; font-variant-numeric: tabular-nums; }
+/* Pressing a paused jump control previews its destination before release. */
+.replay-actions .replay-step[aria-description]:active { position: relative; }
+.replay-actions .replay-step[aria-description]:active::after {
+  content: attr(aria-description);
+  position: absolute;
+  bottom: calc(100% + 4px);
+  z-index: 3;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #1b201c;
+  color: white;
+  pointer-events: none;
+}
+.replay-actions .replay-step:has(+ .replay-play)::after { left: 0; }
+.replay-actions .replay-play + .replay-step::after { right: 0; }
 .replay-player .replay-actions button:not(.replay-play) { background: transparent; border-color: transparent; color: var(--accent-deep); }
 .replay-player .replay-actions button:not(.replay-play):hover { background: var(--wash); }
 /* Pictures stack in one cell so the outgoing one can fade over the incoming one. */

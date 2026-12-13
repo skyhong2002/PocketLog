@@ -3389,7 +3389,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     readPicture.setAttribute("aria-expanded", String(expanded));
     remove.hidden = !expanded || !onDelete || !ask.hidden;
     if (expanded) stamp.textContent = pictureInfo(item) +
-      (replaySpeed === "慢讀" ? "。慢讀時每張停留 2 秒。" : "。縮時播放會加快擷取畫面並跳過空檔。") +
+      (replaySpeed === "慢讀" ? "。慢讀時每張停留 2 秒。" : "。縮時播放會跳過空檔。點倍速選「慢讀」，每張可看 2 秒。") +
       "快轉和倒退以播放時間計算。在畫面上橫拖可找時間，手指往上移再橫拖可微調。" +
       (memoryKey === null ? "" : "收合後可在本頁續播。重新整理或關閉網頁會清除位置。");
     else {
@@ -3515,7 +3515,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     gapTimer = setTimeout(clearGap, duration);
   };
   const clearGap = () => {
-    gapHint.textContent = waiting ? "確認後續" : speedBtn.value === "慢讀" ? "每張 2 秒" : "縮時播放";
+    gapHint.textContent = waiting ? "確認後續" : hasContinuation ? "可續播"
+      : speedBtn.value === "慢讀" ? "每張 2 秒" : "縮時播放";
     stageNotice.textContent = waiting ? "確認後續" : "";
   };
   const announcer = el("p", "", "sr-only");
@@ -3556,6 +3557,25 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
       button.textContent = `${button === back ? "−" : "+"}${timeline.jumpMs / 1000} 秒`;
       button.title = `回放${action} ${timeline.jumpMs / 1000} 秒`;
       button.setAttribute("aria-label", button.title);
+    }
+  }
+  // Paused viewers can preview the capture time behind a playback
+  // second. Keep the accessible name stable as the destination changes.
+  function jumpHints(paused) {
+    if (!paused && !back.hasAttribute("aria-description")) return;
+    for (const button of [back, ahead]) {
+      const name = button.getAttribute("aria-label");
+      if (!paused) {
+        button.removeAttribute("aria-description");
+        button.title = name;
+        continue;
+      }
+      const offset = button === back ? -timeline.jumpMs : timeline.jumpMs;
+      const item = images[timeline.frameAt(position + offset)];
+      const hint = `目標擷取時間 ${sourceTime(item.at_ms)}`;
+      if (button.getAttribute("aria-description") !== hint) button.setAttribute("aria-description", hint);
+      const title = `${name}，${hint}`;
+      if (button.title !== title) button.title = title;
     }
   }
   labelSteps();
@@ -3853,11 +3873,12 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (!item) return;
     progress.setAttribute("aria-valuetext", `${replaySpoken(position)}，共 ${replaySpoken(timeline.duration)}，${sourceTime(item.at_ms)}，${appName(item.app)}`);
   };
-  let waiting = false, waitTimer, timedOutTail = null, disposed = false;
+  let waiting = false, waitTimer, timedOutTail = null, hasContinuation = false, disposed = false;
   clearGap();
   const sync = () => {
     if (!images.length) return;
     const seeking = dragging || (pan?.moved && !pan.zoomed);
+    jumpHints(!playing && !waiting && !seeking);
     // A temporary pause for dragging must not change the stage under the pointer.
     if (!seeking) {
       slider.classList.toggle("is-playing", playing);
@@ -3926,8 +3947,11 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (play.dataset.state !== state) {
       play.dataset.state = state;
       if (playing) stage.setAttribute("aria-label", "播放中，按下暫停");
-      const label = waiting ? "取消續播" : { pause: "暫停", restart: "重新播放", play: "播放" }[state];
       play.replaceChildren(icon(state));
+    }
+    const label = waiting ? "取消續播" : playing ? "暫停" : state === "restart" ? "重新播放"
+      : hasContinuation ? "播放後續畫面" : "播放";
+    if (play.title !== label) {
       play.setAttribute("aria-label", label);
       play.title = label;
     }
@@ -3997,6 +4021,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   const resume = () => {
     if (!current() || document.hidden || !images.length) return;
     timedOutTail = null;
+    hasContinuation = false;
     clearGap();
     if (position >= timeline.duration) position = 0;
     playing = true; last = 0;
@@ -4105,9 +4130,11 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     resume();
     checkOnReturn();
   };
-  const seek = (to, announce) => {
+  const seek = (to, announce, keepContinuation = false) => {
     clearJump();
-    if (stageNotice.textContent) clearGap();
+    const changed = hasContinuation !== keepContinuation;
+    hasContinuation = keepContinuation;
+    if (changed || stageNotice.textContent) clearGap();
     timedOutTail = null;
     interruptedId = null;
     if (waiting) pause(false);
@@ -4528,7 +4555,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     const offset = fraction >= 1 && target < next.length - 1 && !continuing
       ? timeline.holdAt(target) - 1 : Math.floor(fraction * timeline.holdAt(target));
     const offerContinuation = timedOutTail === anchor.id && found >= 0 && fraction >= 1 && target < next.length - 1;
-    seek(timeline.startOf(target) + offset, !playing);
+    const keepContinuation = hasContinuation && found >= 0 && target < next.length - 1;
+    seek(timeline.startOf(target) + offset, !playing, offerContinuation || keepContinuation);
     if (continuing) resume();
     else if (offerContinuation) {
       showGap("可續播", 4000);
