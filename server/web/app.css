@@ -4027,6 +4027,10 @@ button.secondary:not(:disabled) {
   min-width: 44px; min-height: 44px; padding: 0 10px; color: var(--accent-deep);
   background: transparent; border: 0; font-size: 14px; white-space: nowrap;
 }
+@container replay-progress (width > 21em) {
+  .replay-ends > .replay-picture-step { padding-inline: 18px 6px; }
+  .replay-ends > .replay-picture-step ~ .replay-picture-step { padding-inline: 6px 18px; }
+}
 .replay-player:is(:fullscreen, .is-filling) .replay-picture-step { color: white; }
 /* A keyboard shortcut can start playback while a step button still owns focus. */
 .replay-progress.is-playing .replay-ends:not(:focus-within) .replay-picture-step { display: none; }

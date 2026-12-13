@@ -448,10 +448,17 @@ class RecordingTest {
         val from = now - 13 * 1_800_000L
         val visits = List(13) { i ->
             val start = from + i * 1_800_000L
-            repeat(10) { j ->
+            repeat(if (i == 4) 180 else 10) { j ->
                 val at = start + j * 10_000L
                 val name = "q_${at}_demo_${at}_ctx"
-                val eligible = when (i) { 0 -> j == 2; 1 -> j == 9; 2 -> false; else -> true }
+                val eligible = when (i) {
+                    0 -> j == 2
+                    1 -> j == 9
+                    2 -> false
+                    3 -> j == 4
+                    4 -> j == 90
+                    else -> true
+                }
                 val body = JSONObject().put("at_ms", at).put("app", "notes").put("image_consent", true).put("jpeg_base64", "test")
                 val entry = JSONObject().put("destination", if (eligible) "local" else "other").put("body", body)
                 files.write(name, entry.toString().toByteArray())
@@ -477,6 +484,8 @@ class RecordingTest {
         val second = previews.last()
         assertEquals(from + 20_000L, second.getJSONObject(0).getLong("phone_probe_ms"))
         assertEquals(from + 1_890_000L, second.getJSONObject(1).getLong("phone_probe_ms"))
+        assertEquals(from + 5_440_000L, second.getJSONObject(3).getLong("phone_probe_ms"))
+        assertEquals(from + 8_100_000L, second.getJSONObject(4).getLong("phone_probe_ms"))
         assertEquals(listOf(2), visits.indices.filterNot { second.getJSONObject(it).getBoolean("phone_replay") })
     }
 

@@ -400,12 +400,16 @@ async function check(browser, action) {
         return { height: box.height, bottom: box.bottom, stage: document.querySelector(".replay-stage").getBoundingClientRect().top };
       });
       assert(row.height <= 48 && row.bottom <= row.stage, JSON.stringify(row));
-      const bounds = await page.locator(".replay-actions").evaluate(node => {
-        const mid = el => el.getBoundingClientRect().left + el.getBoundingClientRect().width / 2;
-        return { offset: mid(node.querySelector(".replay-play")) - mid(node),
-          targets: [...node.querySelectorAll("button, select")].map(el => [el.offsetWidth, el.offsetHeight]) };
-      });
-      assert(Math.abs(bounds.offset) <= 1 && bounds.targets.every(([w, h]) => w >= 44 && h >= 44), JSON.stringify(bounds));
+      for (const speed of ["0.5×", "2×", "4×", "慢讀", "1×"]) {
+        await page.locator(".replay-speed").selectOption(speed);
+        const bounds = await page.locator(".replay-actions").evaluate(node => {
+          const mid = el => el.getBoundingClientRect().left + el.getBoundingClientRect().width / 2;
+          return { offset: mid(node.querySelector(".replay-play")) - mid(node),
+            targets: [...node.querySelectorAll("button, select")].map(el => [el.offsetWidth, el.offsetHeight]) };
+        });
+        assert(Math.abs(bounds.offset) <= 1 && bounds.targets.length === 5 &&
+          bounds.targets.every(([w, h]) => w >= 44 && h >= 44), JSON.stringify({ width, speed, bounds }));
+      }
       for (const button of await toolbar.locator("button:visible").all()) {
         const b = await button.boundingBox();
         assert(b.width >= 44 && b.height >= 44 && b.x >= 0 && b.x + b.width <= width);

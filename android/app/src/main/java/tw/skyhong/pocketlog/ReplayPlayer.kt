@@ -116,7 +116,8 @@ internal class ReplayPlayer(
     private val missingLocal = mutableSetOf<String>()
     private val rechecked = mutableSetOf<String>()
     private fun local(frame: ReplayFrame) = frame.onPhone && frame.key !in missingLocal
-    private var localReads = 0
+    private val localReads = mutableSetOf<String>()
+    private var slowPhoneRead: String? = null
     private var indexed = false
     private data class IndexUpdate(val frames: List<ReplayFrame>, val partial: Boolean)
     private var deferredIndex: IndexUpdate? = null
@@ -677,7 +678,8 @@ internal class ReplayPlayer(
             contentDescription = label
             textSize = 14f
             setTextColor(ink)
-            setPadding(ui.dp(10), 0, ui.dp(10), 0)
+            // Leave more space between the time and the adjacent action.
+            setPaddingRelative(ui.dp(if (delta < 0) 18 else 6), 0, ui.dp(if (delta < 0) 6 else 18), 0)
         }
         elapsed = clock()
         previousPicture = pictureButton("上一張", -1)
@@ -699,7 +701,7 @@ internal class ReplayPlayer(
         // Move only the two actions together at narrow widths. A change of playback
         // state must never move the control under a finger or accessibility focus.
         val clockRoom = 2 * elapsed.paint.measureText("00:00") + chapters.paint.measureText("跳至時段 ▾")
-        val stepRoom = 2 * (previousPicture.paint.measureText("上一張") + ui.dp(22))
+        val stepRoom = 2 * (previousPicture.paint.measureText("上一張") + ui.dp(26))
         times.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
             val width = right - left
             val inset = if (width >= clockRoom + seek.paddingStart + seek.paddingEnd) seek.paddingStart else 0
@@ -1617,8 +1619,9 @@ internal class ReplayPlayer(
     }
 
     private fun offerWhileWaiting(index: Int) {
-        val frame = frames.getOrNull(index) ?: return
-        if (openingKey != null) return
+        lendIdleSlot(index)
+        if (openingKey != null || index != wanted || ready(index)) return
+        val frame = frames[index]
         status("${frame.time} 載入中", loading = true)
         offerPicture(index, decodedOnly = local(frame))
     }
@@ -1645,6 +1648,9 @@ internal class ReplayPlayer(
         if (frames.size <= 1 || frames.none(::local)) return
         openingKey = first.key
         openingDeadline = SystemClock.uptimeMillis() + LOCAL_FALLBACK_MS
+        if (local(first)) main.postDelayed({
+            if (usable() && openingKey == first.key) lendIdleSlot(wanted)
+        }, BUFFER_HINT_MS)
         main.postDelayed({ if (usable() && openingKey == first.key) pump() }, LOCAL_FALLBACK_MS)
     }
 
@@ -1652,8 +1658,8 @@ internal class ReplayPlayer(
     private fun openingPreview() {
         val key = openingKey ?: return
         if (frames[wanted].key != key) return
-        // A busy phone reader cannot fetch a second local preview. Keep the
-        // requested start during the grace period, then use a decoded neighbour.
+        // Keep the requested start during the grace period, then use a
+        // decoded neighbour, including one read using an idle network slot.
         val phoneBusy = local(frames[wanted]) && key !in failed
         val index = if (phoneBusy) {
             if (SystemClock.uptimeMillis() < openingDeadline) return
@@ -1672,7 +1678,7 @@ internal class ReplayPlayer(
         val preview = frames[index]
         val bitmap = if (shown == index) shownBitmap else cache.get(preview.key)
         if (bitmap == null) {
-            if (localReads == 0 && preview.key !in inflight) read(preview)
+            if (localReads.isEmpty() && preview.key !in inflight) read(preview)
             return
         }
         if (key in failed || SystemClock.uptimeMillis() >= openingDeadline) {
@@ -1691,7 +1697,16 @@ internal class ReplayPlayer(
         }
     }
 
-    /** Decode one picture at a time: the wanted one first, then a few ahead of it. */
+    // A slow local read can borrow an unused worker until that read returns.
+    // Keep normal phone prefetch serial and never enqueue beyond the pool size.
+    private fun lendIdleSlot(index: Int) {
+        if (backgrounded || dragging || fullscreen != null || slowPhoneRead != null ||
+            index != wanted || index !in frames.indices || !local(frames[index]) || ready(index)) return
+        slowPhoneRead = localReads.singleOrNull() ?: return
+        pump()
+    }
+
+    /** Decode the wanted picture first, then a few ahead of it. */
     private fun pump() {
         if (closed || wanted !in frames.indices) return
         openingPreview()
@@ -1707,7 +1722,11 @@ internal class ReplayPlayer(
         for (i in window) {
             val frame = frames[i]
             if (ready(i) || frame.key in inflight) continue
-            val available = if (local(frame)) localReads == 0 else inflight.size - localReads < parallelReads
+            if (inflight.size >= parallelReads + 1) break
+            val available = if (local(frame)) {
+                localReads.isEmpty() || (!backgrounded && !dragging && fullscreen == null &&
+                    slowPhoneRead != null && localReads.singleOrNull() == slowPhoneRead)
+            } else inflight.size - localReads.size < parallelReads
             if (available) read(frame)
         }
     }
@@ -1716,13 +1735,14 @@ internal class ReplayPlayer(
         inflight += frame.key
         val phone = local(frame)
         val beforeRecheck = frame.key !in rechecked
-        if (phone) localReads++
+        if (phone) localReads.add(frame.key)
         val decode = if (phone) frame.read else frame.remoteFallback ?: frame.read
         imageWorker.execute {
             val result = runCatching { decode(EDGE) }
             main.post {
                 inflight -= frame.key
-                if (phone) localReads--
+                if (phone) localReads.remove(frame.key)
+                if (slowPhoneRead == frame.key) slowPhoneRead = null
                 val bitmap = result.getOrNull()
                 if (!usable()) return@post
                 val index = frames.indexOfFirst { it.key == frame.key }
@@ -1785,9 +1805,10 @@ internal class ReplayPlayer(
         }
         if (target != shown && !ready(target) && openingKey == null && bufferingSince != 0L &&
             SystemClock.uptimeMillis() - bufferingSince >= timeline.stallMs(target, speed.rate)) {
-            // The phone has one decoder. While it is busy, only jump to a
-            // decoded picture. Keep pending reads for later scrubbing.
+            // Borrow a free worker when possible, but only skip once the
+            // next picture is decoded. Keep the slow read for later scrubbing.
             val phoneBusy = local(frames[target])
+            if (phoneBusy) lendIdleSlot(target)
             // Limit repeated cache probes to the prefetch window when a phone
             // read stalls. A distant frame left by an old seek can be hours away.
             val last = if (phoneBusy) minOf(frames.lastIndex, target + (PREFETCH * speed.rate).toInt()) else frames.lastIndex
@@ -1800,7 +1821,7 @@ internal class ReplayPlayer(
                 if (cache.get(frame.key) != null) {
                     target = following
                     next = timeline.startOf(target)
-                } else if (localReads == 0 && frame.key !in inflight) read(frame)
+                } else if (localReads.isEmpty() && frame.key !in inflight) read(frame)
             }
         }
         if (target != shown && !ready(target)) {

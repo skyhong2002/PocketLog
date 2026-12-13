@@ -55,7 +55,9 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkExpiryAndRetry()
             checkMixedStart(quick = false)
             checkMixedStart(quick = true)
-            checkSlowPhoneOpening()
+            checkSlowPhoneOpening(nextOnPhone = false)
+            checkSlowPhoneOpening(nextOnPhone = true)
+            checkPhoneReadLimit()
             checkMixedStart(quick = false, lostLocal = true)
             checkMixedStart(quick = false, full = true)
             checkMixedResolutionZoom()
@@ -77,6 +79,8 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             checkStalledConnection(false, paused = true)
             checkStalledConnection(false, slowPhone = true)
             checkStalledConnection(false, paused = true, slowPhone = true)
+            checkStalledConnection(false, slowPhone = true, allLocal = true)
+            checkStalledConnection(false, paused = true, slowPhone = true, allLocal = true)
             main { resources.updateConfiguration(Configuration(original).apply { fontScale = 2f }, null) }
             checkIndex(append = true, paused = false)
             checkIndex(append = false, paused = false)
@@ -847,16 +851,51 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
-    private fun checkSlowPhoneOpening() {
+    private fun checkPhoneReadLimit() {
+        val gate = CountDownLatch(1)
+        val both = CountDownLatch(2)
+        val third = CountDownLatch(1)
+        val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
+        val player = main {
+            ReplayPlayer(activity, "合成資料", { true }, { _, _ ->
+                (1..4).map { i ->
+                    ReplayFrame("busy-$i", i * 10000L, "09:00:${i * 10}", "Synthetic", onPhone = true) {
+                        if (i <= 2) both.countDown() else third.countDown()
+                        check(gate.await(5, TimeUnit.SECONDS))
+                        Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
+                    }
+                }
+            }, "無回放", readers = 2, startPlaying = true).also { it.showIn(host) {} }
+        }
+        try {
+            check(both.await(3, TimeUnit.SECONDS)) { "No second phone read" }
+            check(!third.await(750, TimeUnit.MILLISECONDS)) { "More than two blocked phone reads" }
+            gate.countDown()
+            check(third.await(3, TimeUnit.SECONDS)) { "Phone prefetch did not resume" }
+        } finally {
+            gate.countDown()
+            main { player.dismiss(); (host.parent as ViewGroup).removeView(host) }
+        }
+    }
+
+    private fun checkSlowPhoneOpening(nextOnPhone: Boolean) {
+        val second = CountDownLatch(1)
+        val started = java.util.concurrent.atomic.AtomicLong()
+        val secondAt = java.util.concurrent.atomic.AtomicLong()
         val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
         val gate = CountDownLatch(1)
         val decoded = Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
         val player = main {
             ReplayPlayer(activity, "合成資料", { true }, { _, _ ->
+                started.set(SystemClock.uptimeMillis())
                 listOf(ReplayFrame("phone", 1000L, "09:00:00", "Synthetic", onPhone = true) {
                     check(gate.await(5, TimeUnit.SECONDS))
                     Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888)
-                }, ReplayFrame("remote", 11000L, "09:00:10", "Synthetic") { decoded })
+                }, ReplayFrame("next", 11000L, "09:00:10", "Synthetic", onPhone = nextOnPhone) {
+                    secondAt.set(SystemClock.uptimeMillis())
+                    second.countDown()
+                    decoded
+                })
             }, "無回放").also { it.showIn(host) {} }
         }
         try {
@@ -865,7 +904,10 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 return (canvas.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap === decoded &&
                     player.currentAt() == 11000L && !player.isPlaying() && views(host).filterIsInstance<SeekBar>().single().progress == 1000
             }
+            check(second.await(3, TimeUnit.SECONDS))
+            if (nextOnPhone) check(secondAt.get() - started.get() >= 400) { "Parallel phone read before stall" }
             waitFor("Opening phone read blocked a decoded picture") { reached() }
+            check(SystemClock.uptimeMillis() - started.get() >= 900) { "Lost the opening grace period" }
             check(gate.count == 1L)
             gate.countDown()
             SystemClock.sleep(200)
@@ -927,7 +969,10 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
     }
 
-    private fun checkStalledConnection(lostLocal: Boolean, paused: Boolean = false, slowPhone: Boolean = false) {
+    private fun checkStalledConnection(
+        lostLocal: Boolean, paused: Boolean = false, slowPhone: Boolean = false, allLocal: Boolean = false,
+    ) {
+        val third = CountDownLatch(1)
         val gate = CountDownLatch(1)
         val blocked = CountDownLatch(if (slowPhone) 1 else 2)
         val destination = if (slowPhone) 30_000L else 40_000L
@@ -938,6 +983,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         }
         fun frame(i: Int, phone: Boolean) = ReplayFrame("stall-$i", i * 10_000L, "09:00:${i * 10}", "Synthetic",
             onPhone = phone || lostLocal, remoteFallback = if (!phone && lostLocal) { _ -> stalled() } else null) {
+            if (i == 3) third.countDown()
             when {
                 slowPhone && i == 2 -> stalled()
                 phone || slowPhone -> Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888)
@@ -948,7 +994,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
         val host = main { LinearLayout(activity).also { activity.addContentView(it, ViewGroup.LayoutParams(-1, -2)) } }
         val player = main {
             ReplayPlayer(activity, "合成資料", { true }, { _, _ ->
-                if (slowPhone) listOf(frame(1, true), frame(2, true), frame(3, false))
+                if (slowPhone) listOf(frame(1, true), frame(2, true), frame(3, allLocal))
                 else listOf(frame(1, true), frame(2, false), frame(3, false), frame(4, true))
             }, "無回放", startPlaying = !paused, readers = 2).also { it.showIn(host) {} }
         }
@@ -958,13 +1004,21 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                     views(host).filterIsInstance<ScreenshotCanvas>().single().drawable != null
                 }
                 main { check(views(host).single { it.contentDescription == "下一張" }.performClick()) }
-                val label = if (slowPhone) "查看已載入的 09:00:30" else "跳至 09:00:40"
+                val label = when {
+                    allLocal -> "查看已載入的 09:00:10"
+                    slowPhone -> "查看已載入的 09:00:30"
+                    else -> "跳至 09:00:40"
+                }
                 fun skip() = views(host).filterIsInstance<android.widget.Button>()
                     .singleOrNull { it.isShown && it.text == label }
                 waitFor("No way past a stalled paused seek") { skip() != null }
+                if (allLocal) check(third.await(3, TimeUnit.SECONDS))
                 main {
                     check(!player.isPlaying() && player.currentAt() == 20_000L)
-                    check(skip()!!.performClick())
+                    if (allLocal) {
+                        check(skip() != null) { "A late read changed the offered action" }
+                        check(views(host).single { it.contentDescription == "下一張" }.performClick())
+                    } else check(skip()!!.performClick())
                 }
             }
             check(blocked.await(3, TimeUnit.SECONDS))

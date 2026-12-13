@@ -2385,7 +2385,7 @@ next valid position displayed its image.
 | What plays offline? | Android plays eligible queued pictures and opted-in saved copies. The latter share 256 slots with reservations and expire within 24 hours. [Availability and settings](#finding-offline-playback-and-measuring-the-first-two-pictures) |
 | How soon can I see a picture? | In six [Pixel 7 trials](#offline-startup-from-touch-to-frame-submission), 181–218 ms from injected tap release to frame submission. The [emulator backlog trial](#sparse-local-days-and-queued-captures) used 2,169 queued pictures. |
 | How do I find a particular minute? | Tap the capture time beside the app name to choose a minute. Longer replays offer 跳至時段. The ± buttons move by playback seconds. [Time and offline selection tests](#choosing-a-minute-from-the-caption) |
-| What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
+| What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
 | Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
 | What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
 | Where will a tap on a long visit start? | The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. |
@@ -4662,7 +4662,7 @@ A programmatic click also left keyboard focus on the new menu, keeping
 the side panel visible. The test verified that keyboard focus stayed
 on the visible time menu after 3.6 seconds. It then injected a touch on
 Play and verified the zoomed picture regained at least 90% of the width.
-That build used an 11:00–11:20 garden visit. The current examples use 12:00–12:20.
+That build used an 11:00–11:20 garden visit. The current examples use 12:30–12:50.
 
 Android passed 214 unit tests, debug and sandbox builds and lint.
 The emulator passed ownership, period and muted TalkBack checks.
@@ -4866,8 +4866,8 @@ skip notice. A paused step stayed at 09:00:20 until the test chose
 picture paused. While that reader is busy the player offers only
 decoded alternatives. Automatic skips for a slow phone read search
 within the playback prefetch distance (one to twelve pictures depending
-on speed). There is still one phone reader. With no decoded alternative
-a slow local read can still delay playback.
+on speed). That build used one phone reader. See the later
+[offline checks](#when-a-phone-read-stalls-offline) for the current limit.
 
 A separate Chromium case returned HTTP 404 for the final picture.
 The clock paused at 1,750 ms, with the current page's bookmark on that
@@ -4918,17 +4918,20 @@ after a reboot.
 On a long day with indexes for every candidate, Android still checks
 up to twelve starts distributed over the day first. It can then check
 starts outside that sample, followed by the second, third and last
-candidates of periods still missing a match. These early passes
-together consider at most 48 distinct references and publish at most
-two previews. Earlier checks are reused during the full scan. The
-time of a file alone never enables playback.
+candidates of periods still missing a match. If there is room left,
+the player checks the fourth and fifth candidates, then the middle,
+quarters and smaller intervals in turn. Each unresolved period gets
+one turn per round. These early passes together consider at most
+48 distinct references and publish at most two previews. The full
+scan reuses earlier checks. File timestamps alone never enable playback.
 
 The six-hour fixture still offered ten periods at twelve reads and
 all twelve at fourteen. A separate test used thirteen half-hour
-periods with ten candidates each. One had only its third capture
-available, one had only its last, and one had no match. The second
-preview offered all twelve valid periods, including the one outside
-the initial sample. It rejected every mismatched destination and read
+periods. Twelve had ten candidates each and one had 180. Three
+of the shorter lists had a single match at the third, last or fifth
+position. Only picture 91 matched in the longest list. One period
+had no match. The second preview offered all twelve valid periods,
+including the one outside the initial sample. It rejected every mismatched destination and read
 each metadata record at most once across the previews and full pass.
 These in-memory tests count reads. They do not measure display latency.
 An isolated match deeper in a period or outside the budget may still
@@ -4941,8 +4944,9 @@ require the full scan.
   the paused player could use that picture. The test verified the
   visible bitmap, capture time and slider at 1,000 ms, then released
   the first read and checked that it did not displace the picture.
-  An explicit seek cancels opening recovery. Without a decoded
-  neighbour a busy phone reader can still delay the start.
+  An explicit seek cancels opening recovery. In this test the second
+  picture came from the server. The [offline checks](#when-a-phone-read-stalls-offline)
+  cover the case where both pictures are on the phone.
 - A Chromium test blocked requests two through four in a five-picture
   clip. At virtual time 1,600 ms the first picture was visible with
   no request for the fifth. After the stall threshold, Web cancelled
@@ -4952,6 +4956,32 @@ require the full scan.
   fourth after releasing the gate. The player tries this once per
   stalled target. If that additional request also stalls it can
   still wait for the network timeout.
+
+### When a phone read stalls offline
+
+The Android 16 emulator ran synthetic tests with all pictures on
+the phone. The test deliberately blocked a read. No server response
+or previously decoded next picture was available.
+
+- With the first read blocked, the next local read started no sooner
+  than 400 ms after loading started. The paused player gave the first
+  picture at least 900 ms before showing the second. The test checked
+  its bitmap and time again after letting the first read finish.
+- With the second read blocked, playback skipped one picture and
+  continued on the third. A separate paused step stayed at the second.
+  The option to return to the first remained stable as the third
+  loaded. Tapping 下一張 reached the third before the second was
+  released. The delayed result did not move the paused position.
+- A test with three workers blocked both local reads for a further
+  750 ms. No third local read began until the test released the first
+  two. Normally local reads run one at a time. A stall can borrow one
+  free worker from the existing pool of two or three per player.
+
+If both reads stall, no worker is free, or no nearby picture can be
+decoded, the player can still wait. The 900 ms grace period does
+not guarantee a time to first picture. These tests exercise scheduling
+and navigation with synthetic bitmaps. They do not measure flash
+storage or decryption latency.
 
 ### Centered playback controls
 
@@ -4963,15 +4993,21 @@ wide. The top-left button in an expanded period now announces
 結束全螢幕，返回卡片. Standalone playback retains 關閉回放.
 
 At 320 and 390 CSS pixels Chromium checked all five targets at
-44 × 44 CSS pixels or larger and Play within one pixel of center.
+0.5×, 1×, 2×, 4× and 慢讀. In all ten combinations Play measured
+52 × 52 CSS pixels with zero horizontal offset from the center of
+the row. The other four controls were at least 44 × 44 CSS pixels.
+The regression test allows one pixel of rounding. When the row has
+room, extra space separates each clock from the adjacent step label.
 The chapter test measures the outer touch target including its border.
-The six synthetic screenshots use the same 12:00–12:20 garden visit.
+The six synthetic screenshots use the same 12:30–12:50 garden visit.
 
 Android passed 216 unit tests, debug and sandbox assembly, lint, the
 emulator ownership and period scenarios, and muted TalkBack actions
 including minute and speed selection, zoom and full-screen return.
-Accessibility was restored to off before shutdown. Web timeline
-checks and all 37 Chromium scenarios passed, including twelve full-page
+Accessibility was restored to off before shutdown. The emulator
+checks preceded the change to the order of long-day lookups. Unit
+tests covered that change. Web timeline checks and all 37 Chromium
+scenarios passed, including twelve full-page
 axe scans. Rust formatting, clippy with warnings denied, tests (115
 passed, one ignored) and audit (six allowed warnings) passed. No
 physical phone was used in this round. Human listening, Safari with
