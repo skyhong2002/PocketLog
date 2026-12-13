@@ -2678,12 +2678,17 @@ function replayParts(c, now = Date.now()) {
 // to three scoped lists per activation, including the first selection.
 function replayRecovery(parts, selected, open) {
   const now = Date.now();
-  const remaining = parts.filter(part => part !== selected && replayAvailable(part, now)).slice(0, 2);
+  const remaining = parts.filter(part => part !== selected && replayAvailable(part, now));
+  let attempts = 1;
   return remaining.length ? function recover() {
     const next = remaining.shift();
     if (!next) return false;
     if (!replayAvailable(next)) return recover();
-    open(next, remaining.length ? recover : null);
+    // Spend the last lookup on metadata for the remaining advertised
+    // ranges. The player still receives only one range of this visit.
+    if (++attempts === 3 && remaining.length) {
+      open(next, null, { parts: [next, ...remaining], open });
+    } else open(next, remaining.length ? recover : null);
     return true;
   } : null;
 }
@@ -2775,8 +2780,8 @@ function activityList(parent, cards) {
           const point = replayMemory.get(replayBookmarkKey(c));
           if (point && point.at > now - REPLAY_WINDOW_MS && point.at >= c.start_ms && point.at < c.end_ms) {
             const minute = time(point.at);
-            toggle.querySelector(".activity-head").append(el("span", `續播 ${minute}`, "badge replay-resume"));
-            description = `從 ${minute} 續播時段回放`;
+            toggle.querySelector(".activity-head").append(el("span", `續播 · 上次 ${minute}`, "badge replay-resume"));
+            description = `續播時段回放，上次停在 ${minute}`;
           }
         }
         if (primary) {
@@ -2790,7 +2795,7 @@ function activityList(parent, cards) {
         return target ?? c;
       }
       // This local disclosure must stay enabled so collapse can restore focus to it.
-      const openRange = (clip, trigger, recover = null) => safe(() => {
+      const openRange = (clip, trigger, recover = null, lookup = null) => safe(() => {
         focusKey = trigger.dataset.key;
         closeReplay?.(false);
         if (timelineInspector?.key) timelineInspector.reset(false);
@@ -2824,7 +2829,7 @@ function activityList(parent, cards) {
         }
         const heading = add(el("div", null, "replay-heading replay-period-heading"), close,
           el("span", "時段回放", "replay-source"));
-        replay = cardReplay(clip, () => seq === renderSeq && !host.hidden && host.isConnected && host.contains(replay), heading);
+        replay = cardReplay(clip, () => seq === renderSeq && !host.hidden && host.isConnected && host.contains(replay), heading, lookup);
         replay.recoverOpening = recover;
         host.hidden = false;
         item.classList.add("is-replaying");
@@ -2856,7 +2861,7 @@ function activityList(parent, cards) {
       }, trigger);
       function openDefault(trigger) {
         const clip = showResume();
-        openRange(clip, trigger, replayRecovery(portions, clip, (next, recover) => openRange(next, trigger, recover)));
+        openRange(clip, trigger, replayRecovery(portions, clip, (next, recover, lookup) => openRange(next, trigger, recover, lookup)));
       }
       toggle.onclick = () => host.hidden ? openDefault(toggle) : collapse(true);
       if (portions.length) {
@@ -2921,21 +2926,21 @@ function detailReplay(c, current) {
   const host = el("div");
   const choices = el("div", null, "activity-replay-parts");
   let movie, selected;
-  function recoverPart(clip, recover) {
+  function recoverPart(clip, recover, lookup) {
     const focused = movie.querySelector("summary") === document.activeElement;
     const ready = movie.onready;
-    playClip(clip, recover);
+    playClip(clip, recover, lookup);
     movie.onready = ready;
     if (focused) movie.querySelector("summary").focus({ preventScroll: true });
   }
-  function choose(clip, recover) {
+  function choose(clip, recover, lookup) {
     if (clip === selected) {
       movie.recoverOpening = recover;
       return;
     }
     selected = clip;
     const previous = movie;
-    const next = cardReplay(clip, () => current() && movie === next);
+    const next = cardReplay(clip, () => current() && movie === next, null, lookup);
     movie = next;
     movie.recoverOpening = recover;
     if (previous) {
@@ -2945,8 +2950,8 @@ function detailReplay(c, current) {
     primary.textContent = clip === c ? "完整回放" : cardTimes(clip);
     primary.setAttribute("aria-label", clip === c ? "播放完整回放" : `播放 ${primary.textContent} 時段回放`);
   }
-  function playClip(clip, recover) {
-    choose(clip, recover);
+  function playClip(clip, recover, lookup) {
+    choose(clip, recover, lookup);
     if (!movie.open) movie.playReplay();
     else movie.querySelector('.replay-play:not([data-state="pause"])')?.click();
   }
@@ -3094,7 +3099,7 @@ function replayActivityDescription(card, image) {
   const text = clipText([...new Set([name, summary].filter(Boolean))].join("，"));
   return text ? `活動說明，${text}` : "";
 }
-function cardReplay(c, current, inlineHeading = null) {
+function cardReplay(c, current, inlineHeading = null, opening = null) {
   const holder = el("details", null, "card-replay");
   const memoryKey = replayBookmarkKey(c);
   const previous = replayMemory.get(memoryKey)?.at;
@@ -3133,9 +3138,9 @@ function cardReplay(c, current, inlineHeading = null) {
     stop();
     results.replaceChildren();
   };
-  async function listImages() {
+  async function listImages(range = c) {
     const now = Date.now();
-    const from = Math.max(c.start_ms, now - 24 * 3600000), to = Math.min(c.end_ms, now);
+    const from = Math.max(range.start_ms, now - REPLAY_WINDOW_MS), to = Math.min(range.end_ms, now);
     if (to <= from) return [];
     const scope = c.replay_linked ? `&card_id=${encodeURIComponent(c.id)}` : "";
     // A stalled list must not leave a card preparing forever or block
@@ -3151,7 +3156,7 @@ function cardReplay(c, current, inlineHeading = null) {
       clearTimeout(timer);
       if (lookup === controller) lookup = null;
     }
-    const ranges = capturedIntervals(c);
+    const ranges = capturedIntervals(range);
     return (list.images || []).filter(i => c.replay_linked ||
       ((c.screen_derived || i.app === c.app) && ranges.some(r => i.at_ms >= r.start_ms && i.at_ms < r.end_ms)))
       .sort((a, b) => a.at_ms - b.at_ms);
@@ -3233,10 +3238,26 @@ function cardReplay(c, current, inlineHeading = null) {
         hideRetry();
         return;
       }
-      const pending = index && now < expires ? index : listImages();
+      const discovery = opening;
+      opening = null;
+      const parts = discovery?.parts;
+      const range = parts ? { ...c, end_ms: Math.max(...parts.map(part => part.end_ms)) } : c;
+      const pending = discovery?.images ?? (index && now < expires ? index : listImages(range));
       index = null;
-      const images = (await pending).filter(item => item.at_ms > Date.now() - REPLAY_WINDOW_MS);
+      const listed = (await pending).filter(item => item.at_ms > Date.now() - REPLAY_WINDOW_MS);
       if (reading !== attempt || !current() || !holder.open) return;
+      const within = part => listed.filter(item => item.at_ms >= part.start_ms && item.at_ms < part.end_ms);
+      const images = within(c);
+      if (parts && startPlaying && !images.length) {
+        for (const part of parts.slice(1)) {
+          if (!replayAvailable(part)) continue;
+          const matches = within(part);
+          if (matches.length) {
+            discovery.open(part, null, { images: matches });
+            return;
+          }
+        }
+      }
       results.replaceChildren();
       if (!images.length) {
         if (startPlaying && holder.recoverOpening?.()) return;

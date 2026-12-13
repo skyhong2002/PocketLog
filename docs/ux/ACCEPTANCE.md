@@ -5861,9 +5861,18 @@ list now opened 05:30–06:00 on a 404 and the schedule did the same
 on undecodable bytes. Both retained the original focus target.
 Adding a readable picture at 05:02 kept playback in the first range.
 
-The three-range limit includes both empty indexes and ranges where
-every image failed. With a 404 followed by two empty ranges, the
-test stopped before the fourth range despite a picture at 06:35.
+With a 404 followed by two empty ranges, the original test timed
+out before reaching a picture at 06:35. Automatic opening still
+uses at most three index requests. After two misses the last request
+can check metadata across the remaining parts of the same visit.
+In both the list and the schedule the requests covered 05:00–05:30,
+05:30–06:00 and 06:00–09:00. Only 06:30–07:00 entered the player.
+It fetched 06:35 and skipped the picture at 07:05. A separate test
+without a card ID excluded a capture gap at 06:05 and a part missing
+from the advertised list at 06:35. Only 07:05 was fetched after the
+initial 404. If every image in the first nonempty part of the last
+lookup also fails, another part may still need manual selection.
+
 A disconnected fetch, an explicit range choice, a pause followed
 by play, a keyboard seek and closing during a delayed 404 did not
 start another range. Displaying any image ends opening recovery.
@@ -5935,8 +5944,8 @@ measure human recognition or spoken clarity on a physical phone.
 
 ### Resume labels on short cards
 
-After collapse, a short card with a matching bookmark shows 續播
-and the capture minute. Its accessible name includes the same
+After collapse, a short card with a matching bookmark shows
+續播 · 上次 and the capture minute. Its accessible name includes the same
 minute. This uses the existing position and card bounds. It does
 not fetch an index, store new data or predict which pictures will
 still be available when the player opens. The player checks the
@@ -5946,7 +5955,10 @@ The Android 16 emulator checked the visible and spoken labels after
 two uploads and a deferred day refresh replaced a provisional card.
 Chromium checked the initial play action, paused and collapsed at
 09:00, then stepped forward two pictures in reading mode. The label
-changed to 續播 09:01. Reaching the end cleared it. The label stayed
+changed to 續播 · 上次 09:01. The test simulated deletion of the
+bookmarked picture by another device. The closed card kept the last
+viewed minute and playback resumed at the next available picture,
+09:02:30. Reaching the end cleared the label. The label stayed
 hidden while the player was open. The list retry now reads 重試載入
 on both platforms to distinguish it from retrying an upload.
 
@@ -5955,7 +5967,7 @@ on both platforms to distinguish it from retrying an upload.
 ![Collapsed synthetic period with the offline capture range and a resume time](screenshots/android-offline-card.png)
 
 The 16:00–16:20 period lists the first and last offline pictures at
-16:00 and 16:19. There can be gaps. The separate 續播 16:19 label
+16:00 and 16:19. There can be gaps. The separate 續播 · 上次 16:19 label
 identifies the last viewing position. Neither label changes retention.
 The screenshot comes from the completed day refresh in the Android
 16 test above, after both uploads.
@@ -5974,3 +5986,11 @@ Android button ID and accessible name. It verified the portrait
 header had no visible retry, retried through the dialog, saw 重試失敗
 with the position unchanged and resumed playback. The stage measured
 1,697 pixels high. These checks used a synthetic loopback failure.
+
+Both Android 16 emulator suites passed, along with 222 unit tests,
+debug and sandbox builds and lint. All 44 Chromium scenarios passed,
+including 12 full-page axe scans. Rust formatting, clippy with warnings
+denied, tests (115 passed, one ignored) and audit (six allowed warnings)
+passed. These checks used synthetic fixtures. Physical touch, spoken
+feedback, mobile Safari with VoiceOver, cold reads after a reboot,
+cellular latency and battery impact remain unmeasured in this round.

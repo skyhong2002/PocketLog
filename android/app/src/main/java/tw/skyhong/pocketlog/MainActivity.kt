@@ -2506,8 +2506,8 @@ class MainActivity : Activity() {
                     val at = ReplayPlayer.cardResumeAt(from, to, System.currentTimeMillis() - ttl) { replayKey(from, to, scope) }
                     if (at != null) {
                         val minute = clock(at)
-                        badge = ui.badge(metadata, "續播 $minute", Ui.Badge.ACCENT)
-                        card.contentDescription = actionLabel.toString().removeSuffix("播放時段回放") + "從 $minute 續播時段回放"
+                        badge = ui.badge(metadata, "續播 · 上次 $minute", Ui.Badge.ACCENT)
+                        card.contentDescription = actionLabel.toString().removeSuffix("播放時段回放") + "續播時段回放，上次停在 $minute"
                     }
                 }
             }

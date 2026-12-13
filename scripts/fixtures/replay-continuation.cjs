@@ -21,7 +21,7 @@ async function check(browser, action) {
     }
     await page.setViewportSize({ width: 320, height: 740 });
   }
-  let disconnected = false, frameIssue = null;
+  let disconnected = false, frameIssue = null, removedPicture = null;
   let minutes = [1, 35], failedMinutes = [1], holdPicture;
   let release;
   const gate = new Promise(resolve => { release = resolve; });
@@ -66,7 +66,7 @@ async function check(browser, action) {
           ...(long ? { replay_parts: [0, 1], replay_linked: true } : {}),
           title: "整理花園筆記", summary: "安排週末的播種工作", category: "learning", source: "user", has_replay: true }] },
         "/v1/replay": { images: Array.from({ length: long ? 54 : 24 }, (_, i) =>
-          ({ id: "garden-" + i, at_ms: start + i * 50000, app })).filter(i => i.at_ms >= from && i.at_ms < to) },
+          ({ id: "garden-" + i, at_ms: start + i * 50000, app })).filter(i => i.id !== removedPicture && i.at_ms >= from && i.at_ms < to) },
       }[url.pathname];
       if (data) return route.fulfill({ json: data });
     }
@@ -205,8 +205,8 @@ async function check(browser, action) {
     assert(await summary.isVisible());
     const cue = card.locator(".replay-resume");
     await cue.waitFor();
-    assert.equal(await cue.textContent(), "續播 09:00");
-    assert((await card.getAttribute("aria-label")).endsWith("從 09:00 續播時段回放"));
+    assert.equal(await cue.textContent(), "續播 · 上次 09:00");
+    assert((await card.getAttribute("aria-label")).endsWith("續播時段回放，上次停在 09:00"));
     await card.press("Enter");
     await page.locator(".replay-stage canvas").waitFor();
     assert(await cue.isHidden());
@@ -214,9 +214,13 @@ async function check(browser, action) {
     await page.locator(".replay-slider-input").press("ArrowRight");
     await page.locator(".replay-slider-input").press("ArrowRight");
     await page.keyboard.press("Escape");
-    assert.equal(await cue.textContent(), "續播 09:01");
+    removedPicture = "garden-2"; // Another device removed the bookmarked picture.
+    assert.equal(await cue.textContent(), "續播 · 上次 09:01");
+    assert((await card.getAttribute("aria-label")).endsWith("續播時段回放，上次停在 09:01"));
     await card.press("Enter");
+    await page.locator(".replay-stage canvas").waitFor();
     await page.locator(".replay-play").press("Space");
+    assert.match(await page.locator(".replay-slider-input").getAttribute("aria-valuetext"), /09:02:30/);
     await page.locator(".replay-slider-input").press("End");
     await page.keyboard.press("Escape");
     assert.equal(await cue.count(), 0);
@@ -516,9 +520,9 @@ async function check(browser, action) {
     const picker = page.getByRole("combobox", { name: "選擇時段" });
     const canvas = page.locator(".replay-stage canvas");
     const empty = page.getByText("這段時間沒有可回放的畫面。", { exact: true });
-    async function render(grid = false, bookmark = false) {
+    async function render(grid = false, bookmark = false, unlinked = false) {
       requests.length = 0;
-      await page.evaluate(({ start, grid, bookmark }) => {
+      await page.evaluate(({ start, grid, bookmark, unlinked }) => {
         replayMemory.clear();
         prefs = { categories: [{ id: "learning", name: "學習", color: "#425545" }] };
         const visit = { id: "four", start_ms: start, end_ms: start + 14400000, category: "learning",
@@ -526,11 +530,16 @@ async function check(browser, action) {
           replay_parts: Array.from({ length: 8 }, (_, i) => i) };
         view = grid ? "grid" : "list";
         document.body.replaceChildren();
+        if (unlinked) {
+          visit.replay_linked = false;
+          visit.capture_gaps = [{ start_ms: start + 3600000, end_ms: start + 5400000 }];
+          visit.replay_parts = [0, 1, 2, 4];
+        }
         if (bookmark) replayMemory.set(replayBookmarkKey(replayParts(visit)[0]),
           { id: "part-2", at: start + 120000, fraction: 0 });
         if (grid) document.body.append(detailReplay(visit, () => true));
         else activityList(document.body, [visit]);
-      }, { start, grid, bookmark });
+      }, { start, grid, bookmark, unlinked });
     }
     // A nonempty index can outlive its image. Only an untouched automatic
     // start may recover. A missing picture must not hide a good sibling.
@@ -632,14 +641,36 @@ async function check(browser, action) {
       }
       assert(lists().every(range => range[1] === initial[1]));
     }
-    // An unreadable first range and two empty ones share the same
-    // three-range budget, even with a good picture in the fourth.
+    // A third scoped index can skip empty parts without starting a
+    // fourth lookup. Only the chosen half hour may fetch image bytes.
     frameIssue = "missing";
-    minutes = [1, 95];
-    await render();
+    minutes = [1, 95, 125];
+    const remaining = [start + 3600000, start + 14400000, "four"];
+    for (const grid of [false, true]) {
+      if (grid) await page.setViewportSize({ width: 960, height: 800 });
+      await render(grid);
+      if (grid) await page.getByText("0:01", { exact: true }).waitFor();
+      await primary.click();
+      await canvas.waitFor();
+      assert.deepEqual(lists(), [initial, second, remaining]);
+      assert.equal(grid ? await primary.textContent() : await picker.locator("option:checked").textContent(), "06:30–07:00");
+      assert.equal(await page.locator(".replay-slider-input").getAttribute("max"), "1000");
+      assert(requests.includes("/v1/replay/part-95/image"));
+      assert(!requests.includes("/v1/replay/part-125/image"));
+      if (grid) assert(await primary.evaluate(node => node === document.activeElement));
+      else await close.click();
+    }
+    await page.setViewportSize({ width: 390, height: 860 });
+    // In a time-scoped visit, minute 65 is excluded by a capture gap,
+    // and minute 95 is outside the advertised parts.
+    minutes = [1, 65, 95, 125];
+    await render(false, false, true);
     await primary.click();
-    await empty.waitFor();
-    assert.deepEqual(lists().map(request => request[1]), [30, 60, 90].map(minute => start + minute * 60000));
+    await canvas.waitFor();
+    assert.equal(await picker.locator("option:checked").textContent(), "07:00–07:30");
+    assert.deepEqual(lists().at(-1), [start + 3600000, start + 9000000, null]);
+    assert.deepEqual(requests.filter(path => typeof path === "string"),
+      ["/v1/replay/part-1/image", "/v1/replay/part-125/image"]);
     await close.click();
     minutes = [1, 35];
     frameIssue = null;
@@ -684,7 +715,7 @@ async function check(browser, action) {
     await render();
     await primary.click();
     await empty.waitFor();
-    assert.deepEqual(lists().map(request => request[1]), [60, 90, 120].map(minute => start + minute * 60000));
+    assert.deepEqual(lists().map(request => request[1]), [60, 90, 240].map(minute => start + minute * 60000));
     assert.deepEqual(errors, []);
     await page.close();
     console.log("Passed", action);

@@ -750,8 +750,8 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(result !== card && !card.isAttachedToWindow)
                 val restored = views(result).filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
                 check(restored.any { it.startsWith("離線畫面首末") } && "安排週末的播種工作" in restored)
-                val resume = restored.single { it.startsWith("續播 ") }.removePrefix("續播 ")
-                check("確認回放中" !in restored && result.contentDescription.endsWith("從 $resume 續播時段回放"))
+                val resume = restored.single { it.startsWith("續播 · 上次 ") }.removePrefix("續播 · 上次 ")
+                check("確認回放中" !in restored && result.contentDescription.endsWith("續播時段回放，上次停在 $resume"))
                 val output = Bitmap.createBitmap(result.width, result.height, Bitmap.Config.ARGB_8888)
                 result.draw(Canvas(output))
                 File(ctx.getExternalFilesDir(null), "synthetic-offline-card.png").outputStream().use {
