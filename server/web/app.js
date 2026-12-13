@@ -2772,10 +2772,7 @@ function activityList(parent, cards) {
         const action = last ? "續播" : "播放";
         if (primary) {
           primary.hidden = !target;
-          if (target) {
-            labelReplayPart(primary, target, action);
-            primary.onclick = () => openRange(target, primary);
-          }
+          if (target) labelReplayPart(primary, target, action);
         }
         for (const [part, jump] of jumps) {
           jump.hidden = !current.includes(part);
@@ -2851,6 +2848,7 @@ function activityList(parent, cards) {
         const row = el("div", null, "activity-replay-parts");
         if (portions.length > 2) {
           primary = keyed(replayPartButton(c, portions[0]), `primary-${cardKey(c)}`);
+          primary.onclick = () => openRange(showResume(), primary);
           primary.setAttribute("aria-controls", host.id);
           primary.setAttribute("aria-expanded", "false");
           const picker = replayPartPicker(c, portions, openRange);
@@ -3493,11 +3491,11 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     say("跳至 " + sourceTime(images[index].at_ms));
   };
   let gapTimer;
-  const showGap = text => {
+  const showGap = (text, duration = 1100) => {
     gapHint.textContent = text;
     stageNotice.textContent = text;
     clearTimeout(gapTimer);
-    gapTimer = setTimeout(clearGap, 1100);
+    gapTimer = setTimeout(clearGap, duration);
   };
   const clearGap = () => {
     gapHint.textContent = waiting ? "確認後續" : speedBtn.value === "慢讀" ? "每張 2 秒" : "縮時播放";
@@ -3838,7 +3836,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (!item) return;
     progress.setAttribute("aria-valuetext", `${replaySpoken(position)}，共 ${replaySpoken(timeline.duration)}，${sourceTime(item.at_ms)}，${appName(item.app)}`);
   };
-  let waiting = false, waitTimer, disposed = false;
+  let waiting = false, waitTimer, timedOutTail = null, disposed = false;
   clearGap();
   const sync = () => {
     if (!images.length) return;
@@ -3972,7 +3970,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
         say("已播完，正在確認是否有後續畫面");
         // A very short or accelerated clip can reach the end before the scheduled check.
         if (refreshTimer != null) { clearTimeout(refreshTimer); refresh(); }
-        waitTimer = setTimeout(stopWaiting, Math.max(1000, Math.min(4000, timeline.duration)));
+        waitTimer = setTimeout(() => stopWaiting(true), Math.max(1000, Math.min(4000, timeline.duration)));
       } else say("播放結束");
       return;
     }
@@ -3981,6 +3979,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   };
   const resume = () => {
     if (!current() || document.hidden || !images.length) return;
+    timedOutTail = null;
+    clearGap();
     if (position >= timeline.duration) position = 0;
     playing = true; last = 0;
     wake();
@@ -3993,6 +3993,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   };
   const pause = (announce = true) => {
     const was = playing || waiting;
+    timedOutTail = null;
     if (waiting) {
       waiting = false;
       clearGap();
@@ -4089,6 +4090,8 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   };
   const seek = (to, announce) => {
     clearJump();
+    if (stageNotice.textContent) clearGap();
+    timedOutTail = null;
     interruptedId = null;
     if (waiting) pause(false);
     bufferingSince = 0;
@@ -4343,7 +4346,7 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     if (!player.isConnected) { document.removeEventListener("visibilitychange", onVisible); return; }
     last = 0;
     // Like Android leaving the app: another tab pauses the replay.
-    if (document.hidden) { resumeAfterDrag = false; if (playing || waiting) pause(false); }
+    if (document.hidden) { timedOutTail = null; resumeAfterDrag = false; if (playing || waiting) pause(false); }
     else { expireImages(); applyRefresh(); }
   }, { signal: listeners.signal });
   const fullscreenSupported = document.fullscreenEnabled && player.requestFullscreen;
@@ -4453,9 +4456,10 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
   // only those IDs, including from responses held during confirmation.
   const removedIds = new Set();
   let refreshPending = !!refreshIndex, deferredImages = null;
-  function stopWaiting() {
+  function stopWaiting(timedOut = false) {
     if (!waiting) return;
     pause();
+    if (timedOut) timedOutTail = images.at(-1)?.id;
     say("播放結束");
   }
   function applyRefresh() {
@@ -4506,9 +4510,13 @@ function replayPlayer(images, { current, refreshIndex = null, inlineHeading = nu
     // Dragging to the old end or cancelling the wait must preserve that picture.
     const offset = fraction >= 1 && target < next.length - 1 && !continuing
       ? timeline.holdAt(target) - 1 : Math.floor(fraction * timeline.holdAt(target));
+    const offerContinuation = timedOutTail === anchor.id && found >= 0 && fraction >= 1 && target < next.length - 1;
     seek(timeline.startOf(target) + offset, !playing);
     if (continuing) resume();
-    else if (fraction >= 1 && target === next.length - 1) say("播放結束");
+    else if (offerContinuation) {
+      showGap("可續播", 4000);
+      say("已新增後續畫面，按播放可繼續");
+    } else if (fraction >= 1 && target === next.length - 1) say("播放結束");
   }
   // A long pause or reconnect can outlive both startup checks. Only a
   // viewer action or a network transition can trigger further requests.

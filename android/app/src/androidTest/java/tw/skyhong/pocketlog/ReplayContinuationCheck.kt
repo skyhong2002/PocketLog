@@ -1312,7 +1312,13 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
                 }
             }
             waitFor("Index extension missing") { seek.max == if (bookmark) 2300 else 1750 }
+            if (slow) waitFor("Late continuation not announced") {
+                views(host).filterIsInstance<android.widget.TextView>().any {
+                    it.accessibilityLiveRegion == View.ACCESSIBILITY_LIVE_REGION_POLITE && it.text == "已新增後續畫面，按播放可繼續"
+                }
+            }
             main {
+                check(views(host).filterIsInstance<android.widget.TextView>().any { it.isShown && it.text == "可續播" } == slow)
                 when {
                     failOnce -> check(!player.isPlaying() && player.currentAt() == 40_000L)
                     bookmark -> check(player.isPlaying() && player.currentAt() == 40_000L)

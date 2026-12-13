@@ -525,6 +525,23 @@ async function check(browser, action) {
     await picker.focus();
     assert(await picker.locator("option").nth(1).isDisabled());
     assert(await picker.locator("option").nth(2).isEnabled());
+    // An idle list can keep the first half hour on its main button
+    // while that range expires. Never request that stale selection.
+    await page.clock.setFixedTime(new Date("2026-01-02T05:29:59Z"));
+    await page.evaluate(() => {
+      replayMemory.clear();
+      view = "list";
+      document.body.replaceChildren();
+      activityList(document.body, [fourHours]);
+    });
+    assert.equal(await primary.textContent(), "播放 05:00–05:30");
+    await page.clock.setFixedTime(new Date("2026-01-02T05:30:00Z"));
+    await primary.click();
+    await page.locator(".replay-stage canvas").waitFor();
+    assert.deepEqual(latest(), [start + 1800000, start + 3600000, "four"]);
+    assert.equal(await primary.textContent(), "播放 05:30–06:00");
+    await page.locator(".replay-collapse").click();
+    assert(await primary.evaluate(node => node === document.activeElement));
     assert.deepEqual(errors, []);
     await page.close();
     console.log("Passed", action);
@@ -1783,6 +1800,13 @@ async function check(browser, action) {
     assert.equal(await play.getAttribute("data-state"), "play");
     assert(await first.isVisible());
     assert(+await track.inputValue() < 1000);
+    if (action === "timeout") {
+      await page.locator('.replay-player [role="status"]').filter({ hasText: "已新增後續畫面，按播放可繼續" }).waitFor();
+      assert.equal(await page.locator(".replay-gap:visible").textContent(), "可續播");
+      await play.click();
+      await page.locator('.replay-stage canvas[data-position="1"]').waitFor();
+      assert.notEqual(await page.locator(".replay-gap").textContent(), "可續播");
+    } else assert.notEqual(await page.locator(".replay-gap").textContent(), "可續播");
   }
   assert.deepEqual(errors, []);
   await page.close();

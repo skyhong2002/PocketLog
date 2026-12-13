@@ -2219,10 +2219,14 @@ class MainActivity : Activity() {
                         }
                     }
                 })
-            // An authenticated header can outlive a readable picture. Let
-            // the reader retry it or explicitly play a different phone part.
-            alternatives.firstOrNull { it in phone }?.let { i ->
-                browser.offerOtherPart("改播 ${clock(parts[i].start)}–${clock(parts[i].end)}") {
+            // A readable header can outlive the pixels. Only an automatic
+            // selection may switch once. Explicit ranges require another tap.
+            val selected = range.optInt("replay_part_index", -1)
+            val other = if (alternatives.isNotEmpty()) alternatives.firstOrNull { it in phone }
+                else if (selected in parts.indices) parts.indices.firstOrNull { it != selected && it in phone }
+                else null
+            other?.let { i ->
+                browser.offerOtherPart("改播 ${clock(parts[i].start)}–${clock(parts[i].end)}", automatic = i in alternatives) {
                     if (active === browser && token == generation && credentials == connection && visible)
                         open(partRange(i), trigger)
                 }
@@ -2369,6 +2373,10 @@ class MainActivity : Activity() {
             val alternatives = if (scanning) recent else local
             return Selection(target, resume != null, last, alternatives.filter { it != target })
         }
+        fun openPrimary(trigger: View) {
+            val choice = select(System.currentTimeMillis())
+            open(choice.target?.let(::partRange) ?: scope, trigger, alternatives = choice.alternatives)
+        }
         val now = System.currentTimeMillis()
         val initial = available(now - RecordingRules.RAW_TTL)
         // A hit in one part does not finish the phone scan for its
@@ -2383,10 +2391,7 @@ class MainActivity : Activity() {
                 setCompoundDrawablesRelative(scaled(R.drawable.ic_play, 14, Palette.ACCENT_DARK), null, null, null)
                 compoundDrawablePadding = ui.dp(4)
             }
-            var displayedPart: Int? = null
-            val primaryButton = if (compact) playButton { trigger ->
-                displayedPart?.let { open(partRange(it), trigger) }
-            }.apply { tag = "${card.tag}:primary" } else null
+            val primaryButton = if (compact) playButton(::openPrimary).apply { tag = "${card.tag}:primary" } else null
             val buttons = if (compact) emptyMap() else initial.associateWith { i ->
                 playButton { trigger -> open(partRange(i), trigger) }.apply {
                     if (reopenPeriod != null) restoreIfMatching(partRange(i), this)
@@ -2401,7 +2406,6 @@ class MainActivity : Activity() {
                 if (active == null) card.contentDescription = actionLabel
                 val visible = if (primaryButton == null) buttons else {
                     val target = choice.target?.takeIf { it in current }
-                    displayedPart = target
                     primaryButton.visibility = if (target == null) View.GONE else View.VISIBLE
                     if (target == null) emptyMap() else mapOf(target to primaryButton)
                 }
@@ -2476,8 +2480,7 @@ class MainActivity : Activity() {
                 player.dismiss()
                 return@setOnClickListener
             }
-            val choice = select(System.currentTimeMillis())
-            open(choice.target?.let(::partRange) ?: scope, card, alternatives = choice.alternatives)
+            openPrimary(card)
         }
     }
 

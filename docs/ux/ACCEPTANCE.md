@@ -2388,7 +2388,7 @@ next valid position displayed its image.
 | What if a picture stalls? | [Playback can continue past a gap](#crossing-a-gap-in-a-mixed-replay), including [a slow phone read while offline](#when-a-phone-read-stalls-offline), [a delayed first picture or a full request queue](#a-delayed-first-picture-and-three-blocked-requests). After 400 ms a [paused seek can offer another capture](#reading-and-seeking-while-paused). It stays at the requested time until the reader chooses to move. |
 | Does 4× keep up? | Two [full 256-picture trials](#finding-offline-playback-and-measuring-the-first-two-pictures) ran 65.75 playback seconds in 16.467 and 16.474 seconds on Pixel 7, about 3.99×. Earlier two-second samples used an older build. Battery impact remains unmeasured. |
 | What survives reopening? | Android can persist one encrypted position bound to a retained picture. Web positions last for the current page. [Position rules](../SECURITY.md) and [segment selection](#choosing-where-to-resume-a-long-activity) |
-| Where will a tap on a long visit start? | [A compact picker](#choosing-among-many-ranges) keeps other ranges and the full activity available. The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. |
+| Where will a tap on a long visit start? | [A compact picker](#choosing-among-many-ranges) keeps other ranges and the full activity available. The time button with 播放 or 續播 and the [main card's accessible name](#the-range-behind-a-tap-on-a-long-visit) identify the same choice. [Recovery at opening and after a late response](#recovering-a-long-visit-and-showing-a-late-continuation) |
 | How much of a busy day appears in the first preview? | A [tap during the lookup](#opening-a-period-while-android-is-checking-the-day) starts a scoped search. [Search another part](#searching-one-part-before-the-day-scan-finishes) even after a first hit. Android checks [up to twelve period starts](#previewing-several-periods-in-one-batch) and [additional periods and misses](#finding-more-periods-before-the-full-scan) within 48 candidate checks in total. |
 | What fits on a phone? | [Centered playback controls](#centered-playback-controls), [full-screen dimensions](#more-room-for-the-picture-in-full-screen), [landscape pan controls](#landscape-pan-controls-and-full-screen-titles) and the [current synthetic examples](#0451-period-player-validation-android-16-and-chromium). |
 | What happens after a fast scrub? | The [next tap uses native browser activation](#native-taps-after-a-fast-scrub). Vertical swipes on an unzoomed inline picture still scroll the page. |
@@ -5619,3 +5619,41 @@ passed on the final files without suppressions. All 220 Android
 unit tests, both builds and 43 Chromium scenarios passed, including
 12 full-page axe checks. No physical phone, reboot, battery test,
 cellular network or mobile Safari with VoiceOver was used here.
+
+
+### Recovering a long visit and showing a late continuation
+
+On the Android 16 emulator, the 45-minute card again had one
+unreadable picture in the first half and playable pictures in the
+second. Tapping the card once opened the first range, then showed
+the second and made it the resume target. The same code now chooses
+the range for the primary button on cards with a picker.
+
+Automatic recovery requires a known alternative on the phone, failure
+of every picture in the current phone list before any picture was
+shown, and no intervening pause or seek. It tries one other range
+through the normal lookup. That range can also fail. Choosing the
+first half explicitly in the same fixture kept the retry and 改播
+actions visible. Only tapping 改播 opened the second half.
+
+On Web, a list with eight half-hour ranges stayed open as the first
+range expired. Before the fix the primary button produced no picture
+within five seconds. After the fix the same click requested
+05:30–06:00 instead of the expired 05:00–05:30. Collapsing the
+player returned focus to the primary button.
+
+On both platforms a one-picture replay reached its natural end while
+the rest of the list was held back. After the wait timed out, adding
+later pictures kept the old picture paused. The player displayed
+可續播 for up to four seconds and put 已新增後續畫面，按播放可繼續
+in its polite status region. Cancelling the wait or pausing earlier
+did not trigger that message. Chromium also checked that Play moved
+to the next picture and cleared the hint. The Android check included
+entering and leaving full screen during the wait.
+
+The period and ownership fixtures passed on the emulator. All 220
+Android unit tests, debug and sandbox builds and lint passed, along
+with 43 Chromium scenarios including 12 full-page axe checks. These
+checks used synthetic inputs. They do not cover human listening,
+mobile Safari with VoiceOver, battery use, cellular networks or
+cold storage after a reboot.

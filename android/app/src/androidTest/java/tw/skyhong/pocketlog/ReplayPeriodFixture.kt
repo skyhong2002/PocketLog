@@ -903,9 +903,17 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             openLong("card:long:part:0", end - 2_700_000L, end - 1_350_000L)
             check(resumePart() == listOf("card:long:part:0"))
             // A readable header does not guarantee the pixels will decode.
-            // Keep the first half retryable and let the user switch to the second.
-            files.write(extra.replaceFirst("q_", "preview_"), byteArrayOf(1, 2))
-            main { check(longCard.performClick()) }
+            // The card may recover once without another tap. Choosing a
+            // labeled range directly must instead wait for an explicit switch.
+            fun breakFirst() = files.write(extra.replaceFirst("q_", "preview_"), byteArrayOf(1, 2))
+            breakFirst()
+            openLong("card:long", end - 2_700_000L, end - 1_350_000L)
+            check(resumePart() == listOf("card:long:part:1"))
+            replay.save(extra, JSONObject().put("destination", destination).put("body", body))
+            openLong("card:long:part:0", end - 2_700_000L, end - 1_350_000L)
+            check(resumePart() == listOf("card:long:part:0"))
+            breakFirst()
+            main { check(views(longCard).single { it.tag == "card:long:part:0" }.performClick()) }
             val offerBy = SystemClock.uptimeMillis() + 5000
             fun alternative() = views(longCard).filterIsInstance<android.widget.Button>()
                 .singleOrNull { it.isShown && it.text.startsWith("改播 ") }

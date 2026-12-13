@@ -150,7 +150,9 @@ internal class ReplayPlayer(
     private var pendingBookmark: Bookmark? = null
     // Bound the wait at the local end independently of the network deadline.
     // Full screen inherits the same deadline. A later index can still extend the paused replay.
+    private var timedOutTail: String? = null
     private val stopWaiting = Runnable {
+        timedOutTail = frames.lastOrNull()?.key
         waitUntil = 0L
         announce("已播完手機上的畫面")
     }
@@ -314,10 +316,12 @@ internal class ReplayPlayer(
     fun isPlaying() = playing
     fun awaitingFirstPlay() = usable() && !backgrounded && !indexed && playWhenReady
 
-    // Only the main card offers another range after a failed opening.
-    // A manual part selection always stays within its own time bounds.
     private var otherPart: Pair<String, () -> Unit>? = null
-    fun offerOtherPart(label: String, open: () -> Unit) { otherPart = label to open }
+    private var automaticPart = false
+    fun offerOtherPart(label: String, automatic: Boolean, open: () -> Unit) {
+        otherPart = label to open
+        automaticPart = automatic
+    }
 
     private fun clockFor(list: List<ReplayFrame>) =
         ReplayTimeline(list.map { it.at }, reading = speed == ReplaySpeed.READING)
@@ -351,6 +355,7 @@ internal class ReplayPlayer(
     }
 
     fun pauseForDetails() {
+        timedOutTail = null
         resumeAfterDrag = false
         waitUntil = 0L
         playWhenReady = false
@@ -1275,6 +1280,12 @@ internal class ReplayPlayer(
         // A later local capture is only a provisional start. If the full index
         // also lacks the actual bookmark, keep the current capture and its hold.
         val restored = bookmark?.exact(next)?.takeIf { it >= 0 }
+        // Only an unattended timeout leaves a continuation to offer. An
+        // earlier insertion or a replacement of the tail is not an append.
+        val offerContinuation = timedOutTail != null && timedOutTail == anchor?.key &&
+            next[destination].key == timedOutTail && destination < next.lastIndex && restored == null &&
+            position >= timeline.duration && !backgrounded && fullscreen == null
+        if (!partial || offerContinuation) timedOutTail = null
         if (restored != null || (!partial && validating.none { it.at == bookmark?.time })) pendingBookmark = null
         position = when {
             restored != null -> updated.resumeAt(restored, bookmark.fraction)
@@ -1298,6 +1309,10 @@ internal class ReplayPlayer(
             if (resumeAfterIndex) announce("播放結束")
             waitUntil = 0L
             describe()
+            if (offerContinuation) {
+                showGap("可續播", 4_000)
+                announce("已新增後續畫面，按播放可繼續")
+            }
         }
     }
 
@@ -1663,12 +1678,12 @@ internal class ReplayPlayer(
         stageNotice.visibility = if (visible) View.VISIBLE else View.GONE
     }
 
-    private fun showGap(message: String) {
+    private fun showGap(message: String, duration: Long = 1_100) {
         transientNotice = message
         gapHint.text = message
         updateStageNotice()
         main.removeCallbacks(clearGap)
-        main.postDelayed(clearGap, 1_100)
+        main.postDelayed(clearGap, duration)
     }
 
     private fun display(index: Int, bitmap: Bitmap) {
@@ -1977,8 +1992,13 @@ internal class ReplayPlayer(
         if (target == frames.lastIndex && target != shown && frames[target].key in failed) {
             position = timeline.startOf(target)
             wanted = target
+            // A failed bookmark near the tail must not skip earlier usable
+            // pictures. Recover only if every phone picture here failed.
+            val switch = if (automaticPart && !announcedReady && shownBitmap == null && pendingBookmark == null &&
+                frames.all { it.onPhone && it.key in failed }) otherPart?.second else null
             pause()
             renderClock()
+            switch?.invoke()
             return
         }
         if (target != shown && !ready(target) && openingKey == null && bufferingSince != 0L &&
@@ -2033,6 +2053,9 @@ internal class ReplayPlayer(
     }
 
     private fun seekTo(to: Long, announce: Boolean) {
+        automaticPart = false
+        timedOutTail = null
+        if (transientNotice != null) clearGap.run()
         clearJump.run()
         reopening = null
         val leavingPreview = showingPreview()
@@ -2180,7 +2203,9 @@ internal class ReplayPlayer(
     }
 
     private fun resume() {
+        timedOutTail = null
         if (frames.isEmpty() || !indexed || closed) return
+        if (transientNotice != null) clearGap.run()
         waitUntil = 0L
         playWhenReady = false
         if (position >= timeline.duration) seekTo(0, announce = false)
@@ -2196,6 +2221,8 @@ internal class ReplayPlayer(
     }
 
     private fun pause(announce: Boolean = true, keepBookmark: Boolean = false) {
+        automaticPart = false
+        timedOutTail = null
         if (!keepBookmark) pendingBookmark = null
         waitUntil = 0L
         val was = playing
@@ -2370,6 +2397,7 @@ internal class ReplayPlayer(
         if (!indexed || frames.isEmpty() || fullscreen != null) return
         val bookmark = pendingBookmark
         val continueUntil = waitUntil
+        val endedOn = timedOutTail
         val resumeThere = playing
         // A preview behind a blocked local tail is only a placeholder. Carry
         // its cached pixels and the original fractional position separately.
@@ -2387,6 +2415,7 @@ internal class ReplayPlayer(
                 val unplayed = fullscreen?.pendingBookmark
                 val lastKey = fullscreen?.let { it.frames.getOrNull(it.shown)?.key }
                 val waitingUntil = fullscreen?.waitUntil ?: 0L
+                val endedInFullscreen = fullscreen?.timedOutTail
                 fullscreen = null
                 if (usable()) {
                     changeSpeed(chosenSpeed)
@@ -2396,7 +2425,10 @@ internal class ReplayPlayer(
                         if (heldTail && at == position && showingPreview() && removed.isEmpty()) render()
                         else seekTo(at, announce = false)
                         pendingBookmark = unplayed
-                        if (awaitingIndex) waitUntil = waitingUntil
+                        if (awaitingIndex) {
+                            timedOutTail = endedInFullscreen
+                            waitUntil = waitingUntil
+                        }
                         if (wasPlaying) resume() else describe()
                         // This callback runs before Dialog.dismiss removes the window.
                         // Wait for the activity to own focus again before returning it.
@@ -2426,6 +2458,7 @@ internal class ReplayPlayer(
         view.pendingBookmark = bookmark
         view.offerRetry(retryIndex)
         view.retryOnReturn = retryOnReturn
+        view.timedOutTail = endedOn
         view.waitUntil = continueUntil
         view.awaitingIndex = awaitingIndex
         fullscreen = view
