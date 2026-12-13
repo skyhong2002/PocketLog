@@ -2780,8 +2780,13 @@ function activityList(parent, cards) {
           const point = replayMemory.get(replayBookmarkKey(c));
           if (point && point.at > now - REPLAY_WINDOW_MS && point.at >= c.start_ms && point.at < c.end_ms) {
             const minute = time(point.at);
-            toggle.querySelector(".activity-head").append(el("span", `續播 · 上次 ${minute}`, "badge replay-resume"));
+            const cue = el("span", `續播 · 上次 ${minute}`, "replay-resume");
             description = `續播時段回放，上次停在 ${minute}`;
+            if (point.playedPercent != null) {
+              cue.style.setProperty("--played", point.playedPercent + "%");
+              description += `，已播 ${point.playedPercent}%`;
+            }
+            toggle.append(cue);
           }
         }
         if (primary) {
@@ -3953,16 +3958,19 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
         replayMemory.delete(memoryKey);
         if (periodDay) lastPeriod = null;
       } else {
-        const existing = replayMemory.get(memoryKey);
+        let point = replayMemory.get(memoryKey);
         const fraction = (position - timeline.startOf(index)) / timeline.holdAt(index);
-        if (existing?.id === id && existing.at === at) existing.fraction = fraction;
-        else {
+        if (!point || point.id !== id || point.at !== at) {
+          point = { id, at };
           replayMemory.delete(memoryKey);
-          replayMemory.set(memoryKey, { id, at, fraction });
+          replayMemory.set(memoryKey, point);
           if (replayMemory.size > 32) replayMemory.delete(replayMemory.keys().next().value);
         }
+        point.fraction = fraction;
+        // Describe the previous timeline on the card. Resume still finds
+        // the capture by ID and time when the next index arrives.
+        point.playedPercent = Math.min(99, Math.floor(position * 100 / timeline.duration));
         if (periodDay) {
-          const point = replayMemory.get(memoryKey);
           if (shown !== index || !onStage || !id || !images[index].app) lastPeriod = null;
           else if (lastPeriod?.point !== point) lastPeriod = { day: periodDay, key: memoryKey, app: images[index].app, point };
         }

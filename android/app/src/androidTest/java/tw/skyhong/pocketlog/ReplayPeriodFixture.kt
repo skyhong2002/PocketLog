@@ -246,7 +246,11 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     .put("start_ms", start - 3 * RecordingRules.RAW_TTL)
                 verifyDetailsOnly()
                 val verified = method.invoke(activity, listOf(period)) as View
-                check(verified.contentDescription.contains("離線畫面首末"))
+                check(verified.contentDescription.contains("離線畫面，最早 ") && verified.contentDescription.contains("，最晚 "))
+                check(views(verified).filterIsInstance<TextView>().any { it.text == "有離線畫面" })
+                val clipped = JSONObject(period.toString()).put("phone_first_ms", start + 120_000)
+                val partial = method.invoke(activity, listOf(clipped)) as View
+                check(views(partial).filterIsInstance<TextView>().single { it.text.startsWith("離線畫面 ") }.text.contains("–"))
                 // Open the actual encrypted period through the unverified path
                 // with no stale probe, time bounds or server availability flags.
                 val card = if (talkBack) verified else checking
@@ -285,7 +289,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             }
             main {
                 check(views(card).filterIsInstance<TextView>().none {
-                    it.isShown && (it.text.startsWith("離線畫面首末") || it.text == "安排週末的播種工作")
+                    it.isShown && (it.text == "有離線畫面" || it.text == "安排週末的播種工作")
                 })
                 val info = picture.createAccessibilityNodeInfo()
                 check(info.actionList.any { it.id == R.id.replay_describe && it.label == "朗讀擷取時間、App 與活動說明" })
@@ -749,9 +753,11 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val result = views(slot).single { it.tag == "card:garden" }
                 check(result !== card && !card.isAttachedToWindow)
                 val restored = views(result).filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
-                check(restored.any { it.startsWith("離線畫面首末") } && "安排週末的播種工作" in restored)
+                check("有離線畫面" in restored && "安排週末的播種工作" in restored)
                 val resume = restored.single { it.startsWith("續播 · 上次 ") }.removePrefix("續播 · 上次 ")
-                check("確認回放中" !in restored && result.contentDescription.endsWith("續播時段回放，上次停在 $resume"))
+                val progress = views(result).filterIsInstance<android.widget.ProgressBar>().single { it.isShown }
+                check(progress.progress in 90..99 && progress.width > 0 && !progress.isClickable)
+                check("確認回放中" !in restored && result.contentDescription.endsWith("續播時段回放，上次停在 $resume，已播 ${progress.progress}%"))
                 val output = Bitmap.createBitmap(result.width, result.height, Bitmap.Config.ARGB_8888)
                 result.draw(Canvas(output))
                 File(ctx.getExternalFilesDir(null), "synthetic-offline-card.png").outputStream().use {

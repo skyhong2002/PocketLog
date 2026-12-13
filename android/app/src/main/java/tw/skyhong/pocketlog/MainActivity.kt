@@ -2095,19 +2095,27 @@ class MainActivity : Activity() {
         val lastPicture = cards.maxOf { it.optLong("phone_last_ms", Long.MIN_VALUE) }
         // Only a completed local lookup has both bounds. A provisional first hit
         // is enough to play, but cannot establish the extent of the replay.
+        var bounds: String? = null
         val replayRange = when {
             checking -> "確認回放中"
             loaded?.optBoolean("offline") != true -> null
-            firstPicture <= lastPicture -> {
-                val span = TimelineReading.phoneReplaySpan(sourceClock(firstPicture), sourceClock(lastPicture))
-                if (firstPicture == lastPicture) "離線畫面 $span" else "離線畫面首末 $span"
+            firstPicture == lastPicture -> "離線畫面 ${sourceClock(firstPicture)}"
+            firstPicture < lastPicture -> {
+                val firstTime = sourceClock(firstPicture)
+                val lastTime = sourceClock(lastPicture)
+                bounds = "離線畫面，最早 $firstTime，最晚 $lastTime"
+                // The period already names both ends. Always show clipped ranges.
+                if (firstPicture / 60_000 == start / 60_000 && lastPicture / 60_000 == (end - 1) / 60_000)
+                    "有離線畫面"
+                else "離線畫面 ${TimelineReading.phoneReplaySpan(firstTime, lastTime)}"
             }
             !phoneReplay && loaded?.optBoolean("phone_scan_complete") == true &&
                 cards.any { it.optBoolean("has_replay") && ReplayFrames.window(it, System.currentTimeMillis()) != null } ->
                 "離線無畫面"
             else -> null
         }
-        val meta = (listOfNotNull(time, chip?.let(::label), replayRange) + badgeList).joinToString(" · ")
+        val spokenRange = bounds ?: replayRange
+        val meta = (listOfNotNull(time, chip?.let(::label), spokenRange) + badgeList).joinToString(" · ")
         val appName = app.takeIf { it.isNotBlank() }?.let(appNames::name)?.takeIf { it != title }
         val categoryColor = category?.let(::colorFor) ?: Palette.FALLBACK_CATEGORY
         val fill = Palette.tint(categoryColor, .20f)
@@ -2138,7 +2146,7 @@ class MainActivity : Activity() {
             val scope = if (single) first else CardCapture.periodScope(cards, "時段 ${clock(start)}–${clock(end)}")
             // Retain the period, category and any warnings while the player replaces the preview.
             val preview = mutableListOf<View>()
-            val metadata = ui.flow(this, 6).apply {
+            ui.flow(this, 6).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 (layoutParams as LinearLayout.LayoutParams).apply { topMargin = ui.dp(2); bottomMargin = 0 }
                 ui.text(this, time, 12f, Palette.MUTED).layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -2173,13 +2181,13 @@ class MainActivity : Activity() {
                     setPadding(ui.dp(8), 0, ui.dp(8), 0)
                     contentDescription = "活動詳情，${clock(start)} 至 ${clock(end)}"
                 }
-                bindPeriodReplay(this, scope, remoteReplay, preview, scanning, metadata, phoneReplay)
+                bindPeriodReplay(this, scope, remoteReplay, preview, scanning, phoneReplay)
             } else setOnClickListener { details() }
         }
     }
 
     private fun bindPeriodReplay(card: LinearLayout, scope: JSONObject, includeRemote: Boolean,
-                                 preview: List<View>, scanning: Boolean, metadata: ViewGroup, phoneReplay: Boolean) {
+                                 preview: List<View>, scanning: Boolean, phoneReplay: Boolean) {
         val host = ui.column(null)
         val actionLabel = card.contentDescription
         var refreshParts: (() -> Unit)? = null
@@ -2498,16 +2506,29 @@ class MainActivity : Activity() {
             val from = scope.getLong("start_ms")
             val to = scope.getLong("end_ms")
             val ttl = if (phoneReplay) RecordingRules.CONTEXT_TTL else RecordingRules.RAW_TTL
-            var badge: TextView? = null
+            var cue: View? = null
             refreshParts = {
-                badge?.let { metadata.removeView(it) }
-                badge = null
+                cue?.let { card.removeView(it) }
+                cue = null
                 if (active == null) {
-                    val at = ReplayPlayer.cardResumeAt(from, to, System.currentTimeMillis() - ttl) { replayKey(from, to, scope) }
-                    if (at != null) {
-                        val minute = clock(at)
-                        badge = ui.badge(metadata, "續播 · 上次 $minute", Ui.Badge.ACCENT)
-                        card.contentDescription = actionLabel.toString().removeSuffix("播放時段回放") + "續播時段回放，上次停在 $minute"
+                    val point = ReplayPlayer.cardResume(from, to, System.currentTimeMillis() - ttl) { replayKey(from, to, scope) }
+                    if (point != null) {
+                        val minute = clock(point.at)
+                        cue = ui.horizontal(null, 10).apply {
+                            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                            ui.text(this, "續播 · 上次 $minute", 13f, Palette.ACCENT_DARK, bold = true).layoutParams = wrap()
+                            point.playedPercent?.let { percent ->
+                                addView(ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
+                                    isIndeterminate = false
+                                    progressTintList = ColorStateList.valueOf(Palette.ACCENT_DARK)
+                                    progressBackgroundTintList = ColorStateList.valueOf(Palette.SWITCH_THUMB_OFF)
+                                    progress = percent
+                                }, ui.lp(0, ui.dp(4), weight = 1f))
+                            }
+                            card.addView(this, ui.lp(top = 6))
+                        }
+                        val played = point.playedPercent?.let { "，已播 $it%" }.orEmpty()
+                        card.contentDescription = actionLabel.toString().removeSuffix("播放時段回放") + "續播時段回放，上次停在 $minute$played"
                     }
                 }
             }

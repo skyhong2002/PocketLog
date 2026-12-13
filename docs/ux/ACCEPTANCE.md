@@ -2654,7 +2654,8 @@ Both clocks preserve capture identity when switching.
   copies to the newest 256 and checked four half-hour periods. Only the last
   two remained playable. The third period began 17 minutes 20 seconds before
   the first retained capture. Offline cards show the first and last
-  matching times after the lookup completes. Expiry clears that range.
+  matching times for such a clipped period after the lookup completes.
+  Expiry clears that range.
 - An isolated development worker processed a disposable copy containing 12
   time-shifted, already analyzed images with no provider configured. Four AVIF
   conversions completed in 5.43 s and eight by 34.97 s, with zero skipped.
@@ -3940,9 +3941,9 @@ online event retries a disconnected picture and keeps playback paused.
   playable. The full check still took 60 reads. A first match on the
   final read still takes the whole pass. These are read counts, not
   latency measurements.
-- On a completed offline day, the label 離線畫面首末 describes the first
-  and last available times. Gaps are possible. A single time uses
-  離線畫面. The Android emulator checked the range label, and measured
+- This build used 離線畫面首末 for the first and last available times.
+  See the [current offline card](#offline-coverage-before-opening-and-retry-in-portrait)
+  for the shorter wording. The Android emulator checked the range label and measured
   full visibility of the collapse button, picture and playback controls
   together on the expanded period.
 - On a connected Android player, returning to the foreground or pressing
@@ -5945,11 +5946,14 @@ measure human recognition or spoken clarity on a physical phone.
 ### Resume labels on short cards
 
 After collapse, a short card with a matching bookmark shows
-續播 · 上次 and the capture minute. Its accessible name includes the same
-minute. This uses the existing position and card bounds. It does
-not fetch an index, store new data or predict which pictures will
-still be available when the player opens. The player checks the
-current list on opening. Long activities keep their range selector.
+續播 · 上次 and the capture minute below the summary. A thin line shows
+how far the playhead had moved through the previous timeline. The
+card announces the minute and percentage as one action. The line has
+no separate control or focus stop. Its percentage stays in memory.
+Android positions restored from disk or task state show the minute
+alone. Rendering the card does not fetch a picture list. On opening,
+the player checks the current list and seeks by capture identity
+and time. Long activities keep their range selector.
 
 The Android 16 emulator checked the visible and spoken labels after
 two uploads and a deferred day refresh replaced a provisional card.
@@ -5957,20 +5961,25 @@ Chromium checked the initial play action, paused and collapsed at
 09:00, then stepped forward two pictures in reading mode. The label
 changed to 續播 · 上次 09:01. The test simulated deletion of the
 bookmarked picture by another device. The closed card kept the last
-viewed minute and playback resumed at the next available picture,
-09:02:30. Reaching the end cleared the label. The label stayed
+viewed minute. The line and accessible name both indicated 8% and
+the line fit beside the text at 320 CSS pixels. Playback resumed
+at the next available picture, 09:02:30. Reaching the end cleared
+the label. The label stayed
 hidden while the player was open. The list retry now reads 重試載入
 on both platforms to distinguish it from retrying an upload.
 
 ### Offline coverage before opening and retry in portrait
 
-![Collapsed synthetic period with the offline capture range and a resume time](screenshots/android-offline-card.png)
+![Collapsed synthetic period with offline availability and progress near the end](screenshots/android-offline-card.png)
 
-The 16:00–16:20 period lists the first and last offline pictures at
-16:00 and 16:19. There can be gaps. The separate 續播 · 上次 16:19 label
-identifies the last viewing position. Neither label changes retention.
-The screenshot comes from the completed day refresh in the Android
-16 test above, after both uploads.
+The Android 16 test captured this 16:30–16:50 card after both uploads
+and a completed day refresh. Pictures were available in the first and
+last minutes of the period, so the card showed 有離線畫面. The accessible
+name kept both times to the second. The previous viewing position at
+16:49 appeared once with a nearly full line. In another case the first
+picture started two minutes late. The card showed 離線畫面 with the
+range. A single capture keeps its time. There may be gaps between
+pictures in any of these periods. Retention is unchanged.
 
 In portrait full screen, open 畫面資訊 then tap 重試載入 to check
 for other pictures when a period already displays the requested
@@ -5989,7 +5998,7 @@ with the position unchanged and resumed playback. The stage measured
 
 Both Android 16 emulator suites passed, along with 222 unit tests,
 debug and sandbox builds and lint. All 44 Chromium scenarios passed,
-including 12 full-page axe scans. Rust formatting, clippy with warnings
+including 16 full-page axe scans. Rust formatting, clippy with warnings
 denied, tests (115 passed, one ignored) and audit (six allowed warnings)
 passed. These checks used synthetic fixtures. Physical touch, spoken
 feedback, mobile Safari with VoiceOver, cold reads after a reboot,

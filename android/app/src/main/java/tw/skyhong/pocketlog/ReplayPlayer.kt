@@ -143,7 +143,10 @@ internal class ReplayPlayer(
     }
     private lateinit var pending: TextView
     private var awaitingIndex = false
-    private data class Bookmark(val time: Long, val digest: String? = null, val fraction: Double = 0.0) {
+    // A visual cue for the last playback only. The percentage is never
+    // used to seek, checkpointed or restored from task state.
+    private data class Bookmark(val time: Long, val digest: String? = null, val fraction: Double = 0.0,
+                                val playedPercent: Int? = null) {
         fun exact(frames: List<ReplayFrame>) = frames.indexOfFirst {
             it.at == time && (digest == null || it.moment?.bookmarkDigest() == digest)
         }
@@ -425,7 +428,9 @@ internal class ReplayPlayer(
             val index = source.timeline.frameAt(source.position)
             val frame = source.frames[index]
             val tied = source.frames.getOrNull(index - 1)?.at == frame.at || source.frames.getOrNull(index + 1)?.at == frame.at
-            Bookmark(frame.at, if (tied) frame.moment?.bookmarkDigest() else null, source.timeline.fractionAt(source.position))
+            val percent = (100 * source.position / source.timeline.duration).toInt().coerceIn(0, 99)
+            Bookmark(frame.at, if (tied) frame.moment?.bookmarkDigest() else null,
+                source.timeline.fractionAt(source.position), percent)
         }
         val offset = point.time - rangeStart
         positions.put(memoryKey, point.copy(time = offset))
@@ -2682,10 +2687,13 @@ internal class ReplayPlayer(
         fun rememberedAt(key: String, from: Long = 0L): Long? = positions.get(key)?.time?.plus(from)
 
         // Rendering a day must not change which bookmark is most recent.
-        fun cardResumeAt(from: Long, to: Long, cutoff: Long, key: () -> String): Long? {
+        data class CardResume(val at: Long, val playedPercent: Int?)
+        fun cardResume(from: Long, to: Long, cutoff: Long, key: () -> String): CardResume? {
             if (positions.size() == 0) return null
             val point = positions.snapshot()[key()] ?: return null
-            return (from + point.time).takeIf { it in from until to && it > cutoff }
+            val at = from + point.time
+            if (at !in from until to || at <= cutoff) return null
+            return CardResume(at, point.playedPercent)
         }
 
         // Inspect in recency order without promoting every part on a list

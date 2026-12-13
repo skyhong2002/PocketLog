@@ -3747,6 +3747,8 @@ button.week-chart-day:hover {
 .activity-item.is-replaying .activity-replay-parts select { width: 10em; }
 .activity-replay-parts .icon { width: 14px; height: 14px; fill: currentColor; }
 .activity-item.is-replaying .activity-replay-toggle :is(.activity-summary, .activity-title .icon, .replay-resume) { display: none; }
+.replay-resume { display: flex; align-items: center; gap: 10px; margin-top: 3px; color: var(--accent-deep); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.replay-resume::after { content: ""; flex: 1; height: 4px; border-radius: 2px; background: linear-gradient(to right, currentColor var(--played), #89938b var(--played)); }
 .activity-replay-toggle .activity-title .icon { display: inline-block; vertical-align: -0.12em; margin-inline-end: 0.35em; width: 1em; height: 1em; fill: var(--accent-deep); }
 .search-timeline-day { color: var(--accent-deep); font-size: 13px; }
 
