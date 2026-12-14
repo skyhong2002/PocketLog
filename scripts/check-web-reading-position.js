@@ -46,6 +46,7 @@
     assert(breakdown.open !== original, 'Category disclosure did not toggle');
     toggle.click(); await settle();
     assert(breakdown.open === original && document.querySelector('.landscape strong').textContent === total, 'Category disclosure changed total');
+    const detailsFor = button => button.parentElement.querySelector('.activity-details') || button;
     const first = document.querySelector('.activity');
     for (const key of ['day-prev', 'day-date', 'day-next']) {
       const bounds = document.querySelector(`[data-key="${key}"]`).getBoundingClientRect();
@@ -53,7 +54,7 @@
     }
     if (innerWidth >= 1100) {
       const x = first.getBoundingClientRect().left, w = first.offsetWidth;
-      first.click(); await settle();
+      detailsFor(first).click(); await settle();
       assert(document.querySelector('.activity-inspector') && first.offsetWidth === w && Math.abs(first.getBoundingClientRect().left - x) < 2,
         'Inspector moved the reading column');
       const distribution = document.querySelector('.inspector-breakdown');
@@ -73,7 +74,7 @@
       }
       evidence.checks.push('桌機詳情展開全日分類明細，逐項核對分類及時長，收合後位置不變');
       await click('inspector-close');
-      assert(document.activeElement === first, 'Inspector did not return focus');
+      assert(document.activeElement === detailsFor(first), 'Inspector did not return focus');
     }
     evidence.checks.push('分類明細開合、日期按鍵範圍及寬螢幕詳情返回');
     await click('jump-activity');
@@ -121,7 +122,7 @@
     card.scrollIntoView({ block: 'center' });
     const originalY = scrollY, originalDay = day;
     if (innerWidth >= 1100) {
-      card.click(); await settle();
+      detailsFor(card).click(); await settle();
       const jump = document.querySelector('.activity-inspector .go-category');
       assert(jump, 'Missing long-text category shortcut');
       const y = card.getBoundingClientRect().top;
@@ -132,10 +133,10 @@
       assert(row.top >= pane.top && row.bottom <= pane.bottom, 'Selected category clipped');
       assert(Math.abs(y - card.getBoundingClientRect().top) < 1 && originalY === scrollY, 'Category shortcut moved the journal');
       await click('inspector-close');
-      assert(document.activeElement === card, 'Category inspection did not return to the original card');
+      assert(document.activeElement === detailsFor(card), 'Category inspection did not return to the original card');
       evidence.checks.push('長文跳至已選分類，右欄完整顯示選項，左欄位置不變，關閉後焦點回原卡');
     }
-    card.click(); await settle();
+    detailsFor(card).click(); await settle();
     const panel = document.querySelector('.activity-inspector, #modal.activity-detail[open]');
     const edit = panel.querySelector('[data-key=edit-text]');
     edit.click(); await settle();
@@ -240,7 +241,7 @@
     panel.querySelector('.text-editor .actions button').click(); await settle();
     assert(document.activeElement === edit, 'Cancel lost edit focus');
     panel.querySelector('[data-key=inspector-close], .close').click(); await settle();
-    assert(document.activeElement === card && Math.abs(scrollY - originalY) < 2, 'Comparison lost card');
+    assert(document.activeElement === detailsFor(card) && Math.abs(scrollY - originalY) < 2, 'Comparison lost card');
     evidence.checks.push('長文原稿與編輯欄首段、中段及文末整行對齊，取消後回到原卡');
     const inlineToggle = card.parentElement.querySelector('.activity-replay-toggle');
     assert(inlineToggle, 'Visible in-card replay action missing');
@@ -250,50 +251,54 @@
     replay.open = true;
     await until(() => replay.querySelector('input[type=range]'));
     const progress = replay.querySelector('input[type=range]');
-    assert(Number(progress.max) === 11, 'Fixture must contain twelve screenshots');
-    for (let index = 0; index <= Number(progress.max); index++) {
-      progress.value = String(index); progress.dispatchEvent(new Event('input'));
-      const image = replay.querySelector('img'); await image.decode();
-      assert(image.naturalWidth > 0 && progress.getAttribute('aria-valuetext').startsWith(`第 ${index + 1} 張`), 'Screenshot position/label mismatch');
-    }
-    const zoom = replay.querySelector('.replay-zoom');
-    const selectFrame = async index => {
-      progress.value = String(index); progress.dispatchEvent(new Event('input'));
-      await replay.querySelector('img').decode(); await until(() => !zoom.disabled);
+    replay.querySelector('.replay-play[data-state="pause"]')?.click();
+    const starts = progress.replayStarts;
+    assert(starts?.length === 12, 'Fixture must contain twelve screenshots');
+    const frame = replay.querySelector('.replay-stage');
+    const verifyFrame = async index => {
+      await until(() => frame.querySelector(`canvas[data-position="${index}"]:not(.is-leaving)`)?.width > 0);
+      assert(Number(progress.value) === starts[index] &&
+        progress.getAttribute('aria-valuetext').startsWith(replaySpoken(starts[index])), 'Replay position/label mismatch');
     };
+    const selectFrame = async index => {
+      progress.value = String(starts[index]); progress.dispatchEvent(new Event('input'));
+      await verifyFrame(index);
+    };
+    for (let i = 0; i < starts.length; i++) await selectFrame(i);
+    const zoom = replay.querySelector('.replay-zoom');
     const verifyViewer = async (start, changes) => {
       await selectFrame(start);
-      zoom.click(); await settle();
-      const viewer = replay.querySelector('.replay-viewer[open]');
-      const frame = viewer.querySelector('.replay-frame.is-large');
-      assert(frame && frame === document.activeElement && frame.clientHeight > innerHeight * .6, 'Large replay cannot be navigated');
-      const [previous, next] = viewer.querySelectorAll('.viewer-step');
+      zoom.focus(); zoom.click(); await settle();
+      assert(frame.classList.contains('is-zoomed'), 'Zoom did not enlarge the picture');
+      const [previous, next] = replay.querySelectorAll('.replay-picture-step');
       let index = start;
       for (const delta of changes) {
         const control = delta < 0 ? previous : next;
-        control.focus(); control.click(); await settle();
-        await frame.querySelector('img').decode();
+        control.focus(); control.click();
         index += delta;
-        assert(Number(progress.value) === index && viewer.querySelector('strong').textContent.endsWith(`${index + 1}/12`), 'Large frame position mismatch');
-        assert(frame.querySelector('img').alt.startsWith(`第 ${index + 1} 張`), 'Large frame description mismatch');
-        assert(previous.disabled === (index === 0) && next.disabled === (index === 11), 'Large frame limits wrong');
-        assert(viewer.contains(document.activeElement) && !document.activeElement.disabled, 'Focus lost on last frame');
+        await verifyFrame(index);
+        assert((previous.getAttribute('aria-disabled') === 'true') === (index === 0) &&
+          (next.getAttribute('aria-disabled') === 'true') === (index === 11), 'Large frame limits wrong');
+        assert(document.activeElement === control && frame.classList.contains('is-zoomed'), 'Focus or zoom lost on step');
       }
-      for (const x of [0, frame.scrollWidth - frame.clientWidth]) {
-        for (const y of [0, frame.scrollHeight - frame.clientHeight]) {
-          frame.scrollTo(x, y); await settle();
-          assert(Math.abs(frame.scrollLeft - x) < 2 && Math.abs(frame.scrollTop - y) < 2, 'Frame corner inaccessible');
+      const [left, up, down, right] = replay.querySelectorAll('.replay-pan button');
+      for (const x of [left, right]) {
+        for (const y of [up, down]) {
+          for (const arrow of [x, y]) {
+            for (let step = 0; step < 5 && arrow.getAttribute('aria-disabled') !== 'true'; step++) arrow.click();
+            assert(arrow.getAttribute('aria-disabled') === 'true', 'Frame edge inaccessible');
+          }
         }
       }
-      viewer.querySelector('button.primary').click(); await settle();
-      assert(document.activeElement === zoom && !viewer.open && Number(progress.value) === index, 'Zoom did not restore control focus and position');
+      zoom.focus(); zoom.click(); await settle();
+      assert(document.activeElement === zoom && !frame.classList.contains('is-zoomed'), 'Zoom did not return to fit');
+      await verifyFrame(index);
     };
     await verifyViewer(6, [1, -1, 1]);
     await verifyViewer(10, [1]);
     await verifyViewer(11, []);
-    evidence.checks.push('放大時第七張→八→七→八，另測末張的停用鍵及焦點，回卡內保留影格');
-    evidence.checks.push('放大檢視可用高度超過六成，四角可達，縮回後焦點回到放大鍵');
-    assert(!replay.querySelector('.replay-frame.is-large') && progress.value === '11', 'Zoom reset changed frame');
+    evidence.checks.push('放大時第七張→八→七→八，另測末張的停用鍵及焦點，縮回時保留影格');
+    evidence.checks.push('放大後透過平移鍵查看四角，縮回後焦點留在放大鍵');
     evidence.checks.push('找到固定活動→展開回放→解碼全部12張截圖，末張放大再縮回保留影格');
     const collapse = [...detail.querySelectorAll('.replay-collapse, .bottom-collapse')].filter(n => n.offsetHeight);
     assert(collapse.length === 1, 'Expected one visible replay collapse button');

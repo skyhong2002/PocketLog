@@ -46,6 +46,7 @@ pub(super) fn migrate(db: &Connection) -> rusqlite::Result<()> {
          CREATE INDEX IF NOT EXISTS observations_images ON observations(at_ms,jpeg_bytes) WHERE jpeg_bytes IS NOT NULL;
          CREATE TABLE IF NOT EXISTS storage_settings(slot INTEGER PRIMARY KEY CHECK(slot=1),revision INTEGER NOT NULL,limit_bytes INTEGER NOT NULL,text_only_before_ms INTEGER);",
     )?;
+    db.execute_batch(COMPACTION_SCHEMA)?;
     db.execute(
         "INSERT OR IGNORE INTO storage_settings VALUES(1,0,?,NULL)",
         [DEFAULT_LIMIT],
@@ -165,6 +166,74 @@ pub(crate) fn enforce(db: &Connection) -> Result<usize> {
         };
     }
     Ok(removed)
+}
+
+/// Skip records, and an index holding only rows still waiting for conversion, so a finished
+/// backlog costs nothing to check (the image columns are never read for converted rows).
+const COMPACTION_SCHEMA: &str =
+    "CREATE TABLE IF NOT EXISTS image_compaction_skip(id TEXT PRIMARY KEY);
+     CREATE INDEX IF NOT EXISTS observations_compactable ON observations(at_ms)
+       WHERE processed=1 AND jpeg_bytes IS NOT NULL AND image_format IN ('jpeg','webp');";
+
+/// Screenshots converted per worker pass: about a second of one core each, so a large backlog
+/// drains gradually without competing with capture, analysis or the web server.
+const COMPACTION_BATCH: i64 = 4;
+
+/// Converts the oldest analyzed JPEG/WebP screenshots (older than a day, past the replay window)
+/// to AVIF. A row is only replaced when the AVIF is valid and smaller; rows that cannot be
+/// converted are remembered and not retried.
+pub(crate) fn compact(db: &Connection) -> Result<usize> {
+    // The worker may start before the server has migrated a fresh journal.
+    db.execute_batch(COMPACTION_SCHEMA).map_err(storage_error)?;
+    let rows: Vec<(String, String, String)> = db
+        .prepare(
+            "SELECT o.id,o.jpeg_base64,o.image_format FROM observations o INDEXED BY observations_compactable
+             WHERE o.processed=1 AND o.jpeg_bytes IS NOT NULL AND o.image_format IN ('jpeg','webp')
+               AND o.at_ms<? AND NOT EXISTS (SELECT 1 FROM image_compaction_skip s WHERE s.id=o.id)
+             ORDER BY o.at_ms LIMIT ?",
+        )
+        .map_err(storage_error)?
+        .query_map(params![now_ms() - DAY, COMPACTION_BATCH], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })
+        .map_err(storage_error)?
+        .collect::<std::result::Result<_, _>>()
+        .map_err(storage_error)?;
+    let mut converted = 0;
+    for (id, encoded, name) in rows {
+        let Some(format) = crate::screenshots::Format::from_storage(&name) else {
+            continue;
+        };
+        match crate::screenshots::compact_avif(&encoded, format) {
+            Ok(avif) => {
+                // Only if the row still holds the image that was converted (eviction may have run).
+                converted += db
+                    .execute(
+                        "UPDATE observations SET jpeg_base64=?1,image_format='avif',jpeg_bytes=LENGTH(?1)
+                         WHERE id=?2 AND image_format=?3 AND jpeg_base64=?4",
+                        params![avif, id, name, encoded],
+                    )
+                    .map_err(storage_error)?;
+            }
+            // The encoder could not run: leave the rest for a later pass, remember nothing.
+            Err(crate::screenshots::Unconverted::Unavailable) => break,
+            Err(crate::screenshots::Unconverted::Unsuitable) => {
+                db.execute(
+                    "INSERT OR IGNORE INTO image_compaction_skip(id) VALUES(?)",
+                    [&id],
+                )
+                .map_err(storage_error)?;
+            }
+        }
+    }
+    // Skip records only name rows that still exist (journal erasure removes the rest).
+    db.execute(
+        "DELETE FROM image_compaction_skip WHERE NOT EXISTS
+         (SELECT 1 FROM observations o WHERE o.id=image_compaction_skip.id)",
+        [],
+    )
+    .map_err(storage_error)?;
+    Ok(converted)
 }
 
 pub(super) fn routes() -> Router<AppState> {

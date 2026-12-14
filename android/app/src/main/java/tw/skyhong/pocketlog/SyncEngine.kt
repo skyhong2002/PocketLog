@@ -172,6 +172,7 @@ object SyncEngine {
         if (!ConnectionRejection.isKnownFailure(failure)) return@synchronized false
         RecordingSettings(context).rejectCredentials(credentials)
         LocalReplay(PrivateFiles(context)).clear()
+        ReplayPlayer.clearNavigation()
         JournalQueue(context).clearCollected(); UsageCollector(context).reset()
         true
     }
@@ -222,6 +223,11 @@ object SyncEngine {
             return@synchronized false
         }
         val paused = control.getBoolean("paused")
+        if (manual == null) runCatching {
+            LocalReplay(PrivateFiles(context)).syncDeletes(JournalQueue.destination(credentials), System.currentTimeMillis()) { path, method ->
+                api.request(path, method = method)
+            }
+        }
         settings.confirmCollectionCredentials(credentials)
         if (paused != settings.remotePaused) {
             settings.remotePaused = paused
@@ -263,7 +269,7 @@ object SyncEngine {
                             while (acceptedCardEdits.size > 64) acceptedCardEdits.removeFirst()
                         }
                     }
-                    queue.acknowledge(entry); count++; acknowledged(entry)
+                    queue.acknowledge(entry, allowSavedCopy = settings.localReplay); count++; acknowledged(entry)
                 } catch (failure: ApiFailure) {
                     if (failure.status == 423 && entry.data.getString("path") in setOf("/v1/activities", "/v1/observations")) {
                         settings.remotePaused = true
@@ -314,6 +320,7 @@ object SyncEngine {
             acceptedCardEdits.clear()
             LocalTimeline(context).clear()
             LocalReplay(PrivateFiles(context)).clear()
+            ReplayPlayer.clearNavigation()
             val files = PrivateFiles(context)
             files.names("cache_").forEach(files::remove)
         }
@@ -327,9 +334,25 @@ object SyncEngine {
             CaptureDiagnostics.clear()
             RecordingSettings(context).apply { enabled = false; contextEnabled = false; imagesEnabled = false; localReplay = false; replayConsent = false; analysisConsent = false; forgetLegacyAiGrant(); nextAttempt = 0 }
             WorkManager.getInstance(context).cancelAllWork()
-            PrivateFiles(context).clear()
+            ReplayPlayer.clearNavigation()
+            synchronized(ReplayCheckpoint) {
+                val files = PrivateFiles(context)
+                ReplayCheckpoint.clear(files)
+                files.clear()
+            }
             afterClear()
         }
+    }
+
+    /** Only the selected day's existing encrypted snapshot, before starting a network read. */
+    internal fun dayPreview(context: Context, path: String, connection: Credentials): JSONObject? = synchronized(timelineLock) {
+        val scope = TimelineCacheScope.forPath(path)
+        if (!scope.key.startsWith("timeline-day:") || CredentialStore(context).load() != connection ||
+            RecordingSettings(context).isAuthRejected(connection)) return@synchronized null
+        val saved = JournalSnapshotCache(PrivateFiles(context), JournalQueue.destination(connection))
+            .read(scope, System.currentTimeMillis()) ?: return@synchronized null
+        val edits = JournalQueue(context).pendingJournalEdits(connection)
+        if (edits.isEmpty()) saved else PendingCardEdits.overlay(PendingReflections.overlay(saved, path, edits), path, edits)
     }
 
     fun readTimeline(context: Context, path: String): JSONObject {
@@ -408,7 +431,7 @@ object SyncEngine {
                 savedDays++
                 if (saved.optBoolean("truncated") || saved.optLong("cached_to_ms") < minOf(end, to)) complete = false
             }
-            val merged = LocalTimeline(files).render(start, end, saved, offline = true)
+            val merged = LocalTimeline(files).render(start, end, saved, offline = true, destination = JournalQueue.destination(credentials))
             val rows = merged.getJSONArray("cards")
             for (i in 0 until rows.length()) {
                 val card = rows.getJSONObject(i)

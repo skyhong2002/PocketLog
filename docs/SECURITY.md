@@ -99,14 +99,90 @@ report suspected vulnerabilities privately through the repository owner.
   timeline cache max 30 entries, roughly 2.5 MiB and 30 days. Saved daily cards also support bounded offline title/summary/app search and day/week review; missing days stay explicitly incomplete. Editing a saved server card uses the same encrypted 24-hour write queue. Pending edits are overlaid without changing the server snapshot; acknowledged fields update destination-bound saved copies without renewing their age. A read dispatched before an acknowledgment cannot replace that updated copy. Unsummarized local capture records are still shown honestly as local evidence, not fabricated AI cards. The phone also keeps
   recent app sessions and excerpts of captured text for its timeline, up to 30
   days or 48 MiB. No image is copied into that store or the timeline cache. An
-  acknowledged upload removes the image-bearing queue entry. Android's separate,
-  default-off local preview switch allows the owner to view image-consented
-  captures still in the phone queue (including older uploads awaiting retry).
-  New captures made with local preview enabled also get an encrypted, destination-scoped
-  replay copy with just the image, app and capture time, limited to 256 copies
-  and 24 hours. Disabling local preview, clearing timeline copies, rejection of
+  acknowledged upload removes the image-bearing queue entry. The owner can view
+  image-consented captures still in the phone queue, including uploads awaiting retry.
+  New phone-generated JPEG and WebP observations keep the original compressed
+  bytes after a versioned JSON header inside **one** encrypted queue file.
+  This also applies in quarantine. The upload reader restores the original
+  Base64 field after checking the destination. The upload body limit still
+  applies before packing. The queue byte cap and unmetered backlog threshold
+  still use stored sizes, so more captures can fit before either threshold.
+  Existing JSON entries remain readable. Older Android builds cannot read
+  the new queue format and could discard those entries on downgrade.
+  New queued images have an encrypted lookup record with the destination, app,
+  time and observation ID. It counts toward the queue byte quota and follows the
+  capture through quarantine and retry. Acknowledgement, clearing and expiry remove
+  it. Pruning also removes orphaned lookup records. Playback rechecks the full
+  record before decoding. For older images missing a lookup record, the
+  screen's day reader and player share up to 512 verified metadata entries
+  in memory. Keys include the destination scope and file reference. They
+  contain no pixels or captured text. Opening another screen starts a new
+  index. Matching a cached entry still requires a present file, valid age,
+  matching time range and applicable card checks.
+  An upload acknowledgement alone does not make a
+  server replay readable. The phone uses only image IDs confirmed by the
+  authenticated replay index for the current scope to request remote pixels.
+  With the default-off offline replay switch enabled, an encrypted marker
+  reserves one of 256 slots at capture time. Pending and quarantined pictures
+  use the existing encrypted queue payload. On upload acknowledgement the
+  phone checks the marker and the setting. If both permit retention, it
+  writes a destination-scoped replay copy before removing the queue entry.
+  A local image write that fails with an I/O error gets one more attempt
+  after the phone rechecks the reservation and expiry. A persistent
+  failure counts as a drop. The phone releases the acknowledged queue
+  entry even on failure. It never repeats the upload to save a copy.
+  Reservations and copies share the 24-hour limit from capture and the same slot cap.
+  Clearing copies revokes outstanding reservations. The original WebP or JPEG
+  bytes, app, capture time and observation ID share one authenticated record
+  with a separately encrypted lookup header.
+  The timeline uses a per-card presence hint. An authenticated phone timeline
+  request with `X-PocketLog-Replay-Hints: 1` can also receive up to 256 exclusion
+  digests across the day. Only a validated replay image within an explicitly
+  linked card's time range and absent from its link set qualifies. A digest
+  binds the card ID and the unlinked capture ID. It can only exclude a local match. It grants no access to an image. These hints
+  share the destination-bound encrypted timeline cache and its limits, are
+  omitted before truncating a large response and are stripped from phone
+  journal exports. The Web client does not request them. Reading an image
+  still requires matching its destination, time window and capture scope.
+  Disabling local preview, clearing timeline copies, rejection of
   the device key or resetting the phone journal erases these copies. The local
-  switch grants no server replay or model permission. The system photo picker
+  switch grants no server replay or model permission. Android task state
+  can restore speed and up to 32 relative replay offsets keyed by a digest
+  of the destination and range. For simultaneous captures an additional digest
+  distinguishes the selected observation or legacy file suffix. These values
+  contain no pictures, raw capture IDs or app names.
+  For automatically regrouped periods Android holds one additional hint
+  in process memory, outside saved task state. It contains a destination
+  and journal day digest, an offset within the day, a digest of capture ID
+  and app, and a fraction within the picture. Web can reference the last
+  period bookmark and its app within the current page. Both require the
+  new period's scoped list to contain the same identified capture, app
+  and time before resuming it. A hint never authorizes reading a picture.
+  With offline retention enabled, Android also keeps one encrypted resume
+  point for a saved picture when leaving the player or putting it in the
+  background. It binds the destination and range digest, relative offset,
+  fraction within the picture and optional tie digest to the saved file
+  and its expiry. The encrypted record includes the local archive filename
+  and expires by the earlier of enqueue and capture time plus 24 hours.
+  The filename on disk uses a digest of that file's name. Removal,
+  eviction or clearing of the copy also removes the point. Reading
+  the position never bypasses normal scope, consent and image checks.
+  A queued or server-only picture is ineligible for a disk position.
+  If a queued capture has a reservation or an existing copy, the current
+  process can hold one pending position, its expiry and the digest of the
+  expected archive name in memory. After acknowledgement, a write still
+  requires offline retention, the matching archive on disk, no pending or
+  rejected entry for the same file and an unexpired position. A newer
+  request or clearing retained copies cancels the handoff. No position
+  goes to the server or browser storage.
+  A phone copy can use a server picture as a fallback only when its
+  capture ID, capture time and app match that picture. For an older
+  phone copy without an ID the confirmation offers local deletion only.
+  An app and timestamp cannot authorize a remote deletion, even if the
+  current index contains only one candidate. Pending deletes require a
+  validated ID, are encrypted, scoped to the original destination and
+  pruned after the 24-hour replay window. Automatic sync retries up to
+  four per pass. Unaddressed older marks expire without a request. The system photo picker
   grants access to a user-selected photo or video for display only. PocketLog
   neither copies it to the journal nor uploads it. With explicit
   recording consent the phone can record before pairing. Those queued captures
@@ -122,11 +198,18 @@ report suspected vulnerabilities privately through the repository owner.
   Independent per-image `replay_consent` can additionally create a separate private
   archive (the newest 256 images from the last 24 hours). An archive at capacity
   discards its oldest copy and does not reject the analysis upload. Only
-  worker-decoded and re-encoded images
+  worker-decoded and re-encoded (or, for WebP, chunk-stripped) images
   become readable, with metadata stripped and a 300,000-byte image cap. Legacy
   uploads still produce 480 px / 24 KiB JPEGs. No implicit archive of old
   images. Replay requires owner/journal-device authentication, remains no-store,
-  is excluded from ordinary exports and is erased with the journal. This is not OCR
+  is excluded from ordinary exports and is erased with the journal.
+  An open web player can reuse up to 24 MiB of compressed image responses in
+  memory, plus a small window of decoded pictures. It does not write them to
+  browser storage. Closing the player releases its references. While open, the
+  player removes expired images using the browser clock and drops images removed
+  by its own delete action or a refreshed index. A disconnected page cannot
+  learn of remote deletion or session revocation until it reconnects.
+  This is not OCR
   masking. Default-on local suspected-secret text checks reject the whole window
   before pixels, with false positives and no guarantee for secrets rendered only
   as pixels. Receipts
@@ -135,6 +218,24 @@ report suspected vulnerabilities privately through the repository owner.
   worker delays screenshot eviction, and freed SQLite pages are reused rather than
   returned to the filesystem. The API never decodes
   images. Worker decoding bounds dimensions, pixel count, encoded bytes and allocation.
+- Long-term compaction uses the minute between analysis runs. Each batch converts
+  up to four analyzed screenshots older than a day to AVIF (libaom, 4:4:4, crf 26,
+  about 41 % of the size at SSIM 0.984 on real captures). If the first batch saves
+  space within 30 seconds, a second batch starts at the half-minute mark. The worker decodes the
+  image with the usual bounds and gives a fixed FFmpeg command (no shell) only raw RGB
+  pixels on stdin, so FFmpeg never parses an uploaded file; its AVIF output goes to a
+  fresh `0700` scratch directory (the muxer cannot write to a pipe) that is removed as
+  soon as the call returns. A call is killed after 30 s. A row is replaced only when the
+  result is valid and at least 10 % smaller; unsuitable images are recorded and skipped,
+  while an encoder that cannot start leaves them for a later pass. Uploads cannot claim
+  the storage-only AVIF format. Model requests read an
+  AVIF back through FFmpeg into a bounded 720 px JPEG that is validated before use.
+- Uploaded lossless/lossy WebP replay images keep their image data: only the single
+  `VP8 `/`VP8L` chunk is kept and every other chunk (EXIF, XMP, ICC, animation) is
+  dropped, instead of re-encoding to a larger JPEG. Trade-off: the uploaded VP8/VP8L
+  bitstream itself now reaches the owner's browser and phone decoders unchanged, so
+  re-encoding no longer shields them from a malicious image crafted by a holder of a
+  journal device key.
 - Optional model requests require server configuration and the owner's
   provider-bound automatic switch (legacy per-observation consent bound to the
   current provider is still honored). Cleaned card titles are also sent for topic

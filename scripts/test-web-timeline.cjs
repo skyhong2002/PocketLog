@@ -631,13 +631,114 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
   const groups = m.searchGroups([{ id: 'x', start_ms: at('2026-12-10T09:00:00') }, late, { id: 'y', start_ms: at('2026-12-10T11:00:00') }]);
   assert.deepEqual(groups.map(g => [g.date, g.cards.map(c => c.id)]), [['2026-12-10', ['x', 'y']], ['2026-12-09', ['a']]]);
 
-  // Replay position line and card line 2 parts.
-  assert.equal(m.replayPosition(at('2026-12-10T11:25:00'), 6, 12), '11:25:00 · 第 7 / 12 張');
+  // Replay plays on one continuous clock, the same rules as Android's ReplayTimeline.
+  const tl = m.replayTimeline(Array.from({ length: 31 }, (_, i) => 1e6 + i * 10000));
+  assert.equal(tl.duration, 9500);
+  assert.equal(tl.frameAt(999), 0);
+  assert.equal(tl.frameAt(1000), 1);
+  assert.equal(tl.startOf(12), 4750);
+  assert.equal(tl.jumpMs, 1000);
+  assert.equal(tl.holdAt(30), 250);
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(tl.holdAt), [1000, 750, 550, 400, 300, 250]);
+  const captures = Array.from({ length: 24 }, (_, i) => i * 50000);
+  const garden = m.replayTimeline(captures);
+  assert.equal(garden.duration, 24000);
+  const jumpSeconds = position => [-garden.jumpMs, 0, garden.jumpMs].map(delta => captures[garden.frameAt(position + delta)] / 1000);
+  assert.deepEqual(jumpSeconds(12000), [350, 600, 850]);
+  assert.deepEqual(jumpSeconds(13000), [400, 650, 900]);
+  const reading = m.replayTimeline(captures, true);
+  assert.equal(reading.duration, 48000);
+  assert.equal(reading.frameAt(23999), 11);
+  assert.equal(reading.frameAt(24000), 12);
+  const empty = { start_ms: 1000, end_ms: 2000, has_replay: false };
+  assert.equal(m.replayAvailable(empty, 5000), false);
+  assert.equal(m.pastDayReplayNote([empty], 5000), false);
+  assert.equal(m.replayAvailable(m.replayPeriods([empty, {start_ms: 2000, end_ms: 3000, has_replay: true}])[0], 5000), true);
+  assert.equal(tl.stallMs(1, 1), 750);
+  assert.equal(tl.stallMs(5, 1), 250);
+  assert.equal(tl.stallMs(5, 4), 250);
+  assert.equal(tl.stallMs(5, .5), 500);
+  assert.equal(reading.stallMs(0, 1), 900);
+  assert.equal(m.replayTimeline(Array.from({ length: 60 }, (_, i) => i * 10000)).jumpMs, 5000);
+  const picture = { app: "org.example.notes", at_ms: 1500 };
+  const note = { ...empty, app: picture.app, title: "花園筆記", summary: "播種工作" };
+  assert.equal(m.replayActivityDescription(note, picture), "活動說明，花園筆記，播種工作");
+  assert.equal(m.replayActivityDescription({ members: [note, { ...note, app: "other" }] }, picture), "活動說明，花園筆記，播種工作");
+  assert.equal(m.replayActivityDescription({ members: [note, note] }, picture), "");
+  assert.equal(m.replayActivityDescription({ ...note, source: "app_only" }, picture), "");
+  assert.equal(m.replayActivityDescription({ ...note, capture_gaps: [{ start_ms: 1500, end_ms: 1800 }] }, picture), "");
+  assert.equal(m.replayActivityDescription({ ...note, app: "other" }, picture), "");
+  const recording = { id: "original", start_ms: 0, end_ms: 2700000, replay_linked: true, replay_parts: [0, 1] };
+  const parts = m.replayParts(recording, 2700001);
+  assert.deepEqual(parts.map(c => [c.start_ms, c.end_ms]), [[0, 1350000], [1350000, 2700000]]);
+  assert.ok(parts.every(c => c.replay_linked && c.id === recording.id));
+  assert.equal(m.replayParts({ ...recording, replay_parts: [1] }, 2700001).length, 1);
+  assert.notEqual(m.replayBookmarkKey(recording), m.replayBookmarkKey(parts[0]));
+  const longer = m.replayParts({ ...recording, end_ms: 2760000 }, 2760001);
+  assert.equal(longer[1].start_ms, 1380000);
+  assert.equal(m.replayBookmarkKey(parts[1]), m.replayBookmarkKey(longer[1]));
+  assert.notEqual(m.replayBookmarkKey(parts[0]), m.replayBookmarkKey(longer[1]));
+  assert.equal(recording.end_ms, 2700000);
+  const growing = { id: "same", start_ms: 0, end_ms: 1200000, app: "notes" };
+  const extended = { ...growing, end_ms: 1320000 };
+  assert.equal(m.replayBookmarkKey(growing), m.replayBookmarkKey(extended));
+  for (const changed of [{ id: "other" }, { start_ms: 1 }, { app: "other" }, { replay_linked: true },
+    { members: [growing] }, { capture_gaps: [{ start_ms: 10, end_ms: 50 }] }]) {
+    assert.notEqual(m.replayBookmarkKey(growing), m.replayBookmarkKey({ ...extended, ...changed }));
+  }
+  const long = Array.from({ length: 271 }, (_, i) => i * 10000);
+  assert.deepEqual(m.replayTimeline(long.slice(0, 181)).chapters, []);
+  assert.deepEqual(m.replayTimeline(long).chapters, [0, 135]);
+  assert.deepEqual(m.replayTimeline(long, true).chapters, [0, 135]);
+  assert.deepEqual(m.replayTimeline([...long, 7200000]).chapters, [0, 135, 271]);
+  const dense = Array.from({length: 121}, (_, i) => i * 10000);
+  const timesWithGaps = [0, 59999, 119999, 119999, 419999];
+  const marked = m.replayTimeline(timesWithGaps);
+  assert.deepEqual(marked.gapMarkers, [2, 4]);
+  assert.equal(marked.gapCount, 2);
+  assert.equal(marked.longestGap, 4);
+  assert.equal(marked.startOf(2), 2000);
+  assert.equal(m.replayTimeline(timesWithGaps, true).startOf(2), 4000);
+  const crowded = m.replayTimeline(Array.from({ length: 101 }, (_, i) => i * 60000 + (i >= 37 ? 5000 : 0)));
+  assert.equal(crowded.gapCount, 100);
+  assert.equal(crowded.gapMarkers.length, 20);
+  assert.equal(crowded.longestGap, 37);
+  assert(crowded.gapMarkers.includes(37));
+  assert.deepEqual(m.replayTimeline([]).gapMarkers, []);
+  assert.deepEqual(m.replayTimeline(dense).captureQuarters, [25, 57, 89]);
+  assert.deepEqual(m.replayTimeline(dense, true).captureQuarters, [30, 60, 90]);
+  assert.deepEqual(m.replayTimeline([0, 10000, 20000, 300000, 600000, 900000]).captureQuarters, [1, 3, 4]);
+  assert.deepEqual(m.replayTimeline([0, 50000]).captureQuarters, []);
+  assert.deepEqual(m.replayTimeline([0, 5000, 10000, 15000]).captureQuarters, []);
+  const gaps = m.replayTimeline([0, 10000, 20000, 30000, 32000, 1832000, 1842000]);
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map(gaps.startOf), [0, 1000, 1750, 2300, 2700, 2875, 3875]);
+  assert.equal(gaps.duration, 4125);
+  for (let n = 1; n <= 256; n++) {
+    const before = m.replayTimeline(long.slice(0, n - 1)), after = m.replayTimeline(long.slice(0, n));
+    assert.equal(after.startOf(n - 1), before.duration);
+    for (let i = 0; i < n - 1; i++) assert.equal(after.startOf(i), before.startOf(i));
+  }
+  assert.equal(m.replayTimeline(long.slice(0, 5)).duration, 3000);
+  assert.equal(m.replayTimeline(long.slice(0, 13)).duration, 5000);
+  const mixed = [0, 1, 2, 3, 10004, 30005, 60006, 500000];
+  for (const at of [...mixed, 15005, 45007, 400000]) {
+    assert(m.replayTimeline([...mixed, at].sort((a, b) => a - b)).duration >= m.replayTimeline(mixed).duration);
+  }
+  assert.equal(m.replayTimeline([]).frameAt(0), -1);
+  assert.equal(m.replayPlaybackTime(0), '0 秒');
+  assert.equal(m.replayPlaybackTime(59999), '59 秒');
+  assert.equal(m.replayPlaybackTime(60000), '1分00秒');
+  assert.equal(m.replayPlaybackTime(3723000), '1:02:03');
+  assert.equal(m.replayClock(31400), '0:31');
+  assert.equal(m.replayClock(3723000), '1:02:03');
+  assert.equal(m.replaySpoken(65000), '1 分 5 秒');
+  assert.equal(m.replaySpoken(8000), '8 秒');
+  // Card line 2 parts.
   const continued = { start_ms: at('2026-12-10T04:00:00'), stored_start_ms: at('2026-12-10T03:55:00'), end_ms: at('2026-12-10T04:05:00') };
   assert.equal(m.cardContinued(continued), true);
   assert.equal(m.cardRange(continued), '04:00–04:05');
   assert.equal(m.cardTimes(continued), '接續前一天 · 04:00–04:05');
-  console.log('Round 6 axis compression, week wording, banner priority, nearest day, search grouping and replay position');
+  console.log('Round 6 axis compression, week wording, banner priority, nearest day, search grouping and replay clock');
 }
 
 // Round 6 review fixes: search heading, nearest day from one read, label length, week average, date tokens.
@@ -752,11 +853,13 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
   assert.equal(m.pastDayReplayNote([card('2026-12-08T09:00:00', '2026-12-08T10:00:00')], now), true);
   assert.equal(m.pastDayReplayNote([card('2026-12-09T09:00:00', '2026-12-09T10:00:00'), card('2026-12-09T20:00:00', '2026-12-09T21:00:00')], now), false, 'one replayable card → no note');
 
-  // Replay scroll: whole card, else whole panel (footer link), else the control row; never up.
+  // Replay scroll: clear an upper fixed bar, then the whole card/panel or control row.
   const box = (top, bottom) => ({ top, bottom });
+  assert.equal(m.replayScroll({ card: box(0, 600), panel: box(60, 600), controls: box(520, 560) }, 80, 760), -20, 'upper fixed bar clears the replay heading');
   assert.equal(m.replayScroll({ card: box(100, 600), panel: box(300, 600), controls: box(520, 560) }, 80, 760), 0);
   assert.equal(m.replayScroll({ card: box(200, 820), panel: box(400, 820), controls: box(700, 760) }, 80, 760), 60, 'whole card fits');
   assert.equal(m.replayScroll({ card: box(100, 900), panel: box(300, 900), controls: box(780, 840) }, 80, 760), 140, 'panel fits: its bottom clears the tab bar');
+  assert.equal(m.replayScroll({ card: box(0, 520), panel: box(89.4, 517), controls: box(403, 503) }, 89, 491), 0, 'short screen keeps the header clear when controls use the bottom margin');
   assert.equal(m.replayScroll({ card: box(100, 1500), panel: box(200, 1500), controls: box(900, 1000) }, 80, 760), 240, 'panel too tall: the control row clears');
   assert.equal(m.replayScroll({ card: box(100, 1500), panel: box(200, 1500), controls: box(300, 400) }, 80, 760), 0);
 
@@ -765,4 +868,30 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
   assert.deepEqual(tokens('11:25:00 · 第 8 / 12 張'), ['11:25:00', '第 8 / 12 張']);
   assert.equal(m.dateTokens('11:25:00 · 第 8 / 12 張').map(p => p.text).join(''), '11:25:00 · 第 8 / 12 張');
   console.log('Round 7 review: tie wording, newest-first search, past-day replay note, replay scroll, position tokens');
+}
+
+// Android TimelineMath.displayGroups and the Web list/grid share the same boundaries.
+{
+  const { replayPeriods } = require('../server/web/app.js');
+  const minute = 60_000;
+  const visit = (start, end, extra = {}) => ({
+    id: `visit-${start}`, start_ms: start * minute, end_ms: end * minute,
+    source: 'app_only', app: start % 2 ? 'test.notes' : 'test.mail', ...extra,
+  });
+  const records = Array.from({length: 88}, (_, i) => visit(i, i + 1)).reverse();
+  const before = JSON.stringify(records);
+  const periods = replayPeriods(records);
+  const tricky = replayPeriods([visit(0, 15), visit(15, 19), visit(19, 31), visit(31, 50)]);
+  assert.deepEqual(tricky.map(c => (c.end_ms - c.start_ms) / minute), [15, 16, 19]);
+  assert.deepEqual(periods.map(c => c.members.length), [29, 29, 30]);
+  assert.ok(periods.every(c => c.screen_derived && !c.sameAppVisits && c.capture_gaps.length === 0));
+  assert.deepEqual(periods.flatMap(c => c.members), [...records].reverse());
+  assert.equal(JSON.stringify(records), before);
+  const gap = (start, end) => ({start_ms: start * minute, end_ms: end * minute});
+  const [joined] = replayPeriods([visit(0, 6, {capture_gaps: [gap(2, 5)]}), visit(4, 7), visit(9, 13, {capture_gaps: [gap(12, 13)]})]);
+  assert.deepEqual(joined.capture_gaps, [gap(2, 4), gap(7, 9), gap(12, 13)]);
+  const apart = [visit(0, 2), visit(17, 18), visit(19, 20, {source: 'user'}), visit(21, 22),
+    visit(22, 23, {pending_edit: true}), visit(23, 54), visit(54, 72, {capture_gaps: [gap(55, 70)]})];
+  assert.deepEqual(replayPeriods(apart), apart);
+  console.log('Cross-app playback periods, preserved visits, edits and gaps passed');
 }

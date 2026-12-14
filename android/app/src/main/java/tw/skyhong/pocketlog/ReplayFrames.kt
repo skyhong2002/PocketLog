@@ -5,7 +5,7 @@ import org.json.JSONObject
 /** The private archive contains only thumbnails explicitly saved for replay by their source device. */
 internal object ReplayFrames {
     private const val DAY_MS = 86_400_000L
-    private val validId = Regex("[a-zA-Z0-9_-]{1,80}")
+    val validId = Regex("[a-zA-Z0-9_-]{1,80}")
 
     fun window(card: JSONObject, now: Long): String? {
         val start = card.getLong("start_ms").coerceAtLeast(0)
@@ -27,7 +27,7 @@ internal object ReplayFrames {
         val ranges = CardCapture.intervals(card)
         return (0 until minOf(256, rows.length())).mapNotNull(rows::optJSONObject).filter {
             val at = it.optLong("at_ms", -1)
-            validId.matches(it.optString("id")) && at in start until end &&
+            (it.opt("id") as? String)?.matches(validId) == true && at in start until end &&
                 (exact || ((crossApp || app.isBlank() || it.optString("app") == app) &&
                     ranges.any { range -> at in range.start until range.end }))
         }.distinctBy { it.getString("id") }.sortedBy { it.getLong("at_ms") }

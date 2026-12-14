@@ -13,7 +13,8 @@
     await click('nav-timeline');
     await date(fixture.day);
     if (search) await click('search-close');
-    const card = [...document.querySelectorAll('.activity')].find(n => n.dataset.key?.startsWith('card-d0-c12-'));
+    const card = [...document.querySelectorAll('.activity')].find(n =>
+      [n.dataset.key, ...(n.visitKeys || [])].some(key => key?.startsWith('card-d0-c12-')));
     assert(card, 'Fixed activity missing');
     card.scrollIntoView({ block: 'center' });
     const originalY = scrollY;
@@ -21,13 +22,15 @@
     const host = card.parentElement.querySelector('.inline-card-replay');
     await until(() => host.querySelector('input[type=range]'));
     const range = host.querySelector('input[type=range]');
-    assert(Number(range.max) === 11, 'Twelve screenshots required');
-    for (let i = 0; i <= 11; i++) {
-      range.value = String(i); range.dispatchEvent(new Event('input'));
-      await host.querySelector('img').decode();
-      assert(range.getAttribute('aria-valuetext').startsWith(`第 ${i + 1} 張`), 'Screenshot label mismatch');
+    host.querySelector('.replay-play[data-state="pause"]')?.click();
+    const starts = range.replayStarts;
+    assert(starts?.length === 12, 'Twelve screenshots required');
+    for (const start of starts) {
+      range.value = String(start); range.dispatchEvent(new Event('input'));
+      await until(() => host.querySelector(`.replay-stage canvas[data-position="${starts.indexOf(start)}"]`)?.width > 0);
+      assert(range.getAttribute('aria-valuetext').startsWith(replaySpoken(start)), 'Replay label mismatch');
     }
-    range.value = '6'; range.dispatchEvent(new Event('input')); await host.querySelector('img').decode();
+    range.value = String(starts[6]); range.dispatchEvent(new Event('input')); await until(() => host.querySelector('.replay-stage canvas[data-position="6"]')?.width > 0);
     evidence.replay = { decoded: 12, selected: 7, label: range.getAttribute('aria-valuetext'), before: originalY };
     const collapse = [...host.querySelectorAll('.replay-collapse, .bottom-collapse')].filter(button => button.offsetHeight);
     assert(collapse.length === 1, 'Missing unique visible replay collapse action');

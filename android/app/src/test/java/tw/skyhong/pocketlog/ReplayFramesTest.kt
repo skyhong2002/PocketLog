@@ -14,6 +14,7 @@ class ReplayFramesTest {
             .put("id", id).put("at_ms", at).put("app", app)
         val images = JSONArray(listOf(
             frame("second", 1400), frame("first", 1000), frame("outside", 2000),
+            frame("missing", 1500).put("id", JSONObject.NULL), frame("number", 1600).put("id", 12),
             frame("wrong-app", 1200, "com.android.chrome"), frame("../bad", 1600), frame("second", 1400),
         ))
         val items = ReplayFrames.matching(JSONObject().put("images", images), card)

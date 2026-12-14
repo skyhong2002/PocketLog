@@ -211,24 +211,16 @@ class TimelineReadingTest {
         assertNull(TimelineReading.weekAverage(listOf(day(0, 10 * hour), day(-1, hour, partial = true))))
     }
 
-    @Test fun screenshotWordingMatchesTheInCardReplay() {
-        assertEquals("改看手機截圖", TimelineReading.replaySourceSwitch(phone = false, offline = false))
-        assertEquals("改看伺服器截圖", TimelineReading.replaySourceSwitch(phone = true, offline = false))
-        assertEquals("伺服器截圖（需連線）", TimelineReading.replaySourceSwitch(phone = true, offline = true))
-        assertEquals("瀏覽 12 張截圖", TimelineReading.browseShots(12))
-    }
-
-    @Test fun replayPositionMatchesTheSpec() {
-        assertEquals("11:25:00 · 第 7 / 12 張", TimelineReading.plain(TimelineReading.replayPosition("11:25:00", 7, 12, true)))
-        assertEquals("11:25:00 · 第 7 / 12+ 張", TimelineReading.plain(TimelineReading.replayPosition("11:25:00", 7, 12, false)))
-        // Lines may break only around the 「 · 」 separator, never inside 「第 7 / 12 張」.
-        val position = TimelineReading.replayPosition("11:25:00", 7, 12, true)
-        assertEquals(2, position.count { it == ' ' })
-        assertTrue(position.endsWith(TimelineReading.unbreakable("第 7 / 12 張")))
-        assertEquals("伺服器截圖 · 保留 24 小時", TimelineReading.plain(TimelineReading.replayHeader(phone = false, offline = false)))
-        assertEquals("手機已保存的截圖 · 離線", TimelineReading.plain(TimelineReading.replayHeader(phone = true, offline = true)))
-        assertEquals("手機已保存的截圖", TimelineReading.plain(TimelineReading.replayHeader(phone = true, offline = false)))
-        assertTrue(TimelineReading.replayHeader(false, false).endsWith("24\u00A0小\u2060時"))
+    @Test fun oneReplayNeverNamesASource() {
+        assertEquals("0:31", TimelineReading.plain(TimelineReading.replayEntryCaption(31_000)))
+        assertEquals("2:06 · 3 個尚未上傳 · 從 0:05 繼續",
+            TimelineReading.plain(TimelineReading.replayEntryCaption(126_000, unsynced = 3, resumeMs = 5_000)))
+        assertEquals("準備中…", TimelineReading.replayEntryCaption(null))
+        assertEquals("播放回放，長度 1 分 5 秒", TimelineReading.replayEntryDescription(65_000))
+        assertEquals("播放回放，長度 1 分 5 秒，2 個畫面尚未上傳", TimelineReading.replayEntryDescription(65_000, unsynced = 2))
+        for (text in listOf(TimelineReading.replayEntryCaption(31_000, 1, 1_000), TimelineReading.replayEntryDescription(31_000, 1, 1_000))) {
+            assertFalse(text.contains("手機") || text.contains("伺服器"))
+        }
     }
 
     @Test fun tieWordingFollowsTheSharedRule() {
@@ -265,6 +257,19 @@ class TimelineReadingTest {
         assertEquals("截圖只保留 24 小時，這天的卡片沒有回放", TimelineReading.noReplayNote(cards = 5, replayable = 0))
         assertNull(TimelineReading.noReplayNote(cards = 5, replayable = 1))
         assertNull(TimelineReading.noReplayNote(cards = 0, replayable = 0))
+    }
+
+    @Test fun recentOfflineNoteExplainsTheActualSetting() {
+        assertTrue(TimelineReading.noPhoneReplay(false).contains("新截圖"))
+        assertTrue(TimelineReading.noPhoneReplay(true).contains("256 張"))
+        assertTrue(TimelineReading.noPhoneReplay(true).contains("每 10 秒一張約可回看 43 分鐘"))
+        assertFalse(TimelineReading.noPhoneReplay(false).contains("43 分鐘"))
+    }
+
+    @Test fun shortOfflineRangesDoNotCollapseToAMinute() {
+        assertEquals("08:00:09", TimelineReading.phoneReplaySpan("08:00:09", "08:00:09"))
+        assertEquals("08:00:09–08:00:59", TimelineReading.phoneReplaySpan("08:00:09", "08:00:59"))
+        assertEquals("23:59–00:01", TimelineReading.phoneReplaySpan("23:59:55", "00:01:15"))
     }
 
     @Test fun searchResultsReadNewestFirst() {

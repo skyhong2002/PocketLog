@@ -512,7 +512,11 @@ struct Timeline {
 async fn timeline(
     State(state): State<AppState>,
     Query(w): Query<Window>,
+    headers: axum::http::HeaderMap,
 ) -> Result<Json<Timeline>> {
+    let phone_hints = headers
+        .get("x-pocketlog-replay-hints")
+        .is_some_and(|v| v == "1");
     let now = now_ms();
     if w.from_ms < 0
         || w.to_ms > now + 60_000
@@ -544,6 +548,10 @@ async fn timeline(
         cards.sort_by(|a, b| (a.start_ms, &a.id).cmp(&(b.start_ms, &b.id)));
         truncated |= cards.len() > 1000 || screen.len() > 1000;
         cards.truncate(1000);
+        journal::replay_availability(db, &mut cards)?;
+        if phone_hints {
+            journal::replay_scope_hints(db, &mut cards)?;
+        }
         let reflections = journal::reflections(db, w.from_ms, w.to_ms)?;
         let context_pending = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM observations WHERE processed=0 AND at_ms>=?1 AND at_ms<?2)",
@@ -551,7 +559,16 @@ async fn timeline(
         ).map_err(storage_error)?;
         let mut result = Timeline { activities, checkins, truncated, cards, reflections, context_pending };
         // Bound serialized responses to the client limit even for multibyte user notes.
+        let mut optional_hints = phone_hints;
         while serde_json::to_vec(&result).map_err(storage_error)?.len() > 480 * 1024 {
+            // Hints must never push an otherwise complete day over the response budget.
+            if optional_hints {
+                for card in &mut result.cards {
+                    card.replay_exclusions.clear();
+                }
+                optional_hints = false;
+                continue;
+            }
             result.truncated = true;
             if !result.cards.is_empty() { result.cards.truncate(result.cards.len() / 2); }
             else if !result.reflections.is_empty() { result.reflections.truncate(result.reflections.len() / 2); }
@@ -584,6 +601,11 @@ pub fn process_pending(db: &mut Connection) -> std::result::Result<usize, &'stat
 }
 
 pub use analysis::{Provider, process_with_provider};
+
+/// Converts a few analyzed screenshots to AVIF for long-term storage (see `storage::compact`).
+pub fn compact_images(db: &mut Connection) -> std::result::Result<usize, &'static str> {
+    storage::compact(db).map_err(|_| "image compaction failed")
+}
 
 /// Labels card-title keyword topics while the owner's automatic switch is on.
 pub fn process_topics(

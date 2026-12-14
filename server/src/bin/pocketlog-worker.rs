@@ -1,9 +1,11 @@
 #![forbid(unsafe_code)]
+use std::time::{Duration, Instant};
+
 fn main() -> Result<(), &'static str> {
     let path =
         std::env::var("POCKETLOG_DATABASE").unwrap_or_else(|_| "/data/pocketlog.sqlite".into());
     let mut db = rusqlite::Connection::open(path).map_err(|_| "cannot open journal")?;
-    db.busy_timeout(std::time::Duration::from_secs(2))
+    db.busy_timeout(Duration::from_secs(2))
         .map_err(|_| "cannot configure journal")?;
     db.execute_batch("PRAGMA secure_delete=ON;")
         .map_err(|_| "cannot configure journal")?;
@@ -20,7 +22,7 @@ fn main() -> Result<(), &'static str> {
             Ok(provider) => provider,
             Err(_) => {
                 eprintln!("AI settings unavailable");
-                std::thread::sleep(std::time::Duration::from_secs(60));
+                maintenance(&mut db);
                 continue;
             }
         };
@@ -33,6 +35,26 @@ fn main() -> Result<(), &'static str> {
         if pocketlog_server::process_briefs(&mut db, provider.as_ref()).is_err() {
             eprintln!("brief processing failed");
         }
-        std::thread::sleep(std::time::Duration::from_secs(60));
+        maintenance(&mut db);
     }
+}
+
+/// Use the existing minute between analysis runs. Space out two small batches
+/// when there is a backlog, without adding conversion time to the usual sleep.
+fn maintenance(db: &mut rusqlite::Connection) {
+    let start = Instant::now();
+    let half = Duration::from_secs(30);
+    let minute = Duration::from_secs(60);
+    match pocketlog_server::compact_images(db) {
+        Err(_) => eprintln!("image compaction failed"),
+        Ok(0) => {}
+        Ok(_) if start.elapsed() < half => {
+            std::thread::sleep(half.saturating_sub(start.elapsed()));
+            if pocketlog_server::compact_images(db).is_err() {
+                eprintln!("image compaction failed");
+            }
+        }
+        Ok(_) => {}
+    }
+    std::thread::sleep(minute.saturating_sub(start.elapsed()));
 }

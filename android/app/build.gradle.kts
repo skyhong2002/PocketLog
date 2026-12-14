@@ -7,13 +7,14 @@ val releaseKeystore: String? = System.getenv("POCKETLOG_KEYSTORE")?.takeIf { it.
 android {
     namespace = "tw.skyhong.pocketlog"
     compileSdk = 36
+    sourceSets.getByName("test").resources.srcDir("../../server/tests/fixtures/replay")
     defaultConfig {
         applicationId = "tw.skyhong.pocketlog"
         minSdk = 34
         targetSdk = 36
         testInstrumentationRunner = "tw.skyhong.pocketlog.UiSnapshotInstrumentation"
-        versionCode = 57
-        versionName = "0.4.51"
+        versionCode = 58
+        versionName = "0.4.52"
         // In-app updates read GitHub releases of this repository; only release builds check.
         buildConfigField("String", "UPDATE_REPOSITORY", "\"skyhong2002/PocketLog\"")
         buildConfigField("boolean", "UPDATE_CHECK", "false")
@@ -44,9 +45,12 @@ android {
         // A new workstation's debug key must never replace the owner's installation.
         create("sandbox") {
             initWith(getByName("debug"))
-            applicationIdSuffix = ".sandbox"
+            // An opt-in benchmark install must not share a UID, settings or files
+            // with a connected developer sandbox, even on the same phone.
+            val startupFixture = providers.gradleProperty("pocketlogStartupFixture").orNull == "true"
+            applicationIdSuffix = if (startupFixture) ".sandbox.startup" else ".sandbox"
             versionNameSuffix = "-sandbox"
-            resValue("string", "app_name", "PocketLog Dev")
+            resValue("string", "app_name", if (startupFixture) "PocketLog Startup Test" else "PocketLog Dev")
             matchingFallbacks += "debug"
         }
     }

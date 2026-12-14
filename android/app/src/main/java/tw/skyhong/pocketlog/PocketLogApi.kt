@@ -65,6 +65,9 @@ class PocketLogApi(private val credentials: Credentials) {
             connection.readTimeout = 10_000
             connection.setRequestProperty("Authorization", "Bearer ${credentials.token}")
             connection.setRequestProperty("Accept", "application/json")
+            if (method == "GET" && path.startsWith("/v1/timeline?")) {
+                connection.setRequestProperty("X-PocketLog-Replay-Hints", "1")
+            }
             connection.requestMethod = method
             if (body != null) {
                 connection.doOutput = true

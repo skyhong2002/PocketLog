@@ -116,8 +116,21 @@ object TimelineReading {
 
     const val NO_REPLAY_NOTE = "截圖只保留 24 小時，這天的卡片沒有回放"
 
-    /** One muted line when the day has cards but none of them can still be replayed (24 h TTL). */
-    fun noReplayNote(cards: Int, replayable: Int): String? = if (cards > 0 && replayable == 0) NO_REPLAY_NOTE else null
+    /** Use seconds when minute labels would hide two distinct endpoints. */
+    fun phoneReplaySpan(first: String, last: String): String = when {
+        first == last -> first
+        first.take(5) == last.take(5) -> "$first–$last"
+        else -> "${first.take(5)}–${last.take(5)}"
+    }
+
+    fun noPhoneReplay(enabled: Boolean) = if (enabled)
+        "手機上沒有這天可播的畫面。離線回放最多保留最近 256 張、24 小時。每 10 秒一張約可回看 43 分鐘，頻繁切換 App 時會更短。"
+    else "手機上沒有這天可播的畫面。離線回放未開啟，目前只能離線看待傳的截圖。開啟後，新截圖上傳後也會保留在手機。"
+
+    fun noReplayNote(cards: Int, replayable: Int): String? = when {
+        cards == 0 || replayable > 0 -> null
+        else -> NO_REPLAY_NOTE
+    }
 
     // ------------------------------------------------------------ line breaking
 
@@ -125,7 +138,7 @@ object TimelineReading {
     const val WORD_JOINER = '⁠'
 
     /**
-     * Keeps one short token (「24 小時」, 「第 7 / 12 張」, 「11:25:00」, 「12月10日（週四）」) on one line:
+     * Keeps one short token (「24 小時」, 「0:31 · 從 0:05 繼續」, 「11:25:00」, 「12月10日（週四）」) on one line:
      * spaces become NO-BREAK SPACE (itself unbreakable on both sides) and a WORD JOINER goes between
      * any other adjacent characters unless both are ASCII letters or digits, which never break apart.
      * Use for visible text only; keep contentDescription plain.
@@ -255,36 +268,41 @@ object TimelineReading {
 
     // ------------------------------------------------------------ replay (component 5)
 
-    /** Footer source switch, shared by the in-card replay and the detail sheet's 截圖 section. */
-    fun replaySourceSwitch(phone: Boolean, offline: Boolean): String = when {
-        phone && offline -> "伺服器截圖（需連線）"
-        phone -> "改看伺服器截圖"
-        else -> "改看手機截圖"
+    /** The replay entry title. There is one replay, whichever copies (phone, server) exist. */
+    const val PLAY_REPLAY = "播放回放"
+    const val CHECKING_SERVER = "手機上沒有這段畫面，正在查詢伺服器…"
+    const val NO_REPLAY_HERE = "這段時間沒有可回放的畫面。"
+
+    /** The only note about where a moment lives: it is not on the server yet. */
+    const val UNSYNCED = "尚未上傳"
+
+    /** 「2:06」, 「2:06 · 3 個尚未上傳 · 從 0:05 繼續」; 「準備中…」 while counting. */
+    fun replayEntryCaption(durationMs: Long?, unsynced: Int = 0, resumeMs: Long? = null): String {
+        if (durationMs == null) return "準備中…"
+        val parts = listOfNotNull(
+            ReplayTimeline.clock(durationMs),
+            // The note comes before the resume hint so a narrow line never cuts it off.
+            unsynced.takeIf { it > 0 }?.let { "$it 個$UNSYNCED" },
+            resumeMs?.takeIf { it > 0 }?.let { "從 ${ReplayTimeline.clock(it)} 繼續" },
+        )
+        return keepTokens(*parts.toTypedArray())
     }
 
-    /** Primary 截圖 entry in the activity detail, same text for either source. */
-    fun browseShots(count: Int, more: Boolean = false): String = "瀏覽 $count${if (more) "+" else ""} 張截圖"
-
-    /** 「11:25:00 · 第 7 / 12 張」; `+` marks a total that is still being read. */
-    fun replayPosition(time: String, number: Int, total: Int, complete: Boolean): String =
-        keepTokens(time, "第 $number / $total${if (complete) "" else "+"} 張")
-
-    /** In-card replay header; each part stays whole so 「24 小時」 never splits at large text sizes. */
-    fun replayHeader(phone: Boolean, offline: Boolean): String = when {
-        phone && offline -> keepTokens("手機已保存的截圖", "離線")
-        phone -> unbreakable("手機已保存的截圖")
-        else -> keepTokens("伺服器截圖", "保留 24 小時")
+    fun replayEntryDescription(durationMs: Long?, unsynced: Int = 0, resumeMs: Long? = null): String {
+        if (durationMs == null) return "$PLAY_REPLAY，準備中"
+        return listOfNotNull(
+            PLAY_REPLAY,
+            "長度 ${ReplayTimeline.spoken(durationMs)}",
+            resumeMs?.takeIf { it > 0 }?.let { "從 ${ReplayTimeline.spoken(it)} 繼續" },
+            unsynced.takeIf { it > 0 }?.let { "$it 個畫面$UNSYNCED" },
+        ).joinToString("，")
     }
 
-    /** The bottom-most visible control of the replay control row (放大／顯示全圖 sits there). */
+    /** The replay control row (play, ±5 s, speed, full screen); the scroll guard keeps it in view. */
     fun lowestControl(root: android.view.View): android.view.View? {
-        var best: android.view.View? = null
-        fun walk(view: android.view.View) {
-            if (view.visibility != android.view.View.VISIBLE) return
-            if (view is android.widget.Button && (view.contentDescription ?: plain(view.text?.toString().orEmpty())) in setOf("放大", "顯示全圖")) best = view
-            if (view is android.view.ViewGroup) for (i in 0 until view.childCount) walk(view.getChildAt(i))
-        }
-        walk(root)
-        return best
+        if (root.visibility != android.view.View.VISIBLE) return null
+        if (root.tag == ReplayPlayer.CONTROLS_TAG) return root
+        if (root is android.view.ViewGroup) for (i in root.childCount - 1 downTo 0) lowestControl(root.getChildAt(i))?.let { return it }
+        return null
     }
 }

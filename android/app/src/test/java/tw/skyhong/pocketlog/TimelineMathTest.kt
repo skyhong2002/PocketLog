@@ -14,6 +14,20 @@ import java.time.ZonedDateTime
 class TimelineMathTest {
     private val taipei = ZoneId.of("Asia/Taipei")
 
+    @Test fun offlineGapUsesTheUnionOfVisitsBetweenVerifiedPictures() {
+        fun visit(start: Long, end: Long) = JSONObject().put("start_ms", start).put("end_ms", end)
+        val visits = listOf(visit(0, 360_000), visit(840_000, 1_200_000))
+        assertEquals(1, TimelineMath.displayGroups(visits.map(CardCapture::timelineEntry)).size)
+        fun scope(extra: JSONObject) = requireNotNull(CardCapture.periodScope(visits + extra, "test"))
+        val withGap = scope(visit(10_000, 60_000))
+        assertTrue(CardCapture.hasReplayGap(withGap, 0, 840_000))
+        assertFalse(CardCapture.hasReplayGap(withGap, 0, 359_999))
+        assertFalse(CardCapture.hasReplayGap(withGap, 840_000, 1_199_999))
+        assertFalse(CardCapture.hasReplayGap(scope(visit(350_000, 850_000)), 0, 1_199_999))
+        assertTrue(CardCapture.hasReplayGap(scope(visit(360_000, 780_000)), 0, 1_199_999))
+        assertFalse(CardCapture.hasReplayGap(scope(visit(360_000, 780_001)), 0, 1_199_999))
+    }
+
     @Test fun categoryIntervalsPreferScreenEvidenceAndManualCorrections() {
         val intervals = listOf(
             TimelineMath.CategoryInterval(0, 50, "unsorted", 0, "usage"),
@@ -101,12 +115,33 @@ class TimelineMathTest {
             TimelineMath.displayGroups(records))
     }
 
+    @Test fun preserveAValidLaterPeriodInsteadOfStrandingTwelveMinutes() {
+        val records = listOf(0L, 15L, 19L, 31L, 50L).zipWithNext { a, b ->
+            TimelineMath.TimelineEntry(Interval(a * 60_000, b * 60_000), true)
+        }
+        assertEquals(listOf(listOf(0), listOf(1, 2), listOf(3)), TimelineMath.displayGroups(records))
+    }
+
     @Test fun periodGalleryUsesTheUnionOfOriginalRecordedInstants() {
         fun span(start: Int, end: Int) = JSONObject().put("start_ms", start).put("end_ms", end)
         val gapped = span(0, 100).put("capture_gaps", org.json.JSONArray().put(span(10, 50)))
         val scope = requireNotNull(CardCapture.periodScope(listOf(span(110, 120), gapped, span(20, 30)), "test"))
         assertEquals(listOf(Interval(0, 10), Interval(20, 30), Interval(50, 100), Interval(110, 120)),
             CardCapture.intervals(scope))
+    }
+
+    @Test fun spokenReplayDescriptionUsesOnlyOneMatchingVisit() {
+        val note = JSONObject().put("start_ms", 1000).put("end_ms", 2000).put("app", "notes")
+            .put("title", "花園筆記").put("summary", "播種工作")
+        fun describe(scope: JSONObject) = CardCapture.replayDescription(scope, 1500L, "notes", "Notes")
+        val other = JSONObject(note.toString()).put("app", "other")
+        assertEquals("活動說明，花園筆記，播種工作", describe(note))
+        assertEquals(describe(note), describe(requireNotNull(CardCapture.periodScope(listOf(note, other), "test"))))
+        assertEquals(null, describe(requireNotNull(CardCapture.periodScope(listOf(note, note), "test"))))
+        assertEquals(null, describe(other))
+        assertEquals(null, describe(JSONObject(note.toString()).put("source", "app_only")))
+        val gap = JSONObject().put("start_ms", 1500).put("end_ms", 1800)
+        assertEquals(null, describe(note.put("capture_gaps", JSONArray().put(gap))))
     }
 
     @Test fun weeklyDurationClipsDateBoundariesAndMergesOverlap() {

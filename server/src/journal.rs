@@ -131,7 +131,7 @@ pub(super) fn erase(db: &Connection) -> Result<()> {
     .map_err(storage_error)?;
     db.execute("DELETE FROM review_records", [])
         .map_err(storage_error)?;
-    db.execute_batch("UPDATE journal_meta SET epoch=epoch+1; DELETE FROM analysis_jobs; DELETE FROM screen_jobs; DELETE FROM screen_cards; DELETE FROM observations; DELETE FROM receipts; DELETE FROM notes; DELETE FROM reflections; DELETE FROM title_topics; UPDATE storage_settings SET text_only_before_ms=NULL;").map_err(storage_error)
+    db.execute_batch("UPDATE journal_meta SET epoch=epoch+1; DELETE FROM analysis_jobs; DELETE FROM screen_jobs; DELETE FROM screen_cards; DELETE FROM observations; DELETE FROM receipts; DELETE FROM notes; DELETE FROM reflections; DELETE FROM title_topics; UPDATE storage_settings SET text_only_before_ms=NULL; DELETE FROM image_compaction_skip;").map_err(storage_error)
 }
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -311,6 +311,13 @@ pub(super) struct Card {
     screen_derived: bool,
     #[serde(skip_serializing_if = "is_false")]
     replay_linked: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    has_replay: Option<bool>,
+    /// Nonempty half-hour-or-shorter portions of a single long activity.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    replay_parts: Vec<i64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) replay_exclusions: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     capture_gaps: Vec<CaptureGap>,
 }
@@ -327,6 +334,100 @@ impl Card {
                 .iter()
                 .any(|gap| gap.start_ms < other.end_ms && gap.end_ms > other.start_ms)
     }
+}
+
+/// Advertise only pictures that can appear in the replay index. Replay reads
+/// still check consent, validation, card scope and expiry independently.
+pub(super) fn replay_availability(db: &Connection, cards: &mut [Card]) -> Result<()> {
+    let images = db
+        .prepare(
+            "SELECT at_ms,app FROM image_replay WHERE validated=1 ORDER BY at_ms DESC LIMIT 256",
+        )
+        .map_err(storage_error)?
+        .query_map([], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(storage_error)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(storage_error)?;
+    let mut linked = db
+        .prepare(
+            "SELECT EXISTS(SELECT 1 FROM screen_card_replay r
+             JOIN image_replay i ON i.id=r.image_id
+             WHERE r.card_id=?1 AND i.validated=1 AND i.at_ms>=?2 AND i.at_ms<?3)",
+        )
+        .map_err(storage_error)?;
+    for card in cards {
+        let duration = card.end_ms - card.start_ms;
+        const HALF_HOUR: i64 = 30 * 60_000;
+        // Day clips are bounded, including a 25-hour day. Never expand arbitrary ranges.
+        let parts = ((duration + HALF_HOUR - 1) / HALF_HOUR).clamp(1, 50);
+        card.replay_parts.clear();
+        card.has_replay = Some(false);
+        for part in 0..parts {
+            let from = card.start_ms + duration * part / parts;
+            let to = card.start_ms + duration * (part + 1) / parts;
+            let available = if card.replay_linked {
+                linked
+                    .query_row(params![card.id, from, to], |row| row.get::<_, bool>(0))
+                    .map_err(storage_error)?
+            } else {
+                let first = images.partition_point(|(at, _)| *at >= to);
+                images[first..]
+                    .iter()
+                    .take_while(|(at, _)| *at >= from)
+                    .any(|(at, app)| {
+                        (card.screen_derived || *app == card.app)
+                            && !card
+                                .capture_gaps
+                                .iter()
+                                .any(|gap| gap.start_ms <= *at && *at < gap.end_ms)
+                    })
+            };
+            if available {
+                card.has_replay = Some(true);
+                if parts > 1 {
+                    card.replay_parts.push(part);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Only for the authenticated phone timeline. Exclude verified server images
+/// outside an explicit card link without sending an image ID list.
+pub(super) fn replay_scope_hints(db: &Connection, cards: &mut [Card]) -> Result<()> {
+    let mut exclusions = db
+        .prepare(
+            "SELECT i.id FROM image_replay i
+             WHERE i.at_ms>=?2 AND i.at_ms<?3 AND i.validated=1
+               AND NOT EXISTS(SELECT 1 FROM screen_card_replay
+                              WHERE card_id=?1 AND image_id=i.id)
+             ORDER BY i.at_ms DESC, i.id LIMIT ?4",
+        )
+        .map_err(storage_error)?;
+    let mut left = 256;
+    for card in cards {
+        if left == 0 {
+            break;
+        }
+        if !card.replay_linked {
+            continue;
+        }
+        let ids = exclusions
+            .query_map(params![card.id, card.start_ms, card.end_ms, left], |row| {
+                row.get::<_, String>(0)
+            })
+            .map_err(storage_error)?;
+        for id in ids {
+            let id = id.map_err(storage_error)?;
+            card.replay_exclusions
+                .push(crate::hex_digest(format!("{}\n{id}", card.id)));
+            left -= 1;
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn cards(db: &Connection, activities: &[Activity]) -> Result<Vec<Card>> {
@@ -403,6 +504,9 @@ pub(super) fn cards(db: &Connection, activities: &[Activity]) -> Result<Vec<Card
                 protected_screen,
                 screen_derived,
                 replay_linked,
+                has_replay: None,
+                replay_parts: Vec::new(),
+                replay_exclusions: Vec::new(),
                 capture_gaps,
             })
         })
@@ -627,6 +731,153 @@ mod pending_context_tests {
             params![id, at, app],
         )
         .unwrap();
+    }
+
+    #[test]
+    fn replay_hints_follow_app_gaps_and_explicit_links() {
+        let (state, activity) = setup();
+        let db = state.db.lock().unwrap();
+        let mut items = cards(&db, &[activity]).unwrap();
+        db.execute_batch(
+            "INSERT INTO image_replay(id,at_ms,app,jpeg,validated) VALUES
+             ('other',120,'other','',1),('end',200,'org.example.reader','',1);",
+        )
+        .unwrap();
+        let available = |items: &mut [Card]| {
+            replay_availability(&db, items).unwrap();
+            items[0].has_replay.unwrap()
+        };
+        assert!(!available(&mut items));
+        items[0].screen_derived = true;
+        assert!(available(&mut items));
+        items[0].capture_gaps.push(CaptureGap {
+            start_ms: 120,
+            end_ms: 130,
+        });
+        assert!(!available(&mut items));
+        items[0].capture_gaps.clear();
+        items[0].replay_linked = true;
+        assert!(!available(&mut items));
+        db.execute(
+            "INSERT INTO screen_card_replay VALUES (?1,'other')",
+            [&items[0].id],
+        )
+        .unwrap();
+        assert!(available(&mut items));
+        items[0].end_ms = items[0].start_ms + 45 * 60_000;
+        assert!(available(&mut items));
+        assert_eq!(items[0].replay_parts, [0]);
+        let middle = items[0].start_ms + 1_350_000;
+        db.execute(
+            "UPDATE image_replay SET at_ms=?1 WHERE id='other'",
+            [middle],
+        )
+        .unwrap();
+        assert!(available(&mut items));
+        assert_eq!(items[0].replay_parts, [1]);
+        items[0].replay_linked = false;
+        assert!(available(&mut items));
+        assert_eq!(items[0].replay_parts, [0, 1]);
+        db.execute("UPDATE image_replay SET validated=0 WHERE id='other'", [])
+            .unwrap();
+        assert!(available(&mut items));
+        assert_eq!(items[0].replay_parts, [0]);
+        items[0].replay_linked = true;
+        assert!(!available(&mut items));
+        assert!(items[0].replay_parts.is_empty());
+        db.execute("UPDATE image_replay SET validated=1 WHERE id='other'", [])
+            .unwrap();
+        assert!(available(&mut items));
+        assert_eq!(items[0].replay_parts, [1]);
+    }
+
+    #[tokio::test]
+    async fn linked_replay_matches_the_android_offline_day_fixture() {
+        use axum::{body::Body, http::Request};
+        use http_body_util::BodyExt;
+        use tower::ServiceExt;
+
+        let (state, _) = setup();
+        let end = now_ms();
+        let start = end - 1000;
+        {
+            let db = state.db.lock().unwrap();
+            db.execute(
+                r#"INSERT INTO screen_cards VALUES ('visit',?1,?1,?2,'chat','"work"',NULL,0)"#,
+                params![start, end],
+            )
+            .unwrap();
+            db.execute_batch(
+                "INSERT INTO screen_card_replay_scope VALUES ('visit');
+                 INSERT INTO screen_card_replay VALUES ('visit','matching');",
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO image_replay(id,at_ms,app,jpeg,validated) VALUES
+                 ('matching',?1,'chat','',1),('unrelated',?1,'chat','',1)",
+                [start],
+            )
+            .unwrap();
+        }
+        let app = crate::router(state);
+        for phone in [true, false] {
+            let mut request = Request::builder()
+                .uri(format!("/v1/timeline?from_ms={start}&to_ms={end}"))
+                .header(
+                    "authorization",
+                    format!("Bearer {}", "0123456789abcdef".repeat(4)),
+                );
+            if phone {
+                request = request.header("X-PocketLog-Replay-Hints", "1");
+            }
+            let response = app
+                .clone()
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert!(response.status().is_success());
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            let actual: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            let mut expected: serde_json::Value =
+                serde_json::from_str(include_str!("../tests/fixtures/replay/linked-day.json"))
+                    .unwrap();
+            let card = &mut expected["cards"][0];
+            for field in ["start_ms", "end_ms"] {
+                card[field] = (start + card[field].as_i64().unwrap()).into();
+            }
+            if !phone {
+                card.as_object_mut().unwrap().remove("replay_exclusions");
+            }
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
+    fn phone_hints_exclude_verified_unlinked_images_only_within_the_card() {
+        let (state, activity) = setup();
+        let db = state.db.lock().unwrap();
+        let mut items = cards(&db, &[activity]).unwrap();
+        items[0].replay_linked = true;
+        db.execute_batch(
+            "INSERT INTO image_replay(id,at_ms,app,jpeg,validated) VALUES
+             ('a',120,'app','',1),('b',120,'app','',1),('unrelated',120,'app','',1),
+             ('later',121,'app','',1),('pending',120,'app','',0),('other',120,'chat','',1),
+             ('outside',200,'app','',1);",
+        )
+        .unwrap();
+        for id in ["a", "b"] {
+            db.execute(
+                "INSERT INTO screen_card_replay VALUES (?1,?2)",
+                params![items[0].id, id],
+            )
+            .unwrap();
+        }
+        replay_availability(&db, &mut items).unwrap();
+        assert!(items[0].replay_exclusions.is_empty());
+        replay_scope_hints(&db, &mut items).unwrap();
+        let expected = ["later", "other", "unrelated"]
+            .map(|id| crate::hex_digest(format!("{}\n{id}", items[0].id)));
+        assert_eq!(items[0].replay_exclusions, expected);
     }
 
     #[test]
