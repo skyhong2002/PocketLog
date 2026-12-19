@@ -81,6 +81,10 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
                 finish(Activity.RESULT_OK, result); return;
             }
             if (args == null || !"yes".equals(args.getString("synthetic"))) throw new IllegalStateException("Explicit synthetic=yes required");
+            if (args.containsKey("syncFaultPort")) {
+                result.putString("stream", new SyncFaultCheck(getTargetContext()).run(Integer.parseInt(args.getString("syncFaultPort"))) + "\n");
+                finish(Activity.RESULT_OK, result); return;
+            }
             if (args.containsKey("replayStartup")) {
                 result.putString("stream", new GalleryInteractionCheck(this).startup(args.getString("replayStartup")) + "\n");
                 finish(Activity.RESULT_OK, result); return;

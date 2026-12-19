@@ -95,6 +95,13 @@ report suspected vulnerabilities privately through the repository owner.
   start an upload from the timeline, with a one-time confirmation on metered
   networks if automatic uploads are limited to unmetered networks. Over
   the byte/record cap the oldest captures are dropped before app sessions or edits.
+  Sync diagnostics use time buckets and counts only. They never request a
+  screenshot or upload telemetry. To associate activity batches with the
+  right hours the phone can read up to 192 small non-capture envelopes on
+  demand. It falls back to enqueue time for the remainder. The queue's
+  encrypted data stays in place. No new activity index is saved. Local
+  preferences retain acknowledgement time, retry timing, rejection state
+  and cumulative expiry count. Workload counters reset with the process.
   Screenshot entries are stored separately so edit reads never decrypt them;
   timeline cache max 30 entries, roughly 2.5 MiB and 30 days. Saved daily cards also support bounded offline title/summary/app search and day/week review; missing days stay explicitly incomplete. Editing a saved server card uses the same encrypted 24-hour write queue. Pending edits are overlaid without changing the server snapshot; acknowledged fields update destination-bound saved copies without renewing their age. A read dispatched before an acknowledgment cannot replace that updated copy. Unsummarized local capture records are still shown honestly as local evidence, not fabricated AI cards. The phone also keeps
   recent app sessions and excerpts of captured text for its timeline, up to 30

@@ -167,3 +167,31 @@ Never substitute an existing journal volume or production secret.
 The sanitized [remote checkpoint](dev/SKYHONG_SM_CHECKPOINT.md) records actual
 results and limits. It is a new public development record, not a copy of any
 historical private ledger. No old timed development schedule is resumed.
+
+## Android upload fault test
+
+The [short workload comparison and full-day protocol](dev/SYNC_POWER.md)
+distinguish synthetic counts from measured battery usage. For a real Android
+Keystore, queue and receiver check, use an empty **disposable emulator** and
+a local Rust executable built by the checks above. Use the same private
+build lock for the test as for other heavy commands.
+
+```sh
+flock "/tmp/observe-overnight-build-$UID.lock" ./android/gradlew -p android \
+  --no-daemon --max-workers=2 -Dorg.gradle.parallel=false \
+  -PpocketlogStartupFixture=true -PpocketlogInstrumentationBuildType=sandbox \
+  :app:assembleSandbox :app:assembleSandboxAndroidTest
+[[ "$EMULATOR_SERIAL" =~ ^emulator-[0-9]+$ ]] || exit 1
+adb -s "$EMULATOR_SERIAL" install -r android/app/build/outputs/apk/sandbox/app-sandbox.apk
+adb -s "$EMULATOR_SERIAL" install -r android/app/build/outputs/apk/androidTest/sandbox/app-sandbox-androidTest.apk
+flock "/tmp/observe-overnight-build-$UID.lock" python3 scripts/fixtures/sync-faults.py \
+  "$EMULATOR_SERIAL" "${XDG_CACHE_HOME:-$HOME/.cache}/pocketlog-dev/target/debug/pocketlog-server"
+```
+
+The runner accepts only the empty startup sandbox on an emulator without
+usage access. It uses synthetic activities, random loopback ports, a temporary
+database and a disposable key. The fault proxy substitutes HTTP 503 after
+the second real commit. The test checks partial progress, backoff, a duplicate
+receipt, exactly two timeline activities, interrupted pause cleanup, quarantine,
+HTTP 423 and 401. No Android capture grant is required. Rebuild the regular
+sandbox **without** the startup property before distributing a candidate APK.

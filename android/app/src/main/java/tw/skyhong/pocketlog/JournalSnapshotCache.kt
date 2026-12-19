@@ -72,7 +72,7 @@ internal class JournalSnapshotCache(private val files: JournalFiles, private val
         } catch (_: Exception) { null } finally { bytes.fill(0) }
     }
 
-    private fun applyEdit(data: JSONObject, body: JSONObject): Boolean {
+    internal fun applyEdit(data: JSONObject, body: JSONObject): Boolean {
         val id = body.getString("id")
         val cards = data.optJSONArray("cards") ?: return false
         var changed = false
@@ -121,9 +121,13 @@ internal class JournalSnapshotCache(private val files: JournalFiles, private val
             } catch (_: Exception) {
                 // An unreadable copy is not the authoritative accepted write. It can be fetched again.
             } finally { bytes.fill(0) }
-            // A failed durable update keeps the queue entry for an idempotent retry.
-            // It must not be mistaken for a malformed optional cache copy above.
-            updated?.let { clear -> try { files.write(name, clear) } finally { clear.fill(0) } }
+            // The server already accepted the edit. Invalidate just this stale derived
+            // copy if it cannot be updated. A network retry could overwrite a newer edit.
+            updated?.let { clear ->
+                try { files.write(name, clear) }
+                catch (_: Exception) { files.remove(name) }
+                finally { clear.fill(0) }
+            }
         }
     }
 }
