@@ -29,6 +29,14 @@ class SyncWorkTest {
         assertTrue(SyncWork.longBackoff(60_001))
     }
 
+    @Test fun explicitRetrySharesAnExistingLongServerWait() {
+        val scheduled = mutableSetOf(DEFERRED)
+        scheduled.add(SyncWork.retryTrigger(240_000))
+        assertEquals(setOf(DEFERRED), scheduled)
+        assertEquals(GENERAL, SyncWork.retryTrigger(60_000))
+        assertEquals(GENERAL, SyncWork.retryTrigger(0))
+    }
+
     @Test fun metricsKeepOnlyTotalsAndPeakUntilReset() {
         SyncMetrics.reset()
         SyncMetrics.pending(128)

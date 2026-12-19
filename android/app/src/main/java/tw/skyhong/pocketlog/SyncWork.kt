@@ -47,11 +47,15 @@ internal object SyncWork {
         enqueue(context, Trigger.DEFERRED, RecordingSettings(context).wifiOnly, delayMs, deferredPolicy(continuing))
     }
 
+    // Reuse the same unique work name as a server-directed wait, including after
+    // a user moves a previously quarantined request back into the queue.
+    internal fun retryTrigger(delayMs: Long) = if (longBackoff(delayMs)) Trigger.DEFERRED else Trigger.GENERAL
+
     /** Explicit retry replaces WorkManager's own exponential wait, never a server deadline. */
     fun retryRejected(context: Context) {
         val settings = RecordingSettings(context)
         val delay = (settings.nextAttempt - System.currentTimeMillis()).coerceAtLeast(0L)
-        enqueue(context, Trigger.GENERAL, settings.wifiOnly, delay, ExistingWorkPolicy.REPLACE)
+        enqueue(context, retryTrigger(delay), settings.wifiOnly, delay, ExistingWorkPolicy.REPLACE)
     }
 
     private fun enqueue(context: Context, trigger: Trigger, wifiOnly: Boolean, delayMs: Long = 0L,

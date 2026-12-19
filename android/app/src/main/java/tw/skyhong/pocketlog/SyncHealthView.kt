@@ -113,7 +113,7 @@ internal class SyncHealthView(private val ui: Ui) {
             ui.text(this, "本版起累計過期 ${state.expired} 筆，不再上傳。", 15f, ink, top = 6)
             ui.text(this, "已上傳的離線回放副本 ${state.replayCopies} 張，不計入待傳，最多保留 24 小時。", 15f, ink, top = 6)
         }
-        val stats = SyncMetrics.snapshot()
+        val stats = SyncMetrics.snapshot(state.bytes)
         card(parent).apply {
             ui.text(this, "本次執行統計", 17f, ink, bold = true).isAccessibilityHeading = true
             ui.text(this, "背景工作 ${stats.workers} 次 · 上傳 ${stats.batches} 批 · 排程重試 ${stats.retries} 次", 14f, ink, top = 8)

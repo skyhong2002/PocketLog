@@ -13,7 +13,7 @@ request content, persistence or telemetry. Opening the page can itself add reads
 | Retries | WorkManager Result.retry returns. A new delayed job is a separate worker start when it runs. |
 | Requests | PocketLogApi HTTP attempts across the app, including browsing, control reads, capability checks and fallback. |
 | Reads, writes | Successful private file decryptions and completed AtomicFile writes. Directory scans, metadata, deletes, system caches and preference writes are outside these counters. |
-| Peak pending bytes | Largest post-prune size of pending payloads and their encrypted lookup files since reset. Quarantine and replay copies are separate. |
+| Peak pending bytes | Largest size of pending payloads and their encrypted lookup files observed after pruning or on the diagnostic screen since reset. Quarantine and replay copies are separate. |
 
 ## Repeat the JVM comparison
 
@@ -54,9 +54,10 @@ the JVM run on 2026-12-20.
 - The 15-minute periodic job is unchanged in frequency and excluded from this
   replay. Real dispatch may be later under Doze or OS limits. A new long
   server delay replaces an obsolete timer. A running delayed job can queue
-  its successor at the new deadline without exponential retries. Reopening
-  the app keeps the existing timer. A new app
-  capture still arms upload work at most once per five elapsed minutes.
+  its successor at the new deadline without exponential retries.
+  Explicit quarantine retry during a long wait reuses
+  the same delayed work name. Reopening the app keeps the existing timer.
+  A new app capture still arms upload work at most once per five elapsed minutes.
   Charging, metering, the strict >256 MiB exception, consent and pause rules
   still apply. The sampling cadence remains ten seconds plus app switches.
 
@@ -114,3 +115,9 @@ reset a shared phone's statistics. Keep raw reports private and outside Git.
    record quarantine, expiry and drops. Repeat interrupted trials. A short
    JVM replay, emulator run or six-hour observation cannot establish
    full-day battery acceptance.
+
+For a separate failure trial, return 401 from the isolated collection endpoint
+for 24 hours with a disposable key. Count periodic checks and battery usage
+against a paired idle run. Confirm that immediate work does not keep probing,
+the phone stays opted out and expired edits never return when access resumes.
+Keep this trial separate from the normal recording comparison.

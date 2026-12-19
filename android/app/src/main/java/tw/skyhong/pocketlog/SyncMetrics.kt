@@ -31,7 +31,11 @@ internal object SyncMetrics {
     @Synchronized fun write() { writes++ }
     @Synchronized fun pending(bytes: Long) { peakPendingBytes = maxOf(peakPendingBytes, bytes) }
 
-    @Synchronized fun snapshot() = Snapshot(workers, batches, retries, requests, reads, writes, peakPendingBytes)
+    @Synchronized fun snapshot(observedPendingBytes: Long = 0L): Snapshot {
+        // A diagnostic can observe a retained queue before this process runs its first prune.
+        pending(observedPendingBytes)
+        return Snapshot(workers, batches, retries, requests, reads, writes, peakPendingBytes)
+    }
 
     @Synchronized fun reset() {
         workers = 0L

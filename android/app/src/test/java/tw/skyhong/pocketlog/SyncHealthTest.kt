@@ -77,6 +77,20 @@ class SyncHealthTest {
         assertEquals(setOf(SyncReason.UNPAIRED), snapshot(metered.copy(paired = false)).reasons)
     }
 
+    @Test fun firstDiagnosticAfterProcessRestartCountsRetainedBytesWithoutPruning() {
+        val capture = "q_${now}_image_ctx"
+        files.sizes[capture] = 120_000L
+        files.sizes[LocalReplay.queueIndex(capture)] = 420L
+        files.sizes["r_${now}_rejected_ctx"] = 90L
+        SyncMetrics.reset()
+        try {
+            assertEquals(120_420L, SyncMetrics.snapshot(snapshot().bytes).peakPendingBytes)
+            files.sizes.clear()
+            assertEquals(120_420L, SyncMetrics.snapshot(snapshot().bytes).peakPendingBytes)
+            assertEquals(0, files.reads)
+        } finally { SyncMetrics.reset() }
+    }
+
     @Test fun emptyQueueDoesNotInventSuccessOrUploadGates() {
         val state = snapshot(SyncHealth.State(nextAttempt = now + hour, online = false))
         assertTrue(state.reasons.isEmpty())
