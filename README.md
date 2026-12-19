@@ -113,7 +113,11 @@ Settings → Connection and devices, create a journal device key for your phone;
 enter that key and the same address in the Android app. Keep the owner key
 for website login and recovery. The Android timeline can record and show local text
 before pairing or during a server outage. Connect later to upload retained data.
-The timeline also offers an upload action with acknowledged progress. See [setup](docs/SETUP.md) for secret handling and
+The timeline also offers an upload action with acknowledged progress. On Android,
+open **同步診斷** from the timeline or settings to see pending hours, bytes, the
+oldest wait, the last acknowledged write, recovery conditions and quarantined
+requests. [Local counters and the battery protocol](docs/dev/SYNC_POWER.md)
+describe the measurements and outstanding physical checks. See [setup](docs/SETUP.md) for secret handling and
 deployment details. The new app does not connect to the old infovore
 phone API or migrate its history.
 

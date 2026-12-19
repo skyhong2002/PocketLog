@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.app.AppOpsManager
 import android.os.Process
+import android.os.SystemClock
+import android.provider.Settings
 
 class RecordingSettings(private val context: Context) {
     private val prefs = context.getSharedPreferences("recording", Context.MODE_PRIVATE)
@@ -13,6 +15,7 @@ class RecordingSettings(private val context: Context) {
     fun isAuthRejected(credentials: Credentials?): Boolean = ConnectionRejection.matches(prefs.getString("rejected_destination", null), credentials)
     // Caller holds SyncEngine.lock. Store no endpoint/key; never restore any consent on recovery.
     fun rejectCredentials(credentials: Credentials) = update(prefs.edit()
+        .remove("rejection_clean").remove("next").remove("next_elapsed").remove("next_boot").remove("control_refused")
         .putString("rejected_destination", JournalQueue.destination(credentials))
         .putBoolean("enabled", false).putBoolean("context", false).putBoolean("analysis", false)
         .putBoolean("images", false).putBoolean("local_replay", false).putBoolean("replay", false).remove("continuous_context").also(::forgetLegacyAi)
@@ -31,8 +34,10 @@ class RecordingSettings(private val context: Context) {
         if (hasContextGrant) editor.putBoolean("images", true)
         update(editor)
     }
+    internal val rejectionClean: Boolean get() = prefs.getBoolean("rejection_clean", false)
+    internal fun rejectionCleaned() { check(prefs.edit().putBoolean("rejection_clean", true).commit()) }
     fun confirmCollectionCredentials(credentials: Credentials) { if (isAuthRejected(credentials)) clearRejectedCredentials() }
-    fun clearRejectedCredentials() { if (prefs.contains("rejected_destination")) update(prefs.edit().remove("rejected_destination")) }
+    fun clearRejectedCredentials() { if (prefs.contains("rejected_destination")) update(prefs.edit().remove("rejected_destination").remove("rejection_clean")) }
     // Saved choices remain reviewable/revocable while upstream recording is paused.
     // Capture code must continue using the gated properties below.
     val hasUsageGrant: Boolean get() = prefs.getBoolean("enabled", false)
@@ -104,11 +109,41 @@ class RecordingSettings(private val context: Context) {
     fun drop() { check(prefs.edit().putInt("dropped", (dropped().toLong() + 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()).commit()) }
     fun status(value: String) { check(prefs.edit().putString("status", value).commit()) }
     fun status(): String = prefs.getString("status", "尚未同步")!!
-    /** Last completed upload pass, for 「上次同步 03:15」. */
+    // Old last_sync included empty control checks. Only a real upload ACK can set this value.
     var lastSync: Long
-        get() = prefs.getLong("last_sync", 0)
-        set(value) { check(prefs.edit().putLong("last_sync", value).commit()) }
+        get() = prefs.getLong("last_ack", 0)
+        set(value) { check(prefs.edit().putLong("last_ack", value).commit()) }
+    internal val expiredCount: Int get() = prefs.getInt("expired", 0)
+    internal fun expired(count: Int) {
+        fun add(old: Int) = (old.toLong() + count).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        check(prefs.edit().putInt("expired", add(expiredCount)).putInt("dropped", add(dropped())).commit())
+    }
+    internal var controlRefused: Boolean
+        get() = prefs.getBoolean("control_refused", false)
+        set(value) { if (controlRefused != value) check(prefs.edit().putBoolean("control_refused", value).commit()) }
+
+    private fun boot() = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
+    internal val hasRetry: Boolean get() = prefs.getLong("next", 0) != 0L
     var nextAttempt: Long
-        get() = prefs.getLong("next", 0)
-        set(value) { check(prefs.edit().putLong("next", value).commit()) }
+        get() {
+            val wall = prefs.getLong("next", 0)
+            if (wall == 0L) return 0L
+            val boot = boot()
+            return RetryPolicy.deadline(wall, prefs.getLong("next_elapsed", 0),
+                boot >= 0 && boot == prefs.getInt("next_boot", -1), System.currentTimeMillis(), SystemClock.elapsedRealtime())
+        }
+        set(value) {
+            if (value == 0L && prefs.getLong("next", 0) == 0L) return
+            val edit = prefs.edit().putLong("next", value)
+            if (value == 0L) edit.remove("next_elapsed").remove("next_boot")
+            else edit.putLong("next_elapsed", SystemClock.elapsedRealtime() +
+                (value - System.currentTimeMillis()).coerceIn(0L, RecordingRules.RAW_TTL)).putInt("next_boot", boot())
+            check(edit.commit())
+        }
+
+    internal fun clearSyncHistory() {
+        nextAttempt = 0L
+        check(prefs.edit().remove("last_sync").remove("last_ack").remove("control_refused")
+            .remove("expired").remove("status").commit())
+    }
 }

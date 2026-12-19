@@ -115,7 +115,9 @@ class MainActivity : Activity() {
     /** Inline replay's follow-up scrolling: told each scroll position, or null when the user drags the list. */
     private var replayScrollGuard: ((Int?) -> Unit)? = null
     private var timelineWatch: TimelineUpdateWatch? = null
-    private var visible = false
+    private var uploadUpdates: SyncHealthViewUpdates? = null
+    private var restoreSyncTheme: (() -> Unit)? = null
+    @Volatile private var visible = false
     private var tab = Tab.TIMELINE
     private var restoreTab: Tab? = null
     private var categoryFilter: String? = null
@@ -212,6 +214,7 @@ class MainActivity : Activity() {
         super.onStart()
         visible = true
         timelineWatch?.resume()
+        uploadUpdates?.start()
         autoUpdateCheck()
     }
 
@@ -221,6 +224,7 @@ class MainActivity : Activity() {
         // Every replay pauses and stays, like a video app, whether in a card or in its own window.
         replayDialog?.background(rotating = isChangingConfigurations)
         timelineWatch?.pause()
+        uploadUpdates?.stop()
         super.onStop()
     }
 
@@ -455,6 +459,8 @@ class MainActivity : Activity() {
         partPicker?.dismiss(); partPicker = null
         afterReplay = null
         timelineBanner = null; captureStatus = null
+        restoreSyncTheme?.invoke(); restoreSyncTheme = null
+        uploadUpdates?.stop(); uploadUpdates = null
         timelineWatch?.close(); timelineWatch = null
         if (tab != null) this.tab = tab
         refreshOnResume = refresh
@@ -663,9 +669,9 @@ class MainActivity : Activity() {
     private fun sourceClock(ms: Long): String = Instant.ofEpochMilli(ms).atZone(zone)
         .format(DateTimeFormatter.ofPattern("HH:mm:ss"))
     private fun lastSyncText(ms: Long): String = when {
-        ms <= 0 -> "還沒同步"
-        Instant.ofEpochMilli(ms).atZone(zone).toLocalDate() == LocalDate.now(zone) -> "上次同步 ${clock(ms)}"
-        else -> "上次同步 ${Instant.ofEpochMilli(ms).atZone(zone).toLocalDate().let { "${it.monthValue}月${it.dayOfMonth}日" }} ${clock(ms)}"
+        ms <= 0 -> "尚無成功上傳的紀錄"
+        Instant.ofEpochMilli(ms).atZone(zone).toLocalDate() == LocalDate.now(zone) -> "上次成功上傳 ${clock(ms)}"
+        else -> "上次成功上傳 ${Instant.ofEpochMilli(ms).atZone(zone).toLocalDate().let { "${it.monthValue}月${it.dayOfMonth}日" }} ${clock(ms)}"
     }
     private fun cardsOf(data: JSONObject?): List<JSONObject> = data?.optJSONArray("cards")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
     private fun cardTitle(card: JSONObject): String = appNames.title(card).ifBlank { appNames.name(card.optString("app")) }.ifBlank { "活動" }
@@ -1701,7 +1707,9 @@ class MainActivity : Activity() {
         val target = existing.size + TimelineSearch.MAX_RESULTS
         val connection = requireNotNull(credentials)
         val queue = JournalQueue(this)
-        val pendingBefore = queue.pendingJournalEdits(connection).filter { it.data.optString("path") == "/v1/cards" }
+        val recording = RecordingSettings(this)
+        if (recording.isAuthRejected(connection)) throw ApiFailure(401, 0)
+        val filterOnServer = queue.pendingJournalEdits(connection).none { it.data.optString("path") == "/v1/cards" }
         fun saved(): SearchResult {
             val data = SyncEngine.cachedCards(this, from, to)
             val page = TimelineSearch.localPage(cardsOf(data), from, to, request.copy(cursor = cursor), target - cards.size)
@@ -1714,16 +1722,15 @@ class MainActivity : Activity() {
             if (requests >= TimelineSearch.MAX_REQUESTS || cards.size >= target) break
             // Pending fields can create a new match. Read bounded derived-card pages without
             // server text/category filters, overlay the intentions, then apply the same filters.
-            val data = try { api().request(TimelineSearch.path(from, to, request.copy(cursor = cursor), target - cards.size, pendingBefore.isEmpty())) }
+            val path = TimelineSearch.path(from, to, request.copy(cursor = cursor), target - cards.size, filterOnServer)
+            val data = try { SyncEngine.searchPage(this, connection, path, from, to) }
             catch (failure: Exception) {
                 if (failure is ApiFailure && RetryPolicy.permanent(failure.status)) throw failure
                 return saved()
             }
             requests++
             scanned += data.optInt("scanned")
-            val pending = (pendingBefore + queue.pendingJournalEdits(connection)).distinctBy { it.name }
-            val visible = PendingCardEdits.overlay(data, "/v1/timeline?from_ms=$from&to_ms=$to", pending)
-            cards += cardsOf(visible).filter { TimelineSearch.matches(it, request) }
+            cards += cardsOf(data).filter { TimelineSearch.matches(it, request) }
             val next = data.optJSONObject("next_cursor")
             cursor = next?.let { TimelineSearch.Cursor(it.getLong("after_start_ms"), it.getString("after_id"), data.getLong("journal_epoch")) }
         }
@@ -1910,17 +1917,27 @@ class MainActivity : Activity() {
     }
 
     private fun uploadPanel(parent: LinearLayout) {
-        val card = ui.column(parent).apply { visibility = View.GONE }
-        val row = ui.horizontal(card, 4).apply { gravity = Gravity.CENTER_VERTICAL }
-        val message = ui.meta(row, "").apply { layoutParams = ui.lp(0, weight = 1f) }
+        val stacked = resources.configuration.run { fontScale > 1.3f || screenWidthDp < 360 }
+        val row = if (stacked) ui.column(parent) else ui.horizontal(parent, 4)
+        val message = ui.button(row, "同步診斷", Tone.TEXT, if (stacked) 0f else 1f) {
+            if (!busy) syncHealth { home() }
+        }.apply {
+            textSize = 14f; isSingleLine = false; gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setPadding(ui.dp(4), ui.dp(6), ui.dp(4), ui.dp(6))
+            setCompoundDrawablesRelative(null, null, scaled(R.drawable.ic_chevron, 18, Palette.ACCENT_DARK), null)
+        }
         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            card.addView(this, ui.lp(height = ui.dp(8), top = 6, bottom = 6))
+            parent.addView(this, ui.lp(height = ui.dp(8), top = 6, bottom = 6))
+            visibility = View.GONE
         }
         val action = ui.button(row, if (credentials == null) "連接伺服器" else "立即上傳", Tone.TEXT) {
-            if (credentials == null) setup() else startManualUpload()
+            if (!busy) {
+                if (credentials == null) setup() else startManualUpload()
+            }
         }.apply {
-            layoutParams = wrap()
-            setPadding(ui.dp(8), 0, ui.dp(8), 0)
+            visibility = View.GONE
+            if (!stacked) layoutParams = wrap()
+            setPadding(ui.dp(8), ui.dp(6), ui.dp(8), ui.dp(6))
         }
         val session = generation
         var uploadLaidOut = false
@@ -1930,63 +1947,125 @@ class MainActivity : Activity() {
             uploadLaidOut = true
         }
         fun draw() {
-            if (session != generation || !parent.isAttachedToWindow || isDestroyed) return
+            if (session != generation || !parent.isAttachedToWindow || isDestroyed || !visible) return
             val connection = credentials
-            val progress = SyncEngine.manualProgress
-            val running = progress?.running == true && connection != null
+            val progress = SyncEngine.manualProgress?.takeIf { connection != null }
             val settings = RecordingSettings(this)
-            if (!visible) {
-                handler.postDelayed({ draw() }, 1_500)
+            val running = progress?.running == true
+            bar.visibility = if (running) View.VISIBLE else View.GONE
+            if (progress != null && running) {
+                bar.isIndeterminate = progress.total == 0
+                bar.max = progress.total.coerceAtLeast(1)
+                bar.progress = progress.sent
+                action.visibility = View.GONE
+                message.text = if (progress.total == 0) "同步診斷 · 正在準備上傳…" else listOfNotNull(
+                    "同步診斷 · 已送達 ${progress.sent} / ${progress.total} 筆",
+                    progress.message.takeIf { it.isNotBlank() }
+                ).joinToString(" · ")
                 return
             }
             uploadStatusExecutor.execute {
-                val queue = JournalQueue(this)
-                val queued = if (running) emptyList() else queue.pendingNames()
-                val network = if (running) null else SyncEngine.activeNetwork(this)
-                val pending = when {
-                    running -> ""
-                    queued.isEmpty() -> "目前沒有待傳資料"
-                    connection == null -> "${queued.size} 筆待傳資料已加密存於手機"
-                    else -> {
-                        val reason = SyncEngine.networkStatus(network, settings.wifiOnly)
-                            ?: if (settings.chargeOnly && !SyncEngine.charging(this) &&
-                                !UploadPolicy.observations(false, network?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true,
-                                    queue.observationBacklog().second) && queued.any { it.endsWith("_ctx") }) "截圖等待充電" else null
-                        listOfNotNull("${queued.size} 筆待傳資料", reason).joinToString(" · ")
+                if (session != generation || !visible) return@execute
+                val summary = runCatching {
+                    val files = PrivateFiles(this)
+                    val now = System.currentTimeMillis()
+                    val names = files.matchingNames {
+                        (it.startsWith("q_") || it.startsWith("r_")) && JournalQueue.inWindow(it, now)
+                    }.toSet()
+                    val queued = names.filter { it.startsWith("q_") && "r_${it.substringAfter('_')}" !in names }
+                    val rejected = names.count { it.startsWith("r_") }
+                    val network = SyncEngine.activeNetwork(this)
+                    val retryAt = settings.nextAttempt
+                    val reason = when {
+                        connection == null -> "尚未連線"
+                        settings.isAuthRejected(connection) -> "金鑰失效"
+                        queued.isEmpty() -> null
+                        settings.controlRefused -> "伺服器拒絕連線"
+                        retryAt > now -> "等候重試"
+                        else -> SyncEngine.networkStatus(network, settings.wifiOnly)?.let {
+                            if (it == "等待 Wi‑Fi") "等待不計流量的網路" else it
+                        } ?: if (
+                            settings.chargeOnly && !SyncEngine.charging(this) && queued.any { it.endsWith("_ctx") } &&
+                            !UploadPolicy.observations(false, network?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true,
+                                queued.filter { it.endsWith("_ctx") }.sumOf(files::size))
+                        ) "擷取等待充電" else null
                     }
-                }
-                handler.post {
-                    if (session != generation || !parent.isAttachedToWindow || isDestroyed) return@post
-                    val uploading = if (progress != null && progress.running) {
-                        if (progress.total == 0) "正在準備上傳…" else listOfNotNull(
-                            "上傳中 · 已送達 ${progress.sent} / ${progress.total} 筆",
-                            progress.message.takeIf { it.isNotBlank() }
-                        ).joinToString(" · ")
-                    } else null
-                    val result = progress?.takeIf { !it.running && connection != null }?.let {
+                    val status = listOfNotNull("同步診斷", "待傳 ${queued.size} 筆".takeIf { queued.isNotEmpty() },
+                        "隔離 $rejected 筆".takeIf { rejected > 0 }, reason).joinToString(" · ")
+                    val result = progress?.let {
                         if (it.total > 0 && it.sent < it.total) "已送達 ${it.sent} / ${it.total} 筆 · ${it.message}" else it.message
                     }
-                    card.visibility = if (running || queued.isNotEmpty() || !result.isNullOrBlank()) View.VISIBLE else View.GONE
-                    action.visibility = if (queued.isEmpty() && !running) View.GONE else View.VISIBLE
-                    message.text = if (running) uploading else listOfNotNull(result?.takeIf { it.isNotBlank() }, pending).joinToString("\n")
-                    bar.visibility = if (running) View.VISIBLE else View.GONE
-                    bar.isIndeterminate = progress?.total == 0
-                    bar.max = (progress?.total ?: 0).coerceAtLeast(1)
-                    bar.progress = progress?.sent ?: 0
-                    action.isEnabled = !running && (connection == null || !settings.isAuthRejected(connection))
-                    handler.postDelayed({ draw() }, if (running) 350 else 2_000)
+                    val label = listOfNotNull(status, result?.takeIf { it.isNotBlank() }).joinToString("\n")
+                    Triple(label, queued.isNotEmpty() && !settings.isAuthRejected(connection), retryAt)
+                }.getOrDefault(Triple("同步診斷 · 暫時讀不到待傳狀態", false, 0L))
+                handler.post {
+                    if (session != generation || !parent.isAttachedToWindow || isDestroyed || !visible ||
+                        SyncEngine.manualProgress?.running == true) return@post
+                    message.text = summary.first
+                    action.visibility = if (summary.second && summary.third == 0L) View.VISIBLE else View.GONE
+                    uploadUpdates?.refreshAtDeadline(if (summary.second) summary.third else 0L)
                 }
             }
         }
-        parent.post { draw() }
+        uploadUpdates = SyncHealthViewUpdates(this, handler, ::draw).also { if (visible) it.start() }
+    }
+
+    private fun syncHealth(back: () -> Unit) {
+        val refresh = { syncHealth(back) }
+        val body = screen("同步診斷", tab = tab, back = back, nav = false,
+            action = Triple(R.drawable.ic_sync, "重新檢查同步狀態", refresh), refresh = refresh)
+        val view = SyncHealthView(ui)
+        restoreSyncTheme = view.theme(window, shell, header, headerDivider)
+        view.loading(body)
+        val session = generation
+        // Never queue local diagnostics behind a server read on the main request executor.
+        uploadStatusExecutor.execute {
+            if (session != generation) return@execute
+            val snapshot = runCatching { SyncHealth.read(this) }
+            handler.post {
+                if (session != generation || isFinishing || isDestroyed) return@post
+                body.removeAllViews()
+                snapshot.fold({ data ->
+                    view.render(body, data, { if (!busy) setup() }, { if (!busy) settings() },
+                        { if (!busy) recordingAdvanced() }, { if (!busy) home() }) {
+                        if (!busy) confirm("重試被拒絕的資料？",
+                            "如曾再編輯同一活動，較舊的修正可能覆蓋新內容。仍在保留期內的隔離資料會回到待傳佇列，依原有條件上傳。",
+                            "重試") { retryRejected(refresh) }
+                    }
+                }, { view.failed(body, refresh) })
+            }
+        }
+    }
+
+    private fun retryRejected(refresh: () -> Unit) {
+        val target = credentials ?: return
+        task("重試中…", {
+            synchronized(SyncEngine.lock) {
+                val settings = RecordingSettings(this)
+                if (CredentialStore(this).load() != target || settings.isAuthRejected(target) || settings.remotePaused ||
+                    settings.controlRefused || SyncEngine.manualProgress?.running == true) return@synchronized false
+                JournalQueue(this).retryRejected(target)
+                // The regular worker will respect backoff, network policy, charging and remote pause.
+                SyncWork.retryRejected(this)
+                true
+            }
+        }) { scheduled ->
+            refresh()
+            if (scheduled) notice("已檢查隔離資料，仍在保留期內的項目會依設定排程。", Kind.INFO)
+            else notice("狀態已變更，請重新檢查同步條件。", Kind.WARN)
+        }
     }
 
     private fun startManualUpload() {
         val s = RecordingSettings(this)
+        if (s.isAuthRejected(credentials) || s.nextAttempt > System.currentTimeMillis()) {
+            syncHealth { home() }
+            return
+        }
         val network = SyncEngine.activeNetwork(this)
         when (SyncEngine.networkStatus(network, s.wifiOnly)) {
             "等待網路連線" -> notice("目前沒有網路，資料仍保存在手機。", Kind.WARN)
-            "等待 Wi‑Fi" -> confirm("這次使用行動網路？", "截圖可能耗用較多流量。這次上傳會使用目前的網路，之後的自動上傳仍依原本設定。", "開始上傳") {
+            "等待 Wi‑Fi" -> confirm("這次使用計量網路？", "目前的網路按流量計費，截圖可能耗用較多流量。只有這次手動上傳會使用這個網路，自動上傳仍依原本設定。", "開始上傳") {
                 launchUploadService(allowMetered = true)
             }
             else -> launchUploadService(allowMetered = false)
@@ -4447,6 +4526,7 @@ class MainActivity : Activity() {
             ui.groupLabel(body, "連線與裝置")
             ui.card(body, padding = 8).apply {
                 ui.row(this, "連接伺服器", "將手機上的記錄補傳到私人伺服器") { setup() }
+                ui.row(this, "同步診斷", "查看這支手機的待傳時段") { syncHealth { settings() } }
             }
             localDataSettings(body, s)
             updateRows(body)
@@ -4484,13 +4564,11 @@ class MainActivity : Activity() {
                 warning.addView(ui.icon(R.drawable.ic_warning, Palette.WARN_INK, 20))
                 ui.text(warning, "這個連線沒有 HTTPS，資料保護依賴你的 VPN／私人網路", 14f, Palette.WARN_INK).layoutParams = ui.lp(0, weight = 1f)
             }
+            ui.row(this, "同步診斷", lastSyncText(s.lastSync)) { syncHealth { settings() } }
             val sync = ui.column(this)
             load(sync, "讀取同步狀態…", { synchronized(SyncEngine.lock) { val q = JournalQueue(this@MainActivity); q.counts().second } }) { rejected ->
-                ui.row(sync, "上傳記錄", lastSyncText(s.lastSync)) { home() }
                 if (rejected > 0) {
-                    ui.row(sync, "重試被拒絕的 $rejected 筆", "先確認網址與金鑰正確") {
-                        task("重試中…", { synchronized(SyncEngine.lock) { JournalQueue(this@MainActivity).retryRejected(requireNotNull(credentials)); s.nextAttempt = 0 }; SyncEngine.sync(this@MainActivity) }) { settings(); notice(RecordingSettings(this@MainActivity).status(), Kind.INFO) }
-                    }
+                    ui.meta(sync, "有 $rejected 筆已隔離，可在「同步診斷」重試。", top = 8)
                     dangerRow(sync, "刪除被拒絕的資料", "無法復原") {
                         confirm("刪除被拒絕的資料？", "這些資料不會再上傳。", "刪除") {
                             task("刪除中…", { synchronized(SyncEngine.lock) { JournalQueue(this@MainActivity).clearRejected() } }) { settings(); notice("已刪除") }
@@ -4604,9 +4682,9 @@ class MainActivity : Activity() {
                 if (on == s.chargeOnly) return@switchRow
                 task("更新…", { synchronized(SyncEngine.lock) { s.chargeOnly = on }; SyncEngine.reschedule(this@MainActivity) }, failed = { again() }) { again() }
             }.also(::pad)
-            ui.switchRow(this, "只用 Wi‑Fi 上傳", "限制自動上傳使用未按流量計費的網路", s.wifiOnly) { checked ->
+            ui.switchRow(this, "只用 Wi‑Fi 等不計流量的網路上傳", "依 Android 判定，計量 Wi‑Fi 也會等候", s.wifiOnly) { checked ->
                 if (checked == s.wifiOnly) return@switchRow
-                task("更新…", { synchronized(SyncEngine.lock) { s.wifiOnly = checked }; SyncEngine.reschedule(this@MainActivity) }, failed = { again() }) { notice(if (checked) "只用 Wi‑Fi 上傳" else "也會用行動數據上傳") }
+                task("更新…", { synchronized(SyncEngine.lock) { s.wifiOnly = checked }; SyncEngine.reschedule(this@MainActivity) }, failed = { again() }) { notice(if (checked) "只用不計流量的網路上傳" else "也會用計量網路上傳") }
             }.also(::pad)
         }
         ui.groupLabel(body, "Android 權限")
@@ -4619,7 +4697,7 @@ class MainActivity : Activity() {
     }
 
     private fun connectionRecoveryCallout(parent: ViewGroup) {
-        callout(parent, "伺服器不接受這把金鑰，手機已停止記錄。手機上的資料仍加密保存。", Kind.ERROR, "重新連線") { connectionRecovery() }
+        callout(parent, "伺服器曾拒絕這把金鑰，記錄已停止。手機會定期重驗。更換連線會刪除待傳編輯。", Kind.ERROR, "重新連線") { connectionRecovery() }
     }
 
     private fun connectionRecovery() {
@@ -4737,7 +4815,7 @@ class MainActivity : Activity() {
                 task("更新…", {
                     synchronized(SyncEngine.lock) {
                         val result = api().request("/v1/collection", JSONObject(control.toString()).put("paused", paused), "PUT")
-                        s.remotePaused = paused; UsageCollector(this@MainActivity).reset(); if (paused) JournalQueue(this@MainActivity).clearCollected(); result
+                        SyncEngine.applyCollectionState(this@MainActivity, paused); result
                     }
                 }, failed = { after() }) { after(); notice(if (paused) "已暫停所有裝置" else "已恢復記錄") }
             }
@@ -4837,7 +4915,7 @@ class MainActivity : Activity() {
             ui.row(this, if (credentials != null) "已連線" else "未連線", host(), onClick = null)
             ui.row(this, "記錄", recordingSummary(s), onClick = null)
             CaptureDiagnostics.snapshot().let { last -> if (last.atMs != null) ui.row(this, "最近一次記錄", "${clock(last.atMs)} · ${last.outcome.title}") { captureDiagnostics { helpPage() } } }
-            ui.row(this, lastSyncText(s.lastSync), s.status(), onClick = null)
+            ui.row(this, lastSyncText(s.lastSync), s.status()) { syncHealth { helpPage() } }
         }
         ui.groupLabel(body, "時間軸沒有活動時")
         ui.card(body).apply {
@@ -5584,6 +5662,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        uploadUpdates?.stop(); uploadUpdates = null
         timelineWatch?.close(); timelineWatch = null
         albumDialog?.dismiss(); albumDialog = null
         partPicker?.dismiss(); partPicker = null

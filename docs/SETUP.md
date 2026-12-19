@@ -140,10 +140,38 @@ Do not enable banking, authentication or private messaging apps just to increase
 coverage. Review [capture limits](INFOVORE_PORT.md) and [analysis setup](ANALYSIS.md).
 
 The default networking policy is unmetered only, not necessarily Wi-Fi. You can
-explicitly permit metered mobile data. Pending/rejected counts, expiry drops,
-manual retry and deletion are visible in settings. Queues hold at most 1 GiB /
-32,768 records; each sync uploads batches of 32 for up to 45 seconds. Queues expire after 24 hours,
-including rejected records; preserve important manual notes by syncing in time.
+explicitly permit metered mobile data. Queues hold at most 1 GiB / 32,768 records.
+Automatic sync reads up to 32 requests per batch for up to 45 seconds per pass.
+Screen context expires after 72 hours and other writes after 24 hours. Quarantine
+and manual retry never restart these clocks.
+
+### Why is an hour missing?
+
+Open **同步診斷** from 時間軸 or 設定. Refresh the snapshot with the top-right
+button. It works offline. The phone groups requests by hour using the same
+04:00 day boundary as the timeline. One activity batch may cover multiple
+hours. The total counts each request once. Edits and unknown times use queue
+time. A pending item can already be present on the server if its reply was lost.
+The last success is a confirmed write since upgrading or clearing local data.
+Empty control checks do not count.
+
+- Network, charging and retry delays can resolve automatically. Android controls
+  actual dispatch, especially in Doze. The time shown is the earliest allowed
+  retry. A new network, the end of backoff or plugging in may be needed together.
+- A rejected key stops recording. If the rejection was temporary, the phone
+  checks the same key on its regular 15-minute schedule, subject to Android
+  delays, network policy and backoff. Successful validation lets retained
+  edits upload again. Recording still requires new consent. For an expired
+  or revoked key, check the connection guidance before replacing it.
+  Replacing the connection clears local pending writes.
+- A pause clears unsent collected activity. Explicit journal edits can still upload.
+- Rejected requests stay isolated. After resolving the cause, use the confirmation
+  in diagnostics to return them to normal scheduling. Retrying an older card
+  correction can overwrite a later edit. Deletion remains in settings.
+- Expired items will not retry. The expired count starts at this upgrade and
+  excludes other drops. Saved replay copies are already uploaded and never
+  increase the pending count.
+
 Changing servers requires the local-clear action, which stops capture and discards
 pending uploads/cache before entering another endpoint/token.
 

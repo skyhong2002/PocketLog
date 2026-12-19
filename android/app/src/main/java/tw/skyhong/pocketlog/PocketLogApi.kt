@@ -56,6 +56,7 @@ class PocketLogApi(private val credentials: Credentials) {
         val endpoint = EndpointPolicy.normalize(credentials.endpoint)
         require(EndpointPolicy.validToken(credentials.token))
         val connection = URL(endpoint + path).openConnection() as HttpURLConnection
+        SyncMetrics.request()
         try {
             // HTTPS keeps the platform TLS verifier; plain HTTP is private-network only (EndpointPolicy).
             // Redirects must never carry an owner credential elsewhere.

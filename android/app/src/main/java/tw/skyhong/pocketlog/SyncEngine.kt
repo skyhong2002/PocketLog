@@ -11,7 +11,6 @@ import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
 object SyncEngine {
     val lock = Any()
@@ -20,7 +19,6 @@ object SyncEngine {
     private var acceptedCardRevision = 0L
     /** Recently acknowledged card bodies by revision, replayed onto a timeline GET that spans them. */
     private val acceptedCardEdits = ArrayDeque<Pair<Long, JSONObject>>()
-    @Volatile private var lastCaptureSchedule = 0L
     data class UploadProgress(val sent: Int = 0, val total: Int = 0, val running: Boolean = true, val message: String = "")
     private val manualExecutor = Executors.newSingleThreadExecutor()
     @Volatile var manualProgress: UploadProgress? = null
@@ -36,6 +34,7 @@ object SyncEngine {
         val app = context.applicationContext
         fun publish(progress: UploadProgress) {
             manualProgress = progress
+            SyncHealthViewUpdates.manualProgressChanged()
             onProgress(progress)
         }
         publish(UploadProgress())
@@ -56,6 +55,7 @@ object SyncEngine {
                 val wakeLock = app.getSystemService(android.os.PowerManager::class.java)
                     .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "PocketLog:manualUpload")
                 var message = ""
+                var lastRetryAt = -1
                 do {
                     val pauseMs = synchronized(lock) {
                         if (store.load() != credentials) {
@@ -65,8 +65,9 @@ object SyncEngine {
                         val settings = RecordingSettings(app)
                         val current = networkStatus(activeNetwork(app), settings.wifiOnly && !allowMetered)
                         if (current != null && total > 0) {
-                            publish(UploadProgress(sent, total, message = current))
-                            return@synchronized 5_000L
+                            // Let constrained work handle reconnection instead of polling in a foreground service.
+                            message = current
+                            return@synchronized null
                         }
                         wakeLock.acquire(60_000L)
                         val complete = try {
@@ -83,12 +84,12 @@ object SyncEngine {
                         if (remaining.isEmpty()) return@synchronized null
                         if (message == PARTIAL_UPLOAD) return@synchronized 0L
                         val delay = settings.nextAttempt - System.currentTimeMillis()
-                        if (!complete && delay > 0) {
+                        // A short interruption gets one retry per acknowledged position. If
+                        // nothing moves, stop holding a foreground service and use constrained work.
+                        if (!complete && delay in 1..60_000L && lastRetryAt != sent) {
+                            lastRetryAt = sent
                             publish(UploadProgress(sent, total, message = message))
                             delay
-                        } else if (!complete && networkStatus(activeNetwork(app), settings.wifiOnly && !allowMetered) != null) {
-                            publish(UploadProgress(sent, total, message = message))
-                            5_000L
                         } else null
                     } ?: break
                     val until = android.os.SystemClock.elapsedRealtime() + pauseMs
@@ -123,62 +124,45 @@ object SyncEngine {
         else -> null
     }
 
-    fun reschedule(context: Context) {
-        val manager = WorkManager.getInstance(context)
-        for (name in listOf("pocketlog-upload", "pocketlog-captures", "pocketlog-captures-backlog")) manager.cancelUniqueWork(name)
-        schedule(context)
-    }
-
-    fun schedule(context: Context) {
-        val settings = RecordingSettings(context)
-        val constraints = Constraints.Builder().setRequiredNetworkType(network(settings)).build()
-        // Metadata reads are independent of connectivity; uploads enforce network policy below.
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork("pocketlog-record", ExistingPeriodicWorkPolicy.UPDATE,
-            PeriodicWorkRequestBuilder<JournalWorker>(15, TimeUnit.MINUTES).build())
-        if (CredentialStore(context).load() == null) return
-        WorkManager.getInstance(context).enqueueUniqueWork("pocketlog-upload", ExistingWorkPolicy.KEEP,
-            OneTimeWorkRequestBuilder<JournalWorker>().setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES).build())
-        scheduleCaptureUpload(context, settings)
-    }
-    private fun network(settings: RecordingSettings) = if (settings.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
-    /**
-     * By default, avoid waking the device for capture uploads on battery. A large backlog
-     * may also use an unmetered network. No periodic wakeup is added.
-     */
-    private fun scheduleCaptureUpload(context: Context, settings: RecordingSettings) {
-        val manager = WorkManager.getInstance(context)
-        manager.enqueueUniqueWork("pocketlog-captures", ExistingWorkPolicy.KEEP,
-            OneTimeWorkRequestBuilder<JournalWorker>().setConstraints(Constraints.Builder().setRequiresCharging(settings.chargeOnly).setRequiredNetworkType(network(settings)).build())
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES).build())
-        if (settings.chargeOnly && UploadPolicy.backlogNeedsUpload(JournalQueue(context).observationBacklog().second))
-            manager.enqueueUniqueWork("pocketlog-captures-backlog", ExistingWorkPolicy.KEEP,
-                OneTimeWorkRequestBuilder<JournalWorker>().setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build())
-                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES).build())
-    }
-    /** Called after each queued capture (every ten seconds at most); re-arms the charger work every few minutes. */
-    fun afterCapture(context: Context) {
-        val now = System.currentTimeMillis()
-        if (now >= lastCaptureSchedule && now - lastCaptureSchedule < 5 * 60_000L) return
-        lastCaptureSchedule = now
-        if (CredentialStore(context).load() != null) scheduleCaptureUpload(context, RecordingSettings(context))
-    }
+    fun reschedule(context: Context) = SyncWork.reschedule(context)
+    fun schedule(context: Context) = SyncWork.schedule(context)
+    fun afterCapture(context: Context) = SyncWork.afterCapture(context)
     fun charging(context: Context): Boolean = context.getSystemService(BatteryManager::class.java)?.isCharging == true
     fun enqueue(context: Context, path: String, body: JSONObject) = synchronized(lock) {
         val credentials = requireNotNull(CredentialStore(context).load())
         JournalQueue(context).enqueue(credentials, path, body)
         schedule(context)
     }
+    /** Persist the gate before deletion. If interrupted, finish cleanup before releasing it. */
+    internal fun applyCollectionState(context: Context, paused: Boolean) = synchronized(lock) {
+        val settings = RecordingSettings(context)
+        val changed = paused != settings.remotePaused
+        if (paused) settings.remotePaused = true
+        if (settings.remotePaused) JournalQueue(context).clearCollected()
+        if (changed) UsageCollector(context).reset()
+        if (!paused) settings.remotePaused = false
+    }
+
+    private fun clearRejectedCollection(context: Context) {
+        LocalReplay(PrivateFiles(context)).clear()
+        ReplayPlayer.clearNavigation()
+        JournalQueue(context).clearCollected()
+        UsageCollector(context).reset()
+        RecordingSettings(context).rejectionCleaned()
+    }
+
     internal fun stopForRejectedCredentials(context: Context, credentials: Credentials, failure: Throwable): Boolean = synchronized(lock) {
         if (!ConnectionRejection.isKnownFailure(failure)) return@synchronized false
         RecordingSettings(context).rejectCredentials(credentials)
-        LocalReplay(PrivateFiles(context)).clear()
-        ReplayPlayer.clearNavigation()
-        JournalQueue(context).clearCollected(); UsageCollector(context).reset()
+        clearRejectedCollection(context)
         true
     }
-    fun sync(context: Context): Boolean = synchronized(lock) {
-        if (manualProgress?.running == true) return@synchronized false
-        sync(context, null, false) {}
+    fun sync(context: Context): Boolean = automatic(context) { true }
+
+    internal fun automatic(context: Context, periodic: Boolean = false, shouldContinue: () -> Boolean): Boolean = synchronized(lock) {
+        // Manual completion schedules the next constrained pass for newly queued items.
+        if (manualProgress?.running == true || !shouldContinue()) return@synchronized true
+        sync(context, null, false, shouldContinue = shouldContinue, periodic = periodic) {}
     }
 
     private fun sync(
@@ -187,6 +171,7 @@ object SyncEngine {
         allowMetered: Boolean,
         manualApi: PocketLogApi? = null,
         shouldContinue: () -> Boolean = { true },
+        periodic: Boolean = false,
         acknowledged: (JournalQueue.Entry) -> Unit,
     ): Boolean = synchronized(lock) {
         val settings = RecordingSettings(context)
@@ -197,14 +182,23 @@ object SyncEngine {
             UsageCollector(context).collect(null)
             return@synchronized true
         }
+        val revalidating = settings.isAuthRejected(credentials)
+        if (revalidating) {
+            if (!settings.rejectionClean) clearRejectedCollection(context)
+            // Recheck only on the existing periodic pass. A restored key must never
+            // restore consent or bring a cleared activity back into the queue.
+            if (!periodic) return@synchronized true
+        }
         val network = activeNetwork(context)
         val waitingNetwork = networkStatus(network, settings.wifiOnly && !allowMetered)
         if (waitingNetwork != null) {
+            if (revalidating) return@synchronized true
             UsageCollector(context).collect(credentials)
             settings.status(waitingNetwork)
             return@synchronized true
         }
         if (System.currentTimeMillis() < settings.nextAttempt) {
+            if (revalidating) return@synchronized true
             // Server backoff must not pause the existing local UsageStats cadence.
             UsageCollector(context).collect(credentials)
             settings.status("伺服器稍後再試；記錄照常進行")
@@ -212,27 +206,33 @@ object SyncEngine {
         }
         // No extra periodic worker: refresh the stop switch on the existing sync cadence.
         val api = manualApi ?: PocketLogApi(credentials)
-        val control = try { api.request("/v1/collection") } catch (failure: Exception) {
+        val paused = try { api.request("/v1/collection").getBoolean("paused") } catch (failure: Exception) {
+            if (revalidating) {
+                if (failure is ApiFailure && !RetryPolicy.permanent(failure.status)) {
+                    settings.nextAttempt = System.currentTimeMillis() + failure.retryMs
+                }
+                return@synchronized true
+            }
             if (stopForRejectedCredentials(context, credentials, failure)) return@synchronized true
             // A transient outage is equivalent to being offline: preserve the last
             // known pause and local consent, and never upload without reading control.
             val transient = failure !is ApiFailure || !RetryPolicy.permanent(failure.status)
+            settings.controlRefused = !transient
             if (transient) UsageCollector(context).collect(credentials)
             settings.nextAttempt = if (transient) System.currentTimeMillis() + (if (failure is ApiFailure) failure.retryMs else 60_000L) else 0L
             settings.status(if (transient) "伺服器暫時連不上；記錄已加密保存，照常進行" else "伺服器拒絕連線；請檢查網址與金鑰，尚未上傳")
-            return@synchronized false
+            return@synchronized !transient
         }
-        val paused = control.getBoolean("paused")
-        if (manual == null) runCatching {
+        settings.controlRefused = false
+        settings.confirmCollectionCredentials(credentials)
+        if (paused || settings.remotePaused) applyCollectionState(context, paused)
+        if (manual == null) try {
             LocalReplay(PrivateFiles(context)).syncDeletes(JournalQueue.destination(credentials), System.currentTimeMillis()) { path, method ->
                 api.request(path, method = method)
             }
-        }
-        settings.confirmCollectionCredentials(credentials)
-        if (paused != settings.remotePaused) {
-            settings.remotePaused = paused
-            UsageCollector(context).reset()
-            if (paused) JournalQueue(context).clearCollected()
+        } catch (failure: Exception) {
+            if (stopForRejectedCredentials(context, credentials, failure)) return@synchronized true
+            // Replay tombstones stay queued for the next periodic sync.
         }
         // Model processing is now a single server-side switch; drop any legacy per-capture grant.
         settings.forgetLegacyAiGrant()
@@ -240,79 +240,105 @@ object SyncEngine {
         if (!paused) UsageCollector(context).collect(credentials)
         val queue = JournalQueue(context)
         val unmetered = requireNotNull(network).hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-        val captures = manual != null || !settings.chargeOnly || UploadPolicy.observations(charging(context), unmetered, queue.observationBacklog().second)
+        var backlog = if (manual == null && settings.chargeOnly) queue.observationBacklog().second else 0L
+        val uploadFiles = PrivateFiles(context)
+        var captures = manual != null || !settings.chargeOnly || UploadPolicy.observations(charging(context), unmetered, backlog)
         var count = 0
-        // Ten-second context needs more than a few requests per run: drain in batches of 32 for at
-        // most 45 seconds. The lock is held throughout and capture enqueues wait on it, so keep
-        // the run short; each capture schedules another upload and the next worker continues the FIFO.
-        val deadline = android.os.SystemClock.elapsedRealtime() + if (manual == null) 45_000L else 3_000L
-        while (android.os.SystemClock.elapsedRealtime() < deadline) {
-            // Reading and decrypting a large capture batch can itself consume the manual slice.
-            val batch = queue.entries(credentials, if (manual == null) 32 else 8, includeObservations = captures, names = manual)
-            if (batch.isEmpty()) break
-            for (entry in batch) {
-                // Once an eligible entry has been read, attempt the first upload even when reading
-                // used the entire slice. A successful acknowledgement lets the next slice continue.
-                if ((manual == null || count > 0) && android.os.SystemClock.elapsedRealtime() >= deadline) break
-                if (!shouldContinue()) return@synchronized false
-                if (manual != null && networkStatus(activeNetwork(context), settings.wifiOnly && !allowMetered) != null) {
-                    settings.status("網路已變更，請重新上傳")
-                    return@synchronized false
-                }
-                try {
-                    api.request(entry.data.getString("path"), entry.data.getJSONObject("body"))
-                    if (entry.data.getString("path") == "/v1/cards") synchronized(timelineLock) {
-                        if (CredentialStore(context).load() == credentials) {
-                            JournalSnapshotCache(PrivateFiles(context), JournalQueue.destination(credentials)).acceptedEdit(entry.data.getJSONObject("body"))
-                            acceptedCardRevision++
-                            acceptedCardEdits.addLast(acceptedCardRevision to JSONObject(entry.data.getJSONObject("body").toString()))
-                            while (acceptedCardEdits.size > 64) acceptedCardEdits.removeFirst()
+        var lastAck = 0L
+        try {
+            // Ten-second context needs more than a few requests per run: drain in batches of 32 for at
+            // most 45 seconds. The lock is held throughout and capture enqueues wait on it, so keep
+            // the run short; each capture schedules another upload and the next worker continues the FIFO.
+            val deadline = android.os.SystemClock.elapsedRealtime() + if (manual == null) 45_000L else 3_000L
+            while (android.os.SystemClock.elapsedRealtime() < deadline) {
+                // Reading and decrypting a large capture batch can itself consume the manual slice.
+                val batch = queue.entries(credentials, if (manual == null) 32 else 8, includeObservations = captures, names = manual)
+                if (batch.isEmpty()) break
+                SyncMetrics.batch()
+                for (entry in batch) {
+                    // Once an eligible entry has been read, attempt the first upload even when reading
+                    // used the entire slice. A successful acknowledgement lets the next slice continue.
+                    if ((manual == null || count > 0) && android.os.SystemClock.elapsedRealtime() >= deadline) break
+                    if (!shouldContinue()) return@synchronized false
+                    val captureBytes = if (backlog > 0L && entry.name.endsWith("_ctx")) uploadFiles.size(entry.name) else 0L
+                    if (!queue.eligible(entry)) {
+                        backlog -= captureBytes
+                        continue
+                    }
+                    val current = activeNetwork(context)
+                    val waiting = networkStatus(current, settings.wifiOnly && !allowMetered)
+                    if (waiting != null) {
+                        settings.status(waiting)
+                        return@synchronized false
+                    }
+                    // The network or charging state may have changed since reading /collection.
+                    if (manual == null && settings.chargeOnly && entry.name.endsWith("_ctx") &&
+                        !UploadPolicy.observations(charging(context),
+                            current?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true, backlog)) {
+                        settings.status("畫面擷取等待充電")
+                        SyncWork.awaitCharging(context)
+                        captures = false
+                        break
+                    }
+                    try {
+                        api.request(entry.data.getString("path"), entry.data.getJSONObject("body"))
+                        lastAck = System.currentTimeMillis()
+                        if (entry.data.getString("path") == "/v1/cards") synchronized(timelineLock) {
+                            if (CredentialStore(context).load() == credentials) {
+                                JournalSnapshotCache(PrivateFiles(context), JournalQueue.destination(credentials)).acceptedEdit(entry.data.getJSONObject("body"))
+                                acceptedCardRevision++
+                                acceptedCardEdits.addLast(acceptedCardRevision to JSONObject(entry.data.getJSONObject("body").toString()))
+                                while (acceptedCardEdits.size > 64) acceptedCardEdits.removeFirst()
+                            }
                         }
+                        queue.acknowledge(entry, allowSavedCopy = settings.localReplay)
+                        backlog -= captureBytes
+                        count++
+                        acknowledged(entry)
+                    } catch (failure: ApiFailure) {
+                        if (stopForRejectedCredentials(context, credentials, failure)) return@synchronized true
+                        if (failure.status == 423 && entry.data.getString("path") in setOf("/v1/activities", "/v1/observations")) {
+                            applyCollectionState(context, true)
+                            settings.status("伺服器已暫停記錄；尚未上傳的記錄已清除")
+                            return@synchronized true
+                        }
+                        if (RetryPolicy.permanent(failure.status)) {
+                            queue.reject(entry)
+                            settings.status("有資料被伺服器拒絕（HTTP ${failure.status}），請到設定重試")
+                            return@synchronized true
+                        }
+                        settings.nextAttempt = System.currentTimeMillis() + failure.retryMs
+                        settings.status("伺服器暫時忙碌，稍後再試")
+                        return@synchronized false
+                    } catch (_: Exception) {
+                        settings.nextAttempt = System.currentTimeMillis() + 60_000
+                        settings.status("連線失敗，資料仍加密保存在手機")
+                        return@synchronized false
                     }
-                    queue.acknowledge(entry, allowSavedCopy = settings.localReplay); count++; acknowledged(entry)
-                } catch (failure: ApiFailure) {
-                    if (failure.status == 423 && entry.data.getString("path") in setOf("/v1/activities", "/v1/observations")) {
-                        settings.remotePaused = true
-                        queue.clearCollected()
-                        UsageCollector(context).reset()
-                        settings.status("伺服器已暫停記錄；尚未上傳的記錄已清除")
-                        return@synchronized true
-                    }
-                    if (RetryPolicy.permanent(failure.status)) {
-                        queue.reject(entry)
-                        settings.status("有資料被伺服器拒絕（HTTP ${failure.status}），請到設定重試")
-                        return@synchronized true
-                    }
-                    settings.nextAttempt = System.currentTimeMillis() + failure.retryMs
-                    settings.status("伺服器暫時忙碌，稍後再試")
-                    return@synchronized false
-                } catch (_: Exception) {
-                    settings.nextAttempt = System.currentTimeMillis() + 60_000
-                    settings.status("連線失敗，資料仍加密保存在手機")
-                    return@synchronized false
                 }
             }
-        }
-        if (manual != null) {
-            val more = queue.pendingNames().any { it in manual }
+            if (manual != null) {
+                val more = queue.pendingNames().any { it in manual }
+                settings.nextAttempt = 0
+                settings.status(when {
+                    more && count > 0 -> PARTIAL_UPLOAD
+                    more -> "還有資料無法上傳，請稍後重試"
+                    paused -> "伺服器已暫停記錄"
+                    count > 0 -> "已送出可上傳的資料"
+                    else -> "沒有需要上傳的資料"
+                })
+                return@synchronized !more
+            }
             settings.nextAttempt = 0
-            if (count > 0) settings.lastSync = System.currentTimeMillis()
-            settings.status(when {
-                more && count > 0 -> PARTIAL_UPLOAD
-                more -> "還有資料無法上傳，請稍後重試"
-                paused -> "伺服器已暫停記錄"
-                count > 0 -> "已送出可上傳的資料"
-                else -> "沒有需要上傳的資料"
-            })
-            return@synchronized !more
+            val waiting = if (captures) 0 else queue.observationBacklog().first
+            val sent = if (count > 0) "已上傳 $count 筆" else "沒有需要上傳的資料"
+            settings.status(if (waiting > 0) "$sent；$waiting 張截圖等充電時上傳" else sent)
+            // Captures waiting for a charger are not a failure: retrying on battery would only wake the phone.
+            queue.pending(includeObservations = captures) == 0
+        } finally {
+            // Persist once per slice, even if a later upload fails or the worker stops.
+            if (lastAck != 0L) settings.lastSync = lastAck
         }
-        settings.nextAttempt = 0
-        settings.lastSync = System.currentTimeMillis()
-        val waiting = if (captures) 0 else queue.observationBacklog().first
-        val sent = if (count > 0) "已上傳 $count 筆" else "沒有需要上傳的資料"
-        settings.status(if (waiting > 0) "$sent；$waiting 張截圖等充電時上傳" else sent)
-        // Captures waiting for a charger are not a failure: retrying on battery would only wake the phone.
-        queue.pending(includeObservations = captures) == 0
     }
     fun clearTimelineCopies(context: Context) = synchronized(lock) {
         synchronized(timelineLock) {
@@ -332,7 +358,8 @@ object SyncEngine {
             timelineEpoch++
             acceptedCardEdits.clear()
             CaptureDiagnostics.clear()
-            RecordingSettings(context).apply { enabled = false; contextEnabled = false; imagesEnabled = false; localReplay = false; replayConsent = false; analysisConsent = false; forgetLegacyAiGrant(); nextAttempt = 0 }
+            SyncMetrics.reset()
+            RecordingSettings(context).apply { enabled = false; contextEnabled = false; imagesEnabled = false; localReplay = false; replayConsent = false; analysisConsent = false; forgetLegacyAiGrant(); clearSyncHistory() }
             WorkManager.getInstance(context).cancelAllWork()
             ReplayPlayer.clearNavigation()
             synchronized(ReplayCheckpoint) {
@@ -355,6 +382,26 @@ object SyncEngine {
         if (edits.isEmpty()) saved else PendingCardEdits.overlay(PendingReflections.overlay(saved, path, edits), path, edits)
     }
 
+    /** Search responses are not cached. Apply acknowledgements made while this page was
+     * in flight before matching the search, then apply only edits that are still live. */
+    internal fun searchPage(context: Context, credentials: Credentials, path: String, from: Long, to: Long): JSONObject {
+        val (epoch, revision) = synchronized(timelineLock) { timelineEpoch to acceptedCardRevision }
+        val data = PocketLogApi(credentials).request(path)
+        return synchronized(timelineLock) {
+            if (epoch != timelineEpoch || CredentialStore(context).load() != credentials)
+                throw IOException("Search scope changed during read")
+            if (RecordingSettings(context).isAuthRejected(credentials)) throw ApiFailure(401, 0)
+            val accepted = acceptedDuringRead(true, false, revision, acceptedCardRevision, acceptedCardEdits)
+                ?: throw IOException("Search changed during read")
+            if (accepted.isNotEmpty()) {
+                val cache = JournalSnapshotCache(PrivateFiles(context), JournalQueue.destination(credentials))
+                accepted.forEach { cache.applyEdit(data, it) }
+            }
+            val pending = JournalQueue(context).pendingJournalEdits(credentials)
+            if (pending.isEmpty()) data else PendingCardEdits.overlay(data, "/v1/timeline?from_ms=$from&to_ms=$to", pending)
+        }
+    }
+
     fun readTimeline(context: Context, path: String): JSONObject {
         val store = CredentialStore(context)
         val files = PrivateFiles(context)
@@ -367,13 +414,13 @@ object SyncEngine {
         val name = copies.name(scope)
         val timeline = path.startsWith("/v1/timeline?")
         val queue = JournalQueue(context)
-        val pendingBefore = if (timeline) queue.pendingJournalEdits(credentials) else emptyList()
         val result = runCatching {
             if (networkStatus(activeNetwork(context), wifiOnly = false) != null) throw IOException("Offline")
             PocketLogApi(credentials).request(path)
         }
         return synchronized(timelineLock) {
             check(epoch == timelineEpoch && store.load() == credentials)
+            if (RecordingSettings(context).isAuthRejected(credentials)) throw ApiFailure(401, 0)
             val now = System.currentTimeMillis()
             val cachedNames = files.names("cache_")
             cachedNames.filter { now - files.modifiedAt(it) >= 30L * RecordingRules.RAW_TTL }.forEach(files::remove)
@@ -398,10 +445,9 @@ object SyncEngine {
                 copies.read(scope, now) ?: throw failure
             })
             if (path == "/v1/workspace") for (field in listOf("offline", "cached_at", "cached_to_ms", "cached_edits")) base.remove(field)
-            // Preserve local edits spanning the GET, including uploads acknowledged during the read.
+            // Only live intentions belong on top of the ACK-adjusted response.
             if (!timeline) return@synchronized base
-            val pendingAfter = queue.pendingJournalEdits(credentials)
-            val edits = (pendingBefore + pendingAfter).distinctBy { it.name }
+            val edits = queue.pendingJournalEdits(credentials)
             if (edits.isEmpty()) base else PendingCardEdits.overlay(PendingReflections.overlay(base, path, edits), path, edits)
         }
     }
@@ -410,10 +456,10 @@ object SyncEngine {
     internal fun cachedCards(context: Context, from: Long, to: Long): JSONObject = synchronized(timelineLock) {
         require(from >= 0 && to > from && to - from <= 30L * RecordingRules.RAW_TTL)
         val credentials = requireNotNull(CredentialStore(context).load())
+        if (RecordingSettings(context).isAuthRejected(credentials)) throw ApiFailure(401, 0)
         val epoch = timelineEpoch
         val files = PrivateFiles(context)
         val copies = JournalSnapshotCache(files, JournalQueue.destination(credentials))
-        val pendingBefore = JournalQueue(context).pendingJournalEdits(credentials)
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
         var date = TimelineMath.journalDay(Instant.ofEpochMilli(from).atZone(zone))
@@ -449,7 +495,7 @@ object SyncEngine {
         val base = JSONObject().put("cards", JSONArray(cards.values.map { it.second }))
             .put("offline", true).put("saved_days", savedDays).put("cache_complete", complete)
         val pendingAfter = JournalQueue(context).pendingJournalEdits(credentials)
-        PendingCardEdits.overlay(base, "/v1/timeline?from_ms=$from&to_ms=$to", (pendingBefore + pendingAfter).distinctBy { it.name })
+        PendingCardEdits.overlay(base, "/v1/timeline?from_ms=$from&to_ms=$to", pendingAfter)
     }
 
     /**
@@ -467,7 +513,24 @@ object SyncEngine {
     }
 }
 class JournalWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
-    override fun doWork(): Result = try {
-        if (SyncEngine.sync(applicationContext)) Result.success() else Result.retry()
-    } catch (_: Exception) { Result.retry() }
+    override fun doWork(): Result {
+        SyncMetrics.worker()
+        return try {
+            synchronized(SyncEngine.lock) {
+                val context = applicationContext
+                if (isStopped || !SyncWork.shouldRun(context, inputData) ||
+                    SyncEngine.automatic(context, periodic = SyncWork.PERIODIC_TAG in tags) { !isStopped }) return@synchronized Result.success()
+                val delay = RecordingSettings(context).nextAttempt - System.currentTimeMillis()
+                if (SyncWork.longBackoff(delay)) {
+                    SyncWork.defer(context, delay, continuing = SyncWork.isDeferred(inputData))
+                    Result.success()
+                } else retry()
+            }
+        } catch (_: Exception) { retry() }
+    }
+
+    private fun retry(): Result {
+        SyncMetrics.retry()
+        return Result.retry()
+    }
 }

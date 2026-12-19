@@ -21,7 +21,7 @@ interface JournalFiles {
     fun remove(name: String)
 }
 class PrivateFiles(context: Context) : JournalFiles {
-    private val directory = File(context.noBackupFilesDir, "private-v1").apply { mkdirs() }
+    internal val directory = File(context.noBackupFilesDir, "private-v1").apply { mkdirs() }
     // Reuse the non-exportable AndroidKeyStore handle for this reader.
     // Each record still gets a new cipher and its own filename authentication.
     private val fileKey by lazy { synchronized(PrivateFiles::class.java) { key() } }
@@ -55,6 +55,7 @@ class PrivateFiles(context: Context) : JournalFiles {
             output.write(cipher.iv)
             output.write(encrypted)
             file.finishWrite(output)
+            SyncMetrics.write()
         } catch (e: Exception) { file.failWrite(output); throw e }
     }
     override fun read(name: String): ByteArray? {
@@ -68,7 +69,7 @@ class PrivateFiles(context: Context) : JournalFiles {
             init(Cipher.DECRYPT_MODE, fileKey, GCMParameterSpec(128, data.copyOfRange(0, 12)))
         }
         cipher.updateAAD(name.toByteArray())
-        return cipher.doFinal(data, 12, data.size - 12)
+        return cipher.doFinal(data, 12, data.size - 12).also { SyncMetrics.read() }
     }
     override fun remove(name: String) { AtomicFile(File(directory, "$name.enc")).delete() }
     fun clear() { directory.listFiles()?.forEach { it.delete() } }

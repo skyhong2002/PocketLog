@@ -1672,8 +1672,13 @@ class RecordingTest {
         queue.enqueue(c, "/v1/observations", JSONObject().put("id", "shot"), now + 1)
         // Report the capture as huge so the queue is over its byte cap.
         val shot = files.data.keys.single { it.endsWith("_ctx") }
-        val big = object : JournalFiles by files { override fun size(name: String) = if (name == shot) RecordingRules.MAX_QUEUE_BYTES + 1 else files.size(name) }
+        val big = object : JournalFiles by files {
+            // The post-delete check must see the file disappear, just like AtomicFile.
+            override fun size(name: String) =
+                if (name == shot && name in files.data) RecordingRules.MAX_QUEUE_BYTES + 1 else files.size(name)
+        }
         JournalQueue(big) {}.prune(now + 2)
+        assertFalse(files.data.containsKey(shot))
         assertEquals("/v1/activities", queue.entries(c).single().data.getString("path"))
     }
     @Test fun suggestedAppsAreInstalledAndNeverSensitiveOrExcluded() {
