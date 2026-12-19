@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -32,6 +33,18 @@ internal class SyncHealthViewUpdates(
     private fun invalidate(delay: Long = 350L) {
         if (this in active && queued.compareAndSet(false, true)) handler.postDelayed(refresh, delay)
     }
+    private val preferences = context.getSharedPreferences("recording", Context.MODE_PRIVATE)
+    private val changed = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "next" || key == "rejected_destination" || key == "control_refused") invalidate()
+    }
+    private val deadline = Runnable { invalidate(0L) }
+
+    /** One foreground refresh at the server deadline. No polling and no wakeup alarm. */
+    fun refreshAtDeadline(at: Long) {
+        handler.removeCallbacks(deadline)
+        if (this in active && at > 0L) handler.postDelayed(deadline, (at - System.currentTimeMillis()).coerceAtLeast(0L))
+    }
+
     private val files = object : FileObserver(PrivateFiles(context).directory, FileObserver.MOVED_TO or FileObserver.DELETE) {
         override fun onEvent(event: Int, path: String?) {
             // AtomicFile commits by moving the completed file. Ignore temporary files and all caches.
@@ -61,6 +74,7 @@ internal class SyncHealthViewUpdates(
         if (!active.add(this)) return
         // Fold the default network's initial callback into the first render.
         invalidate(120L)
+        preferences.registerOnSharedPreferenceChangeListener(changed)
         files.startWatching()
         runCatching { manager.registerDefaultNetworkCallback(network) }
         runCatching {
@@ -72,6 +86,8 @@ internal class SyncHealthViewUpdates(
 
     fun stop() {
         if (!active.remove(this)) return
+        preferences.unregisterOnSharedPreferenceChangeListener(changed)
+        handler.removeCallbacks(deadline)
         files.stopWatching()
         runCatching { manager.unregisterNetworkCallback(network) }
         runCatching { context.unregisterReceiver(charging) }

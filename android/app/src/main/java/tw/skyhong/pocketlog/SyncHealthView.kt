@@ -78,7 +78,7 @@ internal class SyncHealthView(private val ui: Ui) {
             for (reason in reasons) ui.text(this, text.reason(reason), 15f, ink, top = 8)
             val connectionProblem = SyncReason.AUTH in reasons || SyncReason.SERVER in reasons
             if (state.pending > 0 && !connectionProblem && SyncReason.UNPAIRED !in reasons) {
-                ui.text(this, "符合條件的待傳資料會由 Android 排程自動上傳。", 15f, ink, top = 8)
+                ui.text(this, "符合條件後由 Android 自動排程。休眠期間可能延後，喚醒後再查看進度。", 15f, ink, top = 8)
             }
             if (text.canRetryRejected) {
                 ui.text(this, "確認拒絕原因已排除後，再將隔離資料放回待傳佇列。", 15f, ink, top = 8)

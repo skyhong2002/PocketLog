@@ -54,11 +54,26 @@ internal class SyncFaultCheck(private val context: Context) {
             check(SyncEngine.sync(context) && settings.remotePaused && queue.counts() == (0 to 0))
             check(SyncEngine.sync(context) && !settings.remotePaused)
             enqueue(5)
+            queue.enqueue(connection, "/v1/cards", JSONObject().put("id", "sync-test-1")
+                .put("title", "Synthetic correction").put("summary", "").put("category", "work"))
             check(SyncEngine.sync(context) && settings.isAuthRejected(connection))
-            check(queue.counts() == (0 to 0) && settings.lastSync == ack)
+            check(queue.counts() == (1 to 0) && settings.lastSync == ack)
             check(SyncReason.AUTH in SyncHealth.read(context).reasons)
             check(!settings.hasUsageGrant && !settings.hasContextGrant)
-            "SYNC_FAULTS_OK partial=1 unique=2 quarantined=1 pause=cleared auth=stopped"
+            val before = SyncMetrics.snapshot().requests
+            check(SyncEngine.sync(context) && SyncMetrics.snapshot().requests == before)
+            // First periodic probe still gets 401. Only the second authenticates the same key.
+            check(SyncEngine.automatic(context, periodic = true) { true })
+            check(settings.isAuthRejected(connection) && SyncMetrics.snapshot().requests == before + 1)
+            check(queue.entries(connection).single().data.getString("path") == "/v1/cards")
+            check(SyncEngine.automatic(context, periodic = true) { true })
+            check(!settings.isAuthRejected(connection) && queue.counts() == (0 to 0))
+            check(!settings.hasUsageGrant && !settings.hasContextGrant && !settings.hasImagesGrant && !settings.hasReplayGrant)
+            val restored = PocketLogApi(connection).request("/v1/timeline?from_ms=${now - 900_000}&to_ms=$now")
+            val cards = restored.getJSONArray("cards")
+            check(restored.getJSONArray("activities").length() == 2)
+            check((0 until cards.length()).count { cards.getJSONObject(it).optString("title") == "Synthetic correction" } == 1)
+            "SYNC_FAULTS_OK partial=1 unique=2 quarantined=1 pause=cleared auth=recovered edit=1"
         } finally {
             // The precondition above requires empty, disposable storage owned only by this fixture.
             store.clear()

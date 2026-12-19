@@ -268,7 +268,12 @@ report suspected vulnerabilities privately through the repository owner.
   (analyzed journal history is retained);
   phones apply it on the existing sync cadence and clear queued capture data.
   Offline phones, including a failed private-server connection, use their last known state until reconnection, not instant remote
-  control. Known invalid/revoked device credentials stop local capture after sync.
+  control. A 401 during sync stops capture, revokes local recording and
+  replay grants, and clears collected uploads and saved replay. The existing
+  periodic worker can revalidate the same key through the collection control
+  endpoint, subject to network and backoff rules. Only a valid response
+  clears the rejection. It never restores consent or removed data. Explicit
+  edits still in the queue retain their original deadline.
   Transient control-read failures and server backoff preserve the normal local
   UsageStats cadence under existing consent/pause and encrypted queue bounds;
   no uploads occur on those paths. Confirmed authentication failure still stops

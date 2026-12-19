@@ -46,7 +46,7 @@ internal class SyncHealthViewText(private val state: SyncSnapshot, private val z
 
     fun reason(reason: SyncReason): String = when (reason) {
         SyncReason.UNPAIRED -> "尚未連接伺服器。驗證連線後，保留期限內的資料才會自動補傳。"
-        SyncReason.AUTH -> "金鑰失效，已停止記錄。請先到網站建立新的裝置金鑰。更換連線會清除待傳資料。"
+        SyncReason.AUTH -> "伺服器拒絕金鑰，已停止記錄並清除待傳擷取。手機會定期重驗。若同一把金鑰恢復有效，期限內的編輯會自動補傳，記錄仍需重新同意。更換連線會清除待傳資料。"
         SyncReason.SERVER -> "伺服器拒絕讀取記錄設定，無法上傳。請檢查連線與金鑰權限。"
         SyncReason.PAUSED -> "所有裝置已暫停記錄。尚未上傳的擷取已清除，恢復後也不會補回。手動編輯仍可同步。"
         SyncReason.OFFLINE -> "目前離線。請恢復網路連線，如使用 VPN 也請確認已連線。"

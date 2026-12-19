@@ -158,9 +158,13 @@ Empty control checks do not count.
 - Network, charging and retry delays can resolve automatically. Android controls
   actual dispatch, especially in Doze. The time shown is the earliest allowed
   retry. A new network, the end of backoff or plugging in may be needed together.
-- For an expired or revoked key, check the connection guidance before replacing
-  the key. Replacing the connection clears local pending writes. A pause clears
-  unsent collected activity, while explicit journal edits can still upload.
+- A rejected key stops recording. If the rejection was temporary, the phone
+  checks the same key on its regular 15-minute schedule, subject to Android
+  delays, network policy and backoff. Successful validation lets retained
+  edits upload again. Recording still requires new consent. For an expired
+  or revoked key, check the connection guidance before replacing it.
+  Replacing the connection clears local pending writes.
+- A pause clears unsent collected activity. Explicit journal edits can still upload.
 - Rejected requests stay isolated. After resolving the cause, use the confirmation
   in diagnostics to return them to normal scheduling. Retrying an older card
   correction can overwrite a later edit. Deletion remains in settings.

@@ -669,9 +669,9 @@ class MainActivity : Activity() {
     private fun sourceClock(ms: Long): String = Instant.ofEpochMilli(ms).atZone(zone)
         .format(DateTimeFormatter.ofPattern("HH:mm:ss"))
     private fun lastSyncText(ms: Long): String = when {
-        ms <= 0 -> "還沒同步"
-        Instant.ofEpochMilli(ms).atZone(zone).toLocalDate() == LocalDate.now(zone) -> "上次同步 ${clock(ms)}"
-        else -> "上次同步 ${Instant.ofEpochMilli(ms).atZone(zone).toLocalDate().let { "${it.monthValue}月${it.dayOfMonth}日" }} ${clock(ms)}"
+        ms <= 0 -> "尚無成功上傳的紀錄"
+        Instant.ofEpochMilli(ms).atZone(zone).toLocalDate() == LocalDate.now(zone) -> "上次成功上傳 ${clock(ms)}"
+        else -> "上次成功上傳 ${Instant.ofEpochMilli(ms).atZone(zone).toLocalDate().let { "${it.monthValue}月${it.dayOfMonth}日" }} ${clock(ms)}"
     }
     private fun cardsOf(data: JSONObject?): List<JSONObject> = data?.optJSONArray("cards")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
     private fun cardTitle(card: JSONObject): String = appNames.title(card).ifBlank { appNames.name(card.optString("app")) }.ifBlank { "活動" }
@@ -1975,12 +1975,13 @@ class MainActivity : Activity() {
                     val queued = names.filter { it.startsWith("q_") && "r_${it.substringAfter('_')}" !in names }
                     val rejected = names.count { it.startsWith("r_") }
                     val network = SyncEngine.activeNetwork(this)
+                    val retryAt = settings.nextAttempt
                     val reason = when {
                         connection == null -> "尚未連線"
                         settings.isAuthRejected(connection) -> "金鑰失效"
                         queued.isEmpty() -> null
                         settings.controlRefused -> "伺服器拒絕連線"
-                        settings.nextAttempt > now -> "等候重試"
+                        retryAt > now -> "等候重試"
                         else -> SyncEngine.networkStatus(network, settings.wifiOnly)?.let {
                             if (it == "等待 Wi‑Fi") "等待不計流量的網路" else it
                         } ?: if (
@@ -1994,13 +1995,15 @@ class MainActivity : Activity() {
                     val result = progress?.let {
                         if (it.total > 0 && it.sent < it.total) "已送達 ${it.sent} / ${it.total} 筆 · ${it.message}" else it.message
                     }
-                    listOfNotNull(status, result?.takeIf { it.isNotBlank() }).joinToString("\n") to queued.isNotEmpty()
-                }.getOrDefault("同步診斷 · 暫時讀不到待傳狀態" to false)
+                    val label = listOfNotNull(status, result?.takeIf { it.isNotBlank() }).joinToString("\n")
+                    Triple(label, queued.isNotEmpty() && !settings.isAuthRejected(connection), retryAt)
+                }.getOrDefault(Triple("同步診斷 · 暫時讀不到待傳狀態", false, 0L))
                 handler.post {
                     if (session != generation || !parent.isAttachedToWindow || isDestroyed || !visible ||
                         SyncEngine.manualProgress?.running == true) return@post
                     message.text = summary.first
-                    action.visibility = if (summary.second && !settings.isAuthRejected(connection)) View.VISIBLE else View.GONE
+                    action.visibility = if (summary.second && summary.third == 0L) View.VISIBLE else View.GONE
+                    uploadUpdates?.refreshAtDeadline(if (summary.second) summary.third else 0L)
                 }
             }
         }
@@ -2043,7 +2046,7 @@ class MainActivity : Activity() {
                     settings.controlRefused || SyncEngine.manualProgress?.running == true) return@synchronized false
                 JournalQueue(this).retryRejected(target)
                 // The regular worker will respect backoff, network policy, charging and remote pause.
-                SyncEngine.schedule(this)
+                SyncWork.retryRejected(this)
                 true
             }
         }) { scheduled ->
@@ -4694,7 +4697,7 @@ class MainActivity : Activity() {
     }
 
     private fun connectionRecoveryCallout(parent: ViewGroup) {
-        callout(parent, "伺服器不接受這把金鑰，手機已停止記錄。手機上的資料仍加密保存。", Kind.ERROR, "重新連線") { connectionRecovery() }
+        callout(parent, "伺服器曾拒絕這把金鑰，記錄已停止。手機會定期重驗。更換連線會刪除待傳編輯。", Kind.ERROR, "重新連線") { connectionRecovery() }
     }
 
     private fun connectionRecovery() {

@@ -1,6 +1,7 @@
 package tw.skyhong.pocketlog
 
 import com.sun.net.httpserver.HttpServer
+import androidx.work.ExistingWorkPolicy
 import java.io.File
 import java.net.InetSocketAddress
 import java.util.PriorityQueue
@@ -53,6 +54,25 @@ class SyncWorkReplayTest {
             assertTrue(run.peakPendingBytes > 0L)
         }
         assertEquals(old.peakPendingBytes, current.peakPendingBytes)
+    }
+
+    @Test fun updatedServerDeadlineLeavesOneFutureDispatchWithoutExponentialRetry() {
+        for ((initial, updated) in listOf(3_600_000L to 120_000L, 120_000L to 3_600_000L)) {
+            val pending = mutableListOf(initial)
+            fun schedule(delay: Long, continuing: Boolean) {
+                assertTrue(SyncWork.longBackoff(delay))
+                when (SyncWork.deferredPolicy(continuing)) {
+                    ExistingWorkPolicy.REPLACE -> pending.clear()
+                    ExistingWorkPolicy.APPEND_OR_REPLACE -> assertTrue(continuing)
+                    else -> fail("Stale timer kept")
+                }
+                pending.add(delay)
+            }
+            schedule(updated, false)
+            assertEquals(updated, pending.removeAt(0))
+            schedule(initial, true)
+            assertEquals(listOf(initial), pending)
+        }
     }
 
     private data class Dispatch(val at: Long, val retryAfter: Long = 60_000L)

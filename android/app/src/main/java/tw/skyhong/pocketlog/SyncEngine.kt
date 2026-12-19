@@ -159,10 +159,10 @@ object SyncEngine {
     }
     fun sync(context: Context): Boolean = automatic(context) { true }
 
-    internal fun automatic(context: Context, shouldContinue: () -> Boolean): Boolean = synchronized(lock) {
+    internal fun automatic(context: Context, periodic: Boolean = false, shouldContinue: () -> Boolean): Boolean = synchronized(lock) {
         // Manual completion schedules the next constrained pass for newly queued items.
         if (manualProgress?.running == true || !shouldContinue()) return@synchronized true
-        sync(context, null, false, shouldContinue = shouldContinue) {}
+        sync(context, null, false, shouldContinue = shouldContinue, periodic = periodic) {}
     }
 
     private fun sync(
@@ -171,6 +171,7 @@ object SyncEngine {
         allowMetered: Boolean,
         manualApi: PocketLogApi? = null,
         shouldContinue: () -> Boolean = { true },
+        periodic: Boolean = false,
         acknowledged: (JournalQueue.Entry) -> Unit,
     ): Boolean = synchronized(lock) {
         val settings = RecordingSettings(context)
@@ -181,18 +182,23 @@ object SyncEngine {
             UsageCollector(context).collect(null)
             return@synchronized true
         }
-        if (settings.isAuthRejected(credentials)) {
+        val revalidating = settings.isAuthRejected(credentials)
+        if (revalidating) {
             if (!settings.rejectionClean) clearRejectedCollection(context)
-            return@synchronized true
+            // Recheck only on the existing periodic pass. A restored key must never
+            // restore consent or bring a cleared activity back into the queue.
+            if (!periodic) return@synchronized true
         }
         val network = activeNetwork(context)
         val waitingNetwork = networkStatus(network, settings.wifiOnly && !allowMetered)
         if (waitingNetwork != null) {
+            if (revalidating) return@synchronized true
             UsageCollector(context).collect(credentials)
             settings.status(waitingNetwork)
             return@synchronized true
         }
         if (System.currentTimeMillis() < settings.nextAttempt) {
+            if (revalidating) return@synchronized true
             // Server backoff must not pause the existing local UsageStats cadence.
             UsageCollector(context).collect(credentials)
             settings.status("伺服器稍後再試；記錄照常進行")
@@ -200,7 +206,13 @@ object SyncEngine {
         }
         // No extra periodic worker: refresh the stop switch on the existing sync cadence.
         val api = manualApi ?: PocketLogApi(credentials)
-        val control = try { api.request("/v1/collection") } catch (failure: Exception) {
+        val paused = try { api.request("/v1/collection").getBoolean("paused") } catch (failure: Exception) {
+            if (revalidating) {
+                if (failure is ApiFailure && !RetryPolicy.permanent(failure.status)) {
+                    settings.nextAttempt = System.currentTimeMillis() + failure.retryMs
+                }
+                return@synchronized true
+            }
             if (stopForRejectedCredentials(context, credentials, failure)) return@synchronized true
             // A transient outage is equivalent to being offline: preserve the last
             // known pause and local consent, and never upload without reading control.
@@ -212,7 +224,7 @@ object SyncEngine {
             return@synchronized !transient
         }
         settings.controlRefused = false
-        val paused = control.getBoolean("paused")
+        settings.confirmCollectionCredentials(credentials)
         if (paused || settings.remotePaused) applyCollectionState(context, paused)
         if (manual == null) try {
             LocalReplay(PrivateFiles(context)).syncDeletes(JournalQueue.destination(credentials), System.currentTimeMillis()) { path, method ->
@@ -376,8 +388,9 @@ object SyncEngine {
         val (epoch, revision) = synchronized(timelineLock) { timelineEpoch to acceptedCardRevision }
         val data = PocketLogApi(credentials).request(path)
         return synchronized(timelineLock) {
-            if (epoch != timelineEpoch || CredentialStore(context).load() != credentials ||
-                RecordingSettings(context).isAuthRejected(credentials)) throw ApiFailure(401, 0)
+            if (epoch != timelineEpoch || CredentialStore(context).load() != credentials)
+                throw IOException("Search scope changed during read")
+            if (RecordingSettings(context).isAuthRejected(credentials)) throw ApiFailure(401, 0)
             val accepted = acceptedDuringRead(true, false, revision, acceptedCardRevision, acceptedCardEdits)
                 ?: throw IOException("Search changed during read")
             if (accepted.isNotEmpty()) {
@@ -506,10 +519,10 @@ class JournalWorker(context: Context, params: WorkerParameters) : Worker(context
             synchronized(SyncEngine.lock) {
                 val context = applicationContext
                 if (isStopped || !SyncWork.shouldRun(context, inputData) ||
-                    SyncEngine.automatic(context) { !isStopped }) return@synchronized Result.success()
+                    SyncEngine.automatic(context, periodic = SyncWork.PERIODIC_TAG in tags) { !isStopped }) return@synchronized Result.success()
                 val delay = RecordingSettings(context).nextAttempt - System.currentTimeMillis()
-                if (SyncWork.longBackoff(delay) && !SyncWork.isDeferred(inputData)) {
-                    SyncWork.defer(context, delay)
+                if (SyncWork.longBackoff(delay)) {
+                    SyncWork.defer(context, delay, continuing = SyncWork.isDeferred(inputData))
                     Result.success()
                 } else retry()
             }

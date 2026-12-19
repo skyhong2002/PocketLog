@@ -52,8 +52,10 @@ the JVM run on 2026-12-20.
   candidate shares the general job and defers once to minute four. All 65
   requests reach the fixture and the queue empties in both runs.
 - The 15-minute periodic job is unchanged in frequency and excluded from this
-  replay. Real dispatch may be later under Doze or OS limits. WorkManager
-  continues exponential retry for a delayed job that fails again. A new app
+  replay. Real dispatch may be later under Doze or OS limits. A new long
+  server delay replaces an obsolete timer. A running delayed job can queue
+  its successor at the new deadline without exponential retries. Reopening
+  the app keeps the existing timer. A new app
   capture still arms upload work at most once per five elapsed minutes.
   Charging, metering, the strict >256 MiB exception, consent and pause rules
   still apply. The sampling cadence remains ten seconds plus app switches.

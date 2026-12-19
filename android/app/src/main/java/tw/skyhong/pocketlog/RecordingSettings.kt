@@ -37,7 +37,7 @@ class RecordingSettings(private val context: Context) {
     internal val rejectionClean: Boolean get() = prefs.getBoolean("rejection_clean", false)
     internal fun rejectionCleaned() { check(prefs.edit().putBoolean("rejection_clean", true).commit()) }
     fun confirmCollectionCredentials(credentials: Credentials) { if (isAuthRejected(credentials)) clearRejectedCredentials() }
-    fun clearRejectedCredentials() { if (prefs.contains("rejected_destination")) update(prefs.edit().remove("rejected_destination")) }
+    fun clearRejectedCredentials() { if (prefs.contains("rejected_destination")) update(prefs.edit().remove("rejected_destination").remove("rejection_clean")) }
     // Saved choices remain reviewable/revocable while upstream recording is paused.
     // Capture code must continue using the gated properties below.
     val hasUsageGrant: Boolean get() = prefs.getBoolean("enabled", false)

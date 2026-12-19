@@ -14,6 +14,7 @@ internal object SyncWork {
         DEFERRED("pocketlog-deferred"),
     }
 
+    const val PERIODIC_TAG = "pocketlog-record-periodic"
     private const val TRIGGER = "upload-trigger"
     private var lastCaptureSchedule: Long? = null
 
@@ -25,8 +26,9 @@ internal object SyncWork {
 
     fun schedule(context: Context) {
         // UsageStats, expiry and the pause check must still run without any pending uploads.
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork("pocketlog-record", ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<JournalWorker>(15, TimeUnit.MINUTES).build())
+        // UPDATE also tags the existing periodic job after upgrade, preserving its enqueue time.
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork("pocketlog-record", ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<JournalWorker>(15, TimeUnit.MINUTES).addTag(PERIODIC_TAG).build())
         requestUpload(context, captureOnly = false)
     }
 
@@ -36,16 +38,28 @@ internal object SyncWork {
 
     fun isDeferred(input: Data) = input.getString(TRIGGER) == Trigger.DEFERRED.workName
 
-    /** Coalesce workers that encounter a long Retry-After into one network-constrained wakeup. */
-    fun defer(context: Context, delayMs: Long) {
-        enqueue(context, Trigger.DEFERRED, RecordingSettings(context).wifiOnly, delayMs)
+    /** A running delayed worker can append its own successor without cancelling itself.
+     * Any other worker receiving a new deadline replaces an obsolete timer. */
+    internal fun deferredPolicy(continuing: Boolean) =
+        if (continuing) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE
+
+    fun defer(context: Context, delayMs: Long, continuing: Boolean) {
+        enqueue(context, Trigger.DEFERRED, RecordingSettings(context).wifiOnly, delayMs, deferredPolicy(continuing))
     }
 
-    private fun enqueue(context: Context, trigger: Trigger, wifiOnly: Boolean, delayMs: Long = 0L) {
+    /** Explicit retry replaces WorkManager's own exponential wait, never a server deadline. */
+    fun retryRejected(context: Context) {
+        val settings = RecordingSettings(context)
+        val delay = (settings.nextAttempt - System.currentTimeMillis()).coerceAtLeast(0L)
+        enqueue(context, Trigger.GENERAL, settings.wifiOnly, delay, ExistingWorkPolicy.REPLACE)
+    }
+
+    private fun enqueue(context: Context, trigger: Trigger, wifiOnly: Boolean, delayMs: Long = 0L,
+                        policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
         val network = if (wifiOnly || trigger == Trigger.BACKLOG) NetworkType.UNMETERED else NetworkType.CONNECTED
         val constraints = Constraints.Builder().setRequiredNetworkType(network)
             .setRequiresCharging(trigger == Trigger.CHARGER).build()
-        WorkManager.getInstance(context).enqueueUniqueWork(trigger.workName, ExistingWorkPolicy.KEEP,
+        WorkManager.getInstance(context).enqueueUniqueWork(trigger.workName, policy,
             OneTimeWorkRequestBuilder<JournalWorker>()
                 .setInputData(workDataOf(TRIGGER to trigger.workName))
                 .setConstraints(constraints)
@@ -104,7 +118,8 @@ internal object SyncWork {
         if (settings.isAuthRejected(credentials)) return
         val delayMs = settings.nextAttempt - System.currentTimeMillis()
         when {
-            longBackoff(delayMs) -> defer(context, delayMs)
+            // Refresh and capture callbacks have no new server response. Keep an existing timer.
+            longBackoff(delayMs) -> enqueue(context, Trigger.DEFERRED, settings.wifiOnly, delayMs)
             captureOnly -> armCaptures(context, settings, generalRunning = false)
             else -> enqueue(context, Trigger.GENERAL, settings.wifiOnly)
         }

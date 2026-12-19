@@ -193,5 +193,8 @@ usage access. It uses synthetic activities, random loopback ports, a temporary
 database and a disposable key. The fault proxy substitutes HTTP 503 after
 the second real commit. The test checks partial progress, backoff, a duplicate
 receipt, exactly two timeline activities, interrupted pause cleanup, quarantine,
-HTTP 423 and 401. No Android capture grant is required. Rebuild the regular
+HTTP 423 and 401. Two calls to the periodic sync path simulate successive
+control checks. A second 401 keeps the pending correction blocked. A valid
+response lets the same key send the edit once without enabling recording.
+No Android capture grant is required. Rebuild the regular
 sandbox **without** the startup property before distributing a candidate APK.

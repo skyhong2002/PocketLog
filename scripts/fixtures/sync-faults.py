@@ -21,13 +21,22 @@ class Faults(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path != "/v1/collection" and not re.fullmatch(r"/v1/timeline\?from_ms=\d+&to_ms=\d+", self.path):
             return self.reply(404)
+        if self.path == "/v1/collection" and len(self.server.attempts) == 6:
+            self.server.probes += 1
+            if self.server.probes == 1:
+                return self.reply(401)
         self.forward()
 
     def do_POST(self):
         size = int(self.headers.get("Content-Length", "0"))
-        if self.path != "/v1/activities" or not 0 < size <= 4096:
+        if self.path not in ("/v1/activities", "/v1/cards") or not 0 < size <= 4096:
             return self.reply(400)
         body = self.rfile.read(size)
+        if self.path == "/v1/cards":
+            if self.server.probes != 2 or json.loads(body).get("id") != "sync-test-1":
+                return self.reply(403)
+            self.server.edits += 1
+            return self.forward(body)
         index = len(self.server.attempts)
         expected = [1, 2, 2, 4, 4, 5]
         rows = json.loads(body)["activities"]
@@ -74,6 +83,7 @@ def main():
     adb = [str(Path(os.environ["ANDROID_HOME"]) / "platform-tools/adb"), "-s", args.serial]
     with tempfile.TemporaryDirectory() as tmp, http.server.HTTPServer(("127.0.0.1", 0), Faults) as proxy:
         proxy.attempts, proxy.receipts = [], []
+        proxy.probes = proxy.edits = 0
         proxy.secret = secrets.token_hex(32)
         token = Path(tmp) / "key"
         token.write_text(proxy.secret)
@@ -94,9 +104,10 @@ def main():
                     result = subprocess.check_output(adb + ["shell", "am", "instrument", "-w", "-e", "synthetic", "yes",
                         "-e", "syncFaultPort", port, "tw.skyhong.pocketlog.sandbox.startup.test/tw.skyhong.pocketlog.UiSnapshotInstrumentation"],
                         text=True, timeout=90)
-                    if "SYNC_FAULTS_OK" not in result or proxy.receipts != [1, 1, 0] or proxy.attempts != [1, 2, 2, 4, 4, 5]:
+                    if ("SYNC_FAULTS_OK" not in result or proxy.receipts != [1, 1, 0]
+                            or proxy.attempts != [1, 2, 2, 4, 4, 5] or (proxy.probes, proxy.edits) != (2, 1)):
                         raise RuntimeError(f"Fault fixture failed after {len(proxy.attempts)} attempts and {len(proxy.receipts)} receipts")
-                    print("SYNC_FAULTS_OK commits=[1,1,0] timeline=2 partial=1 quarantine=1 pause=cleared upload401=stopped")
+                    print("SYNC_FAULTS_OK commits=[1,1,0] timeline=2 partial=1 quarantine=1 pause=cleared upload401=stopped periodic401=held periodic200=restored edits=1")
                 finally:
                     subprocess.run(adb + ["reverse", "--remove", "tcp:" + port], check=True)
                     proxy.shutdown()
