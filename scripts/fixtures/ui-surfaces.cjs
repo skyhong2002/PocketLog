@@ -272,12 +272,12 @@ const data = {
       }
       if (root === "server/web" && width >= 830) {
         const fits = await page.evaluate((cards) => {
-          const overlap = cards.slice(0, 2).map((c, i) => ({ ...c, has_replay: true,
-            source: "user", start_ms: cards[0].start_ms, end_ms: cards[0].start_ms + (20 + 2 * i) * 60000 }));
+          const overlap = cards.slice(0, 3).map((c, i) => ({ ...c, has_replay: true,
+            source: "user", start_ms: cards[0].start_ms, end_ms: cards[0].start_ms + (20 + i) * 60000 }));
           const lane = track({ date: journalDate() }, overlap);
           document.querySelector(".timeline").replaceWith(lane);
           const titles = [...lane.querySelectorAll(".event strong")];
-          return titles.length === 2 && titles.every((title) =>
+          return titles.length === 3 && titles.every((title) =>
             title.getBoundingClientRect().bottom <= title.closest(".event").getBoundingClientRect().bottom);
         }, cards);
         assert(fits, "Overlapping replay titles extend past the end of their cards");

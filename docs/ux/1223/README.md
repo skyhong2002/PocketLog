@@ -1,0 +1,272 @@
+# PocketLog 介面盤點與驗證（2026-12-23）
+
+基準版本為 `79841f1`。網頁和 Android 都保留時間軸、回顧、設定三個分頁、日出插圖與暖白綠色系。一天仍從當地時間 04:00 起算。畫面擷取仍為每 10 秒及切換 app 時，未改研究頻率、後端、上傳策略、保存期限或 AI 預設值。
+
+## 身分與平台
+
+- 網站只有一位 Owner。自架者與受邀者是取得連線資訊的不同情境，受邀者不會取得獨立網頁帳號。網站說明區分 Owner 金鑰和裝置金鑰。
+- Android 可尚未連線、只記錄使用時段、另行授權畫面、已配對、暫停、離線、待傳或金鑰失效。日誌金鑰可使用私人日誌與模型功能，不能管理其他裝置或建立 Owner 工作階段。
+- Collector 僅有 API 權限，能上傳活動及畫面內容，讀取記錄與模型設定。沒有對應的互動式日誌頁面。伺服器的健康檢查、命令列和維運腳本也沒有產品頁面。
+- 桌機與手機共用響應式網站。Android 是原生程式。本次沒有 iOS 原生客戶端、桌面安裝版或管理員後台可測。
+
+## 覆蓋清單
+
+「畫面」包含合成資料下的原生 View 或 Chromium 實際渲染。「操作」表示另有自動化步驟和斷言。「盤點」表示讀過程式路徑，沒有完成端對端驗證。相同畫面也保留對照，供檢查回歸。
+
+|範圍|網頁|Android|仍只盤點或未驗證|
+|---|---|---|---|
+|登入、配對、導引|畫面與操作。登入、自架／受邀／手機指引、伺服器不可達、三步介紹|畫面。未配對啟動、伺服器與金鑰表單、三步介紹|真實登入、金鑰發放與撤銷、重新配對、跨裝置完成狀態|
+|記錄與隱私|畫面。設定摘要、暫停裝置、AI 自動整理說明|畫面。授權說明、使用情況存取、輔助使用、選取與排除 app、進階、最近記錄、同步診斷。操作。選取器、記錄前先排除、取消、改為只記錄時段、暫停時撤回回放權限、檢視舊清單後取消重新授權|Android 系統授權與實際擷取、系統中途撤權、充電及不計量網路的上傳、電量|
+|時間軸|畫面與操作。清單、時間表、日期與分類、活動詳情、編輯與取消、儲存失敗及重試|畫面與操作。稀疏與密集清單、分類明細、長文、編輯、返回|Android 時間表與小時明細、連線時實際寫回、跨裝置修正衝突|
+|搜尋|畫面與操作。範圍、關鍵字、命中、無結果、回到指定日期和位置|畫面與操作。搜尋、未命中、展開包含命中活動的群組、返回結果和時間軸|實際伺服器長清單、網路中斷後續頁|
+|回放|畫面與操作。內嵌、全螢幕、續播、拖曳、空檔、網路錯誤、記憶體回收、重試|畫面與操作。直橫向、縮放、平移、跳轉、速度、離線卡、片段缺口、待傳銜接|實機 TalkBack、所有相簿手勢、雲端刪除及長時間壓力|
+|回顧|畫面與操作。日／週、類別時間、進行中與未來日期、部分載入、週列返回、已存 AI 回顧|畫面與操作。日／週、日期定位、未來日、返回焦點|問 AI、重試對話、重產或刪除回顧、排程、服務費用與外部模型|
+|設定|畫面與操作。六區導覽、AI 服務和模型、設定已存但測試失敗、切換自動化、輸出語言、分類規則、裝置金鑰、空間、刪除確認、說明|畫面。記錄、連線、資料、說明、規則編輯與試算、進階開關|連線版 AI 與儲存設定、更新安裝、匯出、清除及刪除、真正的模型清單與金鑰測試|
+|例外與復原|畫面與操作。空日、待整理、截斷、載入、慢速、錯誤、過期工作階段、背景回應競態|畫面與操作。空日、慢速、錯誤、連線說明、多次重試、離線|實機儲存空間不足、服務端配額、失效金鑰復原及長期斷線|
+
+## 驗證結果
+
+- 在 830 和 1440 px 建立三張 20 至 22 分鐘的重疊卡片，檢查完整標題仍在卡片內。由「資料」捲到底部後核對「說明」的目前位置，並且驗證首次設定已儲存 AI 但測試失敗時，保留錯誤及重試操作，導引更新為「下一步」。
+- 原生範例問題只填入草稿，需再按送出。專用測試安裝檢查點選後內容與焦點留在輸入框，沒有建立 AI 請求。另測試清單未變更與變更後取消兩條路徑，授權版本均維持原值。實際清除待傳資料沒有列入測試。
+- 以 1440、830、390 和 320 px 檢查時間表、鍵盤操作、搜尋回應倒序及設定。模擬更換 AI 服務並啟用圖片支援，儲存成功後讓連線測試回傳 502。確認再次開啟自動整理時顯示新模型與截圖範圍，送出的識別碼與測試的服務一致。未呼叫外部模型。
+- 1366、390 和 320 px 另測閱讀位置、編輯儲存、背景更新。44 項網頁回放測試通過。手機版時間表保留點卡片播放的既有操作，標示「▶ 回放」。需要先看文字時可切到清單，選擇「詳情」。
+- Android 16 模擬器驗證空白日返回、連線失敗後重試、搜尋後返回、更新後聚焦同群組的第二筆、週回顧日期定位。另以隔離的本機測試套件檢查暫停時回放開關仍勾選、可撤回，以及再次同意前顯示錄製清單、取消後未授權。
+- Android 275 項單元測試通過，Debug、Sandbox 組建及 lint 通過。Rust 格式與 Clippy 檢查通過，115 項測試通過，1 項忽略。cargo audit 完成，列出 6 個相依套件警告，涵蓋停止維護與撤回發布的版本。
+- 對照共 123 組。246 張圖逐一核對原始 PNG 像素及尺寸，未含 EXIF、XMP 或 IPTC。14 組前後像素相同，保留作為回歸對照。
+
+## 對照與重現
+
+- [網頁基準](web/before/)和[網頁改版](web/after/)各 39 個情境，每個情境有 1440 × 960 與 390 × 844 兩種尺寸。Chromium 固定繁中、Asia/Taipei、2026-12-23 16:30，減少動畫。檔名使用寬度與情境名稱。所有請求均由測試攔截，只對虛構來源提供讀取回應及指定的模擬寫入，回放使用產品圖示作為假影格。
+- [Android 基準](native/before/)和[Android 改版](native/after/)各 45 個情境。使用同一部 Android 16 模擬器、同一套合成資料與腳本，直向 1080 × 2400，橫向 2400 × 1080。對話框以視窗本身的大小輸出。時間、游標與播放進度可能因執行時刻略有不同。這些是原生 View 的繪圖輸出，未包含系統鍵盤、通知和系統授權畫面。
+- 使用無損 WebP 儲存原尺寸畫面。兩端都沒有把範例日誌放入產品。圖中出現的活動、伺服器、模型、時間與裝置狀態均來自測試。
+- 在已安裝 Playwright 和 Chromium 的環境從專案根目錄執行以下命令。輸出放在一次性目錄。
+
+```sh
+proof=$(mktemp -d)
+git archive 79841f1 server/web | tar -x -C "$proof"
+export PLAYWRIGHT_MODULE=playwright
+node scripts/fixtures/ui-surfaces.cjs "$proof/before" "$proof/server/web"
+node scripts/fixtures/ui-surfaces.cjs "$proof/after"
+WIDTH=320 LARGE_TEXT=yes node scripts/fixtures/ui-surfaces.cjs "$proof/large"
+node scripts/fixtures/replay-continuation.cjs
+```
+
+Android 使用 `-PpocketlogInstrumentationBuildType=sandbox -PpocketlogStartupFixture=true` 建構測試 APK。基準的產品程式保留原樣，帶入相同的測試畫面渲染邏輯，略過需要改版功能的斷言。在未連線的專用模擬器上對 UiSnapshotInstrumentation 使用 `-e synthetic yes`，分別搭配 `-e surfaces yes` 和 `-e navigation yes`。另在一次性套件副本配合 ReplayPeriodFixture 的測試套件檢查，以 `-e periodFixture yes` 驗證回放。沒有重設既有安裝。
+
+## 測試限制
+
+- 320 px 另設根字級 30 px，與系統字級或整頁放大有差異。axe-core 在 320、390、1440 px 各抽測 15 個畫面。未發現自動規則違規仍需視障使用者及讀屏工具實測。
+- 閱讀位置、編輯與背景更新檢查另使用專案 timeline-review 的測試資料，攔截回應並固定在 2026-12-13 19:30。每種寬度驗證 9 次模擬寫入。未送出實際修改、刪除或 AI 請求。
+- 原生選取器檢查需要開啟防截圖偏好，預設關閉時原測試會報錯。在獨立測試安裝開啟此偏好後通過。使用時段模式另以本地測試程式預置 App 內的畫面授權旗標，檢查取消保留原選擇、確認關閉畫面及連續記錄、截圖不再生效。沒有授予系統擷取權限。沒有測試實際清除私人資料。
+- 基準回放曾在長片跳轉逾時，重跑完整通過。較舊的 inlineFrames 測試未能找到現行回放控制項，未列為通過。此處的原生回放證據採用 periodFixture。
+- 調整鍵盤收合時機時，兩版曾在返回空白日找不到按鈕，改版曾在重繪後失焦。截圖腳本在搜尋返回檢查後收合鍵盤，改版另等待實際按鈕和焦點就緒，再驗證更新前後的焦點與可見範圍。兩版導覽重跑通過，無法排除模擬器時序造成的間歇問題。
+- 截圖是代表性狀態，沒有覆蓋每一條流程。回放五個畫面沿用本次迭代中相同播放介面的輸出，時間和進度依執行當下而定。登入、系統權限、真實資料同步和外部服務未作端對端測試。電量、實機 TalkBack 和實際全天候記錄仍待驗證。
+
+## 同版獨立盲評
+
+|版本|Opus 5.6|Sonnet 5.6|Astra 6.3|Sol 6.2|四人等權平均|
+|---|---|---|---|---|---|
+|68d9996|503 未評分|503 未評分|7.5|7.2|無法計算|
+|3a3b1ac|503 未評分|503 未評分|8.1|7.4|無法計算|
+|f1b3176|503 未評分|503 未評分|8.1|7.8|無法計算|
+|67fcf0b|503 未評分|503 未評分|8.2|7.8|無法計算|
+|4c63533|503 未評分|503 未評分|7.6|7.9|無法計算|
+|ff376d9|503 未評分|503 未評分|8.2|7.8|無法計算|
+
+Opus 5.6 和 Sonnet 5.6 沒有回傳評分，缺分不補值，也不以兩份評分代替四份。目標為四份原始評分等權平均至少 9.8 / 10，目前未達標。Opus 的實作委派也受相同服務限制，實作由 Astra 6.3 High 完成。
+
+前三版各有 117 組，第四版起加入兩種尺寸的自動化設定與 AI 同意畫面、兩種原生 app 選取器畫面。每一版都向四位評審提供相同候選、圖片與評估問題，不提供別人的意見、分數或目標。
+
+## 尚未解決的問題
+
+第六版盲評的下列項目來自截圖和程式檢查，尚未用私人記錄或真實裝置端對端重現。
+
+- Android 關閉截圖或切換伺服器回放時會清除待傳的畫面文字和截圖。這些操作的提示沒有完整說明清除範圍。修改 app 清單時已有事前確認。
+- 遠端暫停期間，Android 設定會隱藏記錄清單入口。首次同意前能勾選有啟動器入口的 app，尚無手動填寫其他套件名稱的入口。
+- 手機若在伺服器暫停和恢復之間一直離線，重新連線時可能補傳該時段的記錄。同步會讀取當下的暫停狀態。未改同步協定或追溯已收資料。
+- 手機版回放需更清楚區別縮時播放進度與原始擷取時間。Android 尚未連線時沒有搜尋入口，搜尋原始欄位也可能無法匹配本地化的 app 顯示名稱。
+- Android 記錄清單的儲存按鈕在首屏可能只露出一部分。進階設定的畫面文字開關還會開啟截圖及連續記錄，提示已列出這些效果，開關名稱仍可再改善。
+
+## 逐畫面對照
+
+展開各區查看同一情境的改版前後畫面。網頁桌機與手機分欄，Android 依原生視窗顯示。
+
+<details>
+<summary>Web · 登入與導引（8）</summary>
+
+|畫面|桌機 Before|桌機 After|手機 Before|手機 After|
+|---|---|---|---|---|
+|登入|![登入 桌機 before](web/before/1440-login.webp)|![登入 桌機 after](web/after/1440-login.webp)|![登入 手機 before](web/before/390-login.webp)|![登入 手機 after](web/after/390-login.webp)|
+|自架|![自架 桌機 before](web/before/1440-guide0.webp)|![自架 桌機 after](web/after/1440-guide0.webp)|![自架 手機 before](web/before/390-guide0.webp)|![自架 手機 after](web/after/390-guide0.webp)|
+|受邀|![受邀 桌機 before](web/before/1440-guide1.webp)|![受邀 桌機 after](web/after/1440-guide1.webp)|![受邀 手機 before](web/before/390-guide1.webp)|![受邀 手機 after](web/after/390-guide1.webp)|
+|連接手機|![連接手機 桌機 before](web/before/1440-guide2.webp)|![連接手機 桌機 after](web/after/1440-guide2.webp)|![連接手機 手機 before](web/before/390-guide2.webp)|![連接手機 手機 after](web/after/390-guide2.webp)|
+|無法連線|![無法連線 桌機 before](web/before/1440-down.webp)|![無法連線 桌機 after](web/after/1440-down.webp)|![無法連線 手機 before](web/before/390-down.webp)|![無法連線 手機 after](web/after/390-down.webp)|
+|記錄範圍|![記錄範圍 桌機 before](web/before/1440-intro0.webp)|![記錄範圍 桌機 after](web/after/1440-intro0.webp)|![記錄範圍 手機 before](web/before/390-intro0.webp)|![記錄範圍 手機 after](web/after/390-intro0.webp)|
+|AI選項|![AI選項 桌機 before](web/before/1440-intro1.webp)|![AI選項 桌機 after](web/after/1440-intro1.webp)|![AI選項 手機 before](web/before/390-intro1.webp)|![AI選項 手機 after](web/after/390-intro1.webp)|
+|連接步驟|![連接步驟 桌機 before](web/before/1440-intro2.webp)|![連接步驟 桌機 after](web/after/1440-intro2.webp)|![連接步驟 手機 before](web/before/390-intro2.webp)|![連接步驟 手機 after](web/after/390-intro2.webp)|
+
+</details>
+
+<details>
+<summary>Web · 時間軸與回放（6）</summary>
+
+|畫面|桌機 Before|桌機 After|手機 Before|手機 After|
+|---|---|---|---|---|
+|清單|![清單 桌機 before](web/before/1440-timeline.webp)|![清單 桌機 after](web/after/1440-timeline.webp)|![清單 手機 before](web/before/390-timeline.webp)|![清單 手機 after](web/after/390-timeline.webp)|
+|分類展開|![分類展開 桌機 before](web/before/1440-breakdown.webp)|![分類展開 桌機 after](web/after/1440-breakdown.webp)|![分類展開 手機 before](web/before/390-breakdown.webp)|![分類展開 手機 after](web/after/390-breakdown.webp)|
+|時間表|![時間表 桌機 before](web/before/1440-grid.webp)|![時間表 桌機 after](web/after/1440-grid.webp)|![時間表 手機 before](web/before/390-grid.webp)|![時間表 手機 after](web/after/390-grid.webp)|
+|時段回放|![時段回放 桌機 before](web/before/1440-replay.webp)|![時段回放 桌機 after](web/after/1440-replay.webp)|![時段回放 手機 before](web/before/390-replay.webp)|![時段回放 手機 after](web/after/390-replay.webp)|
+|詳情|![詳情 桌機 before](web/before/1440-detail.webp)|![詳情 桌機 after](web/after/1440-detail.webp)|![詳情 手機 before](web/before/390-detail.webp)|![詳情 手機 after](web/after/390-detail.webp)|
+|編輯|![編輯 桌機 before](web/before/1440-edit.webp)|![編輯 桌機 after](web/after/1440-edit.webp)|![編輯 手機 before](web/before/390-edit.webp)|![編輯 手機 after](web/after/390-edit.webp)|
+
+</details>
+
+<details>
+<summary>Web · 搜尋與回顧（5）</summary>
+
+|畫面|桌機 Before|桌機 After|手機 Before|手機 After|
+|---|---|---|---|---|
+|搜尋|![搜尋 桌機 before](web/before/1440-search.webp)|![搜尋 桌機 after](web/after/1440-search.webp)|![搜尋 手機 before](web/before/390-search.webp)|![搜尋 手機 after](web/after/390-search.webp)|
+|搜尋結果|![搜尋結果 桌機 before](web/before/1440-hits.webp)|![搜尋結果 桌機 after](web/after/1440-hits.webp)|![搜尋結果 手機 before](web/before/390-hits.webp)|![搜尋結果 手機 after](web/after/390-hits.webp)|
+|查無結果|![查無結果 桌機 before](web/before/1440-miss.webp)|![查無結果 桌機 after](web/after/1440-miss.webp)|![查無結果 手機 before](web/before/390-miss.webp)|![查無結果 手機 after](web/after/390-miss.webp)|
+|日回顧|![日回顧 桌機 before](web/before/1440-review.webp)|![日回顧 桌機 after](web/after/1440-review.webp)|![日回顧 手機 before](web/before/390-review.webp)|![日回顧 手機 after](web/after/390-review.webp)|
+|週回顧|![週回顧 桌機 before](web/before/1440-week.webp)|![週回顧 桌機 after](web/after/1440-week.webp)|![週回顧 手機 before](web/before/390-week.webp)|![週回顧 手機 after](web/after/390-week.webp)|
+
+</details>
+
+<details>
+<summary>Web · 設定（7）</summary>
+
+|畫面|桌機 Before|桌機 After|手機 Before|手機 After|
+|---|---|---|---|---|
+|總覽|![總覽 桌機 before](web/before/1440-settings.webp)|![總覽 桌機 after](web/after/1440-settings.webp)|![總覽 手機 before](web/before/390-settings.webp)|![總覽 手機 after](web/after/390-settings.webp)|
+|記錄|![記錄 桌機 before](web/before/1440-settings-record.webp)|![記錄 桌機 after](web/after/1440-settings-record.webp)|![記錄 手機 before](web/before/390-settings-record.webp)|![記錄 手機 after](web/after/390-settings-record.webp)|
+|AI|![AI 桌機 before](web/before/1440-settings-ai.webp)|![AI 桌機 after](web/after/1440-settings-ai.webp)|![AI 手機 before](web/before/390-settings-ai.webp)|![AI 手機 after](web/after/390-settings-ai.webp)|
+|分類|![分類 桌機 before](web/before/1440-settings-categories.webp)|![分類 桌機 after](web/after/1440-settings-categories.webp)|![分類 手機 before](web/before/390-settings-categories.webp)|![分類 手機 after](web/after/390-settings-categories.webp)|
+|連線與裝置|![連線與裝置 桌機 before](web/before/1440-settings-devices.webp)|![連線與裝置 桌機 after](web/after/1440-settings-devices.webp)|![連線與裝置 手機 before](web/before/390-settings-devices.webp)|![連線與裝置 手機 after](web/after/390-settings-devices.webp)|
+|資料|![資料 桌機 before](web/before/1440-settings-data.webp)|![資料 桌機 after](web/after/1440-settings-data.webp)|![資料 手機 before](web/before/390-settings-data.webp)|![資料 手機 after](web/after/390-settings-data.webp)|
+|說明|![說明 桌機 before](web/before/1440-settings-help.webp)|![說明 桌機 after](web/after/1440-settings-help.webp)|![說明 手機 before](web/before/390-settings-help.webp)|![說明 手機 after](web/after/390-settings-help.webp)|
+
+</details>
+
+<details>
+<summary>Web · 設定視窗（8）</summary>
+
+|畫面|桌機 Before|桌機 After|手機 Before|手機 After|
+|---|---|---|---|---|
+|服務與模型|![服務與模型 桌機 before](web/before/1440-ai-setup.webp)|![服務與模型 桌機 after](web/after/1440-ai-setup.webp)|![服務與模型 手機 before](web/before/390-ai-setup.webp)|![服務與模型 手機 after](web/after/390-ai-setup.webp)|
+|自動整理|![自動整理 桌機 before](web/before/1440-automation.webp)|![自動整理 桌機 after](web/after/1440-automation.webp)|![自動整理 手機 before](web/before/390-automation.webp)|![自動整理 手機 after](web/after/390-automation.webp)|
+|AI傳送確認|![AI傳送確認 桌機 before](web/before/1440-ai-consent.webp)|![AI傳送確認 桌機 after](web/after/1440-ai-consent.webp)|![AI傳送確認 手機 before](web/before/390-ai-consent.webp)|![AI傳送確認 手機 after](web/after/390-ai-consent.webp)|
+|輸出語言|![輸出語言 桌機 before](web/before/1440-language.webp)|![輸出語言 桌機 after](web/after/1440-language.webp)|![輸出語言 手機 before](web/before/390-language.webp)|![輸出語言 手機 after](web/after/390-language.webp)|
+|分類規則|![分類規則 桌機 before](web/before/1440-categories-edit.webp)|![分類規則 桌機 after](web/after/1440-categories-edit.webp)|![分類規則 手機 before](web/before/390-categories-edit.webp)|![分類規則 手機 after](web/after/390-categories-edit.webp)|
+|裝置金鑰|![裝置金鑰 桌機 before](web/before/1440-devices-manage.webp)|![裝置金鑰 桌機 after](web/after/1440-devices-manage.webp)|![裝置金鑰 手機 before](web/before/390-devices-manage.webp)|![裝置金鑰 手機 after](web/after/390-devices-manage.webp)|
+|空間上限|![空間上限 桌機 before](web/before/1440-storage.webp)|![空間上限 桌機 after](web/after/1440-storage.webp)|![空間上限 手機 before](web/before/390-storage.webp)|![空間上限 手機 after](web/after/390-storage.webp)|
+|刪除確認|![刪除確認 桌機 before](web/before/1440-delete.webp)|![刪除確認 桌機 after](web/after/1440-delete.webp)|![刪除確認 手機 before](web/before/390-delete.webp)|![刪除確認 手機 after](web/after/390-delete.webp)|
+
+</details>
+
+<details>
+<summary>Web · 時間軸例外（5）</summary>
+
+|畫面|桌機 Before|桌機 After|手機 Before|手機 After|
+|---|---|---|---|---|
+|尚無資料|![尚無資料 桌機 before](web/before/1440-empty.webp)|![尚無資料 桌機 after](web/after/1440-empty.webp)|![尚無資料 手機 before](web/before/390-empty.webp)|![尚無資料 手機 after](web/after/390-empty.webp)|
+|待整理|![待整理 桌機 before](web/before/1440-pending.webp)|![待整理 桌機 after](web/after/1440-pending.webp)|![待整理 手機 before](web/before/390-pending.webp)|![待整理 手機 after](web/after/390-pending.webp)|
+|資料不完整|![資料不完整 桌機 before](web/before/1440-partial.webp)|![資料不完整 桌機 after](web/after/1440-partial.webp)|![資料不完整 手機 before](web/before/390-partial.webp)|![資料不完整 手機 after](web/after/390-partial.webp)|
+|讀取失敗|![讀取失敗 桌機 before](web/before/1440-error.webp)|![讀取失敗 桌機 after](web/after/1440-error.webp)|![讀取失敗 手機 before](web/before/390-error.webp)|![讀取失敗 手機 after](web/after/390-error.webp)|
+|載入中|![載入中 桌機 before](web/before/1440-loading.webp)|![載入中 桌機 after](web/after/1440-loading.webp)|![載入中 手機 before](web/before/390-loading.webp)|![載入中 手機 after](web/after/390-loading.webp)|
+
+</details>
+
+<details>
+<summary>Android · 初次使用與授權（11）</summary>
+
+|畫面|Android Before|Android After|
+|---|---|---|
+|首次使用|![首次使用 Android before](native/before/first-run.webp)|![首次使用 Android after](native/after/first-run.webp)|
+|連線|![連線 Android before](native/before/setup.webp)|![連線 Android after](native/after/setup.webp)|
+|記錄範圍|![記錄範圍 Android before](native/before/intro0.webp)|![記錄範圍 Android after](native/after/intro0.webp)|
+|AI選項|![AI選項 Android before](native/before/intro1.webp)|![AI選項 Android after](native/after/intro1.webp)|
+|記錄說明|![記錄說明 Android before](native/before/intro2.webp)|![記錄說明 Android after](native/after/intro2.webp)|
+|同意說明|![同意說明 Android before](native/before/record0.webp)|![同意說明 Android after](native/after/record0.webp)|
+|使用情況存取|![使用情況存取 Android before](native/before/record1.webp)|![使用情況存取 Android after](native/after/record1.webp)|
+|輔助使用|![輔助使用 Android before](native/before/record2.webp)|![輔助使用 Android after](native/after/record2.webp)|
+|選擇應用程式|![選擇應用程式 Android before](native/before/record3.webp)|![選擇應用程式 Android after](native/after/record3.webp)|
+|選取清單|![選取清單 Android before](native/before/picker.webp)|![選取清單 Android after](native/after/picker.webp)|
+|選取無結果|![選取無結果 Android before](native/before/picker-empty.webp)|![選取無結果 Android after](native/after/picker-empty.webp)|
+
+</details>
+
+<details>
+<summary>Android · 時間軸與搜尋（11）</summary>
+
+|畫面|Android Before|Android After|
+|---|---|---|
+|清單|![清單 Android before](native/before/timeline.webp)|![清單 Android after](native/after/timeline.webp)|
+|密集活動|![密集活動 Android before](native/before/dense.webp)|![密集活動 Android after](native/after/dense.webp)|
+|分類展開|![分類展開 Android before](native/before/expanded.webp)|![分類展開 Android after](native/after/expanded.webp)|
+|長文詳情|![長文詳情 Android before](native/before/long.webp)|![長文詳情 Android after](native/after/long.webp)|
+|編輯|![編輯 Android before](native/before/edit.webp)|![編輯 Android after](native/after/edit.webp)|
+|搜尋|![搜尋 Android before](native/before/search.webp)|![搜尋 Android after](native/after/search.webp)|
+|搜尋結果|![搜尋結果 Android before](native/before/hits.webp)|![搜尋結果 Android after](native/after/hits.webp)|
+|查無結果|![查無結果 Android before](native/before/miss.webp)|![查無結果 Android after](native/after/miss.webp)|
+|命中定位|![命中定位 Android before](native/before/hit-timeline.webp)|![命中定位 Android after](native/after/hit-timeline.webp)|
+|返回結果|![返回結果 Android before](native/before/hit-return.webp)|![返回結果 Android after](native/after/hit-return.webp)|
+|返回清單|![返回清單 Android before](native/before/search-return.webp)|![返回清單 Android after](native/after/search-return.webp)|
+
+</details>
+
+<details>
+<summary>Android · 時段回放（5）</summary>
+
+|畫面|Android Before|Android After|
+|---|---|---|
+|播放器|![播放器 Android before](native/before/period.webp)|![播放器 Android after](native/after/period.webp)|
+|直向全螢幕|![直向全螢幕 Android before](native/before/full.webp)|![直向全螢幕 Android after](native/after/full.webp)|
+|橫向全螢幕|![橫向全螢幕 Android before](native/before/landscape.webp)|![橫向全螢幕 Android after](native/after/landscape.webp)|
+|片段缺口|![片段缺口 Android before](native/before/gaps.webp)|![片段缺口 Android after](native/after/gaps.webp)|
+|離線活動卡|![離線活動卡 Android before](native/before/offline-card.webp)|![離線活動卡 Android after](native/after/offline-card.webp)|
+
+</details>
+
+<details>
+<summary>Android · 回顧（5）</summary>
+
+|畫面|Android Before|Android After|
+|---|---|---|
+|日回顧|![日回顧 Android before](native/before/review.webp)|![日回顧 Android after](native/after/review.webp)|
+|週回顧|![週回顧 Android before](native/before/week.webp)|![週回顧 Android after](native/after/week.webp)|
+|週末|![週末 Android before](native/before/week-end.webp)|![週末 Android after](native/after/week-end.webp)|
+|返回週檢視|![返回週檢視 Android before](native/before/week-return.webp)|![返回週檢視 Android after](native/after/week-return.webp)|
+|當日焦點|![當日焦點 Android before](native/before/week-latest-return.webp)|![當日焦點 Android after](native/after/week-latest-return.webp)|
+
+</details>
+
+<details>
+<summary>Android · 設定與診斷（8）</summary>
+
+|畫面|Android Before|Android After|
+|---|---|---|
+|設定|![設定 Android before](native/before/settings.webp)|![設定 Android after](native/after/settings.webp)|
+|記錄進階|![記錄進階 Android before](native/before/recordingAdvanced.webp)|![記錄進階 Android after](native/after/recordingAdvanced.webp)|
+|記錄及排除|![記錄及排除 Android before](native/before/appListsPage.webp)|![記錄及排除 Android after](native/after/appListsPage.webp)|
+|同步診斷|![同步診斷 Android before](native/before/syncHealth.webp)|![同步診斷 Android after](native/after/syncHealth.webp)|
+|最近記錄|![最近記錄 Android before](native/before/captureDiagnostics.webp)|![最近記錄 Android after](native/after/captureDiagnostics.webp)|
+|規則編輯|![規則編輯 Android before](native/before/rules.webp)|![規則編輯 Android after](native/after/rules.webp)|
+|規則試算|![規則試算 Android before](native/before/preview.webp)|![規則試算 Android after](native/after/preview.webp)|
+|使用說明|![使用說明 Android before](native/before/helpPage.webp)|![使用說明 Android after](native/after/helpPage.webp)|
+
+</details>
+
+<details>
+<summary>Android · 空白與失敗復原（5）</summary>
+
+|畫面|Android Before|Android After|
+|---|---|---|
+|空白日期|![空白日期 Android before](native/before/empty.webp)|![空白日期 Android after](native/after/empty.webp)|
+|載入中|![載入中 Android before](native/before/loading.webp)|![載入中 Android after](native/after/loading.webp)|
+|讀取失敗|![讀取失敗 Android before](native/before/error.webp)|![讀取失敗 Android after](native/after/error.webp)|
+|連線說明|![連線說明 Android before](native/before/connection.webp)|![連線說明 Android after](native/after/connection.webp)|
+|重試|![重試 Android before](native/before/retry.webp)|![重試 Android after](native/after/retry.webp)|
+
+</details>
