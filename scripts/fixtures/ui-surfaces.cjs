@@ -86,8 +86,8 @@ const data = {
     storage: {
       limit_bytes: 10 * 1024 ** 3,
       used_bytes: 3 * 1024 ** 3,
-      image_count: 250,
-      image_bytes: 50 * 1024 ** 2,
+      image_count: 17500,
+      image_bytes: 2.7 * 1024 ** 3,
       min_limit_bytes: 1024 ** 3,
       max_limit_bytes: 1024 ** 4,
     },
@@ -199,7 +199,7 @@ const data = {
         const issues = await page.evaluate(() => [
           document.documentElement.scrollWidth > innerWidth,
           ...[...document.querySelectorAll("button,summary,dialog[open]")]
-            .filter((e) => e.clientWidth && e.scrollWidth - e.clientWidth > 3)
+            .filter((e) => e.clientWidth > 1 && e.scrollWidth - e.clientWidth > 3)
             .map((e) => e.className),
         ]);
         assert(!issues.some(Boolean), JSON.stringify([width, name, issues]));
@@ -289,7 +289,7 @@ const data = {
       if (root === "server/web") {
         const first = await page.locator(".activity-item").first().boundingBox();
         console.log("First activity", width, first);
-        if (width === 390) assert(first.y < page.viewportSize().height * 0.42);
+        if (width === 390) assert(first.y < page.viewportSize().height * 0.38);
         assert.equal(await page.locator(".stack-legend li").count(), 5);
         assert.match(await page.locator(".status-line").innerText(), /上次連線/);
       }

@@ -49,6 +49,10 @@ function fitChrome(target) {
     document.documentElement.style.setProperty("--nav-clear", `${bottomBar ? Math.ceil(r.height) : 0}px`);
     return;
   }
+  // One row needs room for the date at the reader's text size. CSS alone cannot compare the two.
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  target.classList.toggle("is-one-row", innerWidth <= 640 && innerWidth >= rem * 22 &&
+    target.parentElement.matches(".main-timeline") && !target.matches(".search-top") && !target.querySelector(".back-btn"));
   const height = target.getBoundingClientRect().height;
   const tall = height > innerHeight * (target.classList.contains("search-top") ? SEARCH_STICKY_MAX_SHARE : STICKY_MAX_SHARE);
   target.classList.toggle("is-unstuck", tall);
@@ -1223,14 +1227,15 @@ function login(reason) {
         "callout warn",
       ),
     );
+  add(card, el("p", "這個網站只有一本日誌。有登入金鑰的人都能讀取、修改和刪除全部內容。", "gate-scope"));
   const form = el("form");
   form.noValidate = true;
   const key = field(
     form,
-    "擁有者金鑰（Owner）",
+    "登入金鑰（Owner）",
     "",
     "password",
-    "架設者保管的 64 字元 Owner 金鑰，可讀取整本日誌、管理裝置與刪除資料。手機的裝置金鑰無法登入。",
+    "向架設這個網站的人索取。手機用的裝置金鑰不能在這裡登入。",
   );
   key.autocomplete = "current-password";
   key.spellcheck = false;
@@ -2085,6 +2090,7 @@ async function timelinePage(parent, seq) {
       }, "view"),
     ), filterSelect));
   if (cards.length && currentView() === "grid") add(stream, el("p", "左側色條為實際時長，卡片高度依文字調整。", "hint schedule-key"));
+  let markNear = null;
   const grid = el("div", null, "dashboard"),
     left = el("section", null, "timeline-panel"),
     aside = el("aside");
@@ -2129,6 +2135,14 @@ async function timelinePage(parent, seq) {
     }
     const holder = el("div", null, "summary-actions");
     const details = summary.querySelector(".breakdown");
+    markNear = () => {
+      const first = left.querySelector(".activity, .event");
+      if (!first || !jump.isConnected) return;
+      const bar = $("nav")?.getBoundingClientRect();
+      const limit = bar && bar.top > innerHeight / 2 ? bar.top : innerHeight;
+      // Measured from the top of the page, so scrolling never makes the control come and go.
+      jump.classList.toggle("is-near", first.getBoundingClientRect().bottom + scrollY <= limit);
+    };
     if (details) {
       details.before(holder);
       add(holder, details, jump);
@@ -2138,6 +2152,12 @@ async function timelinePage(parent, seq) {
     add(grid, summary);
   }
   add(grid, add(stream, left), aside);
+  if (markNear && typeof ResizeObserver !== "undefined") {
+    const observer = new ResizeObserver(() => left.isConnected ? markNear() : observer.disconnect());
+    observer.observe(left);
+    observer.observe(grid.firstElementChild);
+    observer.observe(document.documentElement);
+  }
   add(parent, grid);
   if (!cards.length) {
     add(left, day === journalDate() ? todayOnboarding(status) : emptyDay(history));
@@ -2398,12 +2418,15 @@ function replayPeriod(members) {
   if (end < until) gaps.push({ start_ms: end, end_ms: until });
   const apps = [...new Set(members.map(m => m.app))];
   const titles = [...new Set(members.map(cardTitle))];
-  const names = apps.slice(0, 2).map(appName).join("、");
+  // Name the period after its longest activity. An app name repeats on every card of a busy day.
+  const spent = c => capturedIntervals(c).reduce((ms, range) => ms + range.end_ms - range.start_ms, 0);
+  const main = cardTitle(members.reduce((best, c) => spent(c) > spent(best) ? c : best));
+  const others = titles.filter(title => title !== main);
   const sameAppVisits = collapseAppOnly(members).length === 1;
   return {
     id: first.id, start_ms: first.start_ms, end_ms: until, members,
-    title: titles.length === 1 ? titles[0] : apps.length > 2 ? `${names}等 ${apps.length} 個 App` : names,
-    app: apps.length === 1 ? first.app : "", summary: titles.length > 1 ? titles.slice(0, 3).join(" · ") : "",
+    title: main,
+    app: apps.length === 1 ? first.app : "", summary: others.length ? `另有：${others.slice(0, 2).join("、")}${others.length > 2 ? `等 ${others.length} 項` : ""}` : "",
     category: members.every(m => m.category === first.category) ? first.category : null,
     screen_derived: true, capture_gaps: gaps, sameAppVisits,
     has_replay: members.some(m => m.has_replay !== false),
@@ -3140,6 +3163,10 @@ function activityList(parent, cards, dayCards = cards) {
     const face = faceLabel(b, c);
     b.setAttribute("aria-label", `${face}，查看詳情`);
     const item = el("li", null, "activity-item");
+    const kinds = [...new Set((c.members ?? []).map(m => m.category))];
+    // One sector per category. The card itself names them.
+    if (kinds.length > 1) item.style.setProperty("--dot", `conic-gradient(${kinds.map((id, i) =>
+      `${styleFor(id).color} ${100 * i / kinds.length}% ${100 * (i + 1) / kinds.length}%`).join(", ")})`);
     item.dataset.cardId = c.id;
     item.style.setProperty("--cat", category.color);
     add(item, b);
@@ -4174,6 +4201,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   let gapTimer;
   const showGap = text => {
     gapHint.textContent = text;
+    gapHint.removeAttribute("data-gaps");
     stageNotice.removeAttribute("data-continuation");
     stageNotice.textContent = text;
     clearTimeout(gapTimer);
@@ -4182,6 +4210,8 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   const clearGap = () => {
     gapHint.textContent = waiting ? "確認後續" : hasContinuation ? "可續播"
       : timeline.gapCount ? `跳過 ${timeline.gapCount} 處空檔` : speedBtn.value === "慢讀" ? "每張 2 秒" : "縮時播放";
+    // The mark before the words is the legend for the marks under the track.
+    gapHint.toggleAttribute("data-gaps", !waiting && !hasContinuation && timeline.gapCount > 0);
     stageNotice.toggleAttribute("data-continuation", hasContinuation && !waiting);
     stageNotice.textContent = waiting || hasContinuation ? gapHint.textContent : "";
   };
@@ -4220,7 +4250,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   }
   labelCaptures();
   const slider = add(el("div", null, "replay-progress"), progress, marks, gapMarks,
-    add(el("div", null, "replay-ends"), elapsed, previousPicture, gapHint, panToggle, chapters, nextPicture, total));
+    add(el("div", null, "replay-ends"), elapsed, gapHint, panToggle, chapters, total));
   // Short clips use one-second jumps so the controls don't skip the whole movie.
   const back = btn("", () => jump(-timeline.jumpMs), "replay-step");
   const play = el("button", null, "replay-play");
@@ -4311,7 +4341,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
     }
   };
   const actions = add(el("div", null, "replay-actions"),
-    add(el("span", null, "replay-actions-start"), speedBtn), back, play, ahead,
+    add(el("span", null, "replay-actions-start"), speedBtn), previousPicture, back, play, ahead, nextPicture,
     add(el("span", null, "replay-actions-end"), full));
   const header = add(el("div", null, "replay-header"), top, info);
   header.classList.toggle("period-header", !!inlineHeading);
@@ -7479,7 +7509,9 @@ function storageDialog(storage) {
       facts([
         ["目前使用", gib(storage.used_bytes)],
         ["截圖", `${storage.image_count.toLocaleString()} 張（${gib(storage.image_bytes)}）`],
+        ["文字、活動卡與其他", gib(storage.used_bytes - storage.image_bytes)],
       ]),
+      el("p", "調低上限只會刪除截圖。文字、活動卡與其他資料不會因此減少。", "hint"),
     );
     const min = storage.min_limit_bytes / 1024 ** 3, max = storage.max_limit_bytes / 1024 ** 3;
     const size = field(p, `上限（GB，${min}–${max}）`, String(Math.round(storage.limit_bytes / 1024 ** 3)), "number");

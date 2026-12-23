@@ -65,10 +65,10 @@ class RecordingSettings(private val context: Context) {
             require(!value || contextEnabled)
             update(prefs.edit().putBoolean("continuous_context", value))
         }
-    fun grantContinuousContext() {
+    fun grantContinuousContext(images: Boolean) {
         require(enabled)
         update(prefs.edit().putBoolean("context", true).putBoolean("analysis", true)
-            .putBoolean("images", true).putBoolean("continuous_context", true))
+            .putBoolean("images", images).putBoolean("continuous_context", true))
     }
     var analysisConsent: Boolean
         get() = contextEnabled && prefs.getBoolean("analysis", false)

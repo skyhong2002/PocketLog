@@ -3783,6 +3783,10 @@ The simulated index loaded successfully, so there is no retry action.
   by vertical drift moved it to 18 seconds without scrolling. Chromium
   tested vertical-first pointer motion and horizontal touch. These
   scripted events cannot measure how a gesture feels in the hand.
+- Since the December 2026 layout, 上一張, −5 秒, play, +5 秒 and 下一張 form one row and stay
+  visible during playback. A panel too narrow for five moves both picture steps to the row above.
+  The capture time of a jump is in its tooltip and accessible description, not on the button.
+  Earlier layout:
 - The two buttons shown on pause read 上一張 and 下一張. They move together below the
   clocks on narrow panels. At 260 dp with 200% text the Android check
   required each label on one line without ellipsis and at least 48 dp

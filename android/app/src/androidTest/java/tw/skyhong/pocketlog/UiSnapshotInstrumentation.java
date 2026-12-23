@@ -1132,7 +1132,16 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
             long at = TimelineMath.INSTANCE.dayStart(date, ZoneId.systemDefault());
             var card = new JSONObject().put("id", "sample-" + i).put("start_ms", at)
                     .put("end_ms", at + (weekly ? 1 + i % 4 : 5) * 3600000L).put("category", "work");
-            days.add(new kotlin.Pair<>(date, new JSONObject().put("cards", new JSONArray().put(card))
+            var cards = new JSONArray().put(card);
+            if (!weekly) {
+                // Same three hours, ninety minutes and thirty minutes as the totals below.
+                card.put("start_ms", at + 5 * 3600000L).put("end_ms", at + 8 * 3600000L);
+                cards.put(new JSONObject().put("id", "sample-learning").put("category", "learning")
+                        .put("start_ms", at + 9 * 3600000L).put("end_ms", at + 10 * 3600000L + 1800000L));
+                cards.put(new JSONObject().put("id", "sample-rest").put("category", "rest")
+                        .put("start_ms", at + 11 * 3600000L).put("end_ms", at + 11 * 3600000L + 1800000L));
+            }
+            days.add(new kotlin.Pair<>(date, new JSONObject().put("cards", cards)
                     .put("truncated", weekly && i == 1 && "yes".equals(args.getString("navigation")))));
         }
         JSONObject overview = new JSONObject()
@@ -1224,6 +1233,23 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
         surface("preview", "rulePreview", new Class<?>[]{JSONObject.class, callback}, draft, back);
         runOnMainSync(() -> {
             try { renderFixture(24); }
+            catch (Exception e) { throw new RuntimeException(e); }
+        });
+        settle();
+        runOnMainSync(() -> {
+            try { field("timelineList").setBoolean(activity, false); renderFixture(24); }
+            catch (Exception e) { throw new RuntimeException(e); }
+        });
+        settle();
+        // The schedule opens at its remembered position. Both versions show the first cards.
+        runOnMainSync(() -> {
+            try { ((android.widget.ScrollView) field("scroll").get(activity)).scrollTo(0, 0); }
+            catch (Exception e) { throw new RuntimeException(e); }
+        });
+        settle();
+        capture("schedule");
+        runOnMainSync(() -> {
+            try { field("timelineList").setBoolean(activity, true); renderFixture(24); }
             catch (Exception e) { throw new RuntimeException(e); }
         });
         settle();

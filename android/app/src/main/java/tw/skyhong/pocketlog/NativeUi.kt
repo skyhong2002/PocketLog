@@ -182,7 +182,7 @@ class Ui(val context: Context) {
     }
 
     /** The marker is decorative. The card still announces its time and category as one unit. */
-    fun timelineRow(parent: LinearLayout, card: View, color: Int, first: Boolean, last: Boolean) {
+    fun timelineRow(parent: LinearLayout, card: View, colors: List<Int>, first: Boolean, last: Boolean) {
         val rail = object : View(context) {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
             override fun onDraw(canvas: Canvas) {
@@ -193,8 +193,13 @@ class Ui(val context: Context) {
                 canvas.drawLine(x, if (first) y else 0f, x, if (last) y else height.toFloat(), paint)
                 paint.color = Palette.CANVAS
                 canvas.drawCircle(x, y, dp(8).toFloat(), paint)
-                paint.color = color
-                canvas.drawCircle(x, y, dp(5).toFloat(), paint)
+                val r = dp(if (colors.size > 1) 6 else 5).toFloat()
+                // One sector per category, starting at the top. The chip on the card names them.
+                val sweep = 360f / colors.size
+                colors.forEachIndexed { i, color ->
+                    paint.color = color
+                    canvas.drawArc(x - r, y - r, x + r, y + r, -90f + i * sweep, sweep, true, paint)
+                }
             }
         }
         horizontal(parent, 0).apply {

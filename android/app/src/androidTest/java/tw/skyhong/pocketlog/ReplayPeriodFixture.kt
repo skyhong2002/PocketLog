@@ -24,8 +24,9 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
         val task = FutureTask(block)
         test.runOnMainSync(task)
         return try { task.get() } catch (error: java.util.concurrent.ExecutionException) {
-            val line = error.cause?.stackTrace?.firstOrNull { it.fileName == "ReplayPeriodFixture.kt" }?.lineNumber
-            throw IllegalStateException("Period fixture line $line", error.cause)
+            // Inlined helpers report line numbers past the end of the file. List the callers too, with the reason.
+            val lines = error.cause?.stackTrace?.filter { it.fileName == "ReplayPeriodFixture.kt" }?.take(5)?.map { it.lineNumber }
+            throw IllegalStateException("Period fixture lines $lines: ${error.cause?.message}", error.cause)
         }
     }
 
@@ -35,9 +36,10 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
     }
 
     // A known segment replaces the general play button. Exercise only the visible target.
-    private fun playback(card: View): View = views(card).single {
+    // While the player is open its own close button is the only control that ends playback.
+    private fun playback(card: View): View = (views(card).singleOrNull {
         it.visibility == View.VISIBLE && (it.tag == "${card.tag}:play" || it.tag == "${card.tag}:primary")
-    }.also { check(it.isClickable && it.isEnabled) }
+    } ?: views(card).single { it.isShown && it.contentDescription == "收合時段回放" }).also { check(it.isClickable && it.isEnabled) }
 
     private fun checkLargePicture() {
         val original = Bitmap.createBitmap(1440, 3200, Bitmap.Config.ARGB_8888)
@@ -472,14 +474,11 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                         it.text.matches(Regex("回放畫面，[0-9]{2}:[0-9]{2}:[0-9]{2}，Notes。活動說明，整理花園筆記，安排週末的播種工作"))
                 }) { "No on-demand picture announcement" }
                 check(views(card).any { it.contentDescription == "暫停" })
-                check(views(card).none { it.isShown && it.contentDescription in listOf("上一張", "下一張") })
-                val progress = views(card).filterIsInstance<SeekBar>().single().progress
+                // The picture steps keep their place beside the jumps during playback.
+                check(views(card).count { it.isShown && it.contentDescription in listOf("上一張", "下一張") } == 2)
                 for ((action, delta) in listOf("倒退" to -5000, "快轉" to 5000)) {
                     val button = views(card).single { it.contentDescription == "回放$action 5 秒" } as TextView
-                    val target = ((progress + delta) / 1000).coerceIn(0, 23)
-                    val minute = java.time.Instant.ofEpochMilli(start + target * 50_000L).atZone(now.zone)
-                        .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
-                    check(button.isShown && button.text.toString() == "${if (delta < 0) "−5" else "+5"} 秒\n擷取 $minute")
+                    check(button.isShown && button.text.toString() == "${if (delta < 0) "−5" else "+5"} 秒")
                     check(button.stateDescription == null)
                 }
                 val collapse = views(card).single { it.contentDescription == "收合時段回放" }
@@ -545,7 +544,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                         .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
                     check(button.tooltipText == "$label，目標擷取時間 $time")
                     check(button.createAccessibilityNodeInfo().stateDescription == "目標擷取時間 $time")
-                    check((button as TextView).text.toString().endsWith("\n擷取 ${time.take(5)}")) { "Jump capture time missing from ${button.text}" }
+                    check((button as TextView).text.toString().endsWith(" 秒")) { "Jump label mixes two kinds of time: ${button.text}" }
                     check(button.performClick())
                     check(views(card).filterIsInstance<TextView>().single { it.text == "目標 $time" }.isShown)
                     check(views(card).filterIsInstance<SeekBar>().single().progress == index * 1000)
@@ -691,8 +690,8 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
                 val forward = views(card).single { it.contentDescription == "回放快轉 5 秒" }
                 check(forward.createAccessibilityNodeInfo().stateDescription == "目標擷取時間 $time")
-                check((forward as TextView).text.toString() == "+5 秒\n擷取 ${time.take(5)}")
-                check(forward.lineCount == 2 && forward.layout.getLineWidth(1) <= forward.width - forward.paddingLeft - forward.paddingRight)
+                check((forward as TextView).text.toString() == "+5 秒")
+                check(forward.lineCount == 1 && forward.layout.getLineWidth(0) <= forward.width - forward.paddingLeft - forward.paddingRight)
             }
             controls.selectSpeed("縮時 1×")
             main {
@@ -1578,7 +1577,13 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 }
                 val play = visibleButton("播放")
                 val clearance = Ui(next).dp(4)
-                check(visibleButton("下一張").left - visibleButton("上一張").right >= clearance)
+                fun inRow(names: List<String>) = names.map(::visibleButton).zipWithNext()
+                    .all { (a, b) -> a.right <= b.left && a.top < b.bottom && b.top < a.bottom }
+                val jumps = listOf("回放倒退 5 秒", "播放", "回放快轉 5 秒")
+                val pictures = listOf("上一張", "下一張")
+                // One row in order around play. A narrow side panel moves both picture steps to the row above, never one.
+                check(inRow(listOf(pictures[0]) + jumps + pictures[1]) ||
+                    inRow(jumps) && inRow(pictures) && visibleButton(pictures[0]).bottom <= play.top) { "Transport order" }
                 check(play.left - visibleButton("回放倒退 5 秒").right >= clearance)
                 check(visibleButton("回放快轉 5 秒").left - play.right >= clearance)
                 for (prefix in listOf("已播\n", "全長\n")) {

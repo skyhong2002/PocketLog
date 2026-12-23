@@ -198,8 +198,10 @@ async function check(browser, action) {
     await track.evaluate(node => { node.value = 12000; node.dispatchEvent(new Event("input")); });
     const durationLabels = page.locator(".replay-ends > span[aria-hidden=true]");
     assert.deepEqual(await durationLabels.allTextContents(), ["12 秒", "24 秒"]);
-    const minutesShown = () => jumps.evaluateAll(nodes => nodes.map(node => getComputedStyle(node, "::before").content));
-    assert.deepEqual(await minutesShown(), ['"擷取 09:05"', '"擷取 09:14"']);
+    // Capture times describe a jump on press and to a screen reader. They are not printed next to the playback seconds.
+    const minutesKept = () => jumps.evaluateAll(nodes => nodes.map(node => node.dataset.minute));
+    assert(await jumps.evaluateAll(nodes => nodes.every(node => getComputedStyle(node, "::before").content === "none")));
+    assert.deepEqual(await minutesKept(), ["擷取 09:05", "擷取 09:14"]);
     assert.equal(await center(), playingCenter);
     assert(await jumps.evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth && node.offsetHeight >= 44)));
     const speed = page.getByRole("combobox", { name: "播放速度" });
@@ -208,7 +210,7 @@ async function check(browser, action) {
     await speed.press("Home");
     assert.equal(await speed.inputValue(), "慢讀");
     assert.deepEqual(await durationLabels.allTextContents(), ["24 秒", "48 秒"]);
-    assert.deepEqual(await minutesShown(), ['"擷取 09:07"', '"擷取 09:11"']);
+    assert.deepEqual(await minutesKept(), ["擷取 09:07", "擷取 09:11"]);
     await track.press("Home");
     // The information action describes the visible picture. A seek can
     // return before the replacement for the previous picture is decoded.
@@ -530,10 +532,16 @@ async function check(browser, action) {
         await page.locator(".replay-speed").selectOption(speed);
         const bounds = await page.locator(".replay-actions").evaluate(node => {
           const mid = el => el.getBoundingClientRect().left + el.getBoundingClientRect().width / 2;
+          const moves = [...node.querySelectorAll(".replay-picture-step, .replay-step, .replay-play")];
           return { offset: mid(node.querySelector(".replay-play")) - mid(node),
+            // Previous picture, back, play, ahead, next picture: one row, in order around play.
+            order: moves.map(el => ["replay-picture-step", "replay-step", "replay-play"].find(name => el.classList.contains(name))).join() ===
+                "replay-picture-step,replay-step,replay-play,replay-step,replay-picture-step" &&
+              moves.every((el, i) => !i || el.getBoundingClientRect().left >= moves[i - 1].getBoundingClientRect().right - 1 &&
+                el.getBoundingClientRect().top < moves[0].getBoundingClientRect().bottom),
             targets: [...node.querySelectorAll("button, select")].map(el => [el.offsetWidth, el.offsetHeight]) };
         });
-        assert(Math.abs(bounds.offset) <= 1 && bounds.targets.length === 5 &&
+        assert(Math.abs(bounds.offset) <= 1 && bounds.order && bounds.targets.length === 7 &&
           bounds.targets.every(([w, h]) => w >= 44 && h >= 44), JSON.stringify({ width, speed, bounds }));
       }
       await track.focus();
@@ -1109,7 +1117,6 @@ async function check(browser, action) {
     const previous = page.getByRole("button", { name: "上一張", exact: true });
     for (const step of [previous, next]) {
       assert(["上一張", "下一張"].includes(await step.innerText()));
-      assert(await step.evaluate(node => getComputedStyle(node).backgroundColor !== "rgba(0, 0, 0, 0)"));
       const bounds = await step.boundingBox();
       assert(bounds.width >= 44 && bounds.height >= 44 && bounds.x >= 0 && bounds.x + bounds.width <= 320);
     }
@@ -1781,7 +1788,8 @@ async function check(browser, action) {
     assert.equal(await track.inputValue(), "0");
     const pausedBounds = await play.boundingBox();
     await play.click();
-    assert.equal(await steps.count(), 0);
+    // The same controls stay in place while playing.
+    assert.equal(await steps.count(), 2);
     assert.deepEqual(await play.boundingBox(), pausedBounds);
     for (let i = 1; i <= 8; i++) {
       await track.press("ArrowRight");
