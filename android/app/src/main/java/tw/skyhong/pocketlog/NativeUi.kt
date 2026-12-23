@@ -113,6 +113,12 @@ class Ui(val context: Context) {
     fun heading(parent: ViewGroup?, value: String, top: Int = 0) = text(parent, value, 18f, bold = true, top = top, bottom = 4).apply { isAccessibilityHeading = true }
     fun body(parent: ViewGroup?, value: CharSequence, top: Int = 0, bottom: Int = 0) = text(parent, value, 15f, top = top, bottom = bottom)
     fun meta(parent: ViewGroup?, value: CharSequence, top: Int = 0, bottom: Int = 0) = text(parent, value, 13f, Palette.MUTED, top = top, bottom = bottom)
+    /** One scannable fact: a bold lead and its explanation, with a hanging bullet. Read as a single item. */
+    fun point(parent: ViewGroup, lead: String, detail: String): TextView =
+        text(parent, android.text.SpannableString("$lead：$detail").apply {
+            setSpan(android.text.style.BulletSpan(dp(8), Palette.ACCENT, dp(2)), 0, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, lead.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }, 15f, top = 4)
     /** Group label above a set of cards, like a settings section title. */
     fun groupLabel(parent: ViewGroup, value: String) = text(parent, value, 16f, Palette.ACCENT_DARK, bold = true, top = 12, bottom = 8).apply {
         isAccessibilityHeading = true; setPadding(dp(4), 0, dp(4), 0)
@@ -333,6 +339,8 @@ class Ui(val context: Context) {
             setSpan(android.text.style.ForegroundColorSpan(Palette.MUTED), label.length + 1, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         textSize = 15f; setTextColor(Palette.INK); isChecked = checked; minHeight = dp(56)
+        // Wrapped descriptions need the same breathing room as navigation rows.
+        setPadding(0, dp(10), 0, dp(10))
         // Off: outlined track and grey thumb (>= 3:1 against paper). On: filled accent track, white thumb.
         // Draw beneath the inset thumb too, or the platform cuts a crescent out of the track.
         splitTrack = false
@@ -431,8 +439,10 @@ class Ui(val context: Context) {
         }
     }
 
+    /** Category key. The outline keeps pale user colors visible on paper without changing them. */
+    fun swatchShape(color: Int, size: Int): GradientDrawable = shape(color, size / 2f, Palette.SWITCH_OFF).apply { setSize(dp(size), dp(size)) }
     fun swatch(color: Int, size: Int = 10): View = View(context).apply {
-        background = shape(color, size / 2f); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        background = swatchShape(color, size); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
     }
 

@@ -83,7 +83,7 @@ async function check(browser, mode) {
     assert.equal(await card.count(), 0);
     const loaded = page.waitForResponse(response =>
       new URL(response.url()).pathname === "/v1/timeline" && response.ok());
-    await panel.getByRole("button", { name: "載入更新" }).press("Enter");
+    await panel.getByRole("button", { name: /^(重新檢查|載入更新)$/ }).press("Enter");
     assert.equal((await (await loaded).json()).context_pending, false);
     await card.waitFor();
     await pending.waitFor({ state: "hidden" });

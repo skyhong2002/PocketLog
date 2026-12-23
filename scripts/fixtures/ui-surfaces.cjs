@@ -9,11 +9,11 @@ fs.mkdirSync(dir, { recursive: true });
 const now = Date.parse("2026-12-23T16:30:00+08:00"),
   hour = 3600000;
 const categories = [
-  ["work", "工作", "#467968", "focus"],
-  ["learning", "學習", "#5375a0", "focus"],
-  ["rest", "休息", "#bb7a43", "neutral"],
-  ["social", "社交", "#92619c", "neutral"],
-  ["unsorted", "未分類", "#747b72", "neutral"],
+  ["work", "工作", "#b9a4ed", "focus"],
+  ["learning", "學習", "#87bcb4", "focus"],
+  ["rest", "休息", "#80bda1", "neutral"],
+  ["social", "社交", "#e69c9c", "neutral"],
+  ["unsorted", "未分類", "#b1a797", "neutral"],
 ].map(([id, name, color, role]) => ({ id, name, color, role }));
 const cards = [
   [8, 45, 0, "整理專案與今天的計畫", "整理本週待辦，確認花園工程的材料清單。", "Notion"],
@@ -133,6 +133,7 @@ const data = {
           ),
         );
       let mode = "login";
+      let picture;
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", async (route) => {
@@ -156,7 +157,7 @@ const data = {
           );
           return route.fulfill({ path: root + (p === "/" ? "/index.html" : p) });
         }
-        if (p.endsWith("/image")) return route.fulfill({ path: root + "/logo.png" });
+        if (p.endsWith("/image")) return route.fulfill({ body: picture, contentType: "image/png" });
         if (mode === "login" || mode === "down")
           return route.fulfill({ status: mode === "login" ? 401 : 503, json: {} });
         const name = p.slice(4),
@@ -208,6 +209,34 @@ const data = {
       await page.goto("https://fixture.invalid/");
       await page.waitForSelector(".gate-card");
       await shot("login");
+      // Same synthetic portrait capture on both versions. No user files or screenshots.
+      picture = Buffer.from(await page.evaluate(async () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 720;
+        canvas.height = 1440;
+        const ctx = canvas.getContext("2d");
+        await document.fonts.load('400 36px "Noto Sans TC"', "花園");
+        ctx.fillStyle = "#fffdf7";
+        ctx.fillRect(0, 0, 720, 1440);
+        function line(text, y, size, color = "#263e35", weight = 400) {
+          ctx.font = weight + ' ' + size + 'px "Noto Sans TC"';
+          ctx.fillStyle = color;
+          ctx.fillText(text, 56, y);
+        }
+        line("筆記　 /　花園工程", 100, 33, "#506f63");
+        line("週末的花園計畫", 260, 59, "#263e35", 700);
+        line("12 月 23 日　星期三", 335, 32, "#506f63");
+        line("先整理靠窗的花架，把薄荷和", 478, 39);
+        line("羅勒分盆，留出走道。", 543, 39);
+        line("材料清單", 710, 44, "#263e35", 700);
+        for (const [i, title] of ["陶盆　3 個", "培養土　2 袋", "木製標牌　6 支"].entries()) {
+          ctx.fillStyle = "#e4efe5";
+          ctx.fillRect(56, 773 + i * 103, 608, 90);
+          line("□　" + title, 832 + i * 103, 37);
+        }
+        line("合成範例", 1340, 30, "#506f63");
+        return canvas.toDataURL().split(",")[1];
+      }), "base64");
       if (await page.locator("details.gate-help").count()) await page.locator(".gate-help summary").click();
       if (root === "server/web") {
         assert.equal(await page.locator(".gate-help .active").count(), 0);
@@ -412,6 +441,10 @@ const data = {
         await page.reload();
         await page.waitForSelector("main");
         await page.waitForTimeout(280);
+        if (mode === "pending" && root === "server/web") {
+          assert.equal(await page.locator('[data-key="timeline-load-updates"]').innerText(), "重新檢查");
+          assert.match(await page.locator(".update-notice").innerText(), /每 2 分鐘/);
+        }
         await shot(mode);
         if (mode === "empty" && root === "server/web") {
           await page.getByRole("button", { name: "查看前一天" }).press("Enter");

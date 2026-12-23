@@ -74,10 +74,12 @@ internal class CategoryRing(
         val radius = (minOf(cx, cy) - arc.strokeWidth / 2 - ui.dp(4)).coerceAtLeast(0f)
         if (radius == 0f || total <= 0) return
         var start = -90f
+        // Separate neighbours so two similar category colors still read as two slices.
+        val gap = if (slices.size > 1) Math.toDegrees(ui.dp(2).toDouble() / radius).toFloat() else 0f
         slices.forEach { (color, ms) ->
             val sweep = 360f * (ms.toDouble() / total).toFloat()
             arc.color = color
-            canvas.drawArc(cx - radius, cy - radius, cx + radius, cy + radius, start, sweep, false, arc)
+            canvas.drawArc(cx - radius, cy - radius, cx + radius, cy + radius, start, maxOf(sweep - gap, sweep / 2), false, arc)
             start += sweep
         }
         val valueWidth = amount.measureText(duration)

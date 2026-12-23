@@ -991,7 +991,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             main {
                 val seek = views(completeCard).filterIsInstance<SeekBar>().single()
                 val durations = views(completeCard).filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
-                check("12 秒" in durations && "23 秒" in durations)
+                check("已播\n12 秒" in durations && "全長\n23 秒" in durations)
                 check(seek.progress == 12_000 && seek.createAccessibilityNodeInfo().stateDescription.toString().contains("1 處空檔"))
                 check(views(completeCard).filterIsInstance<TextView>().any { it.isShown && it.text == "1 處空檔" })
                 // Picture 22 was removed. Its successor now starts at 22 of 23 seconds.

@@ -1454,6 +1454,13 @@ main [data-key] { scroll-margin-block: 8px; }
 .summary-tools .text-btn, .go-category { min-height: 44px; }
 .summary-tools .text-btn { padding-block: 4px; }
 .go-category { margin-inline-start: 12px; }
+.detail-summary + [data-key="edit-text"] { margin-block: 12px 6px; }
+[data-key="edit-text"]:has(~ .detail-summary) { margin-block: 8px 14px; }
+.add-category { margin-block: 8px 24px; }
+.storage-limit + .row { margin-top: 20px; }
+.update-notice.waiting .hint { margin-block: 6px 0; }
+.update-notice.waiting #timeline-update-status { font-weight: 650; }
+.update-notice.waiting > button { flex-shrink: 0; }
 .go-category:has(+ .text-editor:not(:empty)) { display: none; }
 .edit-count { display: block; text-align: end; color: var(--muted); font-variant-numeric: tabular-nums; }
 .picker-title { scroll-margin-top: 12px; }
@@ -4100,6 +4107,10 @@ button.secondary:not(:disabled) {
 .breakdown summary::-webkit-details-marker { display: none; }
 .breakdown > summary::before { margin: 0 -6px 0 0; }
 .breakdown .overlap-rule summary::before { margin-inline-end: 8px; }
+.breakdown .leading-category { color: var(--muted); overflow-wrap: anywhere; font-weight: 500; }
+.breakdown[open] .leading-category { display: none; }
+.breakdown:not([open]) > summary:has(.leading-category) { flex-wrap: wrap; row-gap: 0; }
+.breakdown:not([open]) .leading-category { flex-basis: 100%; padding: 0 0 8px; font-size: 13px; }
 .breakdown .day-stack { flex: 1; margin: 0; height: 11px; }
 .day-stack i + i { box-shadow: inset 2px 0 var(--panel); }
 .summary-changes[open] { min-height: min(34vh, 300px); }
@@ -4179,11 +4190,11 @@ button.secondary:not(:disabled) {
 @media (min-width: 861px) {
   .day-stream .timeline-tools .tool-buttons { flex: none; }
 }
-.main-timeline:has(.update-notice:not([hidden])) .refresh-btn {
+.main-timeline:has(.update-notice:not([hidden], .waiting)) .refresh-btn {
   position: relative;
   background-color: var(--wash);
 }
-.main-timeline:has(.update-notice:not([hidden])) .refresh-btn::after {
+.main-timeline:has(.update-notice:not([hidden], .waiting)) .refresh-btn::after {
   content: ""; position: absolute; right: 3px; top: 3px;
   width: 9px; height: 9px; border-radius: 50%; background: var(--accent);
 }
@@ -4645,7 +4656,7 @@ button.secondary:not(:disabled) {
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr) auto auto;
   font-size: 13px;
-  gap: 0;
+  gap: 0 4px;
   margin-top: 0;
   font-variant-numeric: tabular-nums;
 }
@@ -4665,6 +4676,7 @@ button.secondary:not(:disabled) {
 .replay-progress.is-playing .replay-ends:not(:focus-within) { grid-template-columns: auto minmax(0, 1fr) auto; }
 .replay-player :is(.replay-picture-step, .replay-step)[aria-disabled="true"] { opacity: .35; cursor: default; }
 @container replay-progress (max-width: 21em) {
+  .replay-player .replay-ends { column-gap: 0; }
   .replay-player .replay-picture-step { padding-inline: 4px; }
 }
 @container replay-progress (max-width: 18em) {

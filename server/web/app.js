@@ -1232,7 +1232,7 @@ function login(reason) {
     "Owner 金鑰",
     "",
     "password",
-    "由架設者保管的 64 字元金鑰。可查看整本日誌、管理裝置與刪除資料。手機的裝置金鑰無法登入。",
+    "受邀使用？請私下向架設者確認登入方式。Owner 金鑰共 64 字元，可查看整本日誌、管理裝置與刪除資料。手機的裝置金鑰無法登入。",
   );
   key.autocomplete = "current-password";
   key.spellcheck = false;
@@ -1940,14 +1940,22 @@ function watchTimeline(parent, days, seq) {
     }
     window.scrollTo(position.x, position.y);
   }), "timeline-load-updates");
-  add(banner, status, reload);
+  const cadence = el("p", watchToday
+    ? "保持連線並停留在今日時間軸，頁面會每 2 分鐘檢查一次。完成時間取決於伺服器。"
+    : "完成時間取決於伺服器。過去的日期不會自動檢查，請稍後再試。", "hint");
+  add(banner, add(el("div"), status, cadence), reload);
   add(parent, banner);
   const show = (message, warning = false) => {
+    const waiting = !!message && message === pendingMessage;
+    cadence.hidden = !waiting;
+    const label = waiting || warning ? "重新檢查" : "載入更新";
+    if (reload.textContent !== label) reload.textContent = label;
     if (status.textContent !== message) status.textContent = message;
     // Inserting a newly visible banner above the stream changes the scroll offset
     // and the reload anchor. Keep the action reachable at the end during a read.
     if (banner.hidden && message && scrollY > 0 && parent.querySelector(".dashboard")) parent.append(banner);
     banner.className = warning ? "callout update-notice warn" : "callout update-notice";
+    banner.classList.toggle("waiting", waiting);
     banner.hidden = !message;
     const refresh = parent.closest("main")?.querySelector(".refresh-btn");
     if (refresh) {
@@ -1956,7 +1964,7 @@ function watchTimeline(parent, days, seq) {
     }
   };
   const pendingMessage = snapshot.context_pending === true
-    ? (snapshot.cards.length ? "還有畫面待整理，可稍後載入更新。" : "畫面已收到，活動卡待整理") : "";
+    ? (snapshot.cards.length ? "還有畫面待整理。" : "畫面已收到，活動卡待整理") : "";
   show(pendingMessage);
   if (!watchToday) return;
   mounted.push(() => {
@@ -1975,7 +1983,7 @@ function watchTimeline(parent, days, seq) {
         show(fingerprint(latest) !== baseline
           ? "有新的活動卡或更新。準備好時按「載入更新」。" : pendingMessage);
       } catch (error) {
-        if (current()) show("暫時無法檢查新的活動；畫面保留先前的內容。可稍後按「載入更新」重試。", true);
+        if (current()) show("暫時無法檢查新的活動；畫面保留先前的內容。可稍後按「重新檢查」重試。", true);
       } finally { reading = false; }
     }, 120000);
   });
@@ -2277,7 +2285,10 @@ function daySummary(cards, status = null) {
         clearActivityHeader(anchor);
       }
     };
-    add(details, add(el("summary"), el("span", "分類明細", "summary-full"), el("span", "明細", "summary-short"), bar), legend);
+    const leading = parts[0];
+    const lead = el("span", `最多　${leading.name} · ${duration(leading.ms)}`, "leading-category");
+    lead.title = lead.textContent;
+    add(details, add(el("summary"), el("span", "分類明細", "summary-full"), el("span", "明細", "summary-short"), bar, lead), legend);
     if (m.categoryTotal > m.total) {
       const reduced = Object.keys(m.totals).filter(id => m.totals[id] > (attributed[id] || 0));
       const subject = reduced.length === 1 ? `${styleFor(reduced[0]).name}計入 ${duration(attributed[reduced[0]] || 0)}，` : "總計";
@@ -3626,8 +3637,10 @@ function cardDetail(box, c, { current, saved, openVisit }) {
   add(toggle, icon("edit"), el("span", "修改文字"));
   // A collapsed group has no single text to edit; each visit opens its own detail.
   if (!c.members) {
-    original.before(toggle, editor);
-    if (original.textContent.length > 160) {
+    // Keep the summary next to its metadata. Long notes retain a shortcut above the fold.
+    if (original.textContent.length <= 160) original.after(toggle, editor);
+    else {
+      original.before(toggle, editor);
       const jump = btn("前往分類 ↓", () => {
         const selected = picker.querySelector('[aria-pressed="true"]') || picker.querySelector("button");
         if (!selected) return;
@@ -7118,6 +7131,7 @@ function categoriesDialog() {
       renderRules();
       categoryList.querySelector(`[data-category-id="${c.id}"]`).focus();
     });
+    addCategory.classList.add("add-category");
     add(p, addCategory);
     add(
       p,
@@ -7413,8 +7427,9 @@ function storageDialog(storage) {
       p,
       el(
         "p",
-        "活動卡和畫面文字永久保存。伺服器使用的空間超過上限時，會從最舊、已整理過的截圖開始刪除，只保留文字。",
+        "活動卡與畫面文字永久保存。一般截圖沒有 24 小時的期限。空間超過上限時，伺服器會從最舊、已整理過的截圖開始刪除。",
       ),
+      el("p", "只有另外保存的回放副本最多保留 24 小時。回放到期不會刪除一般截圖。", "hint"),
       facts([
         ["目前使用", gib(storage.used_bytes)],
         ["截圖", `${storage.image_count.toLocaleString()} 張（${gib(storage.image_bytes)}）`],
@@ -7425,6 +7440,7 @@ function storageDialog(storage) {
     size.min = String(min);
     size.max = String(max);
     size.step = "1";
+    size.classList.add("storage-limit");
     add(
       p,
       row(
