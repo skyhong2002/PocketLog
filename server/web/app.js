@@ -1088,15 +1088,8 @@ function gate() {
   return main;
 }
 function keyHelp() {
-  const box = el("details", null, "gate-help panel");
-  add(box, el("summary", "找金鑰或連接手機"));
-  add(
-    box,
-    el(
-      "p",
-      "請選擇你的情況。網站沒有帳號註冊，每台伺服器只有一把 Owner 金鑰。",
-    ),
-  );
+  const box = el("section", null, "gate-help panel");
+  add(box, el("h2", "第一次使用？"));
   const body = el("div", null, "help-body");
   body.id = "key-help-body";
   const guides = {
@@ -1118,14 +1111,14 @@ function keyHelp() {
           code("./scripts/init-secret.sh production"),
           "。",
         ],
-        "在伺服器上私下開啟檔案，透過 SSH 終端機或密碼管理器把 64 個字元帶到這台裝置，貼進上方欄位。",
+        "在伺服器上私下開啟檔案，透過 SSH 終端機或密碼管理器把 64 個字元帶到這台裝置，貼進下方欄位。",
         "請勿把金鑰放進網址、截圖、聊天訊息、QR code 或 Git。",
       ]),
       rich(
         "p",
         "muted",
         "完整步驟請見 ",
-        link("安裝文件 docs/SETUP.md", `${REPO}/blob/main/docs/SETUP.md`),
+        link("查看架設步驟", `${REPO}/blob/main/docs/SETUP.md`),
         "。",
       ),
     ],
@@ -1163,14 +1156,19 @@ function keyHelp() {
         ],
         chosen,
         (id) => {
-          chosen = id;
+          const index = ["deployer", "invited", "phone"].indexOf(id);
+          chosen = chosen === id ? null : id;
           render();
-          tabs.querySelector('[aria-pressed="true"]').focus();
+          tabs.querySelectorAll("button")[index].focus({ preventScroll: true });
         },
       ),
     );
+    for (const button of tabs.querySelectorAll("button")) {
+      button.setAttribute("aria-controls", body.id);
+      button.setAttribute("aria-expanded", button.getAttribute("aria-pressed"));
+    }
     body.hidden = !chosen;
-    if (chosen) body.replaceChildren(...guides[chosen]());
+    body.replaceChildren(...(chosen ? guides[chosen]() : []));
   };
   render();
   add(box, tabs, body);
@@ -1232,7 +1230,7 @@ function login(reason) {
     "Owner 金鑰",
     "",
     "password",
-    "受邀使用？請私下向架設者確認登入方式。Owner 金鑰共 64 字元，可查看整本日誌、管理裝置與刪除資料。手機的裝置金鑰無法登入。",
+    "架設者保管的 64 字元金鑰，可讀取整本日誌、管理裝置與刪除資料。手機的裝置金鑰無法登入。",
   );
   key.autocomplete = "current-password";
   key.spellcheck = false;
@@ -1272,7 +1270,7 @@ function login(reason) {
       const token = key.value.trim();
       error.hidden = true;
       key.removeAttribute("aria-invalid");
-      if (!token) return fail("請貼上 Owner 金鑰。不知道金鑰在哪裡？請看下方說明。");
+      if (!token) return fail("請貼上 Owner 金鑰。不知道金鑰在哪裡？請從上方選擇你的情況。");
       if (!/^[0-9a-f]{64}$/.test(token))
         return fail(
           "格式不符：Owner 金鑰是 64 個小寫十六進位字元（0–9、a–f）。請確認沒有漏字，或貼到別的密碼。",
@@ -1307,7 +1305,7 @@ function login(reason) {
       await boot(true);
     });
   };
-  add(main, intro, add(el("div", null, "gate-side"), card, keyHelp()));
+  add(main, intro, add(el("div", null, "gate-side"), keyHelp(), card));
   if (reason) key.focus();
 }
 function unreachable(error) {
@@ -1319,14 +1317,12 @@ function unreachable(error) {
     el("p", error.message || "無法載入，請再試一次。"),
     listOf(false, [
       `確認這台裝置的網路，以及需要的${PRIVATE_NETWORKS}已連線。`,
-      [
-        "如果你是架設者：在伺服器上執行 ",
-        code("./scripts/setup-status.sh production"),
-        " 檢查服務是否正在回應。",
-      ],
+      "受邀使用時，請向架設者確認網址和服務狀態，不必傳送金鑰。",
       "這個頁面沒有保存任何日誌內容；恢復連線後重新載入即可。",
     ]),
     btn("再試一次", start, "primary"),
+    add(el("details", null, "topic"), el("summary", "自己架設？檢查伺服器"),
+      rich("p", null, "在伺服器上執行 ", code("./scripts/setup-status.sh production"), " 檢查服務是否正在回應。")),
   );
   add(main, add(el("div", null, "gate-intro"), brand()), card);
 }
@@ -1956,6 +1952,7 @@ function watchTimeline(parent, days, seq) {
     if (banner.hidden && message && scrollY > 0 && parent.querySelector(".dashboard")) parent.append(banner);
     banner.className = warning ? "callout update-notice warn" : "callout update-notice";
     banner.classList.toggle("waiting", waiting);
+    reload.classList.toggle("primary", waiting);
     banner.hidden = !message;
     const refresh = parent.closest("main")?.querySelector(".refresh-btn");
     if (refresh) {
@@ -2098,7 +2095,9 @@ async function timelinePage(parent, seq) {
   if (!cards.length && data.context_pending === true) {
     inspectedCard = null;
     watchTimeline(left, days, seq);
-    if (showStatus) add(left, statusLine(status));
+    left.classList.add("pending-day");
+    if (showStatus) add(left, statusLine(status.kind === "processing"
+      ? { ...status, text: "查看記錄設定" } : status));
     add(parent, left);
     return;
   }
@@ -6279,15 +6278,27 @@ async function settingsPage(parent, seq) {
   // A jump may land short of the heading at the bottom of the page.
   // Honor the chosen destination until the reader scrolls again.
   jump.syncPosition = () => {
+    const docked = innerWidth < 1100 && getComputedStyle(jump).position === "sticky";
+    const covered = docked ? jump.offsetHeight : 0;
+    const clearance = covered + "px";
+    if (parent.style.getPropertyValue("--section-clear") !== clearance)
+      parent.style.setProperty("--section-clear", clearance);
     if (jumpY === window.scrollY) return;
     jumpY = null;
     const end = window.scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
     const visible = [...parent.querySelectorAll(".settings-section")]
-      .find((section) => section.getBoundingClientRect().bottom > innerHeight * 0.2);
+      .find((section) => section.getBoundingClientRect().bottom > Math.max(covered + 14, innerHeight * 0.2));
     if (end) mark("help");
     else if (visible) mark(visible.dataset.section);
   };
-  mounted.push(jump.syncPosition);
+  mounted.push(() => {
+    jump.syncPosition();
+    const observer = new ResizeObserver(() => {
+      if (!jump.isConnected) observer.disconnect();
+      else jump.syncPosition();
+    });
+    observer.observe(jump);
+  });
 
   /* 1. 記錄 — the web shows each phone's last contact instead of capture switches. */
   const record = settingsSection(

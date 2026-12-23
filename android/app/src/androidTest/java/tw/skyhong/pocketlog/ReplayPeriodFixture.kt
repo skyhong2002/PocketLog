@@ -1563,6 +1563,13 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val pictureBounds = android.graphics.Rect()
                 check(transport.getGlobalVisibleRect(panel) && stage.getGlobalVisibleRect(pictureBounds))
                 check(pictureBounds.right <= panel.left && pictureBounds.width() >= window.width * .6f)
+                for (prefix in listOf("已播\n", "全長\n")) {
+                    val clock = views(window).filterIsInstance<TextView>().single { it.isShown && it.text.startsWith(prefix) }
+                    val rect = android.graphics.Rect()
+                    val inset = (12 * window.resources.displayMetrics.density).toInt()
+                    check(clock.getGlobalVisibleRect(rect) && rect.height() == clock.height &&
+                        rect.left >= panel.left + inset && rect.right <= panel.right - inset) { "Clock clipped or too close to panel edge" }
+                }
                 test.sendStatus(1, android.os.Bundle().apply {
                     putString("stream", "Landscape width=${window.width}, picture=${pictureBounds.width()}, panel=${panel.width()}\n")
                 })

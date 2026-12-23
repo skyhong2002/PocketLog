@@ -899,8 +899,10 @@ internal class ReplayPlayer(
         times.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
             val width = right - left
             val clockRoom = middleRoom + if (timeline.duration < 60_000) shortClocks else longClocks
-            // Drop the rail inset before adding a second row of controls.
-            val inset = if (width >= clockRoom + stepRoom + seek.paddingStart + seek.paddingEnd) seek.paddingStart else 0
+            // The landscape transport is flush with the display edge, even when the rail is narrow.
+            val minimum = ui.dp(if (landscape) 14 else 4)
+            val preferred = maxOf(minimum, seek.paddingStart, seek.paddingEnd)
+            val inset = if (width >= clockRoom + stepRoom + 2 * preferred) preferred else minimum
             if (clocks.paddingLeft != inset) clocks.setPadding(inset, 0, inset, 0)
             val stack = width - 2 * inset < clockRoom + stepRoom
             if (stack != (steps.visibility == View.VISIBLE)) {

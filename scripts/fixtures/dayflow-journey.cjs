@@ -74,7 +74,7 @@ async function check(browser, mode) {
     const card = panel.getByRole("button", { name: new RegExp(title) });
     const pending = panel.getByText("畫面已收到，活動卡待整理", { exact: true });
     await pending.waitFor();
-    await page.getByRole("button", { name: /^AI 整理中/ }).waitFor();
+    await page.getByRole("button", { name: /^查看記錄設定/ }).waitFor();
     assert.equal(await card.count(), 0);
     const originalDocument = await page.evaluateHandle(() => document);
     await screenshot("pending");

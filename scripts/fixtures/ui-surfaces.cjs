@@ -10,7 +10,7 @@ const now = Date.parse("2026-12-23T16:30:00+08:00"),
   hour = 3600000;
 const categories = [
   ["work", "工作", "#b9a4ed", "focus"],
-  ["learning", "學習", "#87bcb4", "focus"],
+  ["learning", "學習", root === "server/web" ? "#315980" : "#87bcb4", "focus"],
   ["rest", "休息", "#80bda1", "neutral"],
   ["social", "社交", "#e69c9c", "neutral"],
   ["unsorted", "未分類", "#b1a797", "neutral"],
@@ -208,6 +208,10 @@ const data = {
       };
       await page.goto("https://fixture.invalid/");
       await page.waitForSelector(".gate-card");
+      if (root === "server/web") {
+        assert.equal(await page.locator(".gate-help .segmented button:visible").count(), 3);
+        assert.equal(await page.locator(".gate-help code").count(), 0);
+      }
       await shot("login");
       // Same synthetic portrait capture on both versions. No user files or screenshots.
       picture = Buffer.from(await page.evaluate(async () => {
@@ -247,6 +251,10 @@ const data = {
       for (let i = 0; i < 3; i++) {
         await page.locator(".gate-help .segmented button").nth(i).click();
         await page.locator(".gate-help").evaluate((e) => e.scrollIntoView());
+        if (root === "server/web") {
+          assert.equal(await page.locator(".gate-help [aria-expanded=true]").count(), 1);
+          if (i !== 0) assert.equal(await page.locator(".gate-help code").count(), 0);
+        }
         await shot("guide" + i);
       }
       mode = "down";
@@ -377,6 +385,11 @@ const data = {
         }
         await page.locator("[data-section=" + id + "]").evaluate((e) => e.scrollIntoView());
         await page.waitForTimeout(350);
+        if (root === "server/web" && width < 1100) {
+          const nav = await page.locator(".section-jump").boundingBox();
+          const section = await page.locator("[data-section=" + id + "]").boundingBox();
+          assert(nav.y >= -1 && section.y >= nav.y + nav.height - 1, JSON.stringify({ id, nav, section }));
+        }
         await shot("settings-" + id);
         if (root === "server/web" && id === "data" && await page.locator("[data-key=jump-help]").isVisible()) {
           await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
@@ -444,6 +457,7 @@ const data = {
         if (mode === "pending" && root === "server/web") {
           assert.equal(await page.locator('[data-key="timeline-load-updates"]').innerText(), "重新檢查");
           assert.match(await page.locator(".update-notice").innerText(), /每 2 分鐘/);
+          assert.doesNotMatch(await page.locator(".timeline-panel").innerText(), /AI 整理中/);
         }
         await shot(mode);
         if (mode === "empty" && root === "server/web") {

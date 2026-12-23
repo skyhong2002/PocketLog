@@ -491,15 +491,10 @@ details.topic > summary {
 .gate-card form label:first-child {
   margin-top: 0;
 }
-.gate-help {
-  padding-block: 6px;
-}
-.gate-help > summary {
-  min-height: 44px;
-  color: var(--accent-deep);
-  font-weight: 600;
-}
-.gate-help[open] { padding-bottom: 20px; }
+.gate-help { padding-block: 16px; margin-bottom: 16px; }
+.gate-help h2 { font-size: 16px; margin-bottom: 10px; }
+.gate-help .help-body { margin-top: 14px; }
+.gate-help .help-body > :last-child { margin-bottom: 0; }
 .gate-help .segmented { width: 100%; }
 .gate-help .segmented button { flex: 1; min-height: 44px; padding-inline: 4px; }
 .gate-help .segmented:not(:has(.active)) { background: transparent; gap: 6px; padding: 0; }
@@ -1458,7 +1453,7 @@ main [data-key] { scroll-margin-block: 8px; }
 [data-key="edit-text"]:has(~ .detail-summary) { margin-block: 8px 14px; }
 .add-category { margin-block: 8px 24px; }
 .storage-limit + .row { margin-top: 20px; }
-.update-notice.waiting .hint { margin-block: 6px 0; }
+.update-notice.waiting .hint { margin-block: 6px 14px; }
 .update-notice.waiting #timeline-update-status { font-weight: 650; }
 .update-notice.waiting > button { flex-shrink: 0; }
 .go-category:has(+ .text-editor:not(:empty)) { display: none; }
@@ -4159,7 +4154,11 @@ button.secondary:not(:disabled) {
 /* Keep category markers outside the button so they do not crowd the title or controls. */
 .day-stream .activity-list { container-type: inline-size; }
 .timeline-panel > .empty { border: none; padding: 16px; margin: 0; }
-.timeline-panel:has(> .empty) { max-width: 580px; margin: 0 auto; }
+.timeline-panel:has(> .empty), .timeline-panel.pending-day { max-width: 580px; margin: 0 auto; }
+.timeline-panel.pending-day .update-notice { margin: 0; padding: 20px; }
+.timeline-panel.pending-day .status-line { margin-top: 12px; }
+.timeline-panel.pending-day #timeline-update-status { font-size: 18px; }
+.update-notice.waiting > .primary { padding-inline: 18px; min-height: 44px; }
 @container (min-width: 22em) {
   .list-mode .activity-item { margin-left: 22px; position: relative; }
   .list-mode .activity-item::before, .list-mode .activity-item::after {
@@ -4400,9 +4399,10 @@ button.secondary:not(:disabled) {
   .schedule-key { position: sticky; top: var(--sticky-clear, 72px); z-index: 3; padding-block: 6px; background: var(--bg, #f8f7f2); }
 }
 @media (max-width: 480px) {
-  .split-card .chart-row { grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; }
-  .split-card .chart-row .bar { grid-column: 2; grid-row: 1; }
-  .split-card .chart-row small { grid-column: 1 / -1; grid-row: 2; }
+  .split-card .bars { gap: 16px; }
+  .split-card .chart-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 6px 10px; }
+  .split-card .chart-row .bar { grid-column: 1 / -1; grid-row: 2; }
+  .split-card .chart-row small { grid-column: 2; grid-row: 1; text-align: end; }
   .main-review .weekly-activity { padding: 12px; }
   .day-summary .stack-legend { column-gap: 24px; }
   .search-panel .search-results, .search-results .search-date { margin-top: 8px; }
@@ -4873,3 +4873,33 @@ html.replay-filling { overflow: hidden; }
 }
 /* Outline icons (restart, full screen, close) keep their stroke; only the solid shapes are filled. */
 .replay-player .icon:is([data-icon="restart"], [data-icon="fullscreen"], [data-icon="fullscreenExit"], [data-icon="close"]) { fill: none; stroke: currentColor; }
+
+/* Keep settings destinations reachable without covering the focused section. */
+@media (max-width: 1099px) {
+  .main-settings .page-settings .section-jump {
+    position: sticky;
+    top: var(--sticky-top-offset, 0px);
+    z-index: 4;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    margin: 0 0 14px;
+    padding: 6px 0;
+    background: var(--canvas);
+    border-bottom: 1px solid var(--edge);
+  }
+  .page-settings .settings-section, .page-settings .settings-section :is(button, input, summary, select, [tabindex]) {
+    scroll-margin-top: calc(var(--section-clear, 0px) + 12px);
+  }
+}
+@media (min-width: 620px) and (max-width: 1099px) {
+  .main-settings .page-settings .section-jump { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+@media (max-height: 500px) and (max-width: 1099px) {
+  .main-settings .page-settings .section-jump {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .main-settings .section-jump button { flex: none; }
+}
