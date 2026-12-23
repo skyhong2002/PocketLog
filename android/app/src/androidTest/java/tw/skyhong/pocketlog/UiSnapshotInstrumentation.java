@@ -469,6 +469,11 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
             try { renderFixture(24, false); } catch (Exception e) { throw new RuntimeException(e); }
         });
         checkFocus("card:synthetic-0", "hit-timeline");
+        runOnMainSync(() -> {
+            View root = activity.getWindow().getDecorView();
+            if (root.findViewWithTag("card:synthetic-1") == null)
+                throw new IllegalStateException("Matched period did not expose its second activity");
+        });
         runOnMainSync(() -> { try { invoke("handleBack"); } catch (Exception e) { throw new RuntimeException(e); } });
         checkFocus("card:synthetic-0", "hit-return");
         runOnMainSync(() -> {
@@ -1131,6 +1136,8 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
         });
         if (error.get() != null) throw error.get();
         settle();
+        // Wait for the keyboard insets before recording the editor's dialog height.
+        if ("edit".equals(name)) { settle(); settle(); }
         capture(name);
     }
 

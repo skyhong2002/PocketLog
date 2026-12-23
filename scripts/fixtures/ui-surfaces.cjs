@@ -294,6 +294,10 @@ const data = {
         await page.waitForSelector("main");
         await page.waitForTimeout(280);
         await shot(mode);
+        if (mode === "empty" && root === "server/web") {
+          await page.getByRole("button", { name: "查看前一天" }).press("Enter");
+          await page.waitForFunction(() => document.activeElement.dataset.key === "day-date");
+        }
       }
       assert.deepEqual(errors, []);
       await page.close();

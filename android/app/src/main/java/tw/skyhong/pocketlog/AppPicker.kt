@@ -49,7 +49,8 @@ internal object AppPicker {
         }
     }
 
-    fun show(activity: Activity, apps: List<App>, initial: Set<String>, onFill: (Set<String>) -> Unit): AlertDialog {
+    @JvmOverloads
+    fun show(activity: Activity, apps: List<App>, initial: Set<String>, action: String = "填入清單", onFill: (Set<String>) -> Unit): AlertDialog {
         val ui = Ui(activity)
         val state = Selection(apps, initial)
         val metrics = activity.windowManager.currentWindowMetrics
@@ -155,7 +156,7 @@ internal object AppPicker {
         filter("")
         return AlertDialog.Builder(activity).setTitle("選擇 app").setView(content)
             .setNegativeButton("取消", null)
-            .setPositiveButton("填入清單") { _, _ -> onFill(state.selected) }
+            .setPositiveButton(action) { _, _ -> onFill(state.selected) }
             .create().also { dialog ->
                 // Dialog windows have independent flags. Follow the app's optional screen protection.
                 if (RecordingSettings(activity).protectAppScreen) dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)

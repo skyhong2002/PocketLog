@@ -4398,8 +4398,8 @@ button.secondary:not(:disabled) {
   .loading-timeline .status-banner { flex-wrap: nowrap; }
   .loading-timeline .slow-load > span { display: block; margin: 0; line-height: 1.3; }
   .loading-timeline .slow-load { display: block; line-height: 0; }
-  .loading-timeline:has(.slow-load) .skeleton-summary { min-height: 0; height: 46px; padding-block: 0; }
-  .loading-timeline:has(.slow-load) .skeleton-summary i + i { display: none; }
+  /* Reserve both lines before the delayed hint appears. */
+  .loading-timeline .status-banner-text { min-height: 2.6em; }
   .loading-timeline.is-skeleton .skeleton-card { min-height: 7.7em; }
   .loading-timeline.is-skeleton .skeleton-card i { height: 1.25em; margin-bottom: .75em; }
   .day-summary .landscape { gap: 2px; }
@@ -4424,12 +4424,13 @@ button.secondary:not(:disabled) {
   .landscape > span:last-of-type { margin-inline-start: auto; }
 }
 
+.week-brief-extra { display: none; }
 /* Keep the week comparable when one full row would span several lines. */
 @container (max-width: 24em) {
   .week-toggle { display: block; margin: 6px auto; min-height: 48px; }
   .weekly-activity:not(.week-expanded) .week-status-full,
   .weekly-activity:not(.week-expanded) .week-row-date :is(.week-full, .week-short) { display: none; }
-  .weekly-activity:not(.week-expanded) :is(.week-date-only, .week-status-brief) { display: inline; }
+  .weekly-activity:not(.week-expanded) :is(.week-date-only, .week-status-brief, .week-brief-extra) { display: inline; }
   .weekly-activity:not(.week-expanded) .week-day-link.week-comparison-row {
     grid-template-columns: auto minmax(0, 1fr) .7em;
     grid-template-areas: "date status go" "bar bar go";
@@ -4509,7 +4510,8 @@ button.secondary:not(:disabled) {
   .landscape .total-label-short { display: inline; order: -2; }
   .day-summary .landscape strong { flex-basis: auto; }
   .day-stream .activity-item:has(> .activity-replay-toggle) .activity-summary { display: none; }
-  .loading-timeline .skeleton-summary { min-height: 60px; padding-block: 8px; }
+  .loading-timeline .skeleton-summary { min-height: 46px; padding-block: 0; }
+  .loading-timeline .skeleton-summary i + i { display: none; }
 }
 .activity-deduction { display: flex; flex-wrap: wrap; gap: 2px 8px; margin-top: 4px; color: var(--muted); }
 .activity-deduction > span { word-break: keep-all; }
@@ -4672,6 +4674,10 @@ button.secondary:not(:disabled) {
 .replay-player .replay-actions .replay-play .icon { width: 22px; height: 22px; }
 .replay-player .replay-actions .icon-btn .icon { width: 20px; height: 20px; }
 .replay-player .replay-ends { align-items: center; }
+.replay-ends > :first-child::before,
+.replay-ends > :last-child::before { display: block; font-size: 12px; line-height: 1.2; }
+.replay-ends > :first-child::before { content: "已播"; }
+.replay-ends > :last-child::before { content: "全長"; }
 .replay-player .replay-chapters { max-width: min(100%, 11em); min-width: 0; font-size: 13px; }
 .replay-player .replay-chapters[hidden], .replay-gap[hidden] { display: none; }
 .replay-player :is(.replay-speed, .replay-chapters, .replay-minutes) {

@@ -161,7 +161,7 @@ class MainActivity : Activity() {
     private val defaultColors = listOf("#b1a797", "#b9a4ed", "#87bcb4", "#e4be7c", "#e69c9c", "#d4a9c8", "#9bbce1", "#b4c493", "#80bda1", "#92949e", "#e6a98a")
     private val categories: List<String> get() = workspace?.optJSONArray("categories")?.let { styles -> (0 until styles.length()).map { styles.getJSONObject(it).getString("id") } } ?: baseCategories
     private val zone: ZoneId get() = ZoneId.systemDefault()
-    private val promise = "由你選擇記錄哪些 app，隨時回顧一天。"
+    private val promise = "記錄使用時段，由你選擇哪些 app 可以記下畫面。"
 
     // ---------------------------------------------------------------- lifecycle and shell
 
@@ -1073,9 +1073,9 @@ class MainActivity : Activity() {
                 ui.card(body).apply {
                     ui.text(this, promise, 20f, bottom = 12).isAccessibilityHeading = true
                     ui.heading(this, "會記下")
-                    ui.body(this, "• 你允許的 app 的畫面文字和截圖\n• 什麼時候用了哪個 app")
+                    ui.body(this, "• 未排除 app 的使用時段\n• 另行授權後，僅記下所選 app 的畫面文字和截圖")
                     ui.heading(this, "不會記下", top = 12)
-                    ui.body(this, "• 有密碼或輸入欄位的畫面、鎖定畫面\n• 你排除的 app，以及銀行、密碼管理等 app\n• 受保護的畫面（例如影片 app）只留文字，沒有截圖")
+                    ui.body(this, "• 有密碼或輸入欄位的畫面、鎖定畫面\n• 已排除的 app。無法辨識所有敏感 app，請自行加入排除清單。\n• 受保護畫面的截圖。若允許記錄畫面，仍可能保留文字。")
                     ui.meta(this, "完成介紹不會開始記錄。先加密保存在手機，連線後依設定上傳到私人伺服器。", top = 12)
                 }
                 ui.actions(body, "稍後再說" to Tone.OUTLINE, "繼續" to Tone.PRIMARY) { if (it == 0) later() else onboarding(1, exit) }
@@ -2430,7 +2430,13 @@ class MainActivity : Activity() {
             shown = list.filter { categoryFilter == null || it.getString("category") == categoryFilter }
             val entries = shown.map(CardCapture::timelineEntry)
             // The list and the time grid must expose the same playable intervals, including app switches.
-            val groups = TimelineMath.displayGroups(entries).map { members -> members.map(shown::get) }
+            // Keep the matched activity individually focusable without splitting other playback periods.
+            val target = pendingCardFocus
+            val groups = TimelineMath.displayGroups(entries).flatMap { members ->
+                val cards = members.map(shown::get)
+                if (target != null && cards.any { it.getString("id") == target }) cards.map { listOf(it) }
+                else listOf(cards)
+            }
             jump.text = when {
                 groups.isEmpty() -> "0 張"
                 resources.configuration.fontScale > 1.3f -> "到首張"
@@ -3193,7 +3199,7 @@ class MainActivity : Activity() {
                 }
                 return@apply
             }
-            val firstRun = credentials == null && !s.hasUsageGrant && !s.remotePaused && !s.isAuthRejected(credentials)
+            val firstRun = credentials == null && !s.hasUsageGrant && !s.remotePaused
             ui.text(this, if (firstRun) "在手機上開始記錄" else "今天還沒有活動卡", 18f, bold = true, bottom = 8).apply {
                 gravity = Gravity.CENTER
                 isAccessibilityHeading = true
@@ -4172,9 +4178,13 @@ class MainActivity : Activity() {
                     val kind = if (weekly) "weekly" else "daily"
                     val rows = data.briefs?.optJSONArray("briefs") ?: JSONArray()
                     val brief = (0 until rows.length()).map { rows.getJSONObject(it) }.lastOrNull { it.optString("kind") == kind }
+                    fun destination() {
+                        ui.meta(this, "產生回顧會把這段時間的活動卡送到 $aiHost（${ai.optString("model")}），不含截圖。", top = 8)
+                    }
                     if (brief != null) {
                         ui.body(this, brief.getString("text"), top = 4)
                         ui.text(this, "AI 產生，可能有誤，請對照時間軸。", 13f, Palette.MUTED, top = 8)
+                        destination()
                         val actions = ui.horizontal(this, 8).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(8) }
                         ui.button(actions, "重新產生", Tone.OUTLINE) { generateBrief(weekly, ai, from, to, fresh = true) }.layoutParams = wrap()
                         actions.addView(View(this@MainActivity), ui.lp(0, 1, weight = 1f))
@@ -4185,9 +4195,9 @@ class MainActivity : Activity() {
                         }
                     } else {
                         ui.body(this, if (data.briefs == null) "目前讀不到已保存的回顧。" else if (weekly) "還沒有這週的回顧。" else "還沒有${period}的回顧。")
+                        destination()
                         ui.button(this, "產生 AI 回顧") { generateBrief(weekly, ai, from, to, fresh = false) }.layoutParams = wrap().apply { topMargin = ui.dp(10); bottomMargin = ui.dp(6) }
                     }
-                    ui.text(this, "會把這段時間的活動卡送到 $aiHost", 13f, Palette.MUTED, top = 4)
                 }
             }
         }
@@ -4691,7 +4701,7 @@ class MainActivity : Activity() {
                 if (busy) { again(); return@switchRow }
                 privacyShieldDialog(s, again)
             }.also(::pad)
-            ui.switchRow(this, "只在充電時自動上傳截圖", "可以從時間軸隨時手動上傳", s.chargeOnly) { on ->
+            ui.switchRow(this, "充電時自動上傳截圖", "待傳超過 256 MiB 且網路不計量時也會上傳。可從時間軸手動上傳", s.chargeOnly) { on ->
                 if (on == s.chargeOnly) return@switchRow
                 task("更新…", { synchronized(SyncEngine.lock) { s.chargeOnly = on }; SyncEngine.reschedule(this@MainActivity) }, failed = { again() }) { again() }
             }.also(::pad)
@@ -4738,9 +4748,9 @@ class MainActivity : Activity() {
                 ui.card(body).apply {
                     ui.text(this, promise, 18f, bold = true, bottom = 10)
                     ui.heading(this, "會記下")
-                    ui.body(this, "• 你允許的 app 在前景時，每 10 秒及切換 app 時記錄畫面文字和截圖。連續畫面記錄也會保留未變動的畫面。\n• 什麼時候用了哪個 app")
+                    ui.body(this, "• 未排除 app 的使用時段，即使沒選擇記錄畫面也會記下。\n• 另行授權後，在所選 app 使用中，每 10 秒及切換 app 時記錄畫面文字和截圖。連續記錄會保留未變動的畫面。")
                     ui.heading(this, "不會記下", top = 12)
-                    ui.body(this, "• 有密碼或輸入欄位的畫面、鎖定畫面\n• 你排除的 app，以及銀行、密碼管理等 app\n• 受保護的畫面（例如影片、銀行 app）只留文字，沒有截圖")
+                    ui.body(this, "• 有密碼或輸入欄位的畫面、鎖定畫面\n• 已排除的 app。無法辨識所有敏感 app，請自行加入排除清單。\n• 受保護畫面的截圖。若允許記錄畫面，仍可能保留文字。")
                     ui.meta(this, "記錄先加密存在手機。連接伺服器後，會依上傳設定同步，也可以從時間軸立即上傳。開啟 AI 自動整理後，伺服器會把內容傳給你選的服務。全天耗電量仍待量測。", top = 12)
                 }
                 if (s.remotePaused) { callout(body, "伺服器已暫停所有裝置，請先在「設定 → 記錄 → 暫停所有裝置」恢復。", Kind.WARN, "前往設定") { settings() }; return }
@@ -4772,22 +4782,24 @@ class MainActivity : Activity() {
                         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     }
                 }
-                ui.button(body, "只記錄 app 使用時段", Tone.TEXT) { autoRecordFlow(4, done) }
+                ui.button(body, "只記錄 app 使用時段", Tone.TEXT) {
+                    // Returning from Android settings may leave a previously granted capture scope active.
+                    if (!s.hasContextGrant) autoRecordFlow(4, done)
+                    else disableContext(s, { autoRecordFlow(2, done) }) { autoRecordFlow(4, done) }
+                }
             }
             3 -> {
                 ui.card(body).apply {
-                    ui.body(this, "只有你選的 app 會被記下畫面。建議從瀏覽器、閱讀和工作 app 開始；聊天或私人 app 可以不選。")
-                    ui.meta(this, "銀行、密碼管理、驗證器等 app 一律不記錄。", top = 8)
+                    ui.body(this, "只記錄所選 app 的畫面，儲存後立即生效。未排除的 app 仍會記錄使用時段。")
+                    ui.meta(this, "會排除已辨識的銀行、密碼管理及驗證器 app。請另行排除未辨識的敏感 app。", top = 8)
                 }
                 val summary = ui.meta(body, if (s.allowed.isEmpty()) "還沒有選擇 app。" else "已選擇 ${effectiveAllowedCount(s)} 個 app。", bottom = 8)
                 summary.setPadding(ui.dp(4), 0, ui.dp(4), 0)
                 ui.button(body, if (s.allowed.isEmpty()) "選擇 app" else "修改選擇", Tone.TONAL) {
                     task("讀取已安裝的 app…", { installedApps() }) { apps ->
-                        val initial = s.allowed.ifEmpty { RecordingRules.suggested(apps.map { it.packageName }, s.exclusions, packageName) }
-                        AppPicker.show(this@MainActivity, apps, initial) { chosen ->
+                        AppPicker.show(this@MainActivity, apps, s.allowed, "儲存選擇") { chosen ->
                             task("儲存…", { synchronized(SyncEngine.lock) { s.allowed = chosen; JournalQueue(this@MainActivity).clearContexts() } }) { autoRecordFlow(3, done) }
                         }
-                        if (s.allowed.isEmpty()) notice("已先勾選建議的 app，可以再調整。", Kind.INFO)
                     }
                 }
                 if (s.allowed.isNotEmpty()) ui.button(body, "完成") { next() }
@@ -4835,13 +4847,20 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun toggleContext(s: RecordingSettings, after: () -> Unit = { settings() }) {
-        if (s.hasContextGrant) {
-            confirm("關閉畫面文字？", "之後只記錄 app 使用時段，不再記下畫面文字與截圖。還沒上傳的截圖會刪除。", "關閉", after) {
-                task("關閉中…", { synchronized(SyncEngine.lock) { s.contextEnabled = false; s.analysisConsent = false; JournalQueue(this@MainActivity).clearContexts() } }, failed = { after() }) { after(); notice("已關閉畫面文字") }
-            }
-            return
+    private fun disableContext(s: RecordingSettings, cancel: () -> Unit, after: () -> Unit) {
+        confirm("關閉畫面文字與截圖？", "之後只記錄 app 使用時段。尚未上傳的畫面文字與截圖會刪除。", "關閉", cancel) {
+            task("關閉中…", {
+                synchronized(SyncEngine.lock) {
+                    s.contextEnabled = false
+                    s.analysisConsent = false
+                    JournalQueue(this@MainActivity).clearContexts()
+                }
+            }, failed = { cancel() }) { after(); notice("已關閉畫面文字與截圖") }
         }
+    }
+
+    private fun toggleContext(s: RecordingSettings, after: () -> Unit = { settings() }) {
+        if (s.hasContextGrant) return disableContext(s, after, after)
         if (s.isAuthRejected(credentials)) { connectionRecovery(); return }
         if (!s.enabled) { autoRecordFlow(0) { settings() }; return }
         confirm("記錄畫面文字與截圖？", "你允許的 app 在前景時，每 10 秒記下畫面文字和一張截圖（每張最多 300 KB，優先保留原始尺寸）。未變動的擷取也會保存，可能增加耗電、儲存與上傳量。有密碼或輸入欄位的畫面、鎖定畫面會略過；受保護的畫面只留文字。截圖可能含私人內容，請只允許你願意記錄的 app。內容加密存在手機，連接後依上傳設定送到你的伺服器並長期保存；伺服器開啟 AI 自動整理時會送給你設定的 AI。\n\n下一步會開啟 Android 輔助使用設定。", "同意", after) {
@@ -4887,7 +4906,11 @@ class MainActivity : Activity() {
             ui.heading(this, "要記錄畫面的 app")
             ui.meta(this, "只有這些 app 會被記下畫面文字與截圖。")
             allowed = ui.field(this, "記錄的 app", "例如 org.example.reader", Field.MULTILINE, s.allowed.sorted().joinToString("\n"))
-            ui.button(this, "從已安裝的 app 選擇", Tone.TONAL) { chooseApps(allowed, suggest = true) }
+            ui.button(this, "從已安裝的 app 選擇", Tone.TONAL) { chooseApps(allowed, suggest = false) }
+            if (s.allowed.isEmpty()) ui.button(this, "查看預勾的建議清單", Tone.TEXT) {
+                if (allowed.text.isBlank()) chooseApps(allowed, suggest = true)
+                else notice("清單已有內容，請從已安裝的 app 調整。", Kind.INFO)
+            }
         }
         ui.card(body).apply {
             ui.heading(this, "排除的 app")
@@ -4961,7 +4984,7 @@ class MainActivity : Activity() {
         }
         ui.card(body).apply {
             ui.heading(this, "哪些畫面會略過？")
-            ui.body(this, "沒有在「記錄哪些 app」裡的 app、排除的 app、鎖定畫面，以及有密碼或輸入欄位的畫面（包含搜尋列和訊息輸入框）。和上一次完全相同的畫面也會略過，以節省電量。", top = 8)
+            ui.body(this, "沒有在「記錄哪些 app」裡的 app、排除的 app、鎖定畫面，以及有密碼或輸入欄位的畫面（包含搜尋列和訊息輸入框）。關閉連續畫面記錄時，才會略過相同畫面。", top = 8)
             ui.body(this, "受保護的畫面（例如影片、銀行 app）Android 不提供截圖，PocketLog 不會繞過，只記錄 app 名稱與畫面文字。", top = 10)
             ui.meta(this, "這頁只保留這次開啟 app 期間的一個結果，不保存 app 名稱、畫面文字或圖片，也不會上傳。", top = 12)
         }

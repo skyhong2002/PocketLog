@@ -7,7 +7,7 @@ const $ = (s) => document.querySelector(s);
 const root = inBrowser ? $("#app") : null;
 const STALE = Symbol("stale render");
 const REPO = "https://github.com/skyhong2002/PocketLog";
-const PROMISE = "在 Android 手機選擇要記錄的 app，回到這裡查看時間軸。也可以用自己的 AI 整理活動。";
+const PROMISE = "在 Android 手機記下使用時段，選擇哪些 app 可以記錄畫面，再回到這裡查看時間軸。也可以用自己的 AI 整理活動。";
 let prefs,
   ai,
   page = "timeline",
@@ -1381,14 +1381,14 @@ function onboard(step) {
       add(
         el("div", null, "two-lists"),
         add(el("div"), el("h2", "會記下"), listOf(false, [
-          "你允許的 app 什麼時候在使用",
-          "這些 app 畫面上的文字和截圖（每 10 秒，以及切換 app 時）",
+          "未排除 app 的使用時段，即使沒有記錄畫面",
+          "另行授權後，僅記下所選 app 的畫面文字與截圖（每 10 秒及切換 app 時）",
           "AI 整理出的活動卡：標題、一句摘要、分類",
         ])),
         add(el("div"), el("h2", "不會記下"), listOf(false, [
           "密碼、正在輸入的欄位和鎖定畫面",
-          "你排除的應用程式",
-          "受保護畫面（例如影音或銀行 app）的截圖，只留文字",
+          "你排除的 app。系統無法辨識所有敏感 app，請自行加入排除清單。",
+          "受保護畫面的截圖。若允許記錄畫面，仍可能保留文字。",
           "這台電腦的畫面：網站不會擷取任何東西",
         ])),
       ),
@@ -1417,7 +1417,7 @@ function onboard(step) {
     add(
       p,
       listOf(true, [
-        "在手機安裝 PocketLog Android app。",
+        ["在手機", link("下載 PocketLog Android app", `${REPO}/releases/latest`), " 並安裝。"],
         "在這裡建立一把手機金鑰；它只會顯示一次。",
         ["在 app 填入伺服器網址 ", code(location.origin), " 和那把金鑰，按「驗證並連線」。"],
         "在手機打開「自動記錄」，依照畫面一步步授予權限。",
@@ -2173,7 +2173,7 @@ function todayOnboarding(status) {
     record: status.kind === "paused" ? "所有裝置已暫停上傳。可到設定恢復接收記錄。" : "請在手機確認自動記錄是否開啟，並查看「同步診斷」有沒有待傳時段。",
   };
   const box = emptyState("今天還沒有活動卡", guidance[status.target], action,
-    day > JOURNAL_START ? btn("查看前一天", () => setDay(shift(day, -1)), action ? "quiet" : "primary") : null);
+    day > JOURNAL_START ? btn("查看前一天", () => { focusKey = "day-date"; return setDay(shift(day, -1)); }, action ? "quiet" : "primary") : null);
   add(box, statusLine(status));
   return box;
 }
@@ -2943,8 +2943,12 @@ function cardFace(b, c, category = styleFor(c.category)) {
 // Keep visible words in order for voice control, including highlighted search excerpts.
 // Read only the start of a long summary. The complete text remains in the detail view.
 function faceLabel(button, card) {
-  const words = [...button.children].map(node =>
-    node.classList.contains("activity-summary") ? clipText(node.textContent) : node.textContent);
+  const words = [...button.children].map(node => {
+    if (node.classList.contains("activity-summary")) return clipText(node.textContent);
+    if (node.classList.contains("activity-head"))
+      return [...node.children].map(field => field.textContent).join(" ");
+    return node.textContent;
+  });
   const app = appName(card.app);
   if (card.app && app !== cardTitle(card) && !button.querySelector(".matched-app")) words.push(app);
   return words.filter(Boolean).join(" ");
@@ -3068,8 +3072,8 @@ function activityList(parent, cards, dayCards = cards) {
       if (credited < raw) {
         const note = `扣除重疊 ${duration(raw - credited)}，計入 ${duration(credited)}`;
         const deduction = el("span", null, "activity-deduction");
-        for (const part of note.split("，")) add(deduction, tokenText("span", part));
-        add(b.querySelector(".activity-time"), deduction);
+        for (const part of note.split("，")) add(deduction, tokenText("span", part + " "));
+        add(b.querySelector(".activity-time"), document.createTextNode(" "), deduction);
       }
     }
     const face = faceLabel(b, c);
@@ -5610,12 +5614,14 @@ function briefCard(parent, saved, from, to) {
     focusKey = "brief-title";
     await shell();
   };
+  const destination = el("p", `產生回顧會把這段時間的活動卡送到 ${aiLabel(ai)}（${providerHost()}），不含截圖。`, "disclosure");
   if (!saved) add(box, el("p", "暫時讀不到已保存的回顧；請重新整理。", "callout warn"));
   if (brief) {
     add(
       box,
       el("p", brief.text, "brief-text"),
       el("p", "AI 產生，可能有誤，請對照時間軸。", "hint"),
+      destination,
       row(
         keyed(btn("重新產生", generate), "brief-generate"),
         keyed(btn("刪除", async () => {
@@ -5630,10 +5636,10 @@ function briefCard(parent, saved, from, to) {
     add(
       box,
       el("p", `還沒有${periodWord()}的回顧。`, "muted"),
+      destination,
       row(keyed(btn("產生 AI 回顧", generate, "primary generate"), "brief-generate")),
     );
   }
-  add(box, el("p", `會把這段時間的活動卡送到 ${providerHost()}`, "disclosure"));
 }
 function timeSplit(parent, overview, partial = false) {
   const box = panel("時間分配", "split-card");
@@ -5775,7 +5781,7 @@ function weeklyActivityPanel(days) {
       // the information absent from the compact row for screen readers.
       if (brief !== status) {
         const extra = row.total ? weekTopText(row.topCategories) : "不代表沒有活動";
-        if (extra) add(shortStatus, el("span", `，${extra}`, "sr-only"));
+        if (extra) add(detail.querySelector(".week-row-status"), el("span", `，${extra}`, "week-brief-extra sr-only"));
       }
       add(detail, el("span", "開啟這天的時間軸", "sr-only"));
     }
