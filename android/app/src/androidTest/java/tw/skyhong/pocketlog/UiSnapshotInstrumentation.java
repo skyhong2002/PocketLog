@@ -1171,6 +1171,22 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
             surface("intro" + i, "onboarding", new Class<?>[]{int.class, callback}, i, back);
         for (int i = 0; i < 4; i++)
             surface("record" + i, "autoRecordFlow", new Class<?>[]{int.class, callback}, i, back);
+        // Identical fictional apps for both picker states. Never enumerate installed packages here.
+        var apps = java.util.List.of(new AppPicker.App("org.example.notes", "筆記"),
+                new AppPicker.App("org.example.reader", "閱讀"));
+        var picker = new java.util.concurrent.atomic.AtomicReference<android.app.AlertDialog>();
+        runOnMainSync(() -> picker.set(AppPicker.INSTANCE.show(activity, apps, java.util.Set.of(),
+                AppPicker.Purpose.CAPTURE, selected -> kotlin.Unit.INSTANCE)));
+        settle();
+        capture("picker", picker.get().getWindow().getDecorView());
+        runOnMainSync(() -> {
+            var input = findSearch(picker.get().getWindow().getDecorView());
+            if (input == null) throw new IllegalStateException("Missing app search");
+            input.setText("org.example.missing");
+        });
+        settle();
+        capture("picker-empty", picker.get().getWindow().getDecorView());
+        runOnMainSync(() -> picker.get().dismiss());
         var draft = new JSONObject().put("categories", new JSONArray()
                 .put(new JSONObject().put("id", "work").put("name", "工作").put("color", "#31634f").put("role", "focus"))
                 .put(new JSONObject().put("id", "unsorted").put("name", "未分類").put("color", "#575757").put("role", "neutral")))
@@ -1187,14 +1203,26 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
         surface("edit", "editCardText", new Class<?>[]{JSONObject.class}, item);
     }
 
-    private void capture(String name) throws Exception {
+    private android.widget.EditText findSearch(View view) {
+        if (view instanceof android.widget.EditText input) return input;
+        if (view instanceof android.view.ViewGroup group)
+            for (int i = 0; i < group.getChildCount(); i++) {
+                var input = findSearch(group.getChildAt(i));
+                if (input != null) return input;
+            }
+        return null;
+    }
+
+    private void capture(String name) throws Exception { capture(name, null); }
+
+    private void capture(String name, View dialogView) throws Exception {
         String variant = args.getString("variant", "phone");
         if (!variant.matches("[a-z0-9-]{1,40}")) throw new IllegalArgumentException("Bad variant");
         final Throwable[] failure = new Throwable[1];
         runOnMainSync(() -> {
             Bitmap bitmap = null;
             try {
-                View view = ("long".equals(name) || "category".equals(name) || name.startsWith("edit"))
+                View view = dialogView != null ? dialogView : ("long".equals(name) || "category".equals(name) || name.startsWith("edit"))
                         ? ((android.app.Dialog) field("activityDetail").get(activity)).getWindow().getDecorView()
                         : activity.getWindow().getDecorView();
                 if (!view.isAttachedToWindow() || activity.isDestroyed()) throw new IllegalStateException("Stale fixture");

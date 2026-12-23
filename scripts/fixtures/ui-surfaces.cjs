@@ -310,6 +310,22 @@ const data = {
         await click("settings-" + id);
         await page.waitForSelector("dialog[open]");
         await shot(id);
+        if (id === "ai-setup") {
+          await page.locator(".ai-automation").scrollIntoViewIfNeeded();
+          await shot("automation");
+          if (root === "server/web") assert.match(await page.locator(".ai-automation").innerText(), /不含截圖/);
+          await page.evaluate(() => {
+            ai = { ...ai, auto_summarize: false, image_support: false };
+            providerDialog(shell);
+          });
+          await click("switch-auto");
+          await page.waitForSelector("#confirm[open]");
+          if (root === "server/web") assert.match(await page.locator("#confirm").innerText(), /待整理.*不含截圖/);
+          await shot("ai-consent");
+          await page.keyboard.press("Escape");
+          await page.waitForSelector("#confirm[open]", { state: "detached" });
+          await page.evaluate(() => { ai = { ...ai, auto_summarize: true }; });
+        }
         await page.keyboard.press("Escape");
         await page.waitForSelector("dialog[open]", { state: "detached" });
         if (root === "server/web") await page.waitForSelector("#modal-title", { state: "detached" });

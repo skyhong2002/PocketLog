@@ -1386,7 +1386,7 @@ function onboard(step) {
           "AI 整理出的活動卡：標題、一句摘要、分類",
         ])),
         add(el("div"), el("h2", "不會記下"), listOf(false, [
-          "密碼、正在輸入的欄位和鎖定畫面",
+          "鎖定畫面和已辨識的輸入欄位畫面。圖片中的密碼等敏感內容可能無法辨識。",
           "你排除的 app。系統無法辨識所有敏感 app，請自行加入排除清單。",
           "受保護畫面的截圖。若允許記錄畫面，仍可能保留文字。",
           "這台電腦的畫面：網站不會擷取任何東西",
@@ -2288,7 +2288,7 @@ function daySummary(cards, status = null) {
     details.querySelector("summary").setAttribute("aria-describedby", description.id);
     add(box, details, description);
   }
-  if (pastDayReplayNote(cards)) add(box, tokenText("p", "截圖只保留 24 小時，這天的卡片沒有回放", "day-footnote day-replay-note"));
+  if (pastDayReplayNote(cards)) add(box, tokenText("p", "回放副本最多保留 24 小時，這天的卡片沒有回放", "day-footnote day-replay-note"));
   if (status) add(box, statusLine(status));
   return box;
 }
@@ -3135,6 +3135,7 @@ function activityList(parent, cards, dayCards = cards) {
           delete picker.dataset.current;
           picker.selectedIndex = 0;
         }
+        toggle.title = description;
         toggle.setAttribute("aria-label", `${faceLabel(toggle, c)}，${description}`);
         return target ?? c;
       }
@@ -3185,6 +3186,7 @@ function activityList(parent, cards, dayCards = cards) {
         replay.playReplay();
         toggle.setAttribute("aria-expanded", "true");
         if (trigger.matches("button")) trigger.setAttribute("aria-expanded", "true");
+        toggle.title = "收合時段回放";
         toggle.setAttribute("aria-label", `${face}，收合時段回放`);
         // Follow changes in the bars only until the reader scrolls away.
         let alignedAt = window.scrollY;
@@ -6131,7 +6133,7 @@ async function devicesDialog() {
               );
               if (journal) topic(body, "連接 Android 手機", [
                 "安裝並開啟 PocketLog app，填入上方伺服器網址與這把日誌金鑰，按「驗證並連線」。",
-                "回到網站的時間軸，最上面的狀態列會顯示手機是否已連線。記錄、截圖與 AI 整理仍要在手機另外同意。",
+                "回到網站的時間軸，最上面的狀態列會顯示手機是否已連線。記錄與截圖需在手機授權。AI 自動整理由伺服器設定控制。",
               ]);
               topic(body, journal ? "連接私人 API 工具" : "設定私人上傳工具", [
                 ["以 HTTPS 連線至上方伺服器，透過 ", code("Authorization: Bearer <裝置金鑰>"), " 請求標頭帶入金鑰；不要放進網址。"],
@@ -6452,8 +6454,8 @@ async function settingsPage(parent, seq) {
   add(help, el("p", PROMISE, "hint"));
   topic(help, "時間軸沒有活動卡", [
     "確認手機填的是這個網址和一把有效的金鑰（「記錄」會顯示最後連線時間）。",
-    "在手機打開「自動記錄」，並授予「使用情況存取」和「輔助使用」。",
-    "截圖在充電時才上傳；app 使用時段約每 15 分鐘同步。",
+    "在手機開啟「自動記錄」並允許「使用情況存取」。想記錄畫面才需要允許「輔助使用」並選擇 app。",
+    "使用時段約每 15 分鐘整理。請查看手機「同步診斷」與充電、網路限制，也可從時間軸手動上傳。",
   ]);
   topic(help, "手機連不上或金鑰失效", [
     `手機要用和這個網站相同的網址：HTTPS 可以在任何地方使用；http:// 只限${PRIVATE_NETWORKS}裡的位址。`,
@@ -6461,7 +6463,7 @@ async function settingsPage(parent, seq) {
     "更換 Owner 金鑰後，所有手機金鑰都會失效。",
   ]);
   topic(help, "AI 沒有整理", [
-    "在「AI 設定」打開「自動整理新截圖」；更換 AI 後它會自動關閉。",
+    "在「AI 設定」打開「自動整理活動」；更換 AI 後它會自動關閉。",
     "「測試並儲存」只會送一段固定的測試文字。",
   ]);
   topic(help, "找不到 Owner 金鑰", [
@@ -6813,7 +6815,7 @@ function providerDialog(done) {
       close();
       await done();
     };
-    if (!ai.enabled) add(p, el("p", "AI 會看截圖和畫面文字，替每段時間寫標題和摘要。", "hint"));
+    if (!ai.enabled) add(p, el("p", "可選擇是否傳送截圖。自動整理會用畫面文字和允許的截圖產生標題與摘要。", "hint"));
     const formBox = el("div");
     add(p, formBox);
     aiForm(formBox, finish);
@@ -6866,23 +6868,25 @@ function toggleSwitch(label, hint, on, key, change) {
   add(wrap, text, b);
   return wrap;
 }
-/* 自動整理新截圖 (provider-bound auto switch) and 每天自動產生回顧 (brief schedule). */
+/* 自動整理活動 (provider-bound auto switch) and 每天自動產生回顧 (brief schedule). */
 function aiSwitches(parent, rerender, schedule) {
   const box = el("div", null, "switches");
+  const scope = ai.image_support ? "畫面文字與截圖" : "畫面文字，不含截圖";
+  const disclosure = `所有裝置新上傳及待整理的內容會送到 ${aiLabel(ai)}（${providerHost()}）。範圍為${scope}。`;
   add(parent, box);
   add(box, toggleSwitch(
-    "自動整理新截圖",
-    ai.auto_summarize ? "手機上傳的截圖和畫面文字會自動送到你的 AI。" : "關閉中：活動卡只顯示 app 名稱和畫面文字。",
+    "自動整理活動",
+    ai.auto_summarize ? disclosure : "關閉中：活動卡只顯示 app 名稱和畫面文字。",
     !!ai.auto_summarize,
     "switch-auto",
     async (enable) => {
       if (
         enable &&
         !(await ask(
-          "讓 AI 自動整理新截圖？",
+          "讓 AI 自動整理活動？",
           [
-            `目的地：${aiLabel(ai)}（${providerHost()}）`,
-            `之後手機上傳的畫面文字${ai.image_support ? "和截圖" : ""}會自動送出，不再逐筆詢問，會持續產生 API 費用。`,
+            disclosure,
+            "也會傳送活動標題以整理主題。不再逐筆詢問，會持續產生 API 費用。已送出的內容無法撤回。",
             "更換 AI 後會自動關閉，需要重新打開。",
           ],
           "開啟",

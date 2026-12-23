@@ -27,7 +27,7 @@ import android.widget.ListView
 import android.widget.ScrollView
 import java.util.Locale
 
-/** A local, temporary edit. Only Fill returns a new list; capture settings are saved separately. */
+/** A local selection. Only the positive action returns it to the caller for editing or saving. */
 internal object AppPicker {
     const val MAX_APPS = 2000
     const val MAX_QUERY = 160
@@ -49,8 +49,14 @@ internal object AppPicker {
         }
     }
 
+    enum class Purpose(val title: String, val action: String, val hint: String) {
+        EDIT("選擇 app", "填入清單", "未列出的手動套件會保留。填入後請按「儲存」。"),
+        EXCLUDE("選擇要排除的 app", "儲存排除清單", "勾選的 app 不記錄使用時段或畫面。儲存清單不會開始記錄。"),
+        CAPTURE("選擇要記錄畫面的 app", "儲存選擇", "儲存後立即生效。只勾選願意記錄畫面的 app，排除清單優先。")
+    }
+
     @JvmOverloads
-    fun show(activity: Activity, apps: List<App>, initial: Set<String>, action: String = "填入清單", onFill: (Set<String>) -> Unit): AlertDialog {
+    fun show(activity: Activity, apps: List<App>, initial: Set<String>, purpose: Purpose = Purpose.EDIT, onFill: (Set<String>) -> Unit): AlertDialog {
         val ui = Ui(activity)
         val state = Selection(apps, initial)
         val metrics = activity.windowManager.currentWindowMetrics
@@ -87,7 +93,7 @@ internal object AppPicker {
             setSelector(ui.ripple(null, 10f))
             isSaveEnabled = false
         }
-        val help = ui.text(null, "未列出的手動套件會保留。填入後請按「儲存清單」。", 13f, Palette.MUTED).apply {
+        val help = ui.text(null, purpose.hint, 13f, Palette.MUTED).apply {
             setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(12))
         }
         list.addHeaderView(help, null, false)
@@ -130,10 +136,11 @@ internal object AppPicker {
         fun filter(query: String) {
             shown = state.matches(query)
             updateCount()
-            empty.text = if (state.apps.isEmpty()) {
-                "沒有可顯示的 app。\n僅列出可啟動的 app；請取消後手動輸入完整套件名稱。已填的套件會保留。"
-            } else {
-                "找不到符合的 app。\n試試其他名稱或套件，或取消後手動輸入完整套件名稱。"
+            val reason = if (state.apps.isEmpty()) "沒有可顯示的 app。僅列出可啟動的 app。" else "找不到符合的 app。請嘗試其他名稱或套件。"
+            empty.text = reason + when (purpose) {
+                Purpose.EDIT -> "\n也可以取消後手動輸入完整套件名稱。"
+                Purpose.EXCLUDE -> "\n若無法排除敏感 app，請先取消並暫緩開始記錄。"
+                Purpose.CAPTURE -> "\n可以取消並選擇只記錄 app 使用時段。"
             }
             emptyScroll.visibility = if (shown.isEmpty()) View.VISIBLE else View.GONE
             list.visibility = if (shown.isEmpty()) View.GONE else View.VISIBLE
@@ -154,9 +161,9 @@ internal object AppPicker {
             override fun afterTextChanged(s: Editable?) = filter(s?.toString().orEmpty())
         })
         filter("")
-        return AlertDialog.Builder(activity).setTitle(if (action == "儲存排除清單") "選擇要排除的 app" else "選擇 app").setView(content)
+        return AlertDialog.Builder(activity).setTitle(purpose.title).setView(content)
             .setNegativeButton("取消", null)
-            .setPositiveButton(action) { _, _ -> onFill(state.selected) }
+            .setPositiveButton(purpose.action) { _, _ -> onFill(state.selected) }
             .create().also { dialog ->
                 // Dialog windows have independent flags. Follow the app's optional screen protection.
                 if (RecordingSettings(activity).protectAppScreen) dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)

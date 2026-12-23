@@ -1081,7 +1081,7 @@ class MainActivity : Activity() {
                     ui.heading(this, "會記下")
                     ui.body(this, "• 未排除 app 的使用時段\n• 另行授權後，僅記下所選 app 的畫面文字和截圖")
                     ui.heading(this, "不會記下", top = 12)
-                    ui.body(this, "• 有密碼或輸入欄位的畫面、鎖定畫面\n• 已排除的 app。無法辨識所有敏感 app，請自行加入排除清單。\n• 受保護畫面的截圖。若允許記錄畫面，仍可能保留文字。")
+                    ui.body(this, "• 鎖定畫面、Android 標示有密碼或輸入欄的畫面。無法辨識所有敏感內容，例如圖片中的密碼。\n• 已排除的 app。無法辨識所有敏感 app，請自行加入排除清單。\n• 受保護畫面的截圖。若允許記錄畫面，仍可能保留文字。")
                     ui.meta(this, "完成介紹不會開始記錄。先加密保存在手機，連線後依設定上傳到私人伺服器。", top = 12)
                 }
                 ui.actions(body, "稍後再說" to Tone.OUTLINE, "繼續" to Tone.PRIMARY) { if (it == 0) later() else onboarding(1, exit) }
@@ -4708,7 +4708,7 @@ class MainActivity : Activity() {
             ui.switchRow(this, "保存截圖供回看", "在伺服器另存最近 256 張截圖，最多 24 小時。從時段卡點開回放", s.replayConsent) { _ ->
                 if (busy) { again(); return@switchRow }
                 toggleReplay(s, again)
-            }.also(::pad)
+            }.apply { pad(this); isEnabled = s.imagesEnabled || s.hasReplayGrant }
             ui.switchRow(this, "略過疑似密碼的畫面", "畫面出現疑似金鑰、token 或長數字時整個略過", s.privacyShield) { _ ->
                 if (busy) { again(); return@switchRow }
                 privacyShieldDialog(s, again)
@@ -4768,8 +4768,8 @@ class MainActivity : Activity() {
                     ui.heading(this, "會記下")
                     ui.body(this, "• 未排除 app 的使用時段，即使沒選擇記錄畫面也會記下。\n• 另行授權後，在所選 app 使用中，每 10 秒及切換 app 時記錄畫面文字和截圖。連續記錄會保留未變動的畫面。")
                     ui.heading(this, "不會記下", top = 12)
-                    ui.body(this, "• 有密碼或輸入欄位的畫面、鎖定畫面\n• 已排除的 app。無法辨識所有敏感 app，請自行加入排除清單。\n• 受保護畫面的截圖。若允許記錄畫面，仍可能保留文字。")
-                    ui.meta(this, "記錄先加密存在手機。連接伺服器後，會依上傳設定同步，也可以從時間軸立即上傳。開啟 AI 自動整理後，伺服器會把內容傳給你選的服務。全天耗電量仍待量測。", top = 12)
+                    ui.body(this, "• 鎖定畫面、Android 標示有密碼或輸入欄的畫面。無法辨識所有敏感內容，例如圖片中的密碼。\n• 已排除的 app。無法辨識所有敏感 app，請自行加入排除清單。\n• 受保護畫面的截圖。若允許記錄畫面，仍可能保留文字。")
+                    ui.meta(this, "記錄先加密存在手機。連線後依設定上傳並長期保存，可從設定刪除。回放副本最多保留 24 小時。開啟 AI 自動整理後，伺服器會把內容傳給你選的服務。全天耗電量仍待量測。", top = 12)
                 }
                 if (s.remotePaused) { callout(body, "伺服器已暫停所有裝置，請先在「設定 → 記錄 → 暫停所有裝置」恢復。", Kind.WARN, "前往設定") { settings() }; return }
                 if (!s.hasUsageGrant) {
@@ -4780,7 +4780,7 @@ class MainActivity : Activity() {
                     }
                     ui.button(body, "先設定排除清單（已排除 ${s.exclusions.size} 個）", Tone.TONAL) {
                         task("讀取已安裝的 app…", { installedApps() }) { apps ->
-                            AppPicker.show(this@MainActivity, apps, s.exclusions, "儲存排除清單") { chosen ->
+                            AppPicker.show(this@MainActivity, apps, s.exclusions, AppPicker.Purpose.EXCLUDE) { chosen ->
                                 task("儲存…", { synchronized(SyncEngine.lock) {
                                     check(!s.hasUsageGrant)
                                     s.exclusions = chosen
@@ -4833,7 +4833,7 @@ class MainActivity : Activity() {
                 summary.setPadding(ui.dp(4), 0, ui.dp(4), 0)
                 ui.button(body, if (s.allowed.isEmpty()) "選擇 app" else "修改選擇", Tone.TONAL) {
                     task("讀取已安裝的 app…", { installedApps() }) { apps ->
-                        AppPicker.show(this@MainActivity, apps, s.allowed, "儲存選擇") { chosen ->
+                        AppPicker.show(this@MainActivity, apps, s.allowed, AppPicker.Purpose.CAPTURE) { chosen ->
                             task("儲存…", { synchronized(SyncEngine.lock) { s.allowed = chosen; JournalQueue(this@MainActivity).clearContexts() } }) { autoRecordFlow(3, done) }
                         }
                     }
@@ -4865,7 +4865,7 @@ class MainActivity : Activity() {
             if (s.hasImagesGrant) add("截圖")
             if (s.hasImagesGrant && s.hasReplayGrant) add("保存截圖供回看")
         }
-        return "\n\n恢復後會沿用這支手機已同意的：" + saved.joinToString("、") + "。不想沿用的話，請取消並在設定逐項關閉。"
+        return "\n\n恢復後會沿用這支手機已同意的：" + saved.joinToString("、") + "。若只想記錄使用時段，請先到「設定 → 進階」關閉「畫面文字」。"
     }
 
     private fun manageRemotePause(s: RecordingSettings, after: () -> Unit = { settings() }) {
@@ -4900,7 +4900,7 @@ class MainActivity : Activity() {
         if (s.hasContextGrant) return disableContext(s, after, after)
         if (s.isAuthRejected(credentials)) { connectionRecovery(); return }
         if (!s.enabled) { autoRecordFlow(0) { settings() }; return }
-        confirm("記錄畫面文字與截圖？", "你允許的 app 在前景時，每 10 秒記下畫面文字和一張截圖（每張最多 300 KB，優先保留原始尺寸）。未變動的擷取也會保存，可能增加耗電、儲存與上傳量。有密碼或輸入欄位的畫面、鎖定畫面會略過；受保護的畫面只留文字。截圖可能含私人內容，請只允許你願意記錄的 app。內容加密存在手機，連接後依上傳設定送到你的伺服器並長期保存；伺服器開啟 AI 自動整理時會送給你設定的 AI。\n\n下一步會開啟 Android 輔助使用設定。", "同意", after) {
+        confirm("記錄畫面文字與截圖？", "你允許的 app 在前景時，每 10 秒記下畫面文字和一張截圖（每張最多 300 KB，優先保留原始尺寸）。未變動的擷取也會保存，可能增加耗電、儲存與上傳量。會略過鎖定畫面和已辨識的輸入欄位畫面，但無法辨識所有敏感內容。受保護的畫面只留文字。截圖可能含私人內容，請只允許你願意記錄的 app。內容加密存在手機，連接後依上傳設定送到你的伺服器並長期保存；伺服器開啟 AI 自動整理時會送給你設定的 AI。\n\n下一步會開啟 Android 輔助使用設定。", "同意", after) {
             task("開啟中…", { synchronized(SyncEngine.lock) { s.grantContinuousContext() } }, failed = { after() }) {
                 if (s.allowed.isEmpty()) autoRecordFlow(3) { settings() } else after()
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -4929,7 +4929,7 @@ class MainActivity : Activity() {
     }
 
     private fun privacyShieldDialog(s: RecordingSettings, after: () -> Unit) {
-        confirm("略過疑似密碼的畫面", "開啟時，畫面文字出現疑似 API 金鑰、token、密碼或 13–19 位長數字時，整個畫面都不記錄。這是保守的文字檢查，可能誤判，也認不出只在圖片裡的秘密。有密碼或輸入欄位的畫面無論如何都會略過。",
+        confirm("略過疑似密碼的畫面", "開啟時，畫面文字出現疑似 API 金鑰、token、密碼或 13–19 位長數字時，整個畫面都不記錄。這是保守的文字檢查，可能誤判，也認不出只在圖片裡的秘密。Android 標示有密碼或輸入欄位的畫面仍會略過。",
             if (s.privacyShield) "關閉檢查" else "開啟檢查", after) {
             task("更新…", { synchronized(SyncEngine.lock) { s.privacyShield = !s.privacyShield; JournalQueue(this@MainActivity).clearContexts() } }, failed = { after() }) { after(); notice(if (s.privacyShield) "已開啟檢查" else "已關閉檢查", Kind.INFO) }
         }
@@ -4943,7 +4943,7 @@ class MainActivity : Activity() {
             ui.heading(this, "要記錄畫面的 app")
             ui.meta(this, "只有這些 app 會被記下畫面文字與截圖。")
             allowed = ui.field(this, "記錄的 app", "例如 org.example.reader", Field.MULTILINE, s.allowed.sorted().joinToString("\n"))
-            ui.button(this, "從已安裝的 app 選擇", Tone.TONAL) { chooseApps(allowed, suggest = false) }
+            ui.button(this, "選擇可記錄畫面的 app", Tone.TONAL) { chooseApps(allowed, suggest = false) }
             if (s.allowed.isEmpty()) ui.button(this, "查看預勾的建議清單", Tone.TEXT) {
                 if (allowed.text.isBlank()) chooseApps(allowed, suggest = true)
                 else notice("清單已有內容，請從已安裝的 app 調整。", Kind.INFO)
@@ -4953,7 +4953,7 @@ class MainActivity : Activity() {
             ui.heading(this, "排除的 app")
             ui.meta(this, "完全不記錄，連使用時段也不記。排除優先於上面的清單。PocketLog 自己、銀行、密碼管理與驗證器等 app 會自動排除，但無法認出全部，請自行加入。")
             excluded = ui.field(this, "排除的 app", "例如 com.example.private", Field.MULTILINE, s.exclusions.sorted().joinToString("\n"))
-            ui.button(this, "從已安裝的 app 選擇", Tone.TONAL) { chooseApps(excluded, suggest = false) }
+            ui.button(this, "選擇要排除的 app", Tone.TONAL) { chooseApps(excluded, suggest = false) }
         }
         ui.button(body, "儲存") {
             val lists = runCatching { RecordingRules.packages(excluded.text.toString()) to RecordingRules.packages(allowed.text.toString()) }.getOrNull()
@@ -5138,7 +5138,7 @@ class MainActivity : Activity() {
             val request = JSONObject().put("protocol", preset.protocol).put("endpoint", url).put("model", model.text.toString().trim())
                 .put("response_format", config.optString("response_format").ifBlank { "json_schema" }).put("image_support", images.isChecked)
             if (key.text.isNotBlank()) request.put("api_key", key.text.toString().trim())
-            confirm("儲存並測試？", "設定會存到你的伺服器，並送一段固定的測試文字到 ${AiProviders.host(url)}（不含你的記錄）。儲存後「自動整理新截圖」會先關閉，確認沒問題後再打開。", "儲存並測試") {
+            confirm("儲存並測試？", "設定會存到你的伺服器，並送一段固定的測試文字到 ${AiProviders.host(url)}（不含你的記錄）。儲存後「自動整理活動」會先關閉，確認沒問題後再打開。", "儲存並測試") {
                 // Do not keep the key in the editor across the network call or Activity destruction.
                 key.text.clear()
                 task("儲存並測試…", {
@@ -5152,7 +5152,7 @@ class MainActivity : Activity() {
                     }
                 }, failed = { error -> aiResult = "沒有儲存：${describe(error)}" to Kind.ERROR; aiSettings(back) }) { (_, test) ->
                     aiResult = when {
-                        test == null -> "✓ 測試成功，已儲存。可以打開下方的「自動整理新截圖」。" to Kind.SUCCESS
+                        test == null -> "✓ 測試成功，已儲存。可以打開下方的「自動整理活動」。" to Kind.SUCCESS
                         test is UnsupportedOperationException -> "已儲存，但伺服器版本較舊，無法測試；請更新伺服器。" to Kind.WARN
                         test is ApiFailure && test.status == 409 -> "設定剛被其他裝置改過，沒有測試。請核對後再試。" to Kind.WARN
                         else -> "已儲存，但測試失敗：${describe(test)}" to Kind.ERROR
@@ -5193,7 +5193,9 @@ class MainActivity : Activity() {
     private fun aiSwitches(parent: LinearLayout, config: JSONObject, after: () -> Unit) {
         val target = AiProviders.host(config.optString("endpoint"))
         val auto = config.optBoolean("auto_summarize")
-        ui.switchRow(parent, "自動整理新截圖", "新截圖會自動送到 $target 整理", auto) { on ->
+        val scope = if (config.optBoolean("image_support")) "畫面文字與截圖" else "畫面文字，不含截圖"
+        val destination = "$target（${config.optString("model")}）"
+        ui.switchRow(parent, "自動整理活動", "開啟後，所有裝置新上傳及待整理的內容會送到 $destination。範圍為$scope。", auto) { on ->
             if (busy) { after(); return@switchRow }
             fun commit() = task(if (on) "開啟中…" else "關閉中…", {
                 api().request("/v1/ai/auto", JSONObject().put("provider_id", config.getString("provider_id")).put("enabled", on), "PUT")
@@ -5204,7 +5206,7 @@ class MainActivity : Activity() {
                     else -> after()
                 }
             }) { aiAutomatic = on; after(); notice(if (on) "已開啟自動整理" else "已關閉自動整理") }
-            if (on) confirm("開啟自動整理？", "所有裝置新記下的畫面文字${if (config.optBoolean("image_support")) "與截圖" else ""}，以及還沒整理的內容，會經你的伺服器送到 $target（${config.optString("model")}），整理成活動卡。API 費用由你支付；已送出的內容無法撤回。換了 AI 設定後會自動關閉。", "開啟", { after() }) { commit() }
+            if (on) confirm("開啟自動整理？", "所有裝置新上傳及待整理的內容會送到 $destination。範圍為$scope。也會傳送活動標題以整理主題。API 費用由你支付；已送出的內容無法撤回。換了 AI 設定後會自動關閉。", "開啟", { after() }) { commit() }
             else commit()
         }
         val schedule = ui.column(parent)
