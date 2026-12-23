@@ -389,6 +389,10 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
         return point[1];
     }
     private void checkFocus(String tag, String name) throws Exception {
+        awaitFocus(tag, name);
+        capture(name);
+    }
+    private void awaitFocus(String tag, String name) throws Exception {
         // Focus restoration follows a layout pass and can span multiple frames on the emulator.
         var focused = new java.util.concurrent.atomic.AtomicReference<View>();
         for (int attempt = 0; attempt < 8 && focused.get() == null; attempt++) {
@@ -401,7 +405,6 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
         }
         if (focused.get() == null) throw new IllegalStateException(name + " missing visible focus on " + tag);
         runOnMainSync(() -> inspectAction(focused.get(), name));
-        capture(name);
     }
 
     /** Supply only the query response. Use the real card action, Back handler and focus restoration. */
@@ -502,7 +505,7 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
             activity.getWindow().getDecorView().findViewWithTag("card:synthetic-1").performClick();
             renderFixture(24, false);
         } catch (Exception e) { throw new RuntimeException(e); } });
-        settle();
+        awaitFocus("card:synthetic-1", "second search hit");
         runOnMainSync(() -> { try {
             LinearLayout page = (LinearLayout) field("page").get(activity);
             Method replace = MainActivity.class.getDeclaredMethod("replaceTimeline", LinearLayout.class,
@@ -511,12 +514,8 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
             kotlin.jvm.functions.Function0<kotlin.Unit> watch = () -> kotlin.Unit.INSTANCE;
             replace.invoke(activity, page.getChildAt(page.getChildCount()-1), field("loaded").get(activity), watch);
         } catch (Exception e) { throw new RuntimeException(e); } });
-        settle();
-        runOnMainSync(() -> {
-            View hit = activity.getWindow().getDecorView().findViewWithTag("card:synthetic-1");
-            if (hit == null || !hit.isFocused()) throw new IllegalStateException("Lost second hit on redraw");
-            checks.append("Second member search focus survived timeline refresh.\n");
-        });
+        awaitFocus("card:synthetic-1", "second search hit after refresh");
+        checks.append("Second member search focus survived timeline refresh.\n");
     }
 
     private void checkWeekReturn() throws Exception {
@@ -1061,13 +1060,18 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
                 invoke("handleBack");
             } catch (Exception e) { throw new RuntimeException(e); }
         });
-        settle();
-        runOnMainSync(() -> {
-            try {
-                if (!"TIMELINE".equals(field("tab").get(activity).toString()) || !day.equals(field("day").get(activity))
-                        || !emptyAction("檢查記錄設定").isFocused()) throw new IllegalStateException("Settings lost origin");
-            } catch (Exception e) { throw new RuntimeException(e); }
-        });
+        // Back restores the unpaired timeline asynchronously. Wait for the actual action and its focus.
+        var restored = new java.util.concurrent.atomic.AtomicBoolean();
+        for (int attempt = 0; attempt < 8 && !restored.get(); attempt++) {
+            settle();
+            runOnMainSync(() -> {
+                var matches = new java.util.ArrayList<View>();
+                activity.getWindow().getDecorView().findViewsWithText(matches, "檢查記錄設定", View.FIND_VIEWS_WITH_TEXT);
+                restored.set(matches.stream().anyMatch(v -> v.isShown() && v.isEnabled() && v.isClickable() && v.isFocused()));
+            });
+        }
+        if (!restored.get() || !"TIMELINE".equals(field("tab").get(activity).toString()) || !day.equals(field("day").get(activity)))
+            throw new IllegalStateException("Settings lost origin");
         checks.append("Empty day: calendar cancel and settings Back restored date, tab and respective focus.\n");
     }
 

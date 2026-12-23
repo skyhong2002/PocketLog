@@ -52,7 +52,7 @@ internal object AppPicker {
     enum class Purpose(val title: String, val action: String, val hint: String) {
         EDIT("選擇 app", "填入清單", "未列出的手動套件會保留。填入後請按「儲存」。"),
         EXCLUDE("選擇要排除的 app", "儲存排除清單", "勾選的 app 不記錄使用時段或畫面。儲存清單不會開始記錄。"),
-        CAPTURE("選擇要記錄畫面的 app", "儲存選擇", "儲存後立即生效。只勾選願意記錄畫面的 app，排除清單優先。")
+        CAPTURE("選擇要記錄畫面的 app", "儲存選擇", "確認儲存後立即生效。只勾選願意記錄畫面的 app，排除清單優先。")
     }
 
     @JvmOverloads

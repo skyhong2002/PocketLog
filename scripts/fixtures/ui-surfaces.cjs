@@ -227,6 +227,18 @@ const data = {
           onboard(i);
         }, i);
         await shot("intro" + i);
+        if (root === "server/web" && i === 1) {
+          const saved = { ...data.ai, probe_provider_binding: true, auto_summarize: false };
+          await page.route("https://fixture.invalid/v1/ai", (r) => r.fulfill({ json: saved }), { times: 1 });
+          await page.route("https://fixture.invalid/v1/ai/test", (r) => r.fulfill({ status: 502, json: {} }), { times: 1 });
+          await click("provider-custom");
+          await page.locator('.onboarding input[type="url"]').fill("https://ai.example/v1");
+          await page.locator('.onboarding input[type="text"]').last().fill(saved.model);
+          await click("ai-save");
+          await page.getByText(/設定已儲存，但測試沒有成功/).waitFor();
+          assert.equal(await page.locator('[data-key="onboard-next"]').innerText(), "下一步");
+          await page.locator('[data-key="ai-save"]').waitFor();
+        }
       }
       await page.reload();
       await page.waitForSelector(".activity");
@@ -258,6 +270,18 @@ const data = {
           return [node.parentElement, node.closest(".event")].every((box) => rect.bottom <= box.getBoundingClientRect().bottom + 1);
         }));
       }
+      if (root === "server/web" && width >= 830) {
+        const fits = await page.evaluate((cards) => {
+          const overlap = cards.slice(0, 2).map((c, i) => ({ ...c, has_replay: true,
+            source: "user", start_ms: cards[0].start_ms, end_ms: cards[0].start_ms + (20 + 2 * i) * 60000 }));
+          const lane = track({ date: journalDate() }, overlap);
+          document.querySelector(".timeline").replaceWith(lane);
+          const titles = [...lane.querySelectorAll(".event strong")];
+          return titles.length === 2 && titles.every((title) =>
+            title.getBoundingClientRect().bottom <= title.closest(".event").getBoundingClientRect().bottom);
+        }, cards);
+        assert(fits, "Overlapping replay titles extend past the end of their cards");
+      }
       await click("search-toggle");
       await shot("search");
       if (root === "server/web") {
@@ -274,6 +298,7 @@ const data = {
         const sent = page.waitForRequest(old);
         await query.press("Enter");
         await sent;
+        assert.equal(await page.locator('.search-panel [role="status"]').innerText(), "搜尋中…");
         await query.fill("雨傘");
         await query.press("Enter");
         await page.waitForSelector(".search-results");
@@ -312,6 +337,10 @@ const data = {
         await page.locator("[data-section=" + id + "]").evaluate((e) => e.scrollIntoView());
         await page.waitForTimeout(350);
         await shot("settings-" + id);
+        if (root === "server/web" && id === "data" && await page.locator("[data-key=jump-help]").isVisible()) {
+          await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+          await page.waitForSelector('[data-key="jump-help"][aria-current="location"]');
+        }
         if (root === "server/web" && id === "help" && await page.locator("[data-key=jump-help]").isVisible())
           assert.equal(await page.locator("[data-key=jump-help]").getAttribute("aria-current"), "location");
       }

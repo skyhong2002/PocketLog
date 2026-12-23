@@ -4261,7 +4261,11 @@ class MainActivity : Activity() {
             // Example chips in one horizontally scrollable row, smaller than the input.
             val examples = chipRow(this)
             (if (weekly) listOf("這週花最多時間在哪？", "這週學了什麼？", "這週有哪些分心的時段？") else listOf("今天花最多時間在哪？", "今天學了什麼？", "有哪些分心的時段？")).forEach { sample ->
-                ui.button(examples, sample, Tone.CHIP) { question.setText(sample); ask(question, answers, ai, from, to, key) }.apply {
+                ui.button(examples, sample, Tone.CHIP) {
+                    question.setText(sample)
+                    question.setSelection(question.length())
+                    question.requestFocusFromTouch()
+                }.apply {
                     layoutParams = wrap(); textSize = 12.5f; setPadding(ui.dp(14), 0, ui.dp(14), 0)
                     background = ui.ripple(android.graphics.drawable.InsetDrawable(ui.shape(Palette.PAPER, 16f, Palette.BORDER), 0, ui.dp(8), 0, ui.dp(8)), 16f)
                 }
@@ -4505,7 +4509,10 @@ class MainActivity : Activity() {
     private fun recordingSummary(s: RecordingSettings): String = when {
         s.isAuthRejected(credentials) -> "金鑰失效，已停止"
         s.remotePaused -> "這支手機已暫停，原授權仍保留"
-        !s.hasUsageGrant -> "尚未開始記錄"
+        !s.hasUsageGrant -> "自動記錄已關閉"
+        !s.hasUsagePermission() -> "尚未允許使用情況存取"
+        s.contextEnabled && !accessibilityServiceOn() -> "輔助使用未開啟，無法記錄畫面"
+        s.contextEnabled && effectiveAllowedCount(s) == 0 -> "尚無可記錄畫面的 app，只記錄使用時段"
         s.contextEnabled -> "記錄 ${effectiveAllowedCount(s)} 個 app 的畫面文字${if (s.imagesEnabled) "與截圖" else ""}"
         else -> "只記錄 app 使用時段"
     }
@@ -4699,7 +4706,12 @@ class MainActivity : Activity() {
         fun pad(view: View) = view.setPadding(ui.dp(4), 0, ui.dp(4), 0)
         val again = { recordingAdvanced() }
         ui.card(body, padding = 8).apply {
-            ui.switchRow(this, "畫面文字", if (s.remotePaused) "已暫停，顯示恢復時的授權。可在此撤回。" else "關閉後只記錄 app 使用時段，也不會截圖", s.hasContextGrant) { on ->
+            val contextHint = when {
+                s.remotePaused && s.hasContextGrant -> "已暫停，顯示恢復時的授權。可在此撤回。"
+                s.hasContextGrant -> "關閉後也會停止截圖，並刪除待傳的畫面文字與截圖。"
+                else -> "同意後也會開啟截圖和連續畫面記錄。可在「設定 → 記錄」分別關閉。"
+            }
+            ui.switchRow(this, "畫面文字", contextHint, s.hasContextGrant) { _ ->
                 if (busy) { again(); return@switchRow }
                 toggleContext(s, after = again)
             }.apply { pad(this); isEnabled = !s.remotePaused || s.hasContextGrant }
@@ -4840,7 +4852,7 @@ class MainActivity : Activity() {
                 ui.button(body, if (s.allowed.isEmpty()) "選擇 app" else "修改選擇", Tone.TONAL) {
                     task("讀取已安裝的 app…", { installedApps() }) { apps ->
                         AppPicker.show(this@MainActivity, apps, s.allowed, AppPicker.Purpose.CAPTURE) { chosen ->
-                            task("儲存…", { synchronized(SyncEngine.lock) { s.allowed = chosen; JournalQueue(this@MainActivity).clearContexts() } }) { autoRecordFlow(3, done) }
+                            if (chosen != s.allowed) saveAppLists(s, chosen, null) { autoRecordFlow(3, done) }
                         }
                     }
                 }
@@ -4970,10 +4982,29 @@ class MainActivity : Activity() {
             excluded = ui.field(this, "排除的 app", "例如 com.example.private", Field.MULTILINE, s.exclusions.sorted().joinToString("\n"))
             ui.button(this, "選擇要排除的 app", Tone.TONAL) { chooseApps(excluded, suggest = false) }
         }
+        for (field in listOf(allowed, excluded)) {
+            field.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        ui.meta(body, "手動輸入須與完整套件名稱完全一致，大小寫有別。建議使用上方的選擇按鈕。")
         ui.button(body, "儲存") {
             val lists = runCatching { RecordingRules.packages(excluded.text.toString()) to RecordingRules.packages(allowed.text.toString()) }.getOrNull()
             if (lists == null) { notice("請輸入完整的套件名稱，例如 com.example.app", Kind.WARN); return@button }
-            task("儲存…", { synchronized(SyncEngine.lock) { s.exclusions = lists.first; s.allowed = lists.second; JournalQueue(this@MainActivity).clearContexts(); UsageCollector(this@MainActivity).reset() } }) { settings(); notice("已儲存") }
+            if (lists.first == s.exclusions && lists.second == s.allowed) {
+                settings()
+                notice("清單沒有變更")
+            } else saveAppLists(s, lists.second, lists.first) { settings(); notice("已儲存") }
+        }
+    }
+
+    private fun saveAppLists(s: RecordingSettings, allowed: Set<String>, exclusions: Set<String>?, after: () -> Unit) {
+        confirm("儲存新的記錄範圍？", "為了保護隱私，會刪除這支手機上所有待傳的畫面文字和截圖，包括其他 app 的待傳畫面。已上傳的記錄不受影響。", "儲存") {
+            task("儲存…", { synchronized(SyncEngine.lock) {
+                if (exclusions != null) s.exclusions = exclusions
+                s.allowed = allowed
+                JournalQueue(this@MainActivity).clearContexts()
+                if (exclusions != null) UsageCollector(this@MainActivity).reset()
+            } }) { after() }
         }
     }
 
@@ -5023,8 +5054,8 @@ class MainActivity : Activity() {
         val body = screen("最近一次記錄", "只在這支手機，不含畫面內容", tab, back = back, action = Triple(R.drawable.ic_sync, "重新檢查", { captureDiagnostics(back) }), refresh = { captureDiagnostics(back) })
         val settings = RecordingSettings(this)
         if (settings.isAuthRejected(credentials)) connectionRecoveryCallout(body)
-        else if (!settings.contextEnabled) callout(body, "畫面文字沒有開啟，目前只記錄 app 使用時段。", Kind.INFO, "前往設定") { settings() }
-        else if (!accessibilityServiceOn() || !settings.hasUsagePermission()) callout(body, "Android 權限還沒開齊，請檢查使用情況存取與輔助使用。", Kind.WARN, "前往設定") { settings() }
+        else if (!settings.contextEnabled || !settings.hasUsagePermission() || !accessibilityServiceOn())
+            callout(body, recordingSummary(settings), Kind.INFO, "前往設定") { settings() }
         else if (effectiveAllowedCount(settings) == 0) callout(body, "還沒有選擇要記錄的 app，或全部都被排除。", Kind.WARN, "選擇 app") { appListsPage() }
         val state = CaptureDiagnostics.snapshot()
         ui.card(body).apply {

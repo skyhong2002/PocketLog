@@ -1405,7 +1405,12 @@ function onboard(step) {
       add(holder, el("p", `已連接：${aiLabel(ai)}`, "state-line ok"));
       aiSwitches(holder, () => onboard(1));
       add(holder, row(keyed(btn("更換 AI", () => providerDialog(() => onboard(1))), "onboard-ai-change")));
-    } else aiForm(holder, () => onboard(1));
+    } else aiForm(holder, () => onboard(1), () => {
+      // Keep the warning and retry form, but the provider has already been saved.
+      const next = p.querySelector('[data-key="onboard-next"]');
+      next.textContent = "下一步";
+      next.classList.add("primary");
+    });
     add(
       actions,
       btn("上一步", () => onboard(0)),
@@ -2672,7 +2677,8 @@ function track(data, visible) {
       const replay = replayAvailable(c);
       b.setAttribute("aria-label", `${eventLabel(c)}，${replay ? "播放時段回放" : "查看詳情"}`);
       b.title = b.getAttribute("aria-label").replaceAll("，", " · ");
-      if (!narrow && bottom > top + minCardHeight) {
+      // Leave room for a wrapped metadata row and a full title before showing a summary.
+      if (!narrow && height >= Math.max(minCardHeight, 6 * font)) {
         add(b, add(el("span", null, "event-head"),
           el("span", `${cardTimes(c)} · ${cardLength(c)}`, "event-time"),
           c.pending_context === true || c.category === null ? null : catChip(category),
@@ -2754,6 +2760,8 @@ function searchPanel(parent) {
   updateScope();
   // The rolling range spans the whole form so its two endpoints are not squeezed into one column.
   scope.classList.add("search-scope-row");
+  const progress = el("div", null, "hint");
+  progress.setAttribute("role", "status");
   const run = async (more) => {
     if (!form.isConnected || !search || (more && !search.cursor)) return;
     // A newer submission must invalidate every page of the previous request,
@@ -2769,6 +2777,9 @@ function searchPanel(parent) {
       const toMs = Date.now();
       Object.assign(search, { q: text, ran: false, days: Number(days.value), category: category.value, cards: [], cursor: null, scanned: 0, done: false, toMs, fromMs: toMs - Number(days.value) * 86_400_000 });
     }
+    progress.textContent = more ? "正在繼續搜尋…" : "搜尋中…";
+    const previous = box.querySelector(".search-results");
+    if (previous && !more) previous.hidden = true;
     const owner = search;
     const loaded = owner.cards.length;
     owner.error = "";
@@ -2826,6 +2837,7 @@ function searchPanel(parent) {
     };
     refine.open = !!search.error;
   } else add(box, form, hint);
+  add(box, progress);
   if (search.error) {
     const error = el("p", search.error, "error");
     error.setAttribute("role", "alert");
@@ -6238,32 +6250,28 @@ async function settingsPage(parent, seq) {
         jump.scrollLeft = Math.max(0, b.offsetLeft - jump.offsetLeft - 14);
     } else b.removeAttribute("aria-current");
   });
-  let jumpedTo = null;
+  let jumpY = null;
   SETTINGS_SECTIONS.forEach(([id, name]) =>
     add(jump, keyed(btn(name, () => {
-      jumpedTo = id;
       mark(id);
       const heading = focusTarget(`settings-${id}`);
       heading?.focus({ preventScroll: true });
       heading?.closest("section").scrollIntoView({ block: "start" });
+      jumpY = window.scrollY;
     }, "chip"), `jump-${id}`)));
   add(parent, jump);
-  // The chip of the section currently in view is marked as the current position.
-  mounted.push(() => {
-    if (typeof IntersectionObserver === "undefined") return;
-    const seen = new Map();
-    const observer = new IntersectionObserver((entries) => {
-      if (!jump.isConnected) return observer.disconnect();
-      entries.forEach((e) => seen.set(e.target.dataset.section, e.isIntersecting ? e.boundingClientRect.top : null));
-      const visible = SETTINGS_SECTIONS.map(([id]) => id).find((id) => seen.get(id) !== null && seen.get(id) !== undefined);
-      const end = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
-      if (jumpedTo && (seen.get(jumpedTo) != null || end)) return;
-      jumpedTo = null;
-      if (end) mark("help");
-      else if (visible) mark(visible);
-    }, { rootMargin: "-10% 0px -55% 0px" });
-    parent.querySelectorAll(".settings-section").forEach((section) => observer.observe(section));
-  });
+  // A jump may land short of the heading at the bottom of the page.
+  // Honor the chosen destination until the reader scrolls again.
+  jump.syncPosition = () => {
+    if (jumpY === window.scrollY) return;
+    jumpY = null;
+    const end = window.scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
+    const visible = [...parent.querySelectorAll(".settings-section")]
+      .find((section) => section.getBoundingClientRect().bottom > innerHeight * 0.2);
+    if (end) mark("help");
+    else if (visible) mark(visible.dataset.section);
+  };
+  mounted.push(jump.syncPosition);
 
   /* 1. 記錄 — the web shows each phone's last contact instead of capture switches. */
   const record = settingsSection(
@@ -6792,8 +6800,8 @@ function aiForm(p, saved, probeFailed) {
           const box = el("div", null, "callout warn");
           box.setAttribute("role", "alert");
           add(box, el("p", `設定已儲存，但測試沒有成功：${failure}`), el("p", "請檢查金鑰和模型名稱，修改後再按一次「測試並儲存」。", "hint"));
-          if (probeFailed) return probeFailed(box);
-          feedback.replaceChildren(box);
+          const destination = probeFailed?.() || feedback;
+          destination.replaceChildren(box);
           box.tabIndex = -1;
           box.focus();
           return;
@@ -6826,15 +6834,12 @@ function providerDialog(done) {
     if (!ai.enabled) add(p, el("p", "可選擇是否傳送截圖。自動整理會用畫面文字和允許的截圖產生標題與摘要。", "hint"));
     const formBox = el("div");
     add(p, formBox);
-    aiForm(formBox, finish, (warning) => {
+    aiForm(formBox, finish, () => {
       // The save succeeded. The form and both switches must reflect that provider even if its probe failed.
       if (root.querySelector(".onboarding")) onboard(1);
       else refreshOnClose = true;
       providerDialog(done);
-      const feedback = $("#modal .ai-feedback") || $("#modal-body");
-      feedback.prepend(warning);
-      warning.tabIndex = -1;
-      warning.focus();
+      return $("#modal .ai-feedback") || add($("#modal-body"), el("div")).lastChild;
     });
     if (!ai.enabled) return;
     const auto = el("section", null, "ai-automation");
@@ -7535,7 +7540,10 @@ if (inBrowser) {
       });
     }
   });
-  addEventListener("scroll", syncCompactBar, { passive: true });
+  addEventListener("scroll", () => {
+    syncCompactBar();
+    root.querySelector(".section-jump")?.syncPosition?.();
+  }, { passive: true });
   // <details> toggle does not bubble; capture it to keep each summary's aria-expanded current.
   addEventListener("toggle", ({ target }) => {
     if (target instanceof HTMLDetailsElement)
@@ -7544,6 +7552,7 @@ if (inBrowser) {
   addEventListener("resize", () => {
     fitChrome(root.querySelector("main > .top"));
     fitChrome(root.querySelector("nav"));
+    root.querySelector(".section-jump")?.syncPosition?.();
   });
   const offline = $("#offline");
   // Timeline and 回顧 show the connection in their own status banner instead.
