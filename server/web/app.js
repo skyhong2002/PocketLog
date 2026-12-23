@@ -2132,6 +2132,8 @@ async function timelinePage(parent, seq) {
     if (details) {
       details.before(holder);
       add(holder, details, jump);
+      const connected = summary.querySelector(".status-ok");
+      if (connected) add(holder, connected);
     } else add(summary, jump);
     add(grid, summary);
   }
@@ -2426,13 +2428,12 @@ function installTimelineInspector(aside, left, cards, dayCards) {
       b.classList.toggle("is-selected", selected);
       if (inspectorMedia.matches && !b.hasAttribute("aria-expanded")) b.setAttribute("aria-pressed", String(selected));
       else b.removeAttribute("aria-pressed");
-      const detail = b.parentElement.querySelector(".activity-details") || b;
-      if (selected) detail.setAttribute("aria-controls", "activity-inspector");
-      else detail.removeAttribute("aria-controls");
+      if (selected) b.setAttribute("aria-controls", "activity-inspector");
+      else b.removeAttribute("aria-controls");
     });
   };
   const reset = (focus) => {
-    const origin = inspectedCard?.key;
+    const origin = inspectedCard?.trigger || inspectedCard?.key;
     inspectedCard = null;
     mark(null);
     aside.classList.remove("inspecting");
@@ -2441,10 +2442,7 @@ function installTimelineInspector(aside, left, cards, dayCards) {
       add(el("div", null, "inspector-hint"),
         el("p", cards.length ? "選擇詳情，查看或修改活動。" : "有活動卡時，可在這裡查看與修改。", "muted")),
     );
-    if (focus) {
-      const detailKey = `detail-${origin}`;
-      restoreFocus(left.querySelector(`[data-key="${CSS.escape(detailKey)}"]`) ? detailKey : origin, true);
-    }
+    if (focus) restoreFocus(origin, true);
   };
   const open = (c, focus, group = null, returnKey = null) => {
     const key = cardKey(group ?? c);
@@ -2569,7 +2567,7 @@ function cardMeta(c, category = styleFor(c.category)) {
 function track(data, visible) {
   const lane = el("div", null, "timeline");
   lane.addEventListener("focusin", ({ target }) => {
-    if (target.matches(".event")) requestAnimationFrame(() => {
+    if (target.matches(".event, .event-replay")) requestAnimationFrame(() => {
       if (document.activeElement === target) clearActivityHeader(target);
     });
   });
@@ -2583,7 +2581,7 @@ function track(data, visible) {
   // Pack those visual spans, since nonoverlapping times can still overlap in pixels.
   const font = parseFloat(getComputedStyle(document.documentElement).fontSize);
   const narrow = innerWidth < font * 15;
-  const minCardHeight = Math.max(52, Math.ceil(font * (narrow ? 8.8 : 3.5)));
+  const minCardHeight = Math.max(52, Math.ceil(font * (narrow ? 10.5 : 3.5)));
   const hourPx = Math.max(HOUR_PX, minCardHeight * 3.8);
   // A short card's reserved height stays on the time scale, never over a collapsed gap.
   const reserve = (minCardHeight / hourPx) * 3600000;
@@ -2667,27 +2665,20 @@ function track(data, visible) {
       continue;
     }
     for (const { card: c, lane: index, lanes, top, bottom } of group.placed) {
-      // A fixed-height schedule cell opens its movie in the inspector or mobile detail sheet.
-      const b = keyed(btn("", () => {
-        openCard(c);
-        if (!replayAvailable(c)) return;
-        const detail = inspectorMedia.matches ? document.querySelector("#activity-inspector") : $("#modal-body");
-        const movie = detail?.querySelector(".card-replay");
-        if (movie) {
-          movie.playReplay();
-          movie.onready = () => detail.querySelector(".card-replay")?.scrollIntoView({ block: "nearest" });
-        }
-      }, "event"), cardKey(c));
+      // Opening the record must not start playback.
+      const b = keyed(btn("", () => openCard(c), "event"), cardKey(c));
+      const slot = el("div", null, "event-slot");
+      add(slot, b);
       if (c.members) b.visitKeys = c.members.map(cardKey);
       const height = bottom - top;
       const category = styleFor(c.category);
-      b.style.setProperty("--top", `${top}px`);
-      b.style.setProperty("--height", `${height}px`);
-      b.style.setProperty("--cat", category.color);
-      b.style.setProperty("--lane", index);
-      b.style.setProperty("--lanes", lanes);
+      slot.style.setProperty("--top", `${top}px`);
+      slot.style.setProperty("--height", `${height}px`);
+      slot.style.setProperty("--cat", category.color);
+      slot.style.setProperty("--lane", index);
+      slot.style.setProperty("--lanes", lanes);
       const replay = replayAvailable(c);
-      b.setAttribute("aria-label", `${eventLabel(c)}，${replay ? "播放時段回放" : "查看詳情"}`);
+      b.setAttribute("aria-label", `${eventLabel(c)}，查看詳情`);
       b.title = b.getAttribute("aria-label").replaceAll("，", " · ");
       // Leave room for a wrapped metadata row and a full title before showing a summary.
       if (!narrow && height >= Math.max(minCardHeight, 6 * font)) {
@@ -2707,17 +2698,32 @@ function track(data, visible) {
         if (narrow) add(b, el("small", cardTimes(c)), el("small", `${c.category === null ? "" : category.name + " · "}${cardLength(c)}`));
         else add(b, el("small", `${c.category === null ? "" : category.name + " · "}${cardTimes(c)} · ${cardLength(c)}`));
       }
-      const affordance = el("span", replay ? "▶ 回放  ›" : "›", "event-go");
-      affordance.setAttribute("aria-hidden", "true");
-      add(b, affordance);
-      if (replay) b.classList.add("has-replay");
+      if (replay) {
+        const play = keyed(btn("", () => {
+          if (!inspectorMedia.matches || timelineInspector?.key !== cardKey(c)) openCard(c);
+          if (inspectorMedia.matches && inspectedCard) inspectedCard.trigger = play.dataset.key;
+          const detail = inspectorMedia.matches ? $("#activity-inspector") : $("#modal-body");
+          const movie = detail?.querySelector(".card-replay");
+          if (movie) {
+            movie.playReplay();
+            movie.onready = () => detail.querySelector(".card-replay")?.scrollIntoView({ block: "nearest" });
+          }
+        }, "event-replay"), `play-${cardKey(c)}`);
+        add(play, icon("play"), el("span", "回放"));
+        play.setAttribute("aria-label", `回放，${cardTitle(c)}，${cardTimes(c)}`);
+        add(slot, play);
+      } else {
+        const arrow = el("span", "›", "event-go");
+        arrow.setAttribute("aria-hidden", "true");
+        add(b, arrow);
+      }
       const highlight = () => {
-        const active = b.matches(":focus-visible") || (b.matches(":hover") && !lane.querySelector(".event:focus-visible"));
+        const active = slot.matches(":focus-within") || (slot.matches(":hover") && !lane.querySelector(".event-slot:focus-within"));
         for (const marker of lane.querySelectorAll(`.recorded-span[data-card="${CSS.escape(cardKey(c))}"]`))
           marker.classList.toggle("is-active", active);
       };
-      for (const event of ["pointerenter", "pointerleave", "focus", "blur"]) b.addEventListener(event, highlight);
-      add(lane, b);
+      for (const event of ["pointerenter", "pointerleave", "focusin", "focusout"]) slot.addEventListener(event, highlight);
+      add(lane, slot);
     }
   }
   if (today) {
@@ -2986,7 +2992,7 @@ function cardTitle(c) {
   return !c.title || c.title === c.app ? appName(c.app) : c.title;
 }
 /* Shared card structure (DESIGN §4): line 1 title; line 2 時間 · 時長 + category +
-   exception badges; line 3 a two-line summary; playable periods have a separate detail action. */
+   exception badges; line 3 a two-line summary; playable periods have a separate replay action. */
 function cardFace(b, c, category = styleFor(c.category)) {
   const summary = cardSummary(c);
   return add(b, el("strong", cardTitle(c), "activity-title"), cardMeta(c, category),
@@ -3089,7 +3095,7 @@ function activityList(parent, cards, dayCards = cards) {
   const list = el("ol", null, "activity-list");
   let closeReplay = null;
   list.addEventListener("focusin", ({ target }) => {
-    if (!target.matches(".activity:focus-visible")) return;
+    if (!target.matches(".activity:focus-visible, .activity-replay-toggle:focus-visible")) return;
     requestAnimationFrame(() => {
       // Tab may scroll the page after the focus event. Preserve the native
       // position unless it leaves the card under the sticky date header.
@@ -3113,7 +3119,10 @@ function activityList(parent, cards, dayCards = cards) {
       add(list, divider);
     }
     const category = styleFor(c.category);
-    const b = keyed(btn("", () => openCard(c), "activity"), cardKey(c));
+    const b = keyed(btn("", () => {
+      closeReplay?.(false);
+      openCard(c);
+    }, "activity"), cardKey(c));
     if (c.members) b.visitKeys = c.members.map(cardKey);
     b.style.setProperty("--cat", category.color);
     b.title = "查看活動詳情";
@@ -3138,16 +3147,11 @@ function activityList(parent, cards, dayCards = cards) {
       const host = el("div", null, "inline-card-replay");
       host.id = `replay-panel-${c.id}`;
       host.hidden = true;
-      const toggle = b;
-      toggle.classList.add("activity-replay-toggle");
+      const toggle = keyed(el("button", null, "activity-replay-toggle"), `play-${cardKey(c)}`);
+      toggle.type = "button";
       toggle.id = `replay-toggle-${c.id}`;
-      const playLabel = add(el("span", null, "play-label"), icon("play"), el("span", "回放"));
-      toggle.querySelector(".activity-title").prepend(playLabel, " ");
-      const detail = keyed(btn("詳情", () => {
-        closeReplay?.(false);
-        openCard(c);
-      }, "activity-details"), `detail-${cardKey(c)}`);
-      detail.setAttribute("aria-label", `活動詳情，${cardTimes(c)}`);
+      const actionText = el("span", "回放");
+      add(toggle, icon("play"), actionText);
       let collapse = () => {};
       const portions = replayParts(c);
       let primary, picker;
@@ -3162,7 +3166,8 @@ function activityList(parent, cards, dayCards = cards) {
         let description = label ? `${label} 時段回放` : "播放時段回放";
         if (!portions.length) {
           // The saved capture minute needs no index fetch or speed conversion.
-          toggle.querySelector(".replay-resume")?.remove();
+          b.querySelector(".replay-resume")?.remove();
+          b.setAttribute("aria-label", `${face}，查看詳情`);
           const point = replayMemory.get(replayBookmarkKey(c));
           if (point && point.at > now - REPLAY_WINDOW_MS && point.at >= c.start_ms && point.at < c.end_ms) {
             const minute = time(point.at);
@@ -3173,7 +3178,8 @@ function activityList(parent, cards, dayCards = cards) {
               cue.classList.add("has-progress");
               cue.style.setProperty("--played", point.playedPercent + "%");
             }
-            toggle.append(cue);
+            b.append(cue);
+            b.setAttribute("aria-label", `${faceLabel(b, c)}，查看詳情`);
           }
         }
         if (primary) {
@@ -3183,8 +3189,9 @@ function activityList(parent, cards, dayCards = cards) {
           delete picker.dataset.current;
           picker.selectedIndex = 0;
         }
+        actionText.textContent = last || b.querySelector(".replay-resume") ? "續播" : "回放";
         toggle.title = description;
-        toggle.setAttribute("aria-label", `${faceLabel(toggle, c)}，${description}`);
+        toggle.setAttribute("aria-label", `${actionText.textContent}，${faceLabel(b, c)}，${description}`);
         return target ?? c;
       }
       // This local disclosure must stay enabled so collapse can restore focus to it.
@@ -3234,6 +3241,7 @@ function activityList(parent, cards, dayCards = cards) {
         replay.playReplay();
         toggle.setAttribute("aria-expanded", "true");
         if (trigger.matches("button")) trigger.setAttribute("aria-expanded", "true");
+        actionText.textContent = "收合";
         toggle.title = "收合時段回放";
         toggle.setAttribute("aria-label", `${face}，收合時段回放`);
         // Follow changes in the bars only until the reader scrolls away.
@@ -3270,8 +3278,8 @@ function activityList(parent, cards, dayCards = cards) {
         picker = replayPartPicker(c, portions, openRange);
         picker.setAttribute("aria-controls", host.id);
         row.append(primary, picker);
-        item.append(detail, row);
-      } else item.append(detail);
+        item.append(toggle, row);
+      } else item.append(toggle);
       host.addEventListener("keydown", event => {
         if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
         event.preventDefault();
@@ -6807,7 +6815,8 @@ function aiForm(p, saved, probeFailed) {
       choose.focus({ focusVisible: false });
     };
     add(form, row(loadModels), listBox);
-    const images = check(form, "讓 AI 看截圖", same ? ai.image_support : preset.images !== false, "模型要能讀圖片；關閉時只送畫面文字。");
+    const images = check(form, "讓 AI 看截圖", same ? ai.image_support : preset.images !== false,
+      "開啟後，若另行同意自動整理，畫面文字與截圖都可能傳給這項服務。只想傳文字可關閉。");
     let format = null;
     if (custom) {
       const advanced = el("details", null, "topic");
@@ -6885,8 +6894,9 @@ function providerDialog(done) {
       await done();
     };
     if (!ai.enabled) add(p, el("p", "可選擇是否傳送截圖。自動整理會用畫面文字和允許的截圖產生標題與摘要。", "hint"));
-    const formBox = el("div");
+    const formBox = el("div", null, "provider-editor");
     add(p, formBox);
+    if (ai.enabled) add(formBox, el("p", "修改服務、金鑰或模型後，請按「測試並儲存」。", "hint"));
     aiForm(formBox, finish, () => {
       // The save succeeded. The form and both switches must reflect that provider even if its probe failed.
       if (root.querySelector(".onboarding")) onboard(1);
@@ -6896,7 +6906,8 @@ function providerDialog(done) {
     });
     if (!ai.enabled) return;
     const auto = el("section", null, "ai-automation");
-    add(auto, el("h3", "自動化"));
+    add(auto, el("h3", "自動化"), el("p",
+      "使用已儲存的服務。開關各自生效，不需再按儲存。", "hint"));
     aiSwitches(auto, rerender);
     add(p, auto, add(el("div", null, "danger-zone"), keyed(btn("停用並刪除金鑰", async () => {
       if (await removeProvider()) await finish();

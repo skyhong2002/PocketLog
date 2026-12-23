@@ -287,17 +287,24 @@ const data = {
       await page.waitForSelector(".activity");
       await shot("timeline");
       if (root === "server/web") {
+        const first = await page.locator(".activity-item").first().boundingBox();
+        console.log("First activity", width, first);
+        if (width === 390) assert(first.y < page.viewportSize().height * 0.42);
         assert.equal(await page.locator(".stack-legend li").count(), 5);
         assert.match(await page.locator(".status-line").innerText(), /上次連線/);
       }
       await page.locator(".breakdown summary").click();
       await shot("breakdown");
       await page.locator(".breakdown summary").click();
-      await page.locator(".activity").first().click();
+      await page.locator(".activity-replay-toggle").first().click();
       await page.locator(".replay-play").waitFor();
       await page.locator(".replay-play").click();
       await shot("replay");
-      await page.locator("[data-key^=detail-card-]").first().click();
+      await page.locator(root === "server/web" ? ".activity" : "[data-key^=detail-card-]").first().click();
+      if (root === "server/web") {
+        await page.locator('[data-key="edit-text"]').waitFor();
+        assert.equal(await page.locator(".replay-play").count(), 0);
+      }
       await shot("detail");
       await click("edit-text");
       await shot("edit");

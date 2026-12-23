@@ -145,6 +145,12 @@ async function check(browser, action) {
     for (const width of [1280, 960]) {
       await page.setViewportSize({ width, height: 800 });
       await page.locator(".event").click();
+      const edit = page.getByText("修改文字", { exact: true });
+      await edit.waitFor();
+      assert.equal(await track.count(), 0, "Reading an event must not start playback");
+      await page.keyboard.press("Escape");
+      await edit.waitFor({ state: "detached" });
+      await page.locator(".event-replay").click();
       await pause.click();
       assert.deepEqual(latest(), second);
       assert.equal(await track.getAttribute("max"), "27000");
@@ -170,7 +176,7 @@ async function check(browser, action) {
     const card = page.locator(".activity-replay-toggle");
     await card.waitFor();
     await page.evaluate(() => Object.defineProperty(document, "fullscreenEnabled", { value: false }));
-    const summary = card.locator(".activity-summary");
+    const summary = page.locator(".activity-item:has(.activity-replay-toggle) .activity-summary");
     assert(await summary.isVisible());
     assert((await card.getAttribute("aria-label")).endsWith("播放時段回放"));
     await auditPlayer("day");
@@ -229,7 +235,7 @@ async function check(browser, action) {
     await page.keyboard.press("Escape");
     assert(await card.evaluate(node => node === document.activeElement));
     assert(await summary.isVisible());
-    const cue = card.locator(".replay-resume");
+    const cue = page.locator(".activity-item:has(.activity-replay-toggle) .replay-resume");
     await cue.waitFor();
     assert.equal(await cue.textContent(), "本頁續播 · 上次 09:00");
     assert.match(await card.getAttribute("aria-label"), /本頁續播 · 上次 09:00.*，時段回放，已播 \d+%$/);

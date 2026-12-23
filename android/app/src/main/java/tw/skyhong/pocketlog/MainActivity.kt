@@ -120,7 +120,6 @@ class MainActivity : Activity() {
     private var replayScrollGuard: ((Int?) -> Unit)? = null
     private var timelineWatch: TimelineUpdateWatch? = null
     private var uploadUpdates: SyncHealthViewUpdates? = null
-    private var restoreSyncTheme: (() -> Unit)? = null
     @Volatile private var visible = false
     private var tab = Tab.TIMELINE
     private var restoreTab: Tab? = null
@@ -392,6 +391,8 @@ class MainActivity : Activity() {
     private var timelineBanner: (() -> Unit)? = null
     /** The capture status line (目前：…), placed inside the day summary or the empty-day card. */
     private var captureStatus: LinearLayout? = null
+    /** Quiet entrance to 同步診斷. Shown only while [uploadPanel] has nothing to report. */
+    private var syncEntry: Button? = null
     /** Back from a timeline opened by a search result or a week row returns there. */
     private var timelineBack: (() -> Unit)? = null
         set(value) {
@@ -488,8 +489,7 @@ class MainActivity : Activity() {
         appListActions?.let(shell::removeView); appListActions = null
         partPicker?.dismiss(); partPicker = null
         afterReplay = null
-        timelineBanner = null; captureStatus = null
-        restoreSyncTheme?.invoke(); restoreSyncTheme = null
+        timelineBanner = null; captureStatus = null; syncEntry = null
         uploadUpdates?.stop(); uploadUpdates = null
         timelineWatch?.close(); timelineWatch = null
         if (tab != null) this.tab = tab
@@ -511,6 +511,7 @@ class MainActivity : Activity() {
         ui.text(titles, title, if (resources.configuration.fontScale > 2f) 18f else 22f, bold = true).apply { tag = "screen-title"; isAccessibilityHeading = true; maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
         headerSubtitle = ui.text(titles, subtitle ?: "", 14f, Palette.INK, bold = true).apply { visibility = if (subtitle != null) View.VISIBLE else View.GONE }
         if (action != null) header.addView(iconButton(action.first, action.second, action.third))
+        page.setPadding(page.paddingLeft, ui.dp(8), page.paddingRight, page.paddingBottom)
         page.removeAllViews(); scroll.scrollTo(0, 0); headerDivider.visibility = View.INVISIBLE
         if (!busy) statusStrip.visibility = View.GONE
         navWanted = nav; applyBottomInsets(); if (nav) renderNav()
@@ -657,7 +658,22 @@ class MainActivity : Activity() {
             addView(content)
         }
         dialog().setTitle(title).setView(scrolling).setNegativeButton("取消") { _, _ -> cancel() }.setOnCancelListener { cancel() }
-            .setPositiveButton(positive) { _, _ -> ok() }.showSecure()
+            .setPositiveButton(positive) { _, _ -> ok() }.showSecure().apply {
+                // Give both choices the same target and visual weight for an informed decision.
+                for (id in listOf(AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_POSITIVE)) {
+                    getButton(id).apply {
+                        background = ui.ripple(ui.shape(Palette.ACCENT_SOFT, 24f), 24f)
+                        setTextColor(Palette.ACCENT_DARK)
+                        minimumHeight = ui.dp(48)
+                        setPadding(ui.dp(18), ui.dp(8), ui.dp(18), ui.dp(8))
+                        // Filled buttons need a gap, so a tap meant for one cannot land on the other.
+                        if (id == AlertDialog.BUTTON_POSITIVE) (layoutParams as? ViewGroup.MarginLayoutParams)?.let {
+                            it.marginStart = ui.dp(12)
+                            layoutParams = it
+                        }
+                    }
+                }
+            }
     }
 
     // ---------------------------------------------------------------- shared formatting
@@ -1152,6 +1168,7 @@ class MainActivity : Activity() {
                 ui.card(body).apply {
                     jumpChip(sections, "不會記下什麼", ui.heading(this, "不會記下"))
                     neverCaptured(this)
+                    ui.meta(this, "想避免日誌出現在截圖或最近使用的應用程式預覽中，可到「設定 → 手機資料」開啟防止截圖。", top = 8)
                 }
                 ui.card(body).apply {
                     jumpChip(sections, "保存多久", ui.heading(this, "保存多久"))
@@ -1232,6 +1249,9 @@ class MainActivity : Activity() {
         }, header.childCount - 1)
         timelineDateBar.visibility = View.VISIBLE
         dateNav(timelineDateBar) { day = it; home() }
+        // The date row already has room around its text. Leave the rest of the first screen to the cards.
+        (timelineDateBar.getChildAt(0).layoutParams as LinearLayout.LayoutParams).bottomMargin = 0
+        page.setPadding(page.paddingLeft, 0, page.paddingRight, page.paddingBottom)
         if (reopenPeriod?.standalone == true) restoreStandalone(dayReplayScope(selected))
         header.addView(iconButton(R.drawable.ic_more, "回放與相簿") {
             val settings = RecordingSettings(this)
@@ -1286,7 +1306,7 @@ class MainActivity : Activity() {
         }
         // Drawn now, placed by renderTimeline inside the day summary (or the empty-day card).
         val status = ui.column(null)
-        captureStatus = status
+        captureStatus = ui.horizontal(null, 4).apply { addView(status, ui.lp(0, weight = 1f)) }
         uploadPanel(ui.column(body))
         val slot = ui.column(body)
         fun wholeDayFailed(reason: String) {
@@ -1296,6 +1316,7 @@ class MainActivity : Activity() {
             timelineWatch?.close(); timelineWatch = null
             slot.removeAllViews()
             errorPage(slot, selected, reason) { home() }
+            attachSyncEntry(slot)
             timelineBanner?.invoke()
         }
         /**
@@ -1361,6 +1382,7 @@ class MainActivity : Activity() {
         }
         // Component 7: skeleton cards plus the banner's loading state (with a progress indicator).
         skeletons(slot)
+        attachSyncEntry(slot)
         timelineBanner?.invoke()
         timelinePreviewExecutor.execute {
             val (from, to) = range(selected)
@@ -1399,6 +1421,7 @@ class MainActivity : Activity() {
                     slot.removeAllViews()
                     local.onSuccess { renderTimeline(slot, it) }.onFailure {
                         if (connection == null) errorPage(slot, selected, "無法讀取手機上的時間軸") { home() } else skeletons(slot)
+                        attachSyncEntry(slot)
                     }
                 } else if (loaded === early) {
                     local.onSuccess { replaceTimeline(slot, it) {} }
@@ -1472,7 +1495,8 @@ class MainActivity : Activity() {
             setPadding(ui.dp(14), ui.dp(8), ui.dp(6), ui.dp(8)); minimumHeight = ui.dp(48)
             (layoutParams as LinearLayout.LayoutParams).bottomMargin = ui.dp(12)
             if (loading && resources.configuration.fontScale <= 2f) {
-                minimumHeight = ui.dp(if (resources.configuration.fontScale > 1.3f) 72 else 110)
+                // Same height as the day total that replaces it.
+                minimumHeight = ui.dp(if (resources.configuration.fontScale > 1.3f) 72 else 60)
                 tag = "loading-overview"
             }
         }
@@ -1507,7 +1531,7 @@ class MainActivity : Activity() {
     private fun skeletons(slot: LinearLayout) {
         // At the largest font size the date banner fills the compact summary slot.
         if (resources.configuration.fontScale <= 2f) ui.column(slot, padding = 8).apply {
-            minimumHeight = ui.dp(if (resources.configuration.fontScale > 1.3f) 36 else 64)
+            minimumHeight = ui.dp(if (resources.configuration.fontScale > 1.3f) 36 else 48)
             gravity = Gravity.CENTER_VERTICAL
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             ui.horizontal(this, 10).apply {
@@ -1515,7 +1539,12 @@ class MainActivity : Activity() {
                 addView(View(this@MainActivity).apply { background = ui.shape(0xFFF3E6CE.toInt(), 8f) }, ui.lp(0, ui.dp(12), weight = 1f))
                 addView(View(this@MainActivity).apply { background = ui.shape(Palette.HAIRLINE, 8f) }, ui.lp(ui.dp(88), ui.dp(16)))
             }
-            (layoutParams as LinearLayout.LayoutParams).bottomMargin = ui.dp(16)
+            // Today also has the phone status row below the categories.
+            (layoutParams as LinearLayout.LayoutParams).bottomMargin = ui.dp(when {
+                resources.configuration.fontScale > 1.3f -> 16
+                day == journalDay() -> 36
+                else -> 0
+            })
         }
         if (resources.configuration.fontScale > 2f) {
             ui.horizontal(slot, 10).apply {
@@ -1527,7 +1556,8 @@ class MainActivity : Activity() {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             repeat(2) {
                 addView(View(this@MainActivity).apply { background = ui.shape(Palette.HAIRLINE, 12f) },
-                    ui.lp(0, ui.dp(44), weight = 1f, top = 8, bottom = 12))
+                    if (resources.configuration.fontScale > 1.3f) ui.lp(0, ui.dp(44), weight = 1f, top = 8, bottom = 12)
+                    else ui.lp(0, ui.dp(48), weight = 1f, bottom = 6))
             }
         }
         repeat(3) { index ->
@@ -1562,7 +1592,7 @@ class MainActivity : Activity() {
     private fun errorPage(slot: LinearLayout, failed: LocalDate, reason: String, retry: () -> Unit) {
         val large = resources.configuration.fontScale > 1.3f
         val repeated = retryingDay == failed
-        val title = if (repeated) "重試失敗" else "無法載入"
+        val title = if (repeated) "重試後仍無法載入" else "無法載入"
         ui.card(slot, padding = if (large) 10 else 24).apply {
             gravity = Gravity.CENTER_HORIZONTAL
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE
@@ -1573,7 +1603,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER; isAccessibilityHeading = true; contentDescription = "$title ${dateTitle(failed)}"
             }
             ui.text(this, reason, 14f, Palette.MUTED).gravity = Gravity.CENTER
-            ui.meta(this, "手機無當日副本", top = 2).gravity = Gravity.CENTER
+            ui.meta(this, "這支手機沒有當天的副本", top = 2).gravity = Gravity.CENTER
             ui.text(this, if (repeated) "請檢查網路與 VPN。" else "請確認網路。", 14f, top = 6).gravity = Gravity.CENTER
             val retryLabel = "重試 ${failed.monthValue}/${failed.dayOfMonth}"
             fun retryDay() { retryingDay = failed; retry() }
@@ -1645,11 +1675,25 @@ class MainActivity : Activity() {
      * Moves the capture status line into [parent] (the day summary or the empty-day card). Only on
      * today: on a past day 「目前：…」 would read like a description of that day.
      */
-    private fun attachCaptureStatus(parent: LinearLayout) {
+    private fun attachCaptureStatus(parent: LinearLayout, top: Int = 6) {
         if (day != journalDay()) return
         val line = captureStatus ?: return
         (line.parent as? ViewGroup)?.removeView(line)
-        parent.addView(line, ui.lp(top = 6))
+        parent.addView(line, ui.lp(top = top))
+    }
+
+    /**
+     * Puts the quiet 同步診斷 entrance beside today's phone status, or after everything else in [slot].
+     * Call after every redraw of [slot]. A queue, a rejection or a failure uses the row above the summary.
+     */
+    private fun attachSyncEntry(slot: LinearLayout) {
+        val entry = syncEntry ?: return
+        (entry.parent as? ViewGroup)?.removeView(entry)
+        val beside = captureStatus?.takeIf { line ->
+            resources.configuration.fontScale <= 1.3f && generateSequence(line.parent) { it.parent }.any { it === slot }
+        }
+        if (beside != null) beside.addView(entry, wrap())
+        else slot.addView(entry, wrap().apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = ui.dp(4) })
     }
 
     private data class SearchResult(
@@ -2024,6 +2068,10 @@ class MainActivity : Activity() {
         }
     }
 
+    /** [quiet] means nothing waits, nothing was rejected and there is no result to read. */
+    private class UploadSummary(val label: String, val canUpload: Boolean, val retryAt: Long, val quiet: Boolean, val warn: Boolean)
+
+    /** Queue status above the day. With nothing to report it collapses into [syncEntry]. */
     private fun uploadPanel(parent: LinearLayout) {
         val stacked = resources.configuration.run { fontScale > 1.3f || screenWidthDp < 360 }
         val row = if (stacked) ui.column(parent) else ui.horizontal(parent, 4)
@@ -2047,6 +2095,26 @@ class MainActivity : Activity() {
             if (!stacked) layoutParams = wrap()
             setPadding(ui.dp(8), ui.dp(6), ui.dp(8), ui.dp(6))
         }
+        (row.layoutParams as LinearLayout.LayoutParams).bottomMargin = ui.dp(4)
+        val entry = ui.button(null, "同步診斷", Tone.TEXT) {
+            if (!busy) syncHealth { home() }
+        }.apply {
+            textSize = 13f; isSingleLine = false
+            setPadding(ui.dp(8), ui.dp(6), 0, ui.dp(6))
+            setCompoundDrawablesRelative(null, null, scaled(R.drawable.ic_chevron, 18, Palette.ACCENT_DARK), null)
+        }
+        syncEntry = entry
+        // Hide the children, not [parent]: an empty column still reports its height to the scroll correction below.
+        row.visibility = View.GONE
+        fun showPanel(open: Boolean, warn: Boolean = false) {
+            val focused = if (open) entry.isFocused else message.isFocused
+            row.visibility = if (open) View.VISIBLE else View.GONE
+            entry.visibility = if (open) View.GONE else View.VISIBLE
+            row.background = if (warn) ui.shape(Palette.WARN_SOFT, 14f) else null
+            row.setPadding(ui.dp(if (warn) 8 else 0), 0, ui.dp(if (warn) 4 else 0), 0)
+            message.setTextColor(if (warn) Palette.WARN_INK else Palette.ACCENT_DARK)
+            if (focused) (if (open) message else entry).requestFocus()
+        }
         val session = generation
         var uploadLaidOut = false
         parent.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
@@ -2066,6 +2134,7 @@ class MainActivity : Activity() {
                 bar.max = progress.total.coerceAtLeast(1)
                 bar.progress = progress.sent
                 action.visibility = View.GONE
+                showPanel(true)
                 message.text = if (progress.total == 0) "同步診斷 · 正在準備上傳…" else listOfNotNull(
                     "同步診斷 · 已送達 ${progress.sent} / ${progress.total} 筆",
                     progress.message.takeIf { it.isNotBlank() }
@@ -2087,8 +2156,8 @@ class MainActivity : Activity() {
                     val reason = when {
                         connection == null -> "尚未連線"
                         settings.isAuthRejected(connection) -> "金鑰失效"
-                        queued.isEmpty() -> null
                         settings.controlRefused -> "伺服器拒絕連線"
+                        queued.isEmpty() -> null
                         retryAt > now -> "等候重試"
                         else -> SyncEngine.networkStatus(network, settings.wifiOnly)?.let {
                             if (it == "等待 Wi‑Fi") "等待不計流量的網路" else it
@@ -2105,14 +2174,19 @@ class MainActivity : Activity() {
                     }
                     val limit = pendingLimit.takeIf { connection == null && queued.isNotEmpty() }
                     val label = listOfNotNull(status, limit, result?.takeIf { it.isNotBlank() }).joinToString("\n")
-                    Triple(label, queued.isNotEmpty() && !settings.isAuthRejected(connection), retryAt)
-                }.getOrDefault(Triple("同步診斷 · 暫時讀不到待傳狀態", false, 0L))
+                    val rejectedKey = settings.isAuthRejected(connection)
+                    UploadSummary(label, queued.isNotEmpty() && !rejectedKey, retryAt,
+                        quiet = queued.isEmpty() && rejected == 0 && (reason == null || connection == null) && result.isNullOrBlank(),
+                        warn = rejected > 0 || rejectedKey || (connection != null && settings.controlRefused))
+                }.getOrDefault(UploadSummary("同步診斷 · 暫時讀不到待傳狀態", false, 0L, quiet = false, warn = true))
                 handler.post {
                     if (session != generation || !parent.isAttachedToWindow || isDestroyed || !visible ||
                         SyncEngine.manualProgress?.running == true) return@post
-                    message.text = summary.first
-                    action.visibility = if (summary.second && summary.third == 0L) View.VISIBLE else View.GONE
-                    uploadUpdates?.refreshAtDeadline(if (summary.second) summary.third else 0L)
+                    message.text = summary.label
+                    entry.text = if (connection == null) "同步診斷 · 未連線" else "同步診斷"
+                    action.visibility = if (summary.canUpload && summary.retryAt == 0L) View.VISIBLE else View.GONE
+                    showPanel(!summary.quiet, summary.warn)
+                    uploadUpdates?.refreshAtDeadline(if (summary.canUpload) summary.retryAt else 0L)
                 }
             }
         }
@@ -2124,7 +2198,6 @@ class MainActivity : Activity() {
         val body = screen("同步診斷", tab = tab, back = back, nav = false,
             action = Triple(R.drawable.ic_sync, "重新檢查同步狀態", refresh), refresh = refresh)
         val view = SyncHealthView(ui)
-        restoreSyncTheme = view.theme(window, shell, header, headerDivider)
         view.loading(body)
         val session = generation
         // Never queue local diagnostics behind a server read on the main request executor.
@@ -2306,6 +2379,7 @@ class MainActivity : Activity() {
         val focusedCard = focused?.let(::cardTagOf)
         val focusedControl = (focused as? TextView)?.takeIf { it !is EditText && cardTagOf(it) != null && it.tag !is String }?.text?.toString()
         val accessibilityFocused = focused?.isAccessibilityFocused == true
+        val syncFocused = focused != null && focused === syncEntry
         slot.removeAllViews()
         renderTimeline(slot, data, false)
         watch()
@@ -2319,12 +2393,19 @@ class MainActivity : Activity() {
             restoreReadingPosition()
             if (focusedCard != null) {
                 val cardView = slot.findViewWithTag<View>(focusedCard)
-                val target = focusedControl?.let { label -> cardView?.let { findControl(it, label) } } ?: cardView
+                // A play control can be replaced by the one for a known range, or be gone once the day is checked.
+                val owner = focusedCard.replace(cardControl, "")
+                val target = focusedControl?.let { label -> cardView?.let { findControl(it, label) } }
+                    ?: sequenceOf(focusedCard, "$owner:primary", "$owner:play", owner)
+                        .firstNotNullOfOrNull { tag -> slot.findViewWithTag<View>(tag)?.takeIf { it.isShown } }
                 if (target != null && (target.requestFocus() || target.requestFocusFromTouch()) && accessibilityFocused)
                     target.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
-            }
+            } else if (syncFocused) syncEntry?.takeIf { it.isShown }?.let { it.requestFocus() || it.requestFocusFromTouch() }
         }
     }
+
+    /** Tag suffix of a control inside a card, as opposed to the card itself. */
+    private val cardControl = Regex(":(play|primary|choose)$")
 
     private fun cardTagOf(view: View): String? {
         var current: View? = view
@@ -2365,6 +2446,7 @@ class MainActivity : Activity() {
         if (list.isEmpty()) {
             // An empty local preview is not an empty day: keep the loading skeleton until the server answers.
             if (preview) skeletons(slot) else emptyDay(slot, data.optBoolean("context_pending"), offline)
+            attachSyncEntry(slot)
             // A temporary empty offline copy cannot replace the saved server reading position.
             if (!preview && !offline) restoreReadingPosition()
             return
@@ -2372,15 +2454,16 @@ class MainActivity : Activity() {
         val parts = totals(list)
         val jump = daySummary(slot, list, parts, data, offline)
         timelineContent(slot, list, jumpToActivity, preview, jump, parts.toMap())
+        attachSyncEntry(slot)
     }
 
     private fun daySummary(slot: LinearLayout, list: List<JSONObject>, parts: List<Pair<String, Long>>, data: JSONObject, offline: Boolean): Button {
         val tracked = TimelineMath.covered(intervals(list))
         val veryLarge = resources.configuration.fontScale > 2f
-        if (!veryLarge) ui.landscape(slot, if (resources.configuration.fontScale > 1.3f) "僅計記錄" else "僅計記錄時段", TimelineMath.duration(tracked), "04:00 起算")
+        val large = resources.configuration.fontScale > 1.3f
+        if (!veryLarge) ui.landscape(slot, TimelineMath.duration(tracked), if (large) "僅計記錄 · 04:00 起算" else "04:00 起算 · 僅計記錄時段")
         val breakdown = ui.column(slot)
         val summary = ui.column(null)
-        val large = resources.configuration.fontScale > 1.3f
         val strip = ui.horizontal(breakdown, 8)
         if (veryLarge) {
             val total = ui.column(null).apply {
@@ -2392,43 +2475,72 @@ class MainActivity : Activity() {
             ui.meta(total, "").tag = "activity-count"
             breakdown.addView(total, 0, ui.lp(bottom = 4))
         }
+        val colors = parts.map { colorFor(it.first) to it.second }
+        val total = parts.sumOf { it.second }
         var overlapNote: View? = null
         var digest: View? = null
-        fun Button.updateBreakdown() {
+        lateinit var toggle: View
+        lateinit var caption: TextView
+        fun updateBreakdown() {
             digest?.visibility = if (breakdownOpen) View.GONE else View.VISIBLE
             overlapNote?.visibility = if (breakdownOpen) View.GONE else View.VISIBLE
             summary.visibility = if (breakdownOpen) View.VISIBLE else View.GONE
-            text = when {
+            caption.text = when {
                 veryLarge -> if (breakdownOpen) "明細 ▴" else "明細 ▾"
-                breakdownOpen -> "收合分類  ▴"
+                breakdownOpen -> "收合分類 ▴"
                 large -> "明細 ▾"
-                else -> "分類明細  ▾"
+                else -> "分類明細 ▾"
             }
-            contentDescription = if (breakdownOpen) "收合分類明細" else if (large) "展開分類明細與記錄狀態" else "展開分類明細"
-            if (veryLarge) contentDescription = "僅計記錄時段，${TimelineMath.duration(tracked)}，$contentDescription"
-            stateDescription = if (breakdownOpen) "已展開" else "已收合"
+            val action = if (breakdownOpen) "收合分類明細" else if (large) "展開分類明細與記錄狀態" else "展開分類明細"
+            toggle.contentDescription = when {
+                veryLarge -> "僅計記錄時段，${TimelineMath.duration(tracked)}，$action"
+                // The bar and its words are part of this control, so it also reads them.
+                !large && !breakdownOpen -> listOfNotNull(action, digest?.contentDescription).joinToString("，")
+                else -> action
+            }
+            toggle.stateDescription = if (breakdownOpen) "已展開" else "已收合"
         }
-        ui.button(strip, "", if (veryLarge) Tone.CHIP else Tone.TEXT) {
-            breakdownOpen = !breakdownOpen
-            (it as Button).updateBreakdown()
-        }.apply {
-            layoutParams = if (veryLarge) ui.lp(0, weight = 1f) else wrap()
-            updateBreakdown()
-            textSize = if (veryLarge) 13f else 14f
-            setPadding(ui.dp(4), 0, ui.dp(4), 0)
+        if (large) {
+            toggle = ui.button(strip, "", if (veryLarge) Tone.CHIP else Tone.TEXT) {
+                breakdownOpen = !breakdownOpen
+                updateBreakdown()
+            }.apply {
+                caption = this
+                layoutParams = if (veryLarge) ui.lp(0, weight = 1f) else wrap()
+                textSize = if (veryLarge) 13f else 14f
+                setPadding(ui.dp(4), 0, ui.dp(4), 0)
+            }
+            summary.addView(CategoryBarView(this, colors), ui.lp(bottom = 8))
+            if (total > 0) digest = categoryDigest(breakdown, parts, total, if (veryLarge) 1 else 2)
+        } else {
+            // One 48 dp control: the stacked bar with its words underneath.
+            val block = ui.column(strip).apply {
+                layoutParams = ui.lp(0, weight = 1f)
+                minimumHeight = ui.dp(48); gravity = Gravity.CENTER_VERTICAL
+                setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4))
+                background = ui.ripple(null, 12f)
+                isClickable = true; isFocusable = true
+                setOnClickListener {
+                    breakdownOpen = !breakdownOpen
+                    updateBreakdown()
+                }
+            }
+            toggle = block
+            val line = ui.horizontal(block, 8).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }
+            line.addView(CategoryBarView(this, colors), ui.lp(0, weight = 1f))
+            caption = ui.text(line, "", 13f, Palette.ACCENT_DARK, bold = true).apply { layoutParams = wrap() }
+            val roomy = resources.configuration.run { screenWidthDp / fontScale >= 400f }
+            if (total > 0) digest = categoryDigest(block, parts, total, if (roomy) 3 else 2).apply {
+                isScreenReaderFocusable = false
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                (layoutParams as LinearLayout.LayoutParams).apply { topMargin = ui.dp(3); bottomMargin = 0 }
+            }
         }
-
-        val colors = parts.map { colorFor(it.first) to it.second }
-        if (large) summary.addView(CategoryBarView(this, colors), ui.lp(bottom = 8))
-        else strip.addView(CategoryBarView(this, colors), ui.lp(0, weight = 1f))
+        updateBreakdown()
         val jump = ui.button(strip, "到首張", if (veryLarge) Tone.TONAL else Tone.TEXT) {}.apply {
             layoutParams = if (large) ui.lp(0, weight = 1f) else wrap()
             textSize = 14f
             setPadding(ui.dp(4), 0, ui.dp(4), 0)
-        }
-        val total = parts.sumOf { it.second }
-        if (total > 0) digest = categoryDigest(breakdown, parts, total, if (veryLarge) 1 else if (large) 2 else 3).apply {
-            visibility = if (breakdownOpen) View.GONE else View.VISIBLE
         }
         breakdown.addView(summary, ui.lp(bottom = 8))
         colors.forEachIndexed { index, (color, duration) ->
@@ -2496,7 +2608,7 @@ class MainActivity : Activity() {
             ui.meta(summary, "首筆 ${clock(first)} · 末筆結束 ${clock(last)}", bottom = 4)
         }
         if (large) ui.meta(summary, "共 ${list.size} 筆，空白時段不代表沒有活動。", bottom = 4)
-        attachCaptureStatus(detail)
+        attachCaptureStatus(detail, top = if (large) 6 else 0)
         return jump
     }
 
@@ -2551,7 +2663,7 @@ class MainActivity : Activity() {
             }
         }
         if (categoryFilter.let { it != null && it !in present }) categoryFilter = null
-        (tools.layoutParams as LinearLayout.LayoutParams).bottomMargin = ui.dp(10)
+        (tools.layoutParams as LinearLayout.LayoutParams).bottomMargin = ui.dp(6)
         lateinit var filter: Button
         val from = TimelineMath.dayStart(day, zone)
         val to = TimelineMath.dayStart(day.plusDays(1), zone)
@@ -2776,23 +2888,26 @@ class MainActivity : Activity() {
         val (replayRange, bounds) = offlineRange()
         val spokenRange = bounds ?: replayRange
         fun metadata(range: String?) = (listOfNotNull(time, spokenCategory, range) + badgeList).joinToString(" · ")
-        val meta = metadata(spokenRange)
         val appName = app.takeIf { it.isNotBlank() }?.let(appNames::name)?.takeIf { it != title }
+        // Short label: the full summary stays in the detail sheet, which every card opens.
+        fun describe(range: String?) = TimelineReading.cardDescription(title, appName, metadata(range), summary, listOf("開啟活動詳情"))
         val categoryColor = category?.let(::colorFor) ?: MIXED_CATEGORY
         val fill = if (timelineList) Palette.PAPER else Palette.tint(categoryColor, .20f)
         val stripe = categoryColor
         val surface = if (timelineList) ui.shape(fill, 16f, Palette.BORDER)
             else LayerDrawable(arrayOf(ui.shape(stripe, 9f), InsetDrawable(ui.shape(fill, 7f), ui.dp(4), 0, 0, 0)))
-        return ui.column(null).apply {
+        return ui.column(null).apply card@{
             tag = "card:${first.getString("id")}"
             background = ui.cardRipple(surface, if (timelineList) 16f else 9f)
             setPadding(ui.dp(13), ui.dp(8), ui.dp(10), ui.dp(8))
             gravity = Gravity.CENTER_VERTICAL
             isFocusable = true
-            // Short label: the full summary stays in the detail sheet.
-            contentDescription = TimelineReading.cardDescription(title, appName, meta, summary, listOf("開啟活動詳情"))
+            contentDescription = describe(spokenRange)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-            val row = ui.horizontal(this, 6)
+            // Text on the left, playback on the right. The two areas have separate targets.
+            val face = ui.horizontal(this, 8).apply { gravity = Gravity.TOP }
+            val texts = ui.column(face).apply { layoutParams = ui.lp(0, weight = 1f) }
+            val row = ui.horizontal(texts, 6)
             val enlarged = timelineList && resources.configuration.fontScale > 1.3f
             if (resources.configuration.fontScale <= 1.3f) timelineIcon(app, category ?: "unsorted")?.let { bitmap ->
                 row.addView(ImageView(this@MainActivity).apply {
@@ -2800,7 +2915,7 @@ class MainActivity : Activity() {
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, LinearLayout.LayoutParams(ui.dp(17), ui.dp(17)))
             }
-            val heading = ui.text(row, "$title\u00a0›", 16f, bold = true).apply {
+            ui.text(row, "$title\u00a0›", 16f, bold = true).apply {
                 layoutParams = ui.lp(0, weight = 1f)
                 maxLines = if (enlarged && resources.configuration.fontScale <= 2f) 3 else 2
                 ellipsize = TextUtils.TruncateAt.END
@@ -2812,19 +2927,13 @@ class MainActivity : Activity() {
             // Retain the period, category and any warnings while the player replaces the preview.
             val preview = mutableListOf<View>()
             var availability: TextView? = null
-            ui.flow(this, 6).apply {
+            ui.flow(texts, 6).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 (layoutParams as LinearLayout.LayoutParams).apply { topMargin = ui.dp(2); bottomMargin = 0 }
                 val fields = when {
                     time.contains(" · 扣除重疊") -> time.split(" · 扣除重疊", limit = 2).let { listOf(it.first(), "扣除重疊${it.last()}") }
                     enlarged -> time.split(" · ")
                     else -> listOf(time)
-                }
-                // Same words as the card's action. The whole card plays, so this adds no focus stop.
-                if (scope != null && playable && !checking) preview += ui.badge(this, "回放", Ui.Badge.ACCENT).apply {
-                    typeface = android.graphics.Typeface.DEFAULT_BOLD
-                    setCompoundDrawablesRelative(scaled(R.drawable.ic_play, 14, Palette.ACCENT_DARK), null, null, null)
-                    compoundDrawablePadding = ui.dp(2)
                 }
                 for ((index, part) in fields.withIndex()) ui.text(this, visibleTime(part), 13f, if (index == 0) Palette.ACCENT_DARK else Palette.MUTED, bold = index == 0).apply {
                     if (index > 0) setPadding(ui.dp(6), 0, 0, 0)
@@ -2840,43 +2949,48 @@ class MainActivity : Activity() {
                 ellipsize = TextUtils.TruncateAt.END
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
-            fun details() {
-                if (busy) return
+            setOnClickListener {
+                if (busy) return@setOnClickListener
+                inlineReplay?.pauseForDetails()
                 if (single) cardDetail(first) else hourDetails("${clock(start)}–${clock(end)}", cards)
             }
             if (scope != null && (checking || playable)) {
-                heading.text = title
                 val action = if (checking) "查找並播放這個時段的回放" else "播放時段回放"
-                contentDescription = TimelineReading.cardDescription(title, appName, meta, summary, listOf(action))
-                ui.button(row, "詳情", Tone.TONAL) {
-                    inlineReplay?.pauseForDetails()
-                    details()
-                }.apply {
-                    layoutParams = wrap()
-                    setPadding(ui.dp(8), 0, ui.dp(8), 0)
-                    contentDescription = "活動詳情，${clock(start)} 至 ${clock(end)}"
+                // Large text, or a narrow schedule column, needs the full width for the title and time.
+                val below = resources.configuration.run { fontScale > 1.3f || (!timelineList && screenWidthDp < 360) }
+                val play = ui.button(if (below) this else face, "回放", Tone.TONAL) {}.apply {
+                    tag = "${this@card.tag}:play"
+                    layoutParams = wrap().apply { if (below) topMargin = ui.dp(6) }
+                    textSize = 14f
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    compoundDrawablePadding = ui.dp(4)
+                    setPadding(ui.dp(12), 0, ui.dp(14), 0)
                 }
-                bindPeriodReplay(this, scope, remoteReplay, preview, scanning, phoneReplay) { result ->
+                bindPeriodReplay(this, play, "${clock(start)}–${clock(end)}", action, scope, remoteReplay, preview, scanning, phoneReplay) { result ->
                     // Use the scoped index from playback only on this card.
                     // No extra reads or changes to the journal snapshot.
                     if (result == ReplayPlayer.PhoneResult.UNREADABLE) {
-                        availability?.text = "上次無法讀取，點按重試"
-                        TimelineReading.cardDescription(title, appName, metadata("上次無法讀取"), summary, listOf("重試播放時段回放"))
+                        availability?.text = "上次無法讀取"
+                        contentDescription = describe("上次無法讀取")
                     } else {
                         val (range, spoken) = offlineRange(confirmedGap = result == ReplayPlayer.PhoneResult.GAP)
                         availability?.text = range
-                        TimelineReading.cardDescription(title, appName, metadata(spoken ?: range), summary, listOf(action))
+                        contentDescription = describe(spoken ?: range)
                     }
                 }
-            } else setOnClickListener { details() }
+            }
         }
     }
 
-    private fun bindPeriodReplay(card: LinearLayout, scope: JSONObject, includeRemote: Boolean,
+    /**
+     * Playback for one card. [play] opens and collapses the player in place; the card itself keeps
+     * opening the details. [period] and [playAction] form the spoken label of [play].
+     */
+    private fun bindPeriodReplay(card: LinearLayout, play: Button, period: String, playAction: String,
+                                 scope: JSONObject, includeRemote: Boolean,
                                  preview: List<View>, scanning: Boolean, phoneReplay: Boolean,
-                                 updateAvailability: (ReplayPlayer.PhoneResult) -> String) {
+                                 updateAvailability: (ReplayPlayer.PhoneResult) -> Unit) {
         val host = ui.column(null)
-        var actionLabel = card.contentDescription
         var phoneResult: ReplayPlayer.PhoneResult? = null
         var refreshParts: (() -> Unit)? = null
         var selectedPart: Int? = null
@@ -2890,11 +3004,30 @@ class MainActivity : Activity() {
         val remote = if (includeRemote) indices("replay_parts") else emptySet()
         val parts = CardCapture.replayParts(scope)
         val offlineCard = parts.isEmpty() && phoneReplay && !includeRemote && !scanning
+        /** Label of [play]. [choice] names the range or position a tap will start from, when it is known. */
+        fun paintPlay(choice: String? = null) {
+            val open = active != null
+            val retry = phoneResult == ReplayPlayer.PhoneResult.UNREADABLE
+            play.text = when {
+                open -> "收合"
+                retry -> "重試"
+                choice?.contains("續播") == true -> "續播"
+                else -> "回放"
+            }
+            play.setCompoundDrawablesRelative(scaled(if (open) R.drawable.ic_close else if (retry) R.drawable.ic_restart else R.drawable.ic_play,
+                16, Palette.ACCENT_DARK), null, null, null)
+            play.contentDescription = when {
+                open -> "收合時段回放，$period"
+                retry -> "$period，重試播放時段回放"
+                choice == null -> "$period，$playAction"
+                playAction == "播放時段回放" -> "$period，$choice"
+                else -> "$period，$playAction，$choice"
+            }
+        }
         fun periodDigest() = replayKey(scope.getLong("start_ms"), scope.getLong("end_ms"), scope)
         if (offlineCard && lastUnreadablePeriod != null && lastUnreadablePeriod == periodDigest()) {
             phoneResult = ReplayPlayer.PhoneResult.UNREADABLE
-            actionLabel = updateAvailability(ReplayPlayer.PhoneResult.UNREADABLE)
-            card.contentDescription = actionLabel
+            updateAvailability(ReplayPlayer.PhoneResult.UNREADABLE)
         }
         fun available(cutoff: Long) = parts.indices.filter { i ->
             i in phone || (i in remote && parts[i].end > cutoff)
@@ -2974,7 +3107,8 @@ class MainActivity : Activity() {
             replayDialog = browser
             inlineReplay = browser
             updateBackHandler()
-            card.contentDescription = "收合時段回放，${clock(start)} 至 ${clock(end)}"
+            play.visibility = View.VISIBLE
+            paintPlay()
             preview.forEach { it.visibility = View.GONE }
             browser.showIn(host, onZoomMode = { enlarged ->
                 if (generation == token && inlineReplay === browser && inlineZoomed != enlarged) {
@@ -3001,16 +3135,18 @@ class MainActivity : Activity() {
                         if (result == ReplayPlayer.PhoneResult.UNREADABLE) lastUnreadablePeriod = periodDigest()
                         else if (lastUnreadablePeriod != null && lastUnreadablePeriod == periodDigest()) lastUnreadablePeriod = null
                         phoneResult = result
-                        actionLabel = updateAvailability(result)
+                        updateAvailability(result)
                     }
                 }
-                card.contentDescription = actionLabel
+                paintPlay()
                 if (phoneResult != ReplayPlayer.PhoneResult.UNREADABLE) refreshParts?.invoke()
                 scroll.post {
                     if (token == generation && host.isAttachedToWindow && active == null) {
                         originY = -1
                         scroll.scrollTo(0, returnY)
-                        val origin = if (trigger.isShown) trigger else card
+                        // Finishing the day scan can swap the control that opened the player for the other one.
+                        val origin = if (trigger.isShown) trigger
+                            else card.findViewWithTag<View>("${card.tag}:primary")?.takeIf { it.isShown } ?: card
                         origin.requestFocusFromTouch()
                         refreshAfterReplay()
                         // The collapse and any deferred timeline refresh both change the view tree.
@@ -3025,7 +3161,7 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            // Move keyboard or accessibility focus into the panel when opened from the card.
+            // Move keyboard or accessibility focus into the panel when opened from a play control.
             if (keyboardFocus || returnAccessibilityFocus) host.post {
                 if (token == generation && active === browser && host.requestFocus(View.FOCUS_DOWN) && returnAccessibilityFocus)
                     host.findFocus()?.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
@@ -3138,6 +3274,7 @@ class MainActivity : Activity() {
             val choice = select(System.currentTimeMillis())
             open(choice.target?.let(::partRange) ?: scope, trigger, alternatives = choice.alternatives)
         }
+        paintPlay()
         val now = System.currentTimeMillis()
         val initial = available(now - RecordingRules.RAW_TTL)
         // A hit in one part does not finish the phone scan for its
@@ -3203,13 +3340,15 @@ class MainActivity : Activity() {
                 val choice = select(at, current)
                 val target = choice.target?.takeIf { active == null && it in current }
                 primary.visibility = if (target == null) View.GONE else View.VISIBLE
-                if (active == null) card.contentDescription = actionLabel
+                // The button naming the range replaces the general one, so a card never has two ways to start.
+                play.visibility = if (target == null) View.VISIBLE else View.GONE
+                if (active == null) paintPlay()
                 if (target != null) {
                     val action = if (choice.resume) "續播" else "播放"
                     val label = "$action ${rangeLabel(target)}"
                     primary.text = label + connectionHint(target)
                     primary.contentDescription = "$label 時段回放" + if (target in phone) "" else "，需連線"
-                    card.contentDescription = actionLabel.toString().removeSuffix("播放時段回放") + primary.contentDescription
+                    paintPlay(primary.contentDescription.toString())
                 }
                 val selected = if (active == null) null else selectedPart?.let(::rangeLabel) ?: "完整回放"
                 chooser.text = "${selected ?: "選擇時段"} ▾"
@@ -3247,21 +3386,17 @@ class MainActivity : Activity() {
                         }
                         val resume = point.playedPercent?.let { "續播時段回放，上次停在 $minute，已播 $it%" }
                             ?: "從 $minute 續播時段回放"
-                        card.contentDescription = actionLabel.toString().removeSuffix("播放時段回放") + resume
+                        paintPlay(resume)
                     }
                 }
             }
             refreshParts()
         }
         card.addView(host, ui.lp())
-        restoreIfMatching(scope, card)
-        card.setOnClickListener {
+        restoreIfMatching(scope, play)
+        play.setOnClickListener {
             val player = active
-            if (player != null) {
-                player.dismiss()
-                return@setOnClickListener
-            }
-            openPrimary(card)
+            if (player != null) player.dismiss() else openPrimary(play)
         }
     }
 
@@ -4462,12 +4597,13 @@ class MainActivity : Activity() {
     private fun activityTracks(parent: LinearLayout, days: List<Pair<LocalDate, JSONObject?>>, weekly: Boolean) {
         val date = days.first().first
         val showProgress = if (weekly) TimelineMath.weekUsesProgressAxis(date, zone) else TimelineMath.dayLength(date, zone) != 86_400_000L
-        val labels = if (showProgress) listOf("04:00", "¼", "½", "¾", "04:00") else listOf("04", "10", "16", "22", "04")
+        val labels = if (showProgress) listOf("04:00", "¼", "½", "¾", "04:00") else listOf("04:00", "10:00", "16:00", "22:00", "04:00")
         val axis = ui.horizontal(parent, 8).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }
         axis.addView(View(this), ui.lp(ui.dp(76), 1))
         val ticks = ui.horizontal(axis, 0).apply { layoutParams = ui.lp(0, weight = 1f) }
         labels.forEachIndexed { index, text ->
-            ui.text(ticks, text, 11f, Palette.MUTED).apply {
+            ui.text(ticks, text, 13f, Palette.MUTED).apply {
+                maxLines = 1
                 gravity = when (index) { 0 -> Gravity.START; labels.lastIndex -> Gravity.END; else -> Gravity.CENTER }
                 layoutParams = ui.lp(0, weight = if (index == 0 || index == labels.lastIndex) .5f else 1f)
             }
@@ -4479,7 +4615,7 @@ class MainActivity : Activity() {
                 isScreenReaderFocusable = true
                 contentDescription = "$name，$details"
             }
-            ui.text(row, name, 12f).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+            ui.text(row, name, 14f).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
                 .layoutParams = ui.lp(ui.dp(76))
             val spans = marked.map {
                 ChartSpan(TimelineMath.dayFraction(d, zone, it.start), TimelineMath.dayFraction(d, zone, it.end), colorFor(it.category))
@@ -4823,7 +4959,7 @@ class MainActivity : Activity() {
     private fun localDataSettings(body: LinearLayout, s: RecordingSettings) {
         ui.groupLabel(body, "手機資料")
         ui.card(body, padding = 8).apply {
-            ui.switchRow(this, "防止截圖這個應用程式", "開啟後，PocketLog 的畫面無法被截圖或錄影", s.protectAppScreen) { on ->
+            ui.switchRow(this, "防止截圖這個應用程式", "開啟後會阻擋日誌截圖、錄影和最近使用的應用程式預覽。", s.protectAppScreen) { on ->
                 task("更新…", { s.protectAppScreen = on }) { applyScreenProtection() }
             }.setPadding(ui.dp(4), ui.dp(10), ui.dp(4), ui.dp(10))
             dangerRow(this, "清除手機上的時間軸", "刪除本機保留的文字、回看副本與時間軸快取") {
@@ -4903,7 +5039,7 @@ class MainActivity : Activity() {
             }.also(::pad)
             val blocked = replayBlocker(s, again)
             val replayHint = when {
-                blocked == null -> "在伺服器另存最近 256 張截圖，最多 24 小時。從時段卡點開回放"
+                blocked == null -> "在伺服器另存最近 256 張截圖，最多 24 小時。在活動卡按「回放」觀看"
                 s.hasReplayGrant -> "目前未生效：${blocked.first}。已保留授權，可在此撤回。"
                 s.imagesEnabled -> "${blocked.first}。可先設定，之後才會在伺服器另存回放副本，最多 24 小時。"
                 else -> "${blocked.first}。開啟後會在伺服器另存截圖供回放，最多 24 小時。"
@@ -5089,20 +5225,28 @@ class MainActivity : Activity() {
                 chooser("修改選擇", Tone.TONAL)
                 ui.card(body).apply {
                     (layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(8)
-                    if (s.hasContextGrant) {
+                    if (s.contextEnabled && accessibilityServiceOn()) {
+                        ui.body(this, "你已同意記錄${captureScope(s)}，可在設定調整或關閉。")
+                    } else if (s.hasContextGrant) {
                         ui.body(this, "「輔助使用」讓 PocketLog 讀取所選 app 的畫面。你已同意記錄${captureScope(s)}，可在設定調整或關閉。")
                         ui.meta(this, "在接下來的畫面點「PocketLog」，打開後按返回。Android 會顯示一段標準警告。", top = 8)
                     } else {
-                        ui.heading(this, "下一步")
-                        ui.body(this, "先看會記下什麼、保存多久和隱私限制，再決定是否同意。檢視說明不會開始記錄。")
+                        ui.heading(this, "同意前先知道")
+                        ui.point(this, "受保護的畫面", "不會截圖，但仍會記下看得到的文字。")
+                        ui.point(this, "耗電", "全天耗電量尚未實測。")
+                        ui.meta(this, "接著會列出記錄內容、保存多久和隱私限制，看完再決定。打開說明不會開始記錄。", top = 8)
                     }
                 }
                 if (accessibilityServiceOn() && s.contextEnabled) {
-                    ui.banner(body, "已開啟。", Kind.SUCCESS)
+                    ui.banner(body, "「輔助使用」已開啟，不用再到 Android 設定。", Kind.SUCCESS)
                     ui.button(body, "繼續") { autoRecordFlow(4, done) }
-                } else ui.button(body, if (s.hasContextGrant) "開啟 Android 設定" else "檢視說明") {
+                } else ui.button(body, if (s.hasContextGrant) "開啟 Android 設定" else "查看並決定是否同意") {
                     if (s.hasContextGrant) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                    else toggleContext(s, inSetup = true) { autoRecordFlow(step, done) }
+                    else toggleContext(s, inSetup = true) {
+                        // Cancelling leaves the grant off and returns here. With every permission in place, agreeing finishes the setup.
+                        val complete = s.contextEnabled && !s.remotePaused && accessibilityServiceOn() && s.hasUsagePermission()
+                        autoRecordFlow(if (complete) 4 else step, done)
+                    }
                 }
                 usageOnly()
             }
@@ -5256,23 +5400,26 @@ class MainActivity : Activity() {
             ui.heading(this, "會記錄畫面的 app（0 個）")
             ui.body(this, "目前沒有可擷取的 app。選擇後才會記錄畫面。")
         } else captureTargetList(this, targets, "會記錄畫面的 app", brief = true)
-        ui.point(this, "擷取", "所選 app 在前景時，每 10 秒及切換 app 時記下畫面文字和截圖。未變動的畫面也會保留，可能增加耗電、儲存與上傳量。")
+        ui.point(this, "擷取", "所選 app 在前景時，每 10 秒及切換 app 時記下畫面文字和截圖。未變動的畫面也會保留。")
+        ui.point(this, "受保護的畫面", "不會截圖，但仍會記下看得到的文字。")
+        ui.point(this, "耗電", "全天耗電量尚未實測。連續記錄可能增加耗電、儲存與上傳量。")
         ui.point(this, "期限", "未上傳的畫面最多在手機保留 $captureHours 小時，過期不再補傳。上傳後由伺服器長期保存。")
         ui.point(this, "AI", "伺服器開啟自動整理時，會把畫面文字和適用的截圖傳給你設定的 AI 服務。")
         ui.point(this, "限制", "無法辨識所有敏感內容，截圖可能含私人內容。請只選你願意記錄的 app。")
         // This grant is restored by the same tap, so it cannot wait inside the collapsed detail.
         if (s.hasReplayGrant) ui.point(this, "回放副本", "先前的授權會恢復，伺服器另存最近 256 張截圖，最多 24 小時。")
-        if (targets.isNotEmpty()) ui.body(this, if (accessibilityServiceOn() && s.hasUsagePermission()) "Android 權限已開啟，按「同意」後立即開始記錄，並開啟「輔助使用」設定。"
-            else "按「同意」後會開啟 Android「輔助使用」設定。開齊權限後立即開始記錄。", top = 8)
+        if (targets.isNotEmpty()) ui.body(this, when {
+            !accessibilityServiceOn() -> "按「同意」後會開啟 Android「輔助使用」設定。開齊權限後立即開始記錄。"
+            s.hasUsagePermission() -> "Android 權限已開齊，按「同意」後立即開始記錄，不會再開啟系統設定。"
+            else -> "「輔助使用」已開啟。按「同意」後，允許「使用情況存取」就會立即開始記錄。"
+        }, top = 8)
         ui.meta(this, "要改 app，請先取消。同意後仍可在「設定 → 進階」關閉。", top = 4)
         val detail = ui.column().apply {
             ui.heading(this, "截圖與調整", top = 4)
             ui.point(this, "截圖大小", "每張最多 300 KB，優先保留原始尺寸。")
             ui.point(this, "之後可調整", "截圖和連續畫面可分別關閉。")
-            ui.point(this, "耗電", "全天耗電量仍待量測。")
             ui.heading(this, "隱私限制", top = 16)
             ui.point(this, "會略過", "鎖定畫面和已辨識的輸入欄位畫面。圖片中的密碼等內容可能無法辨識。")
-            ui.point(this, "受保護的畫面", "只留文字，沒有截圖。")
             ui.heading(this, "保存多久", top = 16)
             retentionNotes(this, s)
         }
@@ -5365,7 +5512,13 @@ class MainActivity : Activity() {
                 s.grantContinuousContext()
             } }, failed = { after() }) {
                 after()
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                // Android settings only when something is still missing there.
+                when {
+                    !accessibilityServiceOn() -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    s.remotePaused -> notice("已同意。所有裝置目前暫停，恢復後才會開始記錄。", Kind.WARN)
+                    s.hasUsagePermission() -> notice("已同意，開始記錄所選 app 的畫面。")
+                    else -> notice("已同意。還要允許「使用情況存取」，才會開始記錄。", Kind.WARN)
+                }
             }
         }
         task("讀取 app 名稱…", { captureTargets(selected) }, failed = { after() }) { targets ->
@@ -5690,7 +5843,7 @@ class MainActivity : Activity() {
                 dialog().setTitle("選擇模型").setItems(ids.toTypedArray()) { _, which -> model.setText(ids[which]) }.setNegativeButton("取消", null).showSecure()
             }
         }.apply { layoutParams = wrap().apply { topMargin = ui.dp(4); bottomMargin = ui.dp(12) } }
-        val images = ui.switchRow(form, "讓 AI 看截圖", "模型要能讀圖片；關閉時只送畫面文字。", if (enabled) config.optBoolean("image_support") else saved.vision) {}
+        val images = ui.switchRow(form, "讓 AI 看截圖", "開啟後，若另行同意自動整理，畫面文字與截圖都可能傳給這項服務。只想傳文字可關閉。", if (enabled) config.optBoolean("image_support") else saved.vision) {}
         val buttons = mutableListOf<Button>()
         var refreshNote: () -> Unit = {}
         fun paint() {
@@ -5732,7 +5885,7 @@ class MainActivity : Activity() {
         }
         if (presets.size % 2 == 1) gridRow?.addView(View(this), ui.lp(0, 1, weight = 1f))
         paint()
-        ui.text(form, "金鑰加密傳到你的伺服器，不會傳回手機。\nAPI 費用由你自己的帳號支付。", 13f, Palette.MUTED, top = 8)
+        ui.text(form, "儲存時只用固定文字測試，不含日誌。金鑰加密傳到你的伺服器，不會傳回手機。API 費用由你自己的帳號支付。", 13f, Palette.MUTED, top = 8)
         ui.button(form, "測試並儲存") {
             val preset = current
             val url = runCatching { preset.endpoint(model.text.toString(), endpoint.text.toString()) }.getOrNull()
@@ -5786,7 +5939,10 @@ class MainActivity : Activity() {
             }
             ui.groupLabel(slot, "自動化")
             // Same 16 dp padding as the form so every switch ends on one trailing keyline.
-            ui.card(slot).apply { aiSwitches(this, config) { aiSettings(back) } }
+            ui.card(slot).apply {
+                ui.text(this, "使用已儲存的服務。開關各自生效，不需再按儲存。", 14f, Palette.ACCENT_DARK, bottom = 8)
+                aiSwitches(this, config) { aiSettings(back) }
+            }
         }
         // Room below the last action so it is never half-cut by the gesture bar.
         View(this).also { slot.addView(it, ui.lp(height = ui.dp(48))) }
@@ -6003,46 +6159,71 @@ class MainActivity : Activity() {
         ui.groupLabel(body, "分類")
         for (i in 0 until styles.length()) {
             val c = styles.getJSONObject(i)
-            val card = ui.card(body)
-            val top = ui.horizontal(card, 10)
-            val swatch = ui.swatch(Palette.parse(c.optString("color")), 16).also { top.addView(it) }
-            ui.meta(top, if (c.getString("id").startsWith("custom_")) "自訂分類" else "內建分類").layoutParams = ui.lp(0, weight = 1f)
-            val name = ui.field(card, "名稱", "最多 40 字", Field.TEXT, c.getString("name"))
-            continueAt(c.getString("id"), "name", name)
-            // Named swatches come first. The code field holds the draft and stays editable under 進階.
-            ui.text(card, "顏色", 14f, bold = true, top = 8, bottom = 6)
-            lateinit var color: EditText
-            val picker = ui.button(card, "", Tone.TONAL) { chooseColor(name.text.toString().trim(), color) }.apply {
-                gravity = Gravity.CENTER_VERTICAL or Gravity.START
-                compoundDrawablePadding = ui.dp(10)
+            val card = ui.card(body, padding = 12)
+            val custom = c.getString("id").startsWith("custom_")
+            val top = ui.horizontal(card, 8)
+            val nameLabel = ui.text(top, "名稱", 14f, bold = true).apply { layoutParams = wrap() }
+            ui.meta(top, if (custom) "自訂分類" else "內建分類").layoutParams = ui.lp(0, weight = 1f)
+            // Name and color share one row. The code field holds the draft and opens from the color list.
+            val stacked = resources.configuration.run { fontScale > 1.3f || screenWidthDp < 350 }
+            // The margin belongs to the row: a child's own top margin would push it past the edge of a centered row.
+            val fields = (if (stacked) ui.column(card) else ui.horizontal(card, 8)).apply {
+                (layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(6)
             }
-            val manual = ui.column(null)
-            color = ui.field(manual, "色碼", "#RRGGBB", Field.TEXT, c.getString("color"), help = "# 加六位色碼，例如 #80bda1")
-            val openManual = expandable(card, "進階：輸入色碼", manual)
+            val name = ui.field(fields, null, "最多 40 字", Field.TEXT, c.getString("name")).apply {
+                layoutParams = if (stacked) ui.lp() else ui.lp(0, weight = 1f)
+                // The visible label names this field, so the hint must not replace its text for a screen reader.
+                contentDescription = null
+                nameLabel.labelFor = id
+            }
+            continueAt(c.getString("id"), "name", name)
+            val manual = ui.column(card)
+            val color = ui.field(manual, "色碼", "#RRGGBB", Field.TEXT, c.getString("color"), help = "# 加六位色碼，例如 #80bda1")
+            manual.visibility = View.GONE
+            val openManual = { manual.visibility = View.VISIBLE }
+            val picker = ui.button(fields, "", Tone.TONAL) {
+                chooseColor(name.text.toString().trim(), color) {
+                    openManual()
+                    color.post {
+                        if (!color.isAttachedToWindow) return@post
+                        color.requestFocusFromTouch()
+                        color.setSelection(color.text.length)
+                    }
+                }
+            }.apply {
+                layoutParams = if (stacked) ui.lp(top = 6) else wrap()
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                compoundDrawablePadding = ui.dp(8)
+                setPadding(ui.dp(12), ui.dp(6), ui.dp(14), ui.dp(6))
+            }
             colorFields += color to openManual
             fun valid(code: String) = Regex("#[0-9a-fA-F]{6}").matches(code)
             fun describeColor() {
                 val code = color.text.toString().trim()
                 val shown = colorChoices.firstOrNull { it.second.equals(code, ignoreCase = true) }?.first ?: if (valid(code)) "自訂顏色" else "色碼有誤"
-                picker.text = "$shown · 更換顏色"
+                picker.text = "$shown ▾"
                 picker.contentDescription = "$shown · 更換顏色，${name.text.toString().trim()}"
-                picker.setCompoundDrawablesRelativeWithIntrinsicBounds(ui.swatchShape(Palette.parse(code), 24), null, null, null)
+                picker.setCompoundDrawablesRelativeWithIntrinsicBounds(ui.swatchShape(Palette.parse(code), 22), null, null, null)
             }
             describeColor()
             if (!valid(color.text.toString().trim())) openManual()
             name.addTextChangedListener(watcher { describeColor() })
-            color.addTextChangedListener(watcher { value ->
+            color.addTextChangedListener(watcher {
                 color.error = null
-                swatch.background = ui.swatchShape(Palette.parse(value.trim()), 16)
                 describeColor()
             })
             capture.add { c.put("name", name.text.toString().trim()).put("color", color.text.toString().trim()) }
-            if (c.getString("id").startsWith("custom_")) ui.button(card, "移除這個分類", Tone.TEXT) {
+            if (custom) ui.button(top, "移除這個分類", Tone.TEXT) {
                 remember(); styles.remove(i)
                 for (j in rules.length() - 1 downTo 0) if (rules.getJSONObject(j).getString("category") == c.getString("id")) rules.remove(j)
                 val next = if (styles.length() > 0) styles.getJSONObject(i.coerceAtMost(styles.length() - 1)).getString("id") else "categories"
                 categoryRulesEditor(draft, baseline, next to when { next == "categories" -> "add"; next.startsWith("custom_") -> "remove"; else -> "name" })
-            }.also { continueAt(c.getString("id"), "remove", it) }
+            }.apply {
+                layoutParams = wrap(); textSize = 14f
+                setPadding(ui.dp(8), 0, ui.dp(4), 0)
+                contentDescription = "移除這個分類，${c.getString("name")}"
+                continueAt(c.getString("id"), "remove", this)
+            }
         }
         ui.button(body, "新增分類", Tone.TONAL) {
             if (styles.length() >= 40) { notice("最多 40 個分類", Kind.WARN); return@button }
@@ -6104,8 +6285,8 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Every choice has a name and a code beside its color. Choosing only fills [field]; 儲存 still decides. */
-    private fun chooseColor(category: String, field: EditText) {
+    /** Every choice has a name and a code beside its color. Choosing only fills [field]; [manual] shows it for typing. 儲存 still decides. */
+    private fun chooseColor(category: String, field: EditText, manual: () -> Unit) {
         val current = field.text.toString().trim()
         val listed = colorChoices.indexOfFirst { it.second.equals(current, ignoreCase = true) }
         val custom = listed < 0 && Regex("#[0-9a-fA-F]{6}").matches(current)
@@ -6127,6 +6308,7 @@ class MainActivity : Activity() {
         }
         dialog().setTitle(if (category.isBlank()) "選擇顏色" else "「$category」的顏色")
             .setSingleChoiceItems(adapter, if (custom) 0 else listed) { d, which -> field.setText(choices[which].second); d.dismiss() }
+            .setNeutralButton("輸入色碼") { _, _ -> manual() }
             .setNegativeButton("取消", null).showSecure()
     }
 

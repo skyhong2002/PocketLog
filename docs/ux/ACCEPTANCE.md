@@ -2535,7 +2535,9 @@ scale 「縮時播放」 and briefly mark jumps across gaps of a minute or more.
 
 ### Direct period playback, 0.4.51
 
-Tap a period card to play it. 「詳情」 opens the visits and editing controls.
+In 0.4.51, tapping a period card started playback and 「詳情」 opened its visits.
+The current list and schedule open details from the card face. The adjacent
+「回放」 button starts playback in one tap.
 The header provides collapse and 資訊 opens the deletion action, leaving
 the entire progress bar for seeking. Android shows pending uploads in
 the caption and gaps on the clock strip. An unavailable remote index leaves a compact retry
@@ -5203,7 +5205,7 @@ cellular service and cold caches after reboot remain unverified.
 
 An early day snapshot explicitly marks its phone lookup as incomplete.
 A recent period without a verified picture shows 確認回放中 and keeps a
-separate 詳情 button. Tapping the card opens the inline player and
+separate 回放 button. Tapping 回放 opens the inline player and
 looks up that range immediately. The player can display the first
 eligible picture without waiting for the day scan. A card with only
 protected activities or entirely outside the 72-hour queue window
@@ -5794,7 +5796,7 @@ Safari with VoiceOver.
 ### One range picker for long visits
 
 A 45-minute visit now uses the same controls as a four-hour visit.
-Tap the card or its 播放 or 續播 button to start. The time on the
+Tap 播放 or 續播 to start. The time on the
 button is the default range. 選擇時段 contains the other ranges and
 完整回放. Selecting a different range or the whole activity takes one
 extra tap on a two-part card. A normal 15–30 minute visit still opens

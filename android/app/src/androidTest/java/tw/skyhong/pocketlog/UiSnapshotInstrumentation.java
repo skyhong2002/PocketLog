@@ -289,7 +289,7 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
                     activity.getWindow().getDecorView().findViewsWithText(controls, "重試", View.FIND_VIEWS_WITH_TEXT);
                     controls.removeIf(v -> !v.isClickable());
                     var messages = new java.util.ArrayList<View>();
-                    activity.getWindow().getDecorView().findViewsWithText(messages, "重試失敗", View.FIND_VIEWS_WITH_TEXT);
+                    activity.getWindow().getDecorView().findViewsWithText(messages, "重試後仍無法載入", View.FIND_VIEWS_WITH_TEXT);
                     if (messages.isEmpty()) throw new IllegalStateException("No repeated failure message");
                     if (controls.isEmpty() || !controls.get(0).isFocused())
                         throw new IllegalStateException("Retry focus after repeat failure");
@@ -1172,9 +1172,21 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
         });
         if (error.get() != null) throw error.get();
         settle();
+        if ("after".equals(args.getString("variant"))) runOnMainSync(() -> rejectClipped(activity.getWindow().getDecorView()));
         // Wait for the keyboard insets before recording the editor's dialog height.
         if ("edit".equals(name)) { settle(); settle(); }
         capture(name);
+    }
+
+    /** A control that overflows its row loses its bottom edge without failing any click check. */
+    private void rejectClipped(View view) {
+        if (!view.isShown()) return;
+        boolean control = view instanceof android.widget.EditText || view instanceof android.widget.Button;
+        if (control && view.getParent() instanceof android.widget.LinearLayout row &&
+                (view.getTop() < 0 || view.getBottom() > row.getHeight() || view.getRight() > row.getWidth()))
+            throw new IllegalStateException("Clipped control " + ((android.widget.TextView) view).getText());
+        if (view instanceof android.view.ViewGroup group)
+            for (int i = 0; i < group.getChildCount(); i++) rejectClipped(group.getChildAt(i));
     }
 
     private void captureSurfaces() throws Exception {

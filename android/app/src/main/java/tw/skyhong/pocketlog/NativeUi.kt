@@ -14,6 +14,7 @@ import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
 import android.text.InputType
@@ -134,11 +135,11 @@ class Ui(val context: Context) {
         BitmapFactory.decodeResource(context.resources, R.drawable.dawn)
     }
 
-    /** Keep text in the light half of the landscape, including when font scaling adds lines. */
-    fun landscape(parent: ViewGroup, label: String, title: String, detail: String? = null) {
+    /** Two lines of text in the light half of the landscape, so the activity cards start on the first screen. */
+    fun landscape(parent: ViewGroup, title: String, detail: String) {
         if (context.resources.configuration.fontScale > 1.3f) {
             val copy = card(parent, fill = 0xFFFFF4DF.toInt(), padding = 12, bottom = 4)
-            text(copy, listOfNotNull(label, detail).joinToString(" · "), 13f, Palette.ACCENT_DARK)
+            text(copy, detail, 13f, Palette.ACCENT_DARK)
             text(copy, title.replace(" 小時", "\u00a0小時").replace(" 分", "\u00a0分"), 18f,
                 bold = true).isAccessibilityHeading = true
             return
@@ -152,13 +153,14 @@ class Ui(val context: Context) {
 
             init {
                 setWillNotDraw(false)
-                minimumHeight = dp(88)
+                minimumHeight = dp(60)
                 gravity = Gravity.CENTER_VERTICAL
             }
 
             override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-                // Fit to the bottom right. Extend the sky and paper edges when text grows.
-                val scale = minOf(w.toFloat() / art.width, h.toFloat() / art.height)
+                // Fit to the bottom right, trimming only empty sky above the birds.
+                // Extend the paper edge when text grows.
+                val scale = minOf(w.toFloat() / art.width, h * 1.12f / art.height)
                 paint.shader.setLocalMatrix(Matrix().apply {
                     setScale(scale, scale)
                     postTranslate(w - art.width * scale, h - art.height * scale)
@@ -171,14 +173,12 @@ class Ui(val context: Context) {
         }
         val copy = column(row).apply {
             layoutParams = lp(0, weight = .56f)
-            setPadding(dp(16), dp(8), 0, dp(8))
+            setPadding(dp(16), dp(6), 0, dp(6))
         }
         row.addView(View(context), lp(0, 1, weight = .44f))
-        text(copy, label, 13f, Palette.ACCENT_DARK, bold = true)
-        val size = if (context.resources.configuration.screenWidthDp < 360) 21f else 24f
-        text(copy, TimelineReading.unbreakable(title), size, bold = true, top = 3).isAccessibilityHeading = true
-        if (detail != null) text(copy, detail, 13f, Palette.ACCENT_DARK, top = 3)
-        parent.addView(row, lp(bottom = 4))
+        text(copy, TimelineReading.unbreakable(title), 20f, bold = true).isAccessibilityHeading = true
+        text(copy, detail, 13f, Palette.ACCENT_DARK, top = 1)
+        parent.addView(row, lp(bottom = 2))
     }
 
     /** The marker is decorative. The card still announces its time and category as one unit. */
@@ -200,7 +200,7 @@ class Ui(val context: Context) {
         horizontal(parent, 0).apply {
             gravity = Gravity.TOP
             addView(rail, lp(dp(21), ViewGroup.LayoutParams.MATCH_PARENT))
-            addView(card, lp(0, weight = 1f, bottom = 10))
+            addView(card, lp(0, weight = 1f, bottom = 8))
         }
     }
 
@@ -377,11 +377,11 @@ class Ui(val context: Context) {
     fun segmented(parent: ViewGroup, options: List<String>, selected: Int, description: String, onSelect: (Int) -> Unit = {}): () -> Int {
         var current = selected
         val bar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL; background = shape(Palette.HAIRLINE, 16f); setPadding(dp(4), dp(4), dp(4), dp(4))
+            orientation = LinearLayout.HORIZONTAL; background = shape(Palette.HAIRLINE, 16f)
         }
         val segments = options.map { option ->
             TextView(context).apply {
-                text = option; textSize = 14f; gravity = Gravity.CENTER; minHeight = dp(48); setPadding(dp(8), dp(6), dp(8), dp(6))
+                text = option; textSize = 14f; gravity = Gravity.CENTER; minHeight = dp(48)
                 isClickable = true; isFocusable = true
                 bar.addView(this, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             }
@@ -390,7 +390,10 @@ class Ui(val context: Context) {
             val on = index == current
             view.setTextColor(if (on) Color.WHITE else Palette.MUTED)
             view.typeface = Typeface.create(Typeface.DEFAULT, if (on) Typeface.BOLD else Typeface.NORMAL)
-            view.background = ripple(if (on) shape(Palette.ACCENT, 13f) else null, 13f)
+            // The pill is drawn inside the 48 dp target, so the bar itself needs no extra height.
+            view.background = ripple(if (on) InsetDrawable(shape(Palette.ACCENT, 13f), dp(4)) else null, 16f)
+            // An inset background replaces the padding, so set it afterwards.
+            view.setPadding(dp(8), dp(6), dp(8), dp(6))
             view.isSelected = on
             view.contentDescription = "$description：${options[index]}${if (on) "，已選取" else ""}"
         }
