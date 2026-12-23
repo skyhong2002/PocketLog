@@ -4136,7 +4136,11 @@ button.secondary:not(:disabled) {
   .dashboard .day-summary { position: sticky; top: var(--sticky-clear, 100px); max-height: calc(100dvh - var(--sticky-clear, 100px) - 16px); overflow: auto; }
   .day-summary .stack-legend li { padding-block: 6px; border-bottom: 1px solid var(--edge); }
   .day-summary .day-footnote { margin-top: 16px; }
-  .day-summary .status-line { margin-block: 8px; border-top: 1px solid var(--edge); border-radius: 0; }
+  .day-summary .status-line { margin-block: 8px; }
+  .day-summary .summary-actions { margin-top: 8px; }
+  .day-summary .activity-jump { background: transparent; font-weight: 500; }
+  .day-summary .activity-jump :is(.jump-label, .jump-divider) { display: none; }
+  .day-summary .activity-jump:is(:focus-visible, :hover) { color: var(--accent-deep); background: var(--wash); }
   .top:not(.search-top):has(.top-controls) { flex-direction: row; gap: 24px; align-items: center; flex-wrap: wrap; }
   .top:has(.top-controls) .top-row { display: contents; }
   .top:has(.top-controls) .top-title { flex: none; }
@@ -4347,8 +4351,7 @@ button.secondary:not(:disabled) {
   .activity-title { -webkit-line-clamp: 4; }
 }
 .error-page > .icon { color: var(--danger); width: 30px; height: 30px; margin: 0 auto 10px; }
-.date-short, .week-short, .loading-short, .landscape-count, .week-scale-end, .summary-short { display: none; }
-@media (max-width: 600px) { .week-scale-end { display: block; } }
+.date-short, .week-short, .loading-short, .landscape-count, .summary-short { display: none; }
 @media (max-width: 480px) {
   .week-full, .loading-timeline .status-banner-text > strong:first-child:not(.slow-load) { display: none; }
   .week-short, .loading-timeline .loading-short { display: inline; }
@@ -4358,9 +4361,28 @@ button.secondary:not(:disabled) {
   display: list-item; cursor: pointer; color: var(--accent-deep); min-height: 48px;
   padding: 12px 0; font-weight: 600; overflow-wrap: anywhere;
 }
-.search-refine + .search-scope { margin: 4px 0 0; }
+.search-again.search-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+}
+.search-again.search-form > button[type="submit"] { margin: 0; align-self: stretch; }
+.search-again .search-refine { grid-column: 1 / -1; min-width: 0; }
+.search-filters { display: flex; gap: 12px; flex-wrap: wrap; }
+.search-again + .search-scope { margin: 0; }
 .search-refine[open] > summary { margin-bottom: 8px; }
-.search-refine[open] + .search-scope { display: none; }
+.search-again .search-refine[open] .hint { margin: 8px 0; }
+@media (min-width: 800px) {
+  .search-again.search-form { grid-template-columns: minmax(0, 1fr) auto minmax(15em, 36%); }
+  .search-again .search-refine:not([open]) { grid-column: 3; padding-inline-start: 10px; }
+  .search-again:has(.search-refine[open]) { grid-template-columns: minmax(0, 1fr) auto; }
+}
+@media (min-width: 861px) {
+  .timeline .event.roomy { padding-block: 10px; padding-inline-start: 16px; gap: 5px; }
+  .timeline .event.roomy strong { font-size: 17px; font-weight: 650; line-height: 1.4; }
+  .timeline .event.roomy .event-summary { font-size: 15px; line-height: 1.45; }
+}
 .top-controls .date-button { container-type: inline-size; }
 @container (max-width: 8em) {
   .date-button .date-day, .date-button .date-weekday, .date-button .date-full { display: none; }
@@ -4406,7 +4428,7 @@ button.secondary:not(:disabled) {
   .main-review .weekly-activity { padding: 12px; }
   .day-summary .stack-legend { column-gap: 24px; }
   .search-panel .search-results, .search-results .search-date { margin-top: 8px; }
-  .search-refine > summary, .search-refine + .search-scope { line-height: 1.35; }
+  .search-refine > summary, .search-again + .search-scope { line-height: 1.35; }
   .main-review .status-partial { padding: 6px 10px; line-height: 1.35; }
   .main-review .status-partial button { padding-block: 0; }
   .main-review .week-legend { margin-block: 2px; line-height: 1.35; }
@@ -4440,7 +4462,8 @@ button.secondary:not(:disabled) {
   .summary-actions .breakdown > summary :is(.day-stack, .summary-full) { display: none; }
   .summary-short { display: inline; }
   .summary-actions .activity-jump { grid-column: 2; grid-row: 1; }
-  .activity-jump .jump-count, .activity-jump .jump-arrow { display: none; }
+  .summary-actions .activity-jump .jump-label { display: inline; }
+  .activity-jump :is(.jump-divider, .jump-count, .jump-arrow) { display: none; }
   .summary-actions .activity-jump { padding-inline: 8px; }
   .landscape .landscape-count { display: block; }
   .landscape > span:last-of-type { margin-inline-start: auto; }

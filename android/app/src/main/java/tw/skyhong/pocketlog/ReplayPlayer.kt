@@ -845,7 +845,8 @@ internal class ReplayPlayer(
         root.addView(seek, ui.lp(height = ui.dp(48), top = 2))
         times = ui.column(root)
         val clocks = ui.horizontal(times, 0)
-        steps = ui.horizontal(times, 0).apply { visibility = View.GONE }
+        // Keep picture-by-picture navigation in a separate pair when the rail is narrow.
+        steps = ui.horizontal(times, 10).apply { visibility = View.GONE }
         fun clock(label: String) = ui.text(clocks, "$label\n0 秒", 13f, muted).apply {
             gravity = Gravity.CENTER
             layoutParams = ui.lp(-2)
@@ -857,12 +858,11 @@ internal class ReplayPlayer(
             textSize = 14f
             setTextColor(ink)
             // Inset the visual button without shrinking the 48 dp touch target.
-            val left = ui.dp(if (delta < 0) 10 else 0)
-            val right = ui.dp(if (delta > 0) 10 else 0)
+            val side = ui.dp(4)
             val inset = (ui.dp(48) - lineHeight - ui.dp(8)).coerceIn(0, ui.dp(14)) / 2
             val fill = if (dark) 0x20FFFFFF else Palette.ACCENT_SOFT
-            background = ui.ripple(android.graphics.drawable.InsetDrawable(ui.shape(fill, 18f), left, inset, right, inset), 18f)
-            setPadding(left + ui.dp(7), 0, right + ui.dp(7), 0)
+            background = ui.ripple(android.graphics.drawable.InsetDrawable(ui.shape(fill, 12f), side, inset, side, inset), 18f)
+            setPadding(side + ui.dp(8), 0, side + ui.dp(8), 0)
         }
         elapsed = clock("已播")
         previousPicture = pictureButton("上一張", -1)
@@ -925,8 +925,10 @@ internal class ReplayPlayer(
         controls = ui.horizontal(root, 0).apply {
             gravity = Gravity.CENTER_VERTICAL
             tag = CONTROLS_TAG
-            val inset = if (dark) ui.dp(8) else 0
-            setPadding(inset, ui.dp(2), inset, ui.dp(if (dark) 12 else 2))
+            // Playback seconds and their destinations form one group, separate from picture steps.
+            val inset = if (dark) ui.dp(4) else 0
+            setPadding(inset, ui.dp(5), inset, ui.dp(if (dark) 8 else 5))
+            background = ui.shape(if (dark) 0x10FFFFFF else 0x0931634F, 16f)
         }
         val speedSlot = ui.horizontal(controls, 0).apply {
             layoutParams = ui.lp(0, weight = 1f)
@@ -978,7 +980,16 @@ internal class ReplayPlayer(
         val speedWidth = maxOf(ui.dp(48), widest.toInt() + ui.dp(9))
         controls.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
             val room = right - left - controls.paddingLeft - controls.paddingRight
-            val narrow = room < rewind.layoutParams.width + ui.dp(56) + forward.layoutParams.width + 2 * speedWidth
+            val available = room - rewind.layoutParams.width - ui.dp(56) - forward.layoutParams.width - 2 * speedWidth
+            val narrow = available < ui.dp(10)
+            // Never put a destination minute against the play circle, even in the side panel.
+            val gap = if (narrow) ui.dp(8) else minOf(ui.dp(12), available / 2)
+            val playParams = play.layoutParams as LinearLayout.LayoutParams
+            if (playParams.leftMargin != gap) {
+                playParams.leftMargin = gap
+                playParams.rightMargin = gap
+                play.layoutParams = playParams
+            }
             if (narrow != (speedButton.parent === options)) {
                 (speedButton.parent as ViewGroup).removeView(speedButton)
                 speedSlot.visibility = if (narrow) View.GONE else View.VISIBLE
@@ -2413,7 +2424,11 @@ internal class ReplayPlayer(
             val text = if (minute == null) label else "$label\n$minute"
             if (!button.text.contentEquals(text)) {
                 button.text = if (minute == null) label else android.text.SpannableString(text).apply {
-                    setSpan(android.text.style.RelativeSizeSpan(.86f), label.length + 1, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    val flags = android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    setSpan(android.text.style.RelativeSizeSpan(.86f), label.length + 1, length, flags)
+                    setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, label.length, flags)
+                    val color = if (inline) Palette.MUTED else 0xCCFFFFFF.toInt()
+                    setSpan(android.text.style.ForegroundColorSpan(color), label.length + 1, length, flags)
                 }
             }
             val target = if (paused && button.isEnabled) "目標擷取時間 ${frame.time}" else null

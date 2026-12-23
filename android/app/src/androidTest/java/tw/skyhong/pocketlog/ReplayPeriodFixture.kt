@@ -1563,6 +1563,17 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val pictureBounds = android.graphics.Rect()
                 check(transport.getGlobalVisibleRect(panel) && stage.getGlobalVisibleRect(pictureBounds))
                 check(pictureBounds.right <= panel.left && pictureBounds.width() >= window.width * .6f)
+                fun visibleButton(name: String) = android.graphics.Rect().also { bounds ->
+                    val button = views(window).single { it.contentDescription == name && it.isShown }
+                    check(button.getGlobalVisibleRect(bounds) && bounds.width() == button.width && bounds.height() == button.height) {
+                        "Landscape control clipped: $name"
+                    }
+                }
+                val play = visibleButton("播放")
+                val clearance = Ui(next).dp(4)
+                check(visibleButton("下一張").left - visibleButton("上一張").right >= clearance)
+                check(play.left - visibleButton("回放倒退 5 秒").right >= clearance)
+                check(visibleButton("回放快轉 5 秒").left - play.right >= clearance)
                 for (prefix in listOf("已播\n", "全長\n")) {
                     val clock = views(window).filterIsInstance<TextView>().single { it.isShown && it.text.startsWith(prefix) }
                     val rect = android.graphics.Rect()

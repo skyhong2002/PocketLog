@@ -276,6 +276,10 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
                 settle(); capture("connection");
                 runOnMainSync(() -> {
                     View back = activity.getWindow().getDecorView().findViewWithTag("connection-help");
+                    var retries = new java.util.ArrayList<View>();
+                    activity.getWindow().getDecorView().findViewsWithText(retries, "重試", View.FIND_VIEWS_WITH_TEXT);
+                    if (retries.stream().filter(v -> v.isClickable() && v.isShown()).count() != 1)
+                        throw new IllegalStateException("Expected one visible retry while help is expanded");
                     if (!back.isShown() || !back.performClick()) throw new IllegalStateException("Retry help unavailable");
                     checks.append("Connection steps opened and closed, retry date label present.\n");
                 });
@@ -314,6 +318,12 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
                 View first = activity.getWindow().getDecorView().findViewWithTag("card:synthetic-0");
                 if (first == null || !first.isFocusable() || first.getContentDescription() == null)
                     throw new IllegalStateException("Missing accessible activity after retry");
+                String spoken = first.getContentDescription().toString();
+                var labels = new java.util.ArrayList<View>();
+                first.findViewsWithText(labels, "混合 2 類", View.FIND_VIEWS_WITH_TEXT);
+                if (!spoken.contains("混合 2 類") || !spoken.contains("工作") || !spoken.contains("學習")
+                        || labels.stream().noneMatch(View::isShown))
+                    throw new IllegalStateException("Merged activity must identify both categories visually and in speech");
             });
             if ("yes".equals(args.getString("inlineFrames"))) {
                 runOnMainSync(() -> {

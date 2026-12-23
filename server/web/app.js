@@ -1227,10 +1227,10 @@ function login(reason) {
   form.noValidate = true;
   const key = field(
     form,
-    "Owner 金鑰",
+    "擁有者金鑰（Owner）",
     "",
     "password",
-    "架設者保管的 64 字元金鑰，可讀取整本日誌、管理裝置與刪除資料。手機的裝置金鑰無法登入。",
+    "架設者保管的 64 字元 Owner 金鑰，可讀取整本日誌、管理裝置與刪除資料。手機的裝置金鑰無法登入。",
   );
   key.autocomplete = "current-password";
   key.spellcheck = false;
@@ -2106,7 +2106,7 @@ async function timelinePage(parent, seq) {
     grid.classList.add("with-overview");
     const summary = daySummary(cards, showStatus ? status : null);
     if (displayCards.length) add(summary.querySelector(".landscape"), el("span", `${displayCards.length}\u00a0張`, "landscape-count"));
-    const jump = keyed(btn(displayCards.length ? "跳至首張" : "到結果", () => {
+    const jump = keyed(btn(displayCards.length ? "" : "到結果", () => {
       const target = left.querySelector(".activity, .event, button") || left;
       target.focus({ preventScroll: true });
       // Keep the complete summary controls in view when they fit above a full
@@ -2121,8 +2121,9 @@ async function timelinePage(parent, seq) {
       clearActivityHeader(start);
     }, "activity-jump"), "jump-activity");
     if (displayCards.length) {
-      jump.prepend(el("span", "↓ ", "jump-arrow"));
-      add(jump, el("span", ` · ${displayCards.length} 張`, "jump-count"));
+      add(jump, el("span", "↓ ", "jump-arrow"), el("span", "跳至首張", "jump-label"),
+        el("span", " · ", "jump-divider"), el("span", `${displayCards.length} 張`, "jump-count"));
+      jump.title = "跳至第一張活動卡";
       jump.querySelector(".jump-arrow").setAttribute("aria-hidden", "true");
       jump.setAttribute("aria-label", `跳至首張 · ${displayCards.length} 張活動卡`);
     }
@@ -2690,6 +2691,7 @@ function track(data, visible) {
       b.title = b.getAttribute("aria-label").replaceAll("，", " · ");
       // Leave room for a wrapped metadata row and a full title before showing a summary.
       if (!narrow && height >= Math.max(minCardHeight, 6 * font)) {
+        if (lanes === 1 && height >= 8 * font) b.classList.add("roomy");
         add(b, add(el("span", null, "event-head"),
           el("span", `${cardTimes(c)} · ${cardLength(c)}`, "event-time"),
           c.pending_context === true || c.category === null ? null : catChip(category),
@@ -2754,7 +2756,9 @@ function searchPanel(parent) {
   add(queryCell, qLabel, q);
   const rangeCell = cell("search-range");
   const days = keyed(select(rangeCell, "範圍", [["1", "最近 24 小時"], ["7", "最近 7 天"], ["30", "最近 30 天"]], String(search.days)), "search-days");
-  const category = keyed(select(cell(), "分類（選填）", [["", "全部分類"], ...prefs.categories.map((c) => [c.id, c.name])], search.category), "search-category");
+  const categoryCell = cell();
+  const category = keyed(select(categoryCell, "分類（選填）", [["", "全部分類"], ...prefs.categories.map((c) => [c.id, c.name])], search.category), "search-category");
+  if (category.selectedIndex < 0) category.value = "";
   const period = (from, to) => [from, to].map(ms => new Date(ms).toLocaleString("zh-TW", { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })).join(" 至 ");
   const scope = el("p", null, "hint search-scope");
   scope.id = "search-scope";
@@ -2829,22 +2833,42 @@ function searchPanel(parent) {
   rangeCell.after(scope);
   add(form, submit);
   if (search.ran) {
+    // Keep the keyword and submit action available while browsing results.
+    // Scope controls still belong to the same form, even when collapsed.
+    form.classList.add("search-again");
+    qLabel.classList.add("sr-only");
     const refine = el("details", null, "search-refine");
-    const condition = [days.selectedOptions[0].textContent, category.value && category.selectedOptions[0].textContent].filter(Boolean).join(" · ");
-    add(box, add(refine, el("summary", condition + " · 修改"), form, hint), scope);
-    // The form and the result disclosure share the same bounded interval.
+    const summary = el("summary");
+    const filters = add(el("div", null, "search-filters"), rangeCell, categoryCell);
+    add(form, add(refine, summary, filters, hint));
+    add(box, form, scope);
     const interval = innerWidth < parseFloat(getComputedStyle(document.documentElement).fontSize) * 16
       ? add(el("details", null, "query-interval"), el("summary", "查看範圍"), scope) : null;
     if (interval) add(box, interval);
-    refine.ontoggle = () => {
-      if (refine.open) rangeCell.after(scope);
-      else {
-        if (interval) interval.querySelector("summary").after(scope); else refine.after(scope);
-        scope.replaceChildren(...tokenText("span", `以現在為準：${period(search.fromMs, search.toMs)}`).childNodes);
-        used.hidden = true;
+    const draft = el("p", "條件已修改，按「搜尋」更新結果。", "hint search-draft");
+    add(box, draft);
+    const describeFilters = () => {
+      const choice = [days.selectedOptions[0].textContent, category.selectedOptions[0].textContent];
+      summary.textContent = choice.join(" · ");
+      const changed = Number(days.value) !== search.days || category.value !== search.category;
+      const edited = changed || q.value.trim() !== search.q;
+      draft.hidden = !edited;
+      for (const action of box.querySelectorAll(".search-more, #search-widen")) action.disabled = edited;
+      used.hidden = !changed;
+      if (changed) {
+        const original = search.category ? styleFor(search.category).name : "全部分類";
+        used.textContent = `目前結果：${original} · ${period(search.fromMs, search.toMs)}`;
       }
+    };
+    q.addEventListener("input", describeFilters);
+    days.addEventListener("change", describeFilters);
+    category.addEventListener("change", describeFilters);
+    describeFilters();
+    refine.ontoggle = () => {
+      if (refine.open) filters.after(scope);
+      else if (interval) interval.querySelector("summary").after(scope);
+      else form.after(scope);
       if (interval) interval.hidden = refine.open;
-      if (refine.open) updateScope();
     };
     refine.open = !!search.error;
   } else add(box, form, hint);
@@ -5834,7 +5858,7 @@ function weeklyActivityPanel(days) {
   }
   syncWeekMode();
   box.querySelector(".week-legend").before(toggle);
-  add(box, list, tokenText("p", `滿格 ${duration(scale)}${rows.some(r => r.truncated) ? " · 斜線為部分載入" : ""}`, "hint week-scale-end"));
+  add(box, list);
   const mean = recordedWeekAverage(rows, today);
   if (mean) {
     const info = el("details", null, "week-average");

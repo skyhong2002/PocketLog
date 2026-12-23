@@ -351,16 +351,32 @@ const data = {
         await page.waitForTimeout(100);
         assert.equal(await page.locator(".search-item").count(), 0);
         assert.equal(await page.locator(".query-used").innerText(), "「雨傘」");
+        assert(await query.isVisible());
+        assert.equal(await page.locator(".search-refine[open]").count(), 0);
+        await page.locator(".search-refine summary").click();
+        await page.locator('[data-key="search-days"]').selectOption("30");
+        await page.locator(".search-refine summary").click();
+        assert.match(await page.locator(".search-refine summary").innerText(), /30 天/);
+        assert(await page.locator(".search-range-used").isVisible());
+        assert(await page.locator("#search-widen").isDisabled());
+        await page.locator(".search-refine summary").click();
+        await page.locator('[data-key="search-days"]').selectOption("7");
+        assert(await page.locator("#search-widen").isEnabled());
         await page.locator(".search-refine summary").click();
       }
       for (const [q, n] of [
         ["花園", "hits"],
         ["雨傘", "miss"],
       ]) {
-        if (n === "miss") await page.locator(".search-refine summary").click();
+        if (n === "miss" && root !== "server/web") await page.locator(".search-refine summary").click();
         await page.locator("#search-query").fill(q);
         await page.locator("#search-query").press("Enter");
         await page.waitForTimeout(250);
+        if (root === "server/web") {
+          assert(await page.locator("#search-query").isVisible());
+          assert.equal(await page.locator("#search-query").inputValue(), q);
+          assert.equal(await page.locator(".search-item").count(), n === "miss" ? 0 : 2);
+        }
         await shot(n);
       }
       await click("nav-review");
@@ -368,6 +384,7 @@ const data = {
       await shot("review");
       await page.getByRole("button", { name: "週", exact: true }).click();
       await page.waitForSelector(".weekly-activity");
+      if (root === "server/web") assert.equal(await page.getByText(/^滿格 /).count(), 1);
       await shot("week");
       await click("nav-settings");
       await page.waitForSelector(".settings-section");
