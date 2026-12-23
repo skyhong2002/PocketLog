@@ -1409,7 +1409,7 @@ function onboard(step) {
     add(
       actions,
       btn("上一步", () => onboard(0)),
-      keyed(btn(ai.enabled ? "下一步" : "稍後再說", () => onboard(2), ai.enabled ? "primary" : ""), "onboard-next"),
+      keyed(btn(ai.enabled ? "下一步" : "略過 AI，繼續連接手機", () => onboard(2), ai.enabled ? "primary" : ""), "onboard-next"),
     );
   }
   if (step === 2) {
@@ -6228,8 +6228,21 @@ async function settingsPage(parent, seq) {
   const jump = el("div", null, "section-jump");
   jump.setAttribute("role", "navigation");
   jump.setAttribute("aria-label", "設定的段落");
+  const mark = (id) => jump.querySelectorAll("button").forEach((b) => {
+    const on = b.dataset.key === `jump-${id}`;
+    b.classList.toggle("current", on);
+    if (on) {
+      b.setAttribute("aria-current", "location");
+      // Scroll only the chip row sideways; never move the page.
+      if (jump.scrollWidth > jump.clientWidth)
+        jump.scrollLeft = Math.max(0, b.offsetLeft - jump.offsetLeft - 14);
+    } else b.removeAttribute("aria-current");
+  });
+  let jumpedTo = null;
   SETTINGS_SECTIONS.forEach(([id, name]) =>
     add(jump, keyed(btn(name, () => {
+      jumpedTo = id;
+      mark(id);
       const heading = focusTarget(`settings-${id}`);
       heading?.focus({ preventScroll: true });
       heading?.closest("section").scrollIntoView({ block: "start" });
@@ -6238,22 +6251,16 @@ async function settingsPage(parent, seq) {
   // The chip of the section currently in view is marked as the current position.
   mounted.push(() => {
     if (typeof IntersectionObserver === "undefined") return;
-    const mark = (id) => jump.querySelectorAll("button").forEach((b) => {
-      const on = b.dataset.key === `jump-${id}`;
-      b.classList.toggle("current", on);
-      if (on) {
-        b.setAttribute("aria-current", "location");
-        // Scroll only the chip row sideways; never move the page.
-        if (jump.scrollWidth > jump.clientWidth)
-          jump.scrollLeft = Math.max(0, b.offsetLeft - jump.offsetLeft - 14);
-      } else b.removeAttribute("aria-current");
-    });
     const seen = new Map();
     const observer = new IntersectionObserver((entries) => {
       if (!jump.isConnected) return observer.disconnect();
       entries.forEach((e) => seen.set(e.target.dataset.section, e.isIntersecting ? e.boundingClientRect.top : null));
       const visible = SETTINGS_SECTIONS.map(([id]) => id).find((id) => seen.get(id) !== null && seen.get(id) !== undefined);
-      if (visible) mark(visible);
+      const end = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+      if (jumpedTo && (seen.get(jumpedTo) != null || end)) return;
+      jumpedTo = null;
+      if (end) mark("help");
+      else if (visible) mark(visible);
     }, { rootMargin: "-10% 0px -55% 0px" });
     parent.querySelectorAll(".settings-section").forEach((section) => observer.observe(section));
   });
@@ -6629,7 +6636,7 @@ async function changeProvider(p, current, action) {
     controls.forEach(([n, disabled]) => { if (n.isConnected) n.disabled = disabled; });
   }
 }
-function aiForm(p, saved) {
+function aiForm(p, saved, probeFailed) {
   const seq = renderSeq;
   const current = () => p.isConnected && seq === renderSeq;
   const initial = presetFor(ai);
@@ -6785,6 +6792,7 @@ function aiForm(p, saved) {
           const box = el("div", null, "callout warn");
           box.setAttribute("role", "alert");
           add(box, el("p", `設定已儲存，但測試沒有成功：${failure}`), el("p", "請檢查金鑰和模型名稱，修改後再按一次「測試並儲存」。", "hint"));
+          if (probeFailed) return probeFailed(box);
           feedback.replaceChildren(box);
           box.tabIndex = -1;
           box.focus();
@@ -6818,7 +6826,16 @@ function providerDialog(done) {
     if (!ai.enabled) add(p, el("p", "可選擇是否傳送截圖。自動整理會用畫面文字和允許的截圖產生標題與摘要。", "hint"));
     const formBox = el("div");
     add(p, formBox);
-    aiForm(formBox, finish);
+    aiForm(formBox, finish, (warning) => {
+      // The save succeeded. The form and both switches must reflect that provider even if its probe failed.
+      if (root.querySelector(".onboarding")) onboard(1);
+      else refreshOnClose = true;
+      providerDialog(done);
+      const feedback = $("#modal .ai-feedback") || $("#modal-body");
+      feedback.prepend(warning);
+      warning.tabIndex = -1;
+      warning.focus();
+    });
     if (!ai.enabled) return;
     const auto = el("section", null, "ai-automation");
     add(auto, el("h3", "自動化"));
@@ -6871,13 +6888,14 @@ function toggleSwitch(label, hint, on, key, change) {
 /* 自動整理活動 (provider-bound auto switch) and 每天自動產生回顧 (brief schedule). */
 function aiSwitches(parent, rerender, schedule) {
   const box = el("div", null, "switches");
-  const scope = ai.image_support ? "畫面文字與截圖" : "畫面文字，不含截圖";
-  const disclosure = `所有裝置新上傳及待整理的內容會送到 ${aiLabel(ai)}（${providerHost()}）。範圍為${scope}。`;
+  const config = ai;
+  const scope = config.image_support ? "畫面文字與截圖" : "畫面文字，不含截圖";
+  const disclosure = `所有裝置新上傳及待整理的內容會送到 ${aiLabel(config)}（${providerHost(config)}）。範圍為${scope}。`;
   add(parent, box);
   add(box, toggleSwitch(
     "自動整理活動",
-    ai.auto_summarize ? disclosure : "關閉中：活動卡只顯示 app 名稱和畫面文字。",
-    !!ai.auto_summarize,
+    config.auto_summarize ? disclosure : "關閉中：活動卡只顯示 app 名稱和畫面文字。",
+    !!config.auto_summarize,
     "switch-auto",
     async (enable) => {
       if (
@@ -6894,7 +6912,7 @@ function aiSwitches(parent, rerender, schedule) {
       )
         return;
       await changeProvider(box, () => box.isConnected, async () => {
-        ai = await api("/v1/ai/auto", { provider_id: ai.provider_id, enabled: enable }, "PUT");
+        ai = await api("/v1/ai/auto", { provider_id: config.provider_id, enabled: enable }, "PUT");
         focusKey = "switch-auto";
         await rerender("switch-auto");
         notice(enable ? "已開啟自動整理" : "已關閉自動整理");
@@ -6908,7 +6926,7 @@ function aiSwitches(parent, rerender, schedule) {
       scheduleRow.replaceChildren(el("p", "暫時讀不到每天回顧的設定。", "muted"));
       return;
     }
-    const on = current.enabled && current.provider_id === ai.provider_id;
+    const on = current.enabled && current.provider_id === config.provider_id;
     const at = `${String(Math.floor(current.minute_of_day / 60)).padStart(2, "0")}:${String(current.minute_of_day % 60).padStart(2, "0")}`;
     scheduleRow.replaceChildren(toggleSwitch(
       "每天自動產生回顧",
@@ -6921,7 +6939,7 @@ function aiSwitches(parent, rerender, schedule) {
           !(await ask(
             "每天自動產生回顧？",
             [
-              `每天 ${at} 把前一天最多 100 張活動卡（標題、摘要、app、時間）送到 ${aiLabel(ai)}（${providerHost()}）；週一另外整理上一週。`,
+              `每天 ${at} 把前一天最多 100 張活動卡（標題、摘要、app、時間）送到 ${aiLabel(config)}（${providerHost(config)}）；週一另外整理上一週。`,
               "不會送截圖或畫面原文。回顧在你的伺服器保存 30 天，會產生 API 費用。",
             ],
             "開啟",
@@ -6935,7 +6953,7 @@ function aiSwitches(parent, rerender, schedule) {
           await api("/v1/briefs/schedule", {
             ...current,
             enabled: enable,
-            provider_id: enable ? ai.provider_id : current.provider_id,
+            provider_id: enable ? config.provider_id : current.provider_id,
             timezone: enable ? timezone : current.timezone,
             daily: enable ? true : current.daily,
             weekly: enable ? true : current.weekly,

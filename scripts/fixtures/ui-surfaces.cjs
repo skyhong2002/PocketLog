@@ -251,6 +251,13 @@ const data = {
       await page.waitForSelector(".activity");
       await page.getByRole("button", { name: "時間表", exact: true }).click();
       await shot("grid");
+      if (root === "server/web" && width >= 390) {
+        const badge = page.locator(".event-head .badge").first();
+        assert(await badge.evaluate((node) => {
+          const rect = node.getBoundingClientRect();
+          return [node.parentElement, node.closest(".event")].every((box) => rect.bottom <= box.getBoundingClientRect().bottom + 1);
+        }));
+      }
       await click("search-toggle");
       await shot("search");
       if (root === "server/web") {
@@ -305,6 +312,8 @@ const data = {
         await page.locator("[data-section=" + id + "]").evaluate((e) => e.scrollIntoView());
         await page.waitForTimeout(350);
         await shot("settings-" + id);
+        if (root === "server/web" && id === "help" && await page.locator("[data-key=jump-help]").isVisible())
+          assert.equal(await page.locator("[data-key=jump-help]").getAttribute("aria-current"), "location");
       }
       for (const id of ["ai-setup", "language", "categories-edit", "devices-manage", "storage", "delete"]) {
         await click("settings-" + id);
@@ -324,7 +333,35 @@ const data = {
           await shot("ai-consent");
           await page.keyboard.press("Escape");
           await page.waitForSelector("#confirm[open]", { state: "detached" });
-          await page.evaluate(() => { ai = { ...ai, auto_summarize: true }; });
+          if (root === "server/web") {
+            // A saved provider remains effective even if its subsequent probe fails.
+            const saved = { ...data.ai, model: "garden-vision", provider_id: "b".repeat(64),
+              probe_provider_binding: true, image_support: true, auto_summarize: false };
+            const requests = [];
+            for (const [path, json, status] of [["ai", saved, 200], ["ai/test", {}, 502],
+              ["ai/auto", { ...saved, auto_summarize: true }, 200]]) {
+              await page.route("https://fixture.invalid/v1/" + path, (route) => {
+                const request = route.request();
+                requests.push([path, request.method(), request.postDataJSON()]);
+                return route.fulfill({ status, json });
+              }, { times: 1 });
+            }
+            await page.locator('#modal input[type="text"]').last().fill(saved.model);
+            await page.locator('#modal input[type="checkbox"]').check();
+            await click("ai-save");
+            await page.getByText(/設定已儲存，但測試沒有成功/).waitFor();
+            await click("switch-auto");
+            await page.waitForSelector("#confirm[open]");
+            assert.match(await page.locator("#confirm").innerText(), /garden-vision.*畫面文字與截圖/);
+            await page.locator("#confirm .primary").click();
+            await page.waitForSelector('[data-key="switch-auto"][aria-checked="true"]');
+            assert.equal(requests[0][2].image_support, true);
+            assert.deepEqual(requests.slice(1), [
+              ["ai/test", "POST", { provider_id: saved.provider_id }],
+              ["ai/auto", "PUT", { provider_id: saved.provider_id, enabled: true }],
+            ]);
+          }
+          await page.evaluate((original) => { ai = original; }, data.ai);
         }
         await page.keyboard.press("Escape");
         await page.waitForSelector("dialog[open]", { state: "detached" });

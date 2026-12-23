@@ -1635,7 +1635,8 @@ class MainActivity : Activity() {
         ui.meta(form, "只搜尋應用程式、標題和摘要。最新結果在前，時間軸以 04:00 換日。", top = 2)
         range.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                if (position != initial || window == null) scope.text = searchScope(searchDays[position.coerceIn(0, 2)])
+                scope.text = if (position == initial && window != null) searchScope(days, window.first, window.second)
+                    else searchScope(searchDays[position.coerceIn(0, 2)])
             }
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
         }
@@ -4700,12 +4701,14 @@ class MainActivity : Activity() {
         ui.card(body, padding = 8).apply {
             ui.switchRow(this, "畫面文字", if (s.remotePaused) "已暫停，顯示恢復時的授權。可在此撤回。" else "關閉後只記錄 app 使用時段，也不會截圖", s.hasContextGrant) { on ->
                 if (busy) { again(); return@switchRow }
-                toggleContext(s, again)
+                toggleContext(s, after = again)
             }.apply { pad(this); isEnabled = !s.remotePaused || s.hasContextGrant }
             ui.switchRow(this, "離線回放", "加密保留最近 256 張與最後續播位置，最多 24 小時。每 10 秒一張約可回看 43 分鐘", s.localReplay) { _ ->
                 if (!busy) toggleLocalReplay(s, after = again)
             }.also(::pad)
-            ui.switchRow(this, "保存截圖供回看", "在伺服器另存最近 256 張截圖，最多 24 小時。從時段卡點開回放", s.replayConsent) { _ ->
+            val replayHint = if (s.hasReplayGrant && !s.imagesEnabled) "已保留授權。恢復截圖後生效，可在此撤回。"
+                else "在伺服器另存最近 256 張截圖，最多 24 小時。從時段卡點開回放"
+            ui.switchRow(this, "保存截圖供回看", replayHint, s.hasReplayGrant) { _ ->
                 if (busy) { again(); return@switchRow }
                 toggleReplay(s, again)
             }.apply { pad(this); isEnabled = s.imagesEnabled || s.hasReplayGrant }
@@ -4752,7 +4755,11 @@ class MainActivity : Activity() {
     private fun autoRecordFlow(step: Int, done: () -> Unit) {
         val s = RecordingSettings(this)
         val titles = listOf("自動記錄", "允許使用情況存取", "允許輔助使用", "選擇要記錄的 app", "開始記錄了")
-        val body = screen(titles[step], if (step in 1..3) "$step / 3" else null, nav = false, back = done, refresh = { autoRecordFlow(step, done) })
+        val body = screen(titles[step], if (step in 1..3) "$step / 3" else null, nav = false, back = {
+            if (step in 1..3 && s.enabled && s.hasUsagePermission()) {
+                confirm("離開自動記錄設定？", "已同意的記錄會繼續。可在「設定 → 記錄」停止。", "離開並繼續記錄", ok = done)
+            } else done()
+        }, refresh = { autoRecordFlow(step, done) })
         fun next() = autoRecordFlow(step + 1, done)
         fun usageOnly() {
             ui.button(body, "只記錄 app 使用時段", Tone.TEXT) {
@@ -4812,10 +4819,9 @@ class MainActivity : Activity() {
                     ui.meta(this, "在接下來的畫面點「PocketLog」，打開後按返回。Android 會顯示一段標準警告。", top = 8)
                 }
                 if (on) { ui.banner(body, "已開啟。", Kind.SUCCESS); ui.button(body, "繼續") { next() } }
-                else ui.button(body, "開啟 Android 設定") {
-                    task("準備中…", { synchronized(SyncEngine.lock) { if (!s.hasContextGrant) s.grantContinuousContext() } }) {
-                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                    }
+                else ui.button(body, if (s.hasContextGrant) "開啟 Android 設定" else "同意畫面記錄並開啟設定") {
+                    if (s.hasContextGrant) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    else toggleContext(s, inSetup = true) { autoRecordFlow(step, done) }
                 }
                 usageOnly()
             }
@@ -4896,13 +4902,22 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun toggleContext(s: RecordingSettings, after: () -> Unit = { settings() }) {
+    private fun toggleContext(s: RecordingSettings, inSetup: Boolean = false, after: () -> Unit = { settings() }) {
         if (s.hasContextGrant) return disableContext(s, after, after)
         if (s.isAuthRejected(credentials)) { connectionRecovery(); return }
         if (!s.enabled) { autoRecordFlow(0) { settings() }; return }
-        confirm("記錄畫面文字與截圖？", "你允許的 app 在前景時，每 10 秒記下畫面文字和一張截圖（每張最多 300 KB，優先保留原始尺寸）。未變動的擷取也會保存，可能增加耗電、儲存與上傳量。會略過鎖定畫面和已辨識的輸入欄位畫面，但無法辨識所有敏感內容。受保護的畫面只留文字。截圖可能含私人內容，請只允許你願意記錄的 app。內容加密存在手機，連接後依上傳設定送到你的伺服器並長期保存；伺服器開啟 AI 自動整理時會送給你設定的 AI。\n\n下一步會開啟 Android 輔助使用設定。", "同意", after) {
-            task("開啟中…", { synchronized(SyncEngine.lock) { s.grantContinuousContext() } }, failed = { after() }) {
-                if (s.allowed.isEmpty()) autoRecordFlow(3) { settings() } else after()
+        val allowed = s.allowed
+        val exclusions = s.exclusions
+        val selected = allowed.filter { RecordingRules.contextAllowed(it, allowed, exclusions, packageName) }
+        val scope = if (selected.isEmpty()) "目前沒有可擷取的 app。選擇後才會記錄畫面。" else
+            "若輔助使用已開啟，同意後會立即沿用下列 app：" + selected.sorted().joinToString("、") + "。若要修改，請先取消並到「設定 → 記錄哪些 app」。"
+        val replay = if (s.hasReplayGrant) "也會恢復在伺服器保存截圖供回看。" else ""
+        confirm("記錄畫面文字與截圖？", "你允許的 app 在前景時，每 10 秒記下畫面文字和一張截圖（每張最多 300 KB，優先保留原始尺寸）。未變動的擷取也會保存，可能增加耗電、儲存與上傳量。會略過鎖定畫面和已辨識的輸入欄位畫面，但無法辨識所有敏感內容。受保護的畫面只留文字。截圖可能含私人內容，請只允許你願意記錄的 app。內容加密存在手機，連接後依上傳設定送到你的伺服器並長期保存；伺服器開啟 AI 自動整理時會送給你設定的 AI。\n\n$scope$replay\n\n下一步會開啟 Android 輔助使用設定。", "同意", after) {
+            task("開啟中…", { synchronized(SyncEngine.lock) {
+                check(s.allowed == allowed && s.exclusions == exclusions)
+                s.grantContinuousContext()
+            } }, failed = { after() }) {
+                if (!inSetup && s.allowed.isEmpty()) autoRecordFlow(3) { settings() } else after()
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
         }

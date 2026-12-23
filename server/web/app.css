@@ -726,6 +726,7 @@ progress.over::-moz-progress-bar {
   text-overflow: ellipsis;
 }
 .event-summary {
+  flex: 0 1 auto;
   white-space: normal;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -2523,6 +2524,7 @@ html[data-modality="pointer"] :focus-visible {
 }
 .event-head {
   display: flex;
+  flex-shrink: 0;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
@@ -4458,12 +4460,12 @@ button.secondary:not(:disabled) {
   border-block: 2px solid var(--ink); border-radius: 1px; transform: scaleX(1.4);
 }
 @media (max-width: 1099px) {
-  .timeline:not(.narrow-scale) .event.has-replay { padding-inline-end: 28px; }
+  .timeline:not(.narrow-scale) .event.has-replay { padding-inline-end: 60px; }
   .timeline:not(.narrow-scale) .has-replay .event-go {
     display: block; position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
     font-size: 0; color: var(--accent-deep);
   }
-  .timeline:not(.narrow-scale) .has-replay .event-go::before { content: "▶"; font-size: 13px; }
+  .timeline:not(.narrow-scale) .has-replay .event-go::before { content: "▶ 回放"; font-size: 13px; }
   .narrow-scale .has-replay .event-go { display: block; color: var(--accent-deep); line-height: 1.1; }
 }
 .query-interval > summary { color: var(--accent-deep); font-size: 14px; min-height: 48px; cursor: pointer; padding-block: 4px; }

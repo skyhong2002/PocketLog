@@ -329,6 +329,9 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
             runOnMainSync(() -> { try { invoke("openSearch"); } catch (Exception e) { throw new RuntimeException(e); } });
             settle(); capture("search");
             if ("yes".equals(args.getString("navigation"))) checkSearchReturn();
+            // View snapshots omit the system keyboard. Restore the full viewport before rendering review.
+            runOnMainSync(() -> activity.getWindow().getInsetsController().hide(android.view.WindowInsets.Type.ime()));
+            settle();
             runOnMainSync(() -> { try { renderReviewFixture(false); } catch (Exception e) { throw new RuntimeException(e); } });
             settle(); capture("review");
             runOnMainSync(() -> { try { renderReviewFixture(true); } catch (Exception e) { throw new RuntimeException(e); } });
