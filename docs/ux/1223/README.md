@@ -1,6 +1,6 @@
 # PocketLog 介面盤點與驗證（2026-12-23）
 
-基準版本為 `79841f1`。網頁和 Android 都保留時間軸、回顧、設定三個分頁、日出插圖與暖白綠色系。一天仍從當地時間 04:00 起算。畫面擷取仍為每 10 秒及切換 app 時，未改研究頻率、後端、上傳策略、保存期限或 AI 預設值。
+基準版本為 `79841f1`。網頁和 Android 都保留時間軸、回顧、設定三個分頁、日出插圖與暖白綠色系。一天仍從當地時間 04:00 起算。畫面擷取仍為每 10 秒及切換 app 時，未改研究頻率、上傳策略、保存期限或 AI 預設值。伺服器只調整學習分類的預設色。
 
 ## 身分與平台
 
@@ -26,7 +26,7 @@
 
 ## 改版重點
 
-- Opus 5.6 High 實作 Android 排除清單、授權與撤回確認、暫停說明和未連線搜尋入口。Astra 6.3 High 實作網頁與 Android 的其他調整、整合及測試。
+- Opus 5.6 High 實作 Android 待傳說明、先選 app 再同意、排除清單、授權與撤回確認、暫停說明和未連線搜尋入口。Astra 6.3 High 實作網頁與 Android 的其他調整、整合及測試。
 - 開始記錄前可先選擇或手動輸入排除的 app。記錄暫停時仍可編輯排除清單。變更不會自行開啟權限。儲存按鈕留在捲動區外，返回時可選擇繼續編輯、放棄或儲存。
 - 網頁登入先讓人選擇自己架設、受邀使用或連接手機。時間軸把回放與詳情分開，拖動進度時顯示目標擷取時間。
 - 網頁與 Android 都說明離線手機可能錯過暫停通知，恢復連線時可能補傳。不改變同步協定。Android 會在清除待傳的畫面文字與截圖前說明影響範圍。
@@ -37,6 +37,11 @@
 - 收合的分類圖補上文字，Android 分類可用具名色票或手動色碼。網頁與原生回放分別標明已播、全長和擷取時間。網頁在尚未收到新卡時顯示重新檢查及檢查頻率。
 - 一次網頁回放測試發現 320 × 568 放大日期列後遮住收合按鈕，已調整窄畫面的換行條件。
 
+## 第九版的調整
+
+- Android 首屏列出待傳上限，分開說明手機時間軸、伺服器日誌和回放副本。進階設定顯示保存回放副本受阻的原因及對應入口。
+- 網頁登入直接顯示三個選項，手機設定保留區段導覽。空白時間軸還在等待記錄時，顯示重新檢查與頻率，避免誤稱 AI 正在處理。
+
 ## 驗證結果
 
 - 在 830 和 1440 px 建立三張 20 至 22 分鐘的重疊卡片，檢查完整標題仍在卡片內。由「資料」捲到底部後核對「說明」的目前位置，並且驗證首次設定已儲存 AI 但測試失敗時，保留錯誤及重試操作，導引更新為「下一步」。
@@ -44,13 +49,13 @@
 - 以 1440、830、390 和 320 px 檢查時間表、鍵盤操作、搜尋回應倒序及設定。模擬更換 AI 服務並啟用圖片支援，儲存成功後讓連線測試回傳 502。確認再次開啟自動整理時顯示新模型與截圖範圍，送出的識別碼與測試的服務一致。未呼叫外部模型。
 - 1366、390 和 320 px 另測閱讀位置、編輯儲存、背景更新。44 項網頁回放測試通過。手機版時間表保留點卡片播放的既有操作，標示「▶ 回放」。需要先看文字時可切到清單，選擇「詳情」。
 - Android 16 模擬器驗證空白日返回、連線失敗後重試、搜尋後返回、更新後聚焦同群組的第二筆、週回顧日期定位。另以隔離的本機測試套件檢查暫停時回放開關仍勾選、可撤回，以及再次同意前顯示錄製清單、取消後未授權。
-- Android 275 項單元測試通過，Debug、Sandbox 組建及 lint 通過。Rust 格式與 Clippy 檢查通過，115 項測試通過，1 項忽略。cargo audit 完成，列出 6 個相依套件警告，涵蓋停止維護與撤回發布的版本。
-- 對照共 127 組。254 張圖逐一核對原始 PNG 像素及尺寸，未含 EXIF、XMP 或 IPTC。6 組前後像素相同，保留作為回歸對照。
+- Android 275 項單元測試通過，Debug、Sandbox 組建通過，兩種 lint 各有 0 個錯誤、50 項警告。其中 7 項涉及主動移動無障礙焦點，包括第九版新增的段落跳轉。另有 3 項涉及觸控點擊，仍需實機讀屏驗證。Rust 格式與 Clippy 檢查通過，115 項測試通過，1 項忽略。cargo audit 完成，列出 6 個相依套件警告，涵蓋停止維護與撤回發布的版本。
+- 對照共 128 組。256 張圖逐一核對原始 PNG 像素及尺寸，未含 EXIF、XMP 或 IPTC。4 組前後像素相同，保留作為回歸對照。
 
 ## 對照與重現
 
 - [網頁基準](web/before/)和[網頁改版](web/after/)各 41 個情境，每個情境有 1440 × 960 與 390 × 844 兩種尺寸。Chromium 固定繁中、Asia/Taipei、2026-12-23 16:30，減少動畫。檔名使用寬度與情境名稱。所有請求均由測試攔截，只對虛構來源提供讀取回應及指定的模擬寫入，回放使用程式繪製的合成花園筆記，分類色採用伺服器預設值。
-- [Android 基準](native/before/)和[Android 改版](native/after/)各 45 個情境。使用同一部 Android 16 模擬器、同一套合成資料與腳本，直向 1080 × 2400，橫向 2400 × 1080。對話框以視窗本身的大小輸出。時間、游標與播放進度可能因執行時刻略有不同。這些是原生 View 的繪圖輸出，未包含系統鍵盤、通知和系統授權畫面。
+- [Android 基準](native/before/)和[Android 改版](native/after/)各 46 個情境。使用同一部 Android 16 模擬器、同一套合成資料與腳本，直向 1080 × 2400，橫向 2400 × 1080。對話框以視窗本身的大小輸出。時間、游標與播放進度可能因執行時刻略有不同。這些是原生 View 的繪圖輸出，未包含系統鍵盤、通知和系統授權畫面。
 - 使用無損 WebP 儲存原尺寸畫面。兩端都沒有把範例日誌放入產品。圖中出現的活動、伺服器、模型、時間與裝置狀態均來自測試。
 - 在已安裝 Playwright 和 Chromium 的環境從專案根目錄執行以下命令。輸出放在一次性目錄。
 
@@ -64,7 +69,7 @@ WIDTH=320 LARGE_TEXT=yes node scripts/fixtures/ui-surfaces.cjs "$proof/large"
 node scripts/fixtures/replay-continuation.cjs
 ```
 
-Android 使用 `-PpocketlogInstrumentationBuildType=sandbox -PpocketlogStartupFixture=true` 建構測試 APK。基準的產品程式保留原樣，帶入相同的測試畫面渲染邏輯，略過需要改版功能的斷言。在未連線的專用模擬器上對 UiSnapshotInstrumentation 使用 `-e synthetic yes`，分別搭配 `-e surfaces yes` 和 `-e navigation yes`。另在一次性套件副本配合 ReplayPeriodFixture 的測試套件檢查，以 `-e periodFixture yes` 驗證回放。沒有重設既有安裝。
+Android 使用 `-PpocketlogInstrumentationBuildType=sandbox -PpocketlogStartupFixture=true` 建構測試 APK。基準的產品程式保留原樣，帶入相同的測試畫面渲染邏輯，略過需要改版功能的斷言。在未連線的專用模擬器上對 UiSnapshotInstrumentation 使用 `-e synthetic yes`，分別搭配 `-e surfaces yes` 和 `-e navigation yes`。另在一次性套件副本配合 ReplayPeriodFixture 的測試套件檢查，以 `-e periodFixture yes` 驗證回放。第九版新增的清單與授權對照使用本機專用套件，在沒有系統使用情況權限的模擬器預置 org.example.garden 和 org.example.notes，截取確認視窗後按取消，再還原偏好。此步驟未整合至一般測試安裝。沒有重設既有安裝。
 
 ## 測試限制
 
@@ -73,7 +78,7 @@ Android 使用 `-PpocketlogInstrumentationBuildType=sandbox -PpocketlogStartupFi
 - 原生選取器檢查需要開啟防截圖偏好，預設關閉時原測試會報錯。在獨立測試安裝開啟此偏好後通過。使用時段模式另以本地測試程式預置 App 內的畫面授權旗標，檢查取消保留原選擇、確認關閉畫面及連續記錄、截圖不再生效。沒有授予系統擷取權限。沒有測試實際清除私人資料。
 - 基準回放曾在長片跳轉逾時，重跑完整通過。較舊的 inlineFrames 測試未能找到現行回放控制項，未列為通過。此處的原生回放證據採用 periodFixture。
 - 調整鍵盤收合時機時，兩版曾在返回空白日找不到按鈕，改版曾在重繪後失焦。截圖腳本在搜尋返回檢查後收合鍵盤，改版另等待實際按鈕和焦點就緒，再驗證更新前後的焦點與可見範圍。兩版導覽重跑通過，無法排除模擬器時序造成的間歇問題。
-- 截圖是代表性狀態，沒有覆蓋每一條流程。回放五個畫面在第八版重新執行。原生回放時間和進度依執行當下而定。離線活動卡按元件實際尺寸擷取，寬度固定為 941 px。加入回放標籤後，資訊列換行，卡片高度由 356 增至 426 px。兩張圖均未裁切或拉伸。登入、系統權限、真實資料同步和外部服務未作端對端測試。電量、實機 TalkBack 和實際全天候記錄仍待驗證。
+- 截圖是代表性狀態，沒有覆蓋每一條流程。回放五個畫面在第九版重新執行。原生回放時間和進度依執行當下而定。離線活動卡按元件實際尺寸擷取，寬度固定為 941 px。加入回放標籤後，資訊列換行，卡片高度由 356 增至 426 px。授權確認視窗同寬 1024 px，加入清單及保存規則後，高度由 1114 增至 2201 px。均未裁切或拉伸。登入、系統權限、真實資料同步和外部服務未作端對端測試。電量、實機 TalkBack 和實際全天候記錄仍待驗證。
 
 ## 相同任務比較
 
@@ -88,6 +93,19 @@ Android 使用 `-PpocketlogInstrumentationBuildType=sandbox -PpocketlogStartupFi
 
 手機的畫面擷取最多待傳 72 小時，其他待傳資料最多 24 小時。隔離、重試不延長期限，過期就不再上傳。這是 [RecordingRules](../../../android/app/src/main/java/tw/skyhong/pocketlog/RecordingRules.kt) 與 [JournalQueue](../../../android/app/src/main/java/tw/skyhong/pocketlog/JournalQueue.kt) 定義的上限，與伺服器保存及回放副本不同。
 
+## 第九版的任務比較
+
+延續上表的任務，第八版使用已保存的原生和網頁畫面，第九版在相同模擬器上重做。另在 390 × 844 的手機網頁比較導覽。原生搜尋結果會隨測試執行時刻變化，只比較焦點和可用視窗，不比較筆數。下表記錄畫面和操作結果，沒有推算真人完成時間。
+
+|任務|第八版|第九版|選擇依據|
+|---|---|---|---|
+|離線三天後確認可補傳的資料|得離開記錄流程，到同步診斷查期限。|首次使用與記錄首屏列出畫面擷取最多 72 小時、其他待傳資料 24 小時，並說明過期不再補傳。可直接跳到保存說明。|採用首屏摘要。即使仍在手機時間軸看得到文字，也能在同意前知道補傳有期限。|
+|確認範圍並拒絕畫面記錄|空清單時先要求同意，之後才選 app。|未選或全部排除時先選 app。取消儲存不改清單，儲存也不會順帶授權。有清單時先列出 app，進入確認後仍能取消。|採用先選後同意。多一次範圍確認，換取能在授權前核對清單，並保留只記時段的路徑。|
+|在活動中找到回放並查閱進度|已有文字標示，但橫向播放器的計時接近邊緣。|保留回放標籤、缺口和跳轉擷取時間，橫向計時增加內距。|保留擷取時間以便對照日誌，另驗證橫向計時文字完整可見及左右留白。|
+|辨識學習和休息|兩個分類都是淺綠色，亮度對比約 1.02 比 1。|學習預設為靛藍，與休息約 3.38 比 1，分類名仍可見。|沿用使用者已儲存的分類色。調整預設值與離線色票，不以顏色單獨傳達分類。|
+|受邀使用者查閱登入方式|先展開金鑰說明，再選擇身分。|金鑰欄前直接列出三種情境，選擇受邀後只顯示對應說明。|少一次展開，不需閱讀架設指令。|
+|手機上跨區查看設定|深入頁面後需要回到頁首找各區。|六區導覽跟隨捲動，依實際高度預留標題空間。|採用隨頁導覽。另檢查窄螢幕放大字級後區段標題未被蓋住。|
+
 ## 同版獨立盲評
 
 |版本|Opus 5.6|Sonnet 5.6|Astra 6.3|Sol 6.2|四人等權平均|
@@ -100,10 +118,11 @@ Android 使用 `-PpocketlogInstrumentationBuildType=sandbox -PpocketlogStartupFi
 |ff376d9|503 未評分|503 未評分|8.2|7.8|無法計算|
 |7a09b3f|8.2|未送審|未送審|未送審|無法計算|
 |cbeadaf|8.2|未送審|未送審|未送審|無法計算|
+|1ac492a|8.0|未送審|未送審|未送審|無法計算|
 
 前六版均邀請四位評審，其中兩位遇到服務限流，缺分未補值。第七版起先請 Opus 獨立盲評，取得至少 9.5 分才讓另外三位各自評同一版、同一組證據。評審不會收到其他意見、分數或門檻。只計算同一版四份原始分數的等權平均，目標為 9.8 / 10。
 
-前三版各有 117 組對照。第四版加入網頁自動化與 AI 同意畫面、Android 選取器和空結果。第七版加入兩種寬度的登入身分選擇及暫停確認。
+前三版各有 117 組對照。第四版加入網頁自動化與 AI 同意畫面、Android 選取器和空結果。第七版加入兩種寬度的登入身分選擇及暫停確認。第九版新增 Android 畫面授權確認視窗。
 
 ## 已知限制
 
@@ -204,7 +223,7 @@ Android 使用 `-PpocketlogInstrumentationBuildType=sandbox -PpocketlogStartupFi
 </details>
 
 <details>
-<summary>Android · 初次使用與授權（11）</summary>
+<summary>Android · 初次使用與授權（12）</summary>
 
 |畫面|Android Before|Android After|
 |---|---|---|
@@ -215,8 +234,9 @@ Android 使用 `-PpocketlogInstrumentationBuildType=sandbox -PpocketlogStartupFi
 |記錄說明|![記錄說明 Android before](native/before/intro2.webp)|![記錄說明 Android after](native/after/intro2.webp)|
 |同意說明|![同意說明 Android before](native/before/record0.webp)|![同意說明 Android after](native/after/record0.webp)|
 |使用情況存取|![使用情況存取 Android before](native/before/record1.webp)|![使用情況存取 Android after](native/after/record1.webp)|
-|輔助使用|![輔助使用 Android before](native/before/record2.webp)|![輔助使用 Android after](native/after/record2.webp)|
-|選擇應用程式|![選擇應用程式 Android before](native/before/record3.webp)|![選擇應用程式 Android after](native/after/record3.webp)|
+|未選取的授權步驟|![未選取的授權步驟 Android before](native/before/record2.webp)|![未選取的授權步驟 Android after](native/after/record2.webp)|
+|已有清單的授權步驟|![已有清單的授權步驟 Android before](native/before/record3.webp)|![已有清單的授權步驟 Android after](native/after/record3.webp)|
+|畫面授權確認|![畫面授權確認 Android before](native/before/consent.webp)|![畫面授權確認 Android after](native/after/consent.webp)|
 |選取清單|![選取清單 Android before](native/before/picker.webp)|![選取清單 Android after](native/after/picker.webp)|
 |選取無結果|![選取無結果 Android before](native/before/picker-empty.webp)|![選取無結果 Android after](native/after/picker-empty.webp)|
 
