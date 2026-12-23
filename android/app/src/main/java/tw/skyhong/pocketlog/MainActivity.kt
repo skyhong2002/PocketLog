@@ -161,7 +161,7 @@ class MainActivity : Activity() {
     private val defaultColors = listOf("#b1a797", "#b9a4ed", "#87bcb4", "#e4be7c", "#e69c9c", "#d4a9c8", "#9bbce1", "#b4c493", "#80bda1", "#92949e", "#e6a98a")
     private val categories: List<String> get() = workspace?.optJSONArray("categories")?.let { styles -> (0 until styles.length()).map { styles.getJSONObject(it).getString("id") } } ?: baseCategories
     private val zone: ZoneId get() = ZoneId.systemDefault()
-    private val promise = "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。"
+    private val promise = "由你選擇記錄哪些 app，隨時回顧一天。"
 
     // ---------------------------------------------------------------- lifecycle and shell
 
@@ -1007,8 +1007,8 @@ class MainActivity : Activity() {
         workspace = null
         val body = screen("連接你的伺服器", null, nav = false, back = { home() })
         ui.card(body).apply {
-            ui.text(this, "把一天，收進口袋。", 20f, bold = true, bottom = 6).isAccessibilityHeading = true
-            ui.body(this, promise)
+            ui.heading(this, "從網站取得裝置金鑰")
+            ui.body(this, "開啟「設定 → 連線與裝置 → 管理裝置金鑰」，建立「日誌」金鑰。請勿使用網站的 Owner 金鑰。")
             ui.meta(this, "連線後，手機上待傳的記錄會依上傳設定補傳到這台 PocketLog 伺服器。", top = 6)
         }
         val form = ui.card(body)
@@ -1023,7 +1023,7 @@ class MainActivity : Activity() {
         })
         val error = ui.banner(form, "", Kind.ERROR, 0).apply { visibility = View.GONE; (layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(12); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE }
         fun fail(message: String) { error.text = message; error.visibility = View.VISIBLE }
-        ui.button(form, "連線") {
+        ui.button(form, "驗證並連線") {
             val candidate = try { parseConnection(endpoint.text.toString(), token.text.toString()) } catch (e: IllegalArgumentException) { fail(e.message ?: "請檢查網址與金鑰。"); return@button }
             error.visibility = View.GONE
             task("正在確認伺服器與金鑰…", {
@@ -1076,17 +1076,19 @@ class MainActivity : Activity() {
                     ui.body(this, "• 你允許的 app 的畫面文字和截圖\n• 什麼時候用了哪個 app")
                     ui.heading(this, "不會記下", top = 12)
                     ui.body(this, "• 有密碼或輸入欄位的畫面、鎖定畫面\n• 你排除的 app，以及銀行、密碼管理等 app\n• 受保護的畫面（例如影片 app）只留文字，沒有截圖")
-                    ui.meta(this, "所有內容都存在你自己的伺服器。", top = 12)
+                    ui.meta(this, "完成介紹不會開始記錄。先加密保存在手機，連線後依設定上傳到私人伺服器。", top = 12)
                 }
                 ui.actions(body, "稍後再說" to Tone.OUTLINE, "繼續" to Tone.PRIMARY) { if (it == 0) later() else onboarding(1, exit) }
             }
             1 -> {
                 ui.card(body).apply {
                     ui.text(this, "連接你的 AI", 20f, bottom = 8).isAccessibilityHeading = true
-                    ui.body(this, "選一個 AI 服務並貼上金鑰，AI 就會把截圖整理成活動卡。沒有 AI 也能用，只是只會顯示 app 名稱。")
-                    ui.button(this, "設定 AI", Tone.TONAL) { aiSettings { onboarding(1, exit) } }
+                    ui.body(this, "AI 是選用功能。開啟自動整理後，伺服器才會把畫面文字和適用的截圖傳給你選的服務，費用由提供者計算。")
+                    if (credentials == null) ui.meta(this, "連接私人伺服器後，可到「設定 → AI」設定。", top = 8)
+                    else ui.button(this, "設定 AI", Tone.TONAL) { aiSettings { onboarding(1, exit) } }
                 }
-                ui.actions(body, "稍後再說" to Tone.OUTLINE, "繼續" to Tone.PRIMARY) { onboarding(2, exit) }
+                ui.button(body, "繼續") { onboarding(2, exit) }
+                ui.button(body, "略過介紹", Tone.TEXT) { later() }
             }
             else -> {
                 ui.card(body).apply {
@@ -1185,9 +1187,9 @@ class MainActivity : Activity() {
             val preview = data?.optBoolean("local_preview") == true
             // "offline" on a loaded day means it came from the saved copy. With the network up
             // that is a server failure, not being offline: say so and offer 重試.
-            val savedCopy = data != null && data.optBoolean("offline") && !preview
+            val savedCopy = connection != null && data != null && data.optBoolean("offline") && !preview
             val down = networkDown()
-            val serverDown = savedCopy && connection != null && !down
+            val serverDown = savedCopy && !down
             // Connectivity failures while something is shown are a warning, not 無法載入 (that is the
             // error page, when nothing can be shown). Pending edits are shown per card (「待同步」 chip).
             val connectivity = serverError == TimelineReading.SERVER_DOWN || serverError == "目前離線"
@@ -2240,10 +2242,11 @@ class MainActivity : Activity() {
         val preview = data.optBoolean("local_preview")
         val offline = data.optBoolean("offline") && !preview
         headerSubtitle?.apply {
-            // The same split as the banner: 離線 only when the network is down (or no server is set up).
+            // An unpaired phone is a local journal, even with a working network.
             text = when {
                 preview && data.has("cached_at") -> "已儲存的時間軸 · 更新中"
-                offline -> TimelineReading.savedCopyLabel(serverDown = credentials != null && !networkDown())
+                offline && credentials == null -> "僅限這支手機"
+                offline -> TimelineReading.savedCopyLabel(serverDown = !networkDown())
                 else -> ""
             }
             visibility = if (text.isNotEmpty()) View.VISIBLE else View.GONE
@@ -2269,8 +2272,6 @@ class MainActivity : Activity() {
         val veryLarge = resources.configuration.fontScale > 2f
         if (!veryLarge) ui.landscape(slot, if (resources.configuration.fontScale > 1.3f) "僅計記錄" else "僅計記錄時段", TimelineMath.duration(tracked), "04:00 起算")
         val breakdown = ui.column(slot)
-        val top = parts.take(4)
-        val rest = parts.drop(4).sumOf { it.second }
         val summary = ui.column(null)
         val large = resources.configuration.fontScale > 1.3f
         val strip = ui.horizontal(breakdown, 8)
@@ -2308,8 +2309,7 @@ class MainActivity : Activity() {
             setPadding(ui.dp(4), 0, ui.dp(4), 0)
         }
 
-        val colors = top.map { colorFor(it.first) to it.second } +
-            if (rest > 0) listOf(Palette.FALLBACK_CATEGORY to rest) else emptyList()
+        val colors = parts.map { colorFor(it.first) to it.second }
         if (large) summary.addView(CategoryBarView(this, colors), ui.lp(bottom = 8))
         else strip.addView(CategoryBarView(this, colors), ui.lp(0, weight = 1f))
         val jump = ui.button(strip, "到首張", if (veryLarge) Tone.TONAL else Tone.TEXT) {}.apply {
@@ -2321,7 +2321,7 @@ class MainActivity : Activity() {
         colors.forEachIndexed { index, (color, duration) ->
             val item = ui.horizontal(summary, 8)
             item.addView(ui.swatch(color, 9))
-            ui.text(item, top.getOrNull(index)?.let { label(it.first) } ?: "其他", 14f)
+            ui.text(item, label(parts[index].first), 14f)
                 .layoutParams = ui.lp(0, weight = 1f, top = 4, bottom = 4)
             ui.text(item, TimelineMath.duration(duration), 14f, Palette.MUTED).layoutParams = wrap()
         }
@@ -2434,7 +2434,7 @@ class MainActivity : Activity() {
             jump.text = when {
                 groups.isEmpty() -> "0 張"
                 resources.configuration.fontScale > 1.3f -> "到首張"
-                else -> "跳至首張 · 共 ${groups.size} 張 ↓"
+                else -> "首張 ↓ · 共 ${groups.size} 張"
             }
             jump.isEnabled = groups.isNotEmpty()
             jump.contentDescription = "跳至第一張活動卡，共 ${groups.size} 張，包含 ${shown.size} 筆紀錄"
@@ -2642,7 +2642,7 @@ class MainActivity : Activity() {
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, LinearLayout.LayoutParams(ui.dp(17), ui.dp(17)))
             }
-            ui.text(row, "$title\u00a0›", 16f, bold = true).apply {
+            val heading = ui.text(row, "$title\u00a0›", 16f, bold = true).apply {
                 layoutParams = ui.lp(0, weight = 1f)
                 maxLines = if (enlarged && resources.configuration.fontScale <= 2f) 3 else 2
                 ellipsize = TextUtils.TruncateAt.END
@@ -2679,6 +2679,7 @@ class MainActivity : Activity() {
             val remoteReplay = loaded?.optBoolean("offline") != true && loaded?.optBoolean("local_preview") != true &&
                 cards.any { it.optBoolean("has_replay", !it.optBoolean("local_record")) }
             if (scope != null && (checking || phoneReplay || (remoteReplay && ReplayFrames.window(scope, System.currentTimeMillis()) != null))) {
+                heading.text = title
                 val action = if (checking) "查找並播放這個時段的回放" else "播放時段回放"
                 contentDescription = TimelineReading.cardDescription(title, appName, meta, summary, listOf(action))
                 if (!checking) row.addView(ImageView(this@MainActivity).apply {
@@ -2686,7 +2687,7 @@ class MainActivity : Activity() {
                     setImageDrawable(scaled(R.drawable.ic_play, 18, Palette.ACCENT_DARK))
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, 0, LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)))
-                ui.button(row, "詳情", Tone.TEXT) {
+                ui.button(row, "詳情", Tone.TONAL) {
                     inlineReplay?.pauseForDetails()
                     details()
                 }.apply {
@@ -3141,12 +3142,12 @@ class MainActivity : Activity() {
                 attachCaptureStatus(this)
                 return@apply
             }
-            if (selected != journalDay() || offline) {
+            if (selected != journalDay() || (offline && (credentials != null || s.hasUsageGrant))) {
                 val date = "${selected.monthValue}/${selected.dayOfMonth}"
                 ui.text(this, if (offline || credentials == null) "$date 手機${if (resources.configuration.fontScale > 2f) "\n" else ""}無記錄" else "$date 沒有記錄", 16f, bold = true, bottom = 6).apply {
                     gravity = Gravity.CENTER; isAccessibilityHeading = true
                 }
-                ui.meta(this, if (offline) "尚無法確認這天的完整記錄。"
+                ui.meta(this, if (offline && credentials != null) "尚無法確認這天的完整記錄。"
                     else "仍可能有活動。").gravity = Gravity.CENTER
                 val primary = ui.column(this)
                 if (credentials != null) ui.button(this, "看本週回顧", Tone.TEXT) { reviewWeekly = true; timelineBack = null; go(Tab.REVIEW) }
@@ -3192,18 +3193,25 @@ class MainActivity : Activity() {
                 }
                 return@apply
             }
-            ui.text(this, promise, 17f, bold = true, bottom = 10).gravity = Gravity.CENTER
+            val firstRun = credentials == null && !s.hasUsageGrant && !s.remotePaused && !s.isAuthRejected(credentials)
+            ui.text(this, if (firstRun) "在手機上開始記錄" else "今天還沒有活動卡", 18f, bold = true, bottom = 8).apply {
+                gravity = Gravity.CENTER
+                isAccessibilityHeading = true
+            }
+            if (firstRun) ui.body(this, "可先記錄 app 使用時段，稍後再連接伺服器。畫面文字與截圖需要另外授權。", bottom = 12)
             fun action(label: String, onClick: () -> Unit) = ui.button(this, label, Tone.PRIMARY) { onClick() }.apply {
                 layoutParams = wrap().apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = ui.dp(4) }
             }
             when {
                 s.isAuthRejected(credentials) -> action("重新連線") { connectionRecovery() }
+                s.remotePaused -> action("查看記錄設定") { settings() }
                 !s.hasUsageGrant -> action("開始記錄") { autoRecordFlow(0) { home() } }
-                loaded?.optBoolean("offline") == true || loaded?.optBoolean("local_preview") == true -> ui.meta(this, "手機會在背景記錄，App 使用時段會顯示在這裡。").gravity = Gravity.CENTER
+                credentials == null || loaded?.optBoolean("offline") == true || loaded?.optBoolean("local_preview") == true -> ui.meta(this, "記錄會顯示在這裡。請確認已允許使用情況存取。").gravity = Gravity.CENTER
                 aiConfigured == false -> action("設定 AI") { aiSettings { home() } }
-                else -> ui.meta(this, "手機會在背景記錄，AI 整理後會出現在這裡。").gravity = Gravity.CENTER
+                else -> ui.meta(this, "收到記錄後，活動卡會出現在這裡。可在同步診斷查看待傳時段。").gravity = Gravity.CENTER
             }
-            attachCaptureStatus(this)
+            if (firstRun) ui.button(this, "已有伺服器，前往連線", Tone.TEXT) { setup() }
+            else attachCaptureStatus(this)
         }
     }
 
@@ -4146,7 +4154,7 @@ class MainActivity : Activity() {
         }
 
         ui.card(slot).apply {
-            ui.heading(this, "記錄的時間分配")
+            ui.heading(this, "時間分配")
             ui.meta(this, "僅計算收到的活動卡，未記錄時段不在比例中。", bottom = 8)
             if (data.days.any { it.second?.optBoolean("truncated") == true }) ui.meta(this, "依期間彙總；每日卡片尚未載齊，不能與每日列的下限直接相加比較。", bottom = 8)
             if (rows.isEmpty()) ui.body(this, "這段時間沒有收到活動記錄；不代表沒有活動。") else categoryDistribution(this, rows)
@@ -4529,7 +4537,12 @@ class MainActivity : Activity() {
                 ui.row(this, "同步診斷", "查看這支手機的待傳時段") { syncHealth { settings() } }
             }
             localDataSettings(body, s)
-            updateRows(body)
+            ui.groupLabel(body, "說明")
+            ui.card(body, padding = 8).apply {
+                ui.row(this, "使用說明", "記錄方式、權限與常見問題") { helpPage() }
+                ui.row(this, "查看介紹", "記錄範圍與隱私") { onboarding(0) { settings() } }
+                updateRows(this)
+            }
             return
         }
 
@@ -4615,14 +4628,14 @@ class MainActivity : Activity() {
             ui.switchRow(this, "防止截圖這個應用程式", "開啟後，PocketLog 的畫面無法被截圖或錄影", s.protectAppScreen) { on ->
                 task("更新…", { s.protectAppScreen = on }) { applyScreenProtection() }
             }
-            ui.row(this, "清除手機上的時間軸", "刪除本機保留的文字、回看副本與時間軸快取") {
+            dangerRow(this, "清除手機上的時間軸", "刪除本機保留的文字、回看副本與時間軸快取") {
                 confirm("清除手機上的時間軸？", "待上傳的記錄與伺服器上的資料會保留。", "清除") {
                     task("清除中…", { SyncEngine.clearTimelineCopies(this@MainActivity) }) {
                         settings(); notice("已清除手機上的時間軸")
                     }
                 }
             }
-            if (credentials == null) ui.row(this, "清除這支手機的資料", "停止記錄並刪除待傳資料") { confirmReset() }
+            if (credentials == null) dangerRow(this, "清除這支手機的資料", "停止記錄並刪除待傳資料") { confirmReset() }
         }
     }
 
@@ -4725,10 +4738,10 @@ class MainActivity : Activity() {
                 ui.card(body).apply {
                     ui.text(this, promise, 18f, bold = true, bottom = 10)
                     ui.heading(this, "會記下")
-                    ui.body(this, "• 你允許的 app 在前景時，每 10 秒記下畫面文字和一張截圖。連續畫面記錄會保留未變動的擷取。\n• 什麼時候用了哪個 app")
+                    ui.body(this, "• 你允許的 app 在前景時，每 10 秒及切換 app 時記錄畫面文字和截圖。連續畫面記錄也會保留未變動的畫面。\n• 什麼時候用了哪個 app")
                     ui.heading(this, "不會記下", top = 12)
                     ui.body(this, "• 有密碼或輸入欄位的畫面、鎖定畫面\n• 你排除的 app，以及銀行、密碼管理等 app\n• 受保護的畫面（例如影片、銀行 app）只留文字，沒有截圖")
-                    ui.meta(this, "記錄先加密存在手機。連接伺服器後，會依上傳設定同步，也可以從時間軸立即上傳。AI 整理在伺服器上進行，不耗手機電量。尚未完成全天耗電量測。", top = 12)
+                    ui.meta(this, "記錄先加密存在手機。連接伺服器後，會依上傳設定同步，也可以從時間軸立即上傳。開啟 AI 自動整理後，伺服器會把內容傳給你選的服務。全天耗電量仍待量測。", top = 12)
                 }
                 if (s.remotePaused) { callout(body, "伺服器已暫停所有裝置，請先在「設定 → 記錄 → 暫停所有裝置」恢復。", Kind.WARN, "前往設定") { settings() }; return }
                 ui.button(body, "同意並繼續") {
@@ -4912,14 +4925,17 @@ class MainActivity : Activity() {
         val body = screen("說明", null, tab = Tab.SETTINGS, back = { settings() }, refresh = { helpPage() })
         val s = RecordingSettings(this@MainActivity)
         ui.card(body, padding = 8).apply {
-            ui.row(this, if (credentials != null) "已連線" else "未連線", host(), onClick = null)
+            ui.row(this, "伺服器", host(), onClick = null)
             ui.row(this, "記錄", recordingSummary(s), onClick = null)
             CaptureDiagnostics.snapshot().let { last -> if (last.atMs != null) ui.row(this, "最近一次記錄", "${clock(last.atMs)} · ${last.outcome.title}") { captureDiagnostics { helpPage() } } }
             ui.row(this, lastSyncText(s.lastSync), s.status()) { syncHealth { helpPage() } }
         }
         ui.groupLabel(body, "時間軸沒有活動時")
         ui.card(body).apply {
-            ui.body(this, "1. 確認「設定 → 記錄 → 自動記錄」已開啟，兩個 Android 權限都已允許。\n2. 確認這個 app 有在「記錄哪些 app」裡，而且沒有被排除。\n3. app 使用時段大約每 15 分鐘整理一次，由 Android 決定時間；可在時間軸手動上傳。\n4. 依照上傳設定自動傳送截圖，也可在時間軸立即上傳。AI 整理後活動卡會有標題與摘要。\n5. 換了 AI 設定後，要重新打開「自動整理新截圖」。")
+            step(this, "1", "確認自動記錄", "在「設定 → 記錄」開啟自動記錄並允許使用情況存取。Android 約每 15 分鐘整理一次使用時段。")
+            step(this, "2", "檢查畫面授權", "需要畫面文字或截圖時，再開啟輔助使用並選擇 app。排除清單優先。")
+            step(this, "3", "查看同步診斷", "手機會依設定上傳，也可在時間軸手動上傳。更換 AI 後須重新開啟自動整理。")
+            ui.button(this, "查看同步診斷", Tone.TONAL) { syncHealth { helpPage() } }
         }
         ui.groupLabel(body, "目前限制")
         ui.card(body).apply {

@@ -7,7 +7,7 @@ const $ = (s) => document.querySelector(s);
 const root = inBrowser ? $("#app") : null;
 const STALE = Symbol("stale render");
 const REPO = "https://github.com/skyhong2002/PocketLog";
-const PROMISE = "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。";
+const PROMISE = "在 Android 手機選擇要記錄的 app，回到這裡查看時間軸。也可以用自己的 AI 整理活動。";
 let prefs,
   ai,
   page = "timeline",
@@ -992,8 +992,8 @@ function modal(title, build, { back = null, activityDetail = false } = {}) {
   const content = el("div");
   const heading = el("h2", title);
   heading.id = "modal-title";
-  p.replaceChildren(heading, content);
-  if (activityDetail) dialog.querySelector('form[method="dialog"]').prepend(heading);
+  p.replaceChildren(content);
+  dialog.querySelector('form[method="dialog"]').prepend(heading);
   // Late async builders retain a detached container after close, never a newer dialog.
   safe(() => build(content), content);
   if (!dialog.open) {
@@ -1003,10 +1003,8 @@ function modal(title, build, { back = null, activityDetail = false } = {}) {
   }
   // Announce the dialog by its title instead of landing on the close button.
   heading.tabIndex = -1;
-  if (activityDetail) {
-    p.scrollTop = 0;
-    heading.focus({ preventScroll: true });
-  } else heading.focus();
+  dialog.scrollTop = p.scrollTop = 0;
+  heading.focus({ preventScroll: true });
 }
 function restoreModalFocus(restoreOrigin = false) {
   const key = $("#modal").dataset.returnKey;
@@ -1015,9 +1013,13 @@ function restoreModalFocus(restoreOrigin = false) {
   if (restoreOrigin || active === document.body || (key?.startsWith("card-") && active?.dataset.key === key))
     restoreFocus(key, true);
 }
+function clearModalContent() {
+  $("#modal-title")?.remove();
+  $("#modal-body").replaceChildren();
+}
 function close(restoreOrigin = false) {
   $("#modal").close();
-  $("#modal-body").replaceChildren();
+  clearModalContent();
   // Save handlers can rebuild the shell before the asynchronous close event.
   restoreModalFocus(restoreOrigin);
 }
@@ -1065,7 +1067,7 @@ function resetPrivateState() {
   askState = null;
   if ($("#confirm").open) $("#confirm").close();
   if ($("#modal").open) $("#modal").close();
-  $("#modal-body").replaceChildren();
+  clearModalContent();
   timelineInspector = inspectedCard = null;
   refreshOnClose = false;
   savedInDialog = false;
@@ -1082,10 +1084,12 @@ function gate() {
   const main = el("main", null, "gate");
   main.id = "main";
   add(root, main);
+  window.scrollTo(0, 0);
   return main;
 }
 function keyHelp() {
-  const box = panel("Owner 金鑰在哪裡？", "gate-help");
+  const box = el("details", null, "gate-help panel");
+  add(box, el("summary", "Owner 金鑰在哪裡？"));
   add(
     box,
     el(
@@ -1153,9 +1157,9 @@ function keyHelp() {
       segmented(
         "你的情況",
         [
-          ["deployer", "我自己架設的"],
-          ["invited", "別人請我來用"],
-          ["phone", "我要連接手機"],
+          ["deployer", "自己架設"],
+          ["invited", "受邀使用"],
+          ["phone", "連接手機"],
         ],
         chosen,
         (id) => {
@@ -1188,7 +1192,7 @@ function login(reason) {
       [
         "日誌存放在你或你信任的人架設的伺服器，沒有公開頁面與使用分析。",
         "手機記錄、畫面內容與 AI 都是選用的，預設關閉、各自需要同意。",
-        "登入後連接你的 AI 和 Android 手機，就能在時間軸回顧每一天。",
+        "Owner 金鑰只用於網站登入與復原。手機請使用獨立的裝置金鑰。",
       ],
       "points",
     ),
@@ -1371,10 +1375,9 @@ function onboard(step) {
   const actions = el("div", null, "actions");
   const skip = keyed(btn("略過設定", finishOnboarding, "quiet"), "onboard-skip");
   if (step === 0) {
-    heading("看過的畫面，自動變成可回顧的一天。");
+    heading("在手機上決定記錄範圍");
     add(
       p,
-      el("p", PROMISE, "lead"),
       add(
         el("div", null, "two-lists"),
         add(el("div"), el("h2", "會記下"), listOf(false, [
@@ -1389,13 +1392,13 @@ function onboard(step) {
           "這台電腦的畫面：網站不會擷取任何東西",
         ])),
       ),
-      el("p", "內容只存在你自己的伺服器。手機要在 app 裡另外同意，才會開始記錄。", "muted"),
+      el("p", "這裡不會啟動記錄。手機需另行授權。開啟 AI 自動整理後，伺服器會把畫面內容傳給你選的服務。", "muted"),
     );
     add(actions, skip, keyed(btn("開始設定", () => onboard(1), "primary"), "onboard-next"));
   }
   if (step === 1) {
     heading("連接你的 AI");
-    add(p, el("p", "AI 會看截圖和畫面文字，替每段時間寫標題和一句摘要。使用你自己的 API 金鑰，費用由提供者計算。沒有 AI 也能用，只是卡片只會顯示 app 名稱。"));
+    add(p, el("p", "選用功能。儲存後還要開啟自動整理，才會將畫面文字和適用的截圖傳給提供者。使用自己的 API 金鑰，費用由提供者計算。"));
     const holder = el("div", null, "ai-holder");
     add(p, holder);
     if (ai.enabled) {
@@ -1439,9 +1442,10 @@ function deviceConnectionState(devices, now) {
 /* The single most important capture state for the timeline status line. Inputs
    are server facts: collection pause, device keys (with last authentication),
    AI settings and how many loaded cards still have evidence waiting for AI.
-   null means "could not read"; an unknown fact never produces a warning. */
+   null means "could not read". Never infer a recording session from authentication. */
 function captureStatus({ paused, devices, ai: config, pending = 0, contextPending = false, now }) {
   if (paused === true) return { kind: "paused", text: "已暫停", target: "record" };
+  let lastContact = 0;
   if (devices) {
     const journal = devices.filter((d) => d.scope === "journal");
     const active = journal.filter((d) => d.expires_ms > now);
@@ -1451,6 +1455,7 @@ function captureStatus({ paused, devices, ai: config, pending = 0, contextPendin
     const state = deviceConnectionState({ devices }, now);
     if (state.authenticated === false)
       return { kind: "not-started", text: "尚未開始記錄", target: "start" };
+    lastContact = state.lastAuthenticatedMs;
     if (state.lastAuthenticatedMs && now - state.lastAuthenticatedMs > 86400000)
       return { kind: "stale", text: "手機超過一天沒有連線", target: "record" };
   }
@@ -1462,7 +1467,10 @@ function captureStatus({ paused, devices, ai: config, pending = 0, contextPendin
     return { kind: "processing", text: `AI 整理中（${pending} 張）`, target: "record" };
   if (contextPending)
     return { kind: "processing", text: "AI 整理中", target: "record" };
-  return { kind: "ok", text: "記錄中", target: "record" };
+  // A journal key can authenticate without the phone recording or uploading.
+  if (!devices || paused == null)
+    return { kind: "unknown", text: "無法確認裝置狀態", target: "record" };
+  return { kind: "ok", text: lastContact ? `裝置上次連線 ${shortStamp(lastContact)}` : "裝置金鑰有效，連線時間未知", target: "record" };
 }
 function openStatusTarget(target) {
   if (target === "start") return onboard(2);
@@ -1470,7 +1478,7 @@ function openStatusTarget(target) {
 }
 function statusLine(status) {
   const b = keyed(btn("", () => openStatusTarget(status.target), `status-line status-${status.kind}`), "status-line");
-  const label = status.kind === "not-started" ? "尚未連接手機" : `目前：${status.text}`;
+  const label = status.kind === "not-started" ? "尚未連接手機" : status.text;
   add(b, icon("phone"), el("span", label), el("span", "›", "status-go"));
   b.setAttribute("aria-label", `${label}。開啟${status.target === "start" ? "連接手機的步驟" : "設定"}`);
   return b;
@@ -1710,10 +1718,13 @@ async function shell(retry = false) {
     open.id = "search-open";
     add(actions, open);
   }
-  if (dated.includes(page) && !searching)
+  if (!searching)
     add(actions, keyed(iconBtn("refresh", "重新整理", async () => {
-      prefs = await api("/v1/workspace");
-      ai = await api("/v1/ai");
+      const workspace = await api("/v1/workspace");
+      const provider = await api("/v1/ai");
+      live(seq);
+      prefs = workspace;
+      ai = provider;
       await shell();
     }, "refresh-btn quiet-icon"), "refresh"));
   if (actions.childElementCount) add(topRow, actions);
@@ -2099,7 +2110,8 @@ async function timelinePage(parent, seq) {
     if (displayCards.length) {
       jump.prepend(el("span", "↓ ", "jump-arrow"));
       add(jump, el("span", ` · ${displayCards.length} 張`, "jump-count"));
-      jump.setAttribute("aria-label", `到首張活動，共 ${displayCards.length} 張活動卡`);
+      jump.querySelector(".jump-arrow").setAttribute("aria-hidden", "true");
+      jump.setAttribute("aria-label", `跳至首張 · ${displayCards.length} 張活動卡`);
     }
     const holder = el("div", null, "summary-actions");
     const details = summary.querySelector(".breakdown");
@@ -2154,7 +2166,14 @@ function todayOnboarding(status) {
       : status.kind === "no-ai"
         ? keyed(btn("設定 AI", () => go("settings", "settings-ai"), "primary"), "empty-ai")
         : null;
-  const box = emptyState("今天還沒有活動卡", action ? PROMISE : `${PROMISE}手機會在背景記錄，AI 整理後會出現在這裡。`, action);
+  const guidance = {
+    start: "先建立裝置金鑰，再到手機授權記錄。連線本身不會啟動擷取。",
+    devices: "請在「連線與裝置」建立新金鑰，並在手機上重新連線。",
+    ai: "不使用 AI 也能記錄。請確認手機已開啟自動記錄並完成同步。",
+    record: status.kind === "paused" ? "所有裝置已暫停上傳。可到設定恢復接收記錄。" : "請在手機確認自動記錄是否開啟，並查看「同步診斷」有沒有待傳時段。",
+  };
+  const box = emptyState("今天還沒有活動卡", guidance[status.target], action,
+    day > JOURNAL_START ? btn("查看前一天", () => setDay(shift(day, -1)), action ? "quiet" : "primary") : null);
   add(box, statusLine(status));
   return box;
 }
@@ -2224,10 +2243,7 @@ function daySummary(cards, status = null) {
   const attributed = attributedCategoryTotals(cards, 0, Number.MAX_SAFE_INTEGER);
   const entries = Object.entries(attributed).filter(([, ms]) => ms > 0).sort((a, b) => b[1] - a[1]);
   if (entries.length) {
-    const top = entries.slice(0, 4);
-    const rest = entries.slice(4).reduce((n, [, ms]) => n + ms, 0);
-    const parts = [...top.map(([id, ms]) => ({ name: styleFor(id).name, color: styleFor(id).color, ms })),
-      ...(rest ? [{ name: "其他", color: "#b7c2b5", ms: rest }] : [])];
+    const parts = entries.map(([id, ms]) => ({ name: styleFor(id).name, color: styleFor(id).color, ms }));
     const bar = el("div", null, "stack day-stack");
     bar.setAttribute("aria-hidden", "true");
     const legend = el("ul", null, "stack-legend");
@@ -2267,22 +2283,13 @@ function daySummary(cards, status = null) {
       add(details, add(el("details", null, "overlap-rule"), el("summary", "如何計算重疊？"),
         el("p", "重疊時段只算一次，依序採用手動修正、畫面記錄、摘要、App 使用時段。同級時採用較晚開始的活動。", "day-footnote")));
     }
-    const description = el("span", parts.map(p => `${p.name} ${duration(p.ms)}`).join("，"), "sr-only");
+    const description = el("span", parts.length > 4 ? `共 ${parts.length} 個分類，展開查看各分類時長` : parts.map(p => `${p.name} ${duration(p.ms)}`).join("，"), "sr-only");
     description.id = "day-breakdown-description";
     details.querySelector("summary").setAttribute("aria-describedby", description.id);
     add(box, details, description);
   }
   if (pastDayReplayNote(cards)) add(box, tokenText("p", "截圖只保留 24 小時，這天的卡片沒有回放", "day-footnote day-replay-note"));
-  if (status) {
-    const line = statusLine(status);
-    const breakdown = box.querySelector(".breakdown");
-    if (breakdown && status.kind === "not-started" && !inspectorMedia.matches) {
-      const summary = breakdown.querySelector("summary span");
-      summary.textContent = "分類與狀態";
-      breakdown.querySelector("summary").setAttribute("aria-label", "分類與狀態明細");
-      add(breakdown, line);
-    } else add(box, line);
-  }
+  if (status) add(box, statusLine(status));
   return box;
 }
 /* Consecutive app-only cards of one app with at most five minutes between them become
@@ -2833,6 +2840,7 @@ function searchPanel(parent) {
     const scanned = search.done && !interval ? tokenText("p", `已查完 · 檢查 ${search.scanned} 筆`, "hint search-checked") : null;
     add(results, add(el("div", null, "query-overview"), heading, el("p", `「${search.q}」`, "query-used"), scanned), used);
     if (!n && search.done) {
+      add(results, el("p", search.category ? "可以移除分類條件，或改用標題、摘要中的短詞。" : "試試較短的關鍵字，例如 app 名稱。搜尋不含截圖或原始畫面文字。", "muted"));
       if (widen) {
         const wider = keyed(btn("改搜最近 30 天", async () => {
           search.days = 30;
@@ -2857,7 +2865,6 @@ function searchPanel(parent) {
         b.style.setProperty("--cat", style.color);
         const timelineDay = timelineDayOf(c.start_ms);
         const elsewhere = timelineDay !== group.date ? `在 ${shortDate(timelineDay, false)} 的時間軸` : null;
-        b.setAttribute("aria-label", [eventLabel(c), shortDate(group.date), elsewhere, "開啟這天的時間軸"].filter(Boolean).join("，"));
         // Same order as a timeline card: title, time · length + chips, summary, then the 04:00 note.
         cardFace(b, c, style);
         function highlight(node, excerpt) {
@@ -2876,6 +2883,7 @@ function searchPanel(parent) {
           add(b, app);
         }
         if (elsewhere) add(b, tokenText("span", elsewhere, "search-timeline-day"));
+        b.setAttribute("aria-label", `${faceLabel(b, c)}，${shortDate(group.date)}，開啟這天的時間軸`);
         add(list, add(el("li", null, "activity-item search-item"), b));
       }
       add(results, list);
@@ -2931,6 +2939,15 @@ function cardFace(b, c, category = styleFor(c.category)) {
   const summary = cardSummary(c);
   return add(b, el("strong", cardTitle(c), "activity-title"), cardMeta(c, category),
     summary ? el("span", summary, "activity-summary") : null);
+}
+// Keep visible words in order for voice control, including highlighted search excerpts.
+// Read only the start of a long summary. The complete text remains in the detail view.
+function faceLabel(button, card) {
+  const words = [...button.children].map(node =>
+    node.classList.contains("activity-summary") ? clipText(node.textContent) : node.textContent);
+  const app = appName(card.app);
+  if (card.app && app !== cardTitle(card) && !button.querySelector(".matched-app")) words.push(app);
+  return words.filter(Boolean).join(" ");
 }
 // Keep the activity intact when choosing a shorter playback range.
 function replayParts(c, now = Date.now()) {
@@ -3043,7 +3060,6 @@ function activityList(parent, cards, dayCards = cards) {
     const b = keyed(btn("", () => openCard(c), "activity"), cardKey(c));
     if (c.members) b.visitKeys = c.members.map(cardKey);
     b.style.setProperty("--cat", category.color);
-    b.setAttribute("aria-label", `${eventLabel(c)}，查看詳情`);
     b.title = "查看活動詳情";
     cardFace(b, c, category);
     if (!c.members && counts.get(c.category) === 1) {
@@ -3054,9 +3070,10 @@ function activityList(parent, cards, dayCards = cards) {
         const deduction = el("span", null, "activity-deduction");
         for (const part of note.split("，")) add(deduction, tokenText("span", part));
         add(b.querySelector(".activity-time"), deduction);
-        b.setAttribute("aria-label", `${eventLabel(c)}，${note}，查看詳情`);
       }
     }
+    const face = faceLabel(b, c);
+    b.setAttribute("aria-label", `${face}，查看詳情`);
     const item = el("li", null, "activity-item");
     item.dataset.cardId = c.id;
     item.style.setProperty("--cat", category.color);
@@ -3094,8 +3111,7 @@ function activityList(parent, cards, dayCards = cards) {
             const minute = time(point.at);
             const played = point.playedPercent != null;
             const cue = el("span", played ? `本頁續播 · 上次 ${minute}` : `本頁從 ${minute} 續播`, "replay-resume");
-            description = played ? `本頁續播時段回放，上次停在 ${minute}，已播 ${point.playedPercent}%`
-              : `本頁從 ${minute} 續播時段回放`;
+            description = played ? `時段回放，已播 ${point.playedPercent}%` : "時段回放";
             if (played) {
               cue.classList.add("has-progress");
               cue.style.setProperty("--played", point.playedPercent + "%");
@@ -3110,7 +3126,7 @@ function activityList(parent, cards, dayCards = cards) {
           delete picker.dataset.current;
           picker.selectedIndex = 0;
         }
-        toggle.setAttribute("aria-label", `${eventLabel(c)}，${description}`);
+        toggle.setAttribute("aria-label", `${faceLabel(toggle, c)}，${description}`);
         return target ?? c;
       }
       // This local disclosure must stay enabled so collapse can restore focus to it.
@@ -3160,7 +3176,7 @@ function activityList(parent, cards, dayCards = cards) {
         replay.playReplay();
         toggle.setAttribute("aria-expanded", "true");
         if (trigger.matches("button")) trigger.setAttribute("aria-expanded", "true");
-        toggle.setAttribute("aria-label", `${eventLabel(c)}，收合時段回放`);
+        toggle.setAttribute("aria-label", `${face}，收合時段回放`);
         // Follow changes in the bars only until the reader scrolls away.
         let alignedAt = window.scrollY;
         const alignReplay = () => {
@@ -5628,6 +5644,7 @@ function timeSplit(parent, overview, partial = false) {
   const rows = overview.categories.filter((c) => c.duration_ms > 0).sort((a, b) => b.duration_ms - a.duration_ms);
   const total = rows.reduce((n, c) => n + c.duration_ms, 0);
   if (!rows.length) return add(box, el("p", "這段時間沒有活動卡；空白不會被猜測或填補。", "muted"));
+  add(box.querySelector("h2"), tokenText("span", duration(total), "review-total"));
   const chart = el("ul", null, "bars");
   rows.forEach((c) => {
     const style = styleFor(c.category);
@@ -5726,10 +5743,7 @@ function weeklyActivityPanel(days) {
       await go("timeline", "timeline-content");
     }), key);
     detail.className = `week-day-link week-comparison-row${row.future ? " is-future" : ""}${row.truncated ? " is-partial" : ""}`;
-    if (!row.future) {
-      detail.id = key;
-      detail.setAttribute("aria-label", `${shortDate(row.date)}，${status}，開啟這天的時間軸`);
-    }
+    if (!row.future) detail.id = key;
     const track = el("span", null, "week-horizontal-track");
     track.setAttribute("aria-hidden", "true");
     if (row.total && !row.future) {
@@ -5756,6 +5770,15 @@ function weeklyActivityPanel(days) {
     add(dateLabel, dateOnly);
     add(detail, dateLabel, track, add(el("span", null, "week-row-status"),
       el("span", amount(status), "week-status-full"), shortStatus), chevron);
+    if (!row.future) {
+      // The visible date and duration form the name at every width. Supply only
+      // the information absent from the compact row for screen readers.
+      if (brief !== status) {
+        const extra = row.total ? weekTopText(row.topCategories) : "不代表沒有活動";
+        if (extra) add(shortStatus, el("span", `，${extra}`, "sr-only"));
+      }
+      add(detail, el("span", "開啟這天的時間軸", "sr-only"));
+    }
     add(list, add(el("li"), detail));
   }
   const toggle = btn("", () => {
@@ -6193,7 +6216,11 @@ async function settingsPage(parent, seq) {
   jump.setAttribute("role", "navigation");
   jump.setAttribute("aria-label", "設定的段落");
   SETTINGS_SECTIONS.forEach(([id, name]) =>
-    add(jump, keyed(btn(name, () => restoreFocus(`settings-${id}`), "chip"), `jump-${id}`)));
+    add(jump, keyed(btn(name, () => {
+      const heading = focusTarget(`settings-${id}`);
+      heading?.focus({ preventScroll: true });
+      heading?.closest("section").scrollIntoView({ block: "start" });
+    }, "chip"), `jump-${id}`)));
   add(parent, jump);
   // The chip of the section currently in view is marked as the current position.
   mounted.push(() => {
@@ -7457,7 +7484,7 @@ if (inBrowser) {
     if (!dialog.open) {
       dialog.oncancel = null;
       dialog.querySelector('form[method="dialog"]').onsubmit = null;
-      $("#modal-body").replaceChildren();
+      clearModalContent();
       restoreModalFocus();
     }
     if (refreshOnClose && root.querySelector("nav")) {

@@ -232,7 +232,7 @@ async function check(browser, action) {
     const cue = card.locator(".replay-resume");
     await cue.waitFor();
     assert.equal(await cue.textContent(), "本頁續播 · 上次 09:00");
-    assert.match(await card.getAttribute("aria-label"), /本頁續播時段回放，上次停在 09:00，已播 \d+%$/);
+    assert.match(await card.getAttribute("aria-label"), /本頁續播 · 上次 09:00.*，時段回放，已播 \d+%$/);
     await card.press("Enter");
     await page.locator(".replay-stage canvas").waitFor();
     assert(await cue.isHidden());
@@ -243,7 +243,7 @@ async function check(browser, action) {
     await page.keyboard.press("Escape");
     removedPicture = "garden-2"; // Another device removed the bookmarked picture.
     assert.equal(await cue.textContent(), "本頁續播 · 上次 09:01");
-    assert((await card.getAttribute("aria-label")).endsWith("本頁續播時段回放，上次停在 09:01，已播 8%"));
+    assert.match(await card.getAttribute("aria-label"), /本頁續播 · 上次 09:01.*，時段回放，已播 8%$/);
     assert.equal(await cue.evaluate(node => node.style.getPropertyValue("--played")), "8%");
     await auditPlayer("day with resume progress");
     assert(await cue.evaluate(node => node.scrollWidth <= node.clientWidth && parseFloat(getComputedStyle(node, "::after").width) > 0));
@@ -257,7 +257,7 @@ async function check(browser, action) {
     await page.waitForFunction(() => document.querySelector(".replay-slider-input").valueAsNumber === 30000);
     await page.keyboard.press("Escape");
     assert.equal(await cue.textContent(), "本頁從 09:13 續播");
-    assert((await card.getAttribute("aria-label")).endsWith("本頁從 09:13 續播時段回放"));
+    assert.match(await card.getAttribute("aria-label"), /本頁從 09:13 續播.*，時段回放$/);
     assert.equal(await cue.evaluate(node => getComputedStyle(node, "::after").content), "none");
     assert(requests.some(path => path.endsWith("/garden-16/image")));
     release();
@@ -266,7 +266,7 @@ async function check(browser, action) {
     await page.locator('.replay-play[data-state="pause"]').press("Space");
     await page.keyboard.press("Escape");
     assert.equal(await cue.textContent(), "本頁續播 · 上次 09:13");
-    assert.match(await card.getAttribute("aria-label"), /上次停在 09:13，已播 \d+%$/);
+    assert.match(await card.getAttribute("aria-label"), /上次 09:13.*，時段回放，已播 \d+%$/);
     let releaseTail;
     holdPicture = new Promise(resolve => { releaseTail = resolve; });
     await card.press("Enter");

@@ -190,6 +190,15 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
                 finish(Activity.RESULT_OK, result);
                 return;
             }
+            if ("yes".equals(args.getString("surfaces"))) {
+                if (!getTargetContext().getPackageName().endsWith(".sandbox.startup") ||
+                        !java.util.Set.of("ranchu", "goldfish").contains(android.os.Build.HARDWARE))
+                    throw new IllegalStateException("Isolated emulator required");
+                captureSurfaces();
+                result.putString("stream", "Synthetic screens rendered. No grants requested.\n");
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
             capture("first-run");
             if ("yes".equals(args.getString("setupHelp"))) {
                 runOnMainSync(() -> {
@@ -1108,6 +1117,48 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
             throw new IllegalStateException("Target below 48 dp " + label + " " + target.getWidth() + "x" + target.getHeight() + " density " + dp);
         checks.append(label).append(" named, enabled, focusable, ACTION_CLICK, dp ")
                 .append(Math.round(target.getWidth()/dp)).append("x").append(Math.round(target.getHeight()/dp)).append('\n');
+    }
+
+    // Render the same production screens on an unpaired emulator. Never grant permissions,
+    // create a connection, submit a draft or request real provider data.
+    private void surface(String name, String method, Class<?>[] types, Object... params) throws Exception {
+        Method target = MainActivity.class.getDeclaredMethod(method, types);
+        target.setAccessible(true);
+        var error = new java.util.concurrent.atomic.AtomicReference<Exception>();
+        runOnMainSync(() -> {
+            try { target.invoke(activity, params); }
+            catch (Exception e) { error.set(e); }
+        });
+        if (error.get() != null) throw error.get();
+        settle();
+        capture(name);
+    }
+
+    private void captureSurfaces() throws Exception {
+        Class<?> callback = kotlin.jvm.functions.Function0.class;
+        kotlin.jvm.functions.Function0<kotlin.Unit> back = () -> kotlin.Unit.INSTANCE;
+        for (String method : new String[]{"setup", "recordingAdvanced", "appListsPage", "helpPage"})
+            surface(method, method, new Class<?>[]{});
+        for (String method : new String[]{"syncHealth", "captureDiagnostics"})
+            surface(method, method, new Class<?>[]{callback}, back);
+        for (int i = 0; i < 3; i++)
+            surface("intro" + i, "onboarding", new Class<?>[]{int.class, callback}, i, back);
+        for (int i = 0; i < 4; i++)
+            surface("record" + i, "autoRecordFlow", new Class<?>[]{int.class, callback}, i, back);
+        var draft = new JSONObject().put("categories", new JSONArray()
+                .put(new JSONObject().put("id", "work").put("name", "工作").put("color", "#31634f").put("role", "focus"))
+                .put(new JSONObject().put("id", "unsorted").put("name", "未分類").put("color", "#575757").put("role", "neutral")))
+                .put("rules", new JSONArray());
+        surface("rules", "categoryRulesEditor", new Class<?>[]{JSONObject.class}, draft);
+        surface("preview", "rulePreview", new Class<?>[]{JSONObject.class, callback}, draft, back);
+        runOnMainSync(() -> {
+            try { renderFixture(24); }
+            catch (Exception e) { throw new RuntimeException(e); }
+        });
+        settle();
+        var item = ((JSONObject) field("loaded").get(activity)).getJSONArray("cards").getJSONObject(1);
+        surface("long", "cardDetail", new Class<?>[]{JSONObject.class}, item);
+        surface("edit", "editCardText", new Class<?>[]{JSONObject.class}, item);
     }
 
     private void capture(String name) throws Exception {

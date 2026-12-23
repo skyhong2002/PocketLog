@@ -400,7 +400,7 @@
     }
     daily.scrollIntoView({ block: 'center' });
     const weekY = scrollY;
-    assert(daily.querySelector('button.is-partial').getAttribute('aria-label').includes('部分載入 · 至少') && daily.innerText.includes('部分載入') && daily.innerText.includes('至少') && daily.innerText.includes('今天 · 累積中'), 'Partial/current-day labels missing');
+    assert(/部分載入[\s·]*至少/.test(daily.querySelector('button.is-partial').innerText) && daily.innerText.includes('部分載入') && daily.innerText.includes('至少') && daily.innerText.includes('今天 · 累積中'), 'Partial/current-day labels missing');
     const row = daily.querySelector('button'), rowKey = row.dataset.key;
     row.click(); await settle(); await until(() => document.querySelector('.page-timeline'));
     await click('nav-review');

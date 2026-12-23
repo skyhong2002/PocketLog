@@ -301,7 +301,9 @@ console.log('Journal exports retain activity/review completeness without changin
   const on = { enabled: true, auto_summarize: true };
   const kind = (input) => captureStatus({ now, ai: on, pending: 0, paused: false, devices: [phone()], ...input }).kind;
   assert.equal(kind({}), 'ok');
-  assert.equal(captureStatus({ now, ai: on, paused: false, devices: [phone()] }).text, '記錄中');
+  assert.match(captureStatus({ now, ai: on, paused: false, devices: [phone()] }).text, /^裝置上次連線 /);
+  assert.equal(kind({ paused: null }), 'unknown');
+  assert.equal(kind({ devices: null }), 'unknown');
   assert.equal(kind({ paused: true, devices: [] }), 'paused', 'pause wins over everything');
   assert.equal(kind({ devices: [] }), 'not-started');
   assert.equal(kind({ devices: [phone({ scope: 'collector' })] }), 'not-started', 'collector keys are not phones');
@@ -315,9 +317,9 @@ console.log('Journal exports retain activity/review completeness without changin
   assert.equal(kind({ ai: { enabled: true, auto_summarize: false } }), 'ai-off');
   const busy = captureStatus({ now, ai: on, devices: [phone()], pending: 3 });
   assert.equal(busy.kind, 'processing'); assert.equal(busy.text, 'AI 整理中（3 張）');
-  // Unknown facts (failed reads) never produce a warning of their own.
-  assert.equal(captureStatus({ now, paused: null, devices: null, ai: on }).kind, 'ok');
-  assert.equal(captureStatus({ now, paused: null, devices: null, ai: null }).kind, 'ok');
+  // No successful read means no claim about recording or recent contact.
+  assert.equal(captureStatus({ now, paused: null, devices: null, ai: on }).kind, 'unknown');
+  assert.equal(captureStatus({ now, paused: null, devices: null, ai: null }).kind, 'unknown');
   console.log('Status line chooses one state: paused, keys, phone contact, AI, then pending cards');
 }
 

@@ -1,0 +1,308 @@
+// Run from repository root. Pass an output directory and, optionally, an archived
+// server/web directory. No real login, network service, journal or AI call.
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright-core"),
+  fs = require("fs"),
+  assert = require("assert/strict");
+const [, , dir, root = "server/web"] = process.argv;
+assert(dir, "Specify a disposable screenshot directory");
+fs.mkdirSync(dir, { recursive: true });
+const now = Date.parse("2026-12-23T16:30:00+08:00"),
+  hour = 3600000;
+const categories = [
+  ["work", "工作", "#467968", "focus"],
+  ["learning", "學習", "#5375a0", "focus"],
+  ["rest", "休息", "#bb7a43", "neutral"],
+  ["social", "社交", "#92619c", "neutral"],
+  ["unsorted", "未分類", "#747b72", "neutral"],
+].map(([id, name, color, role]) => ({ id, name, color, role }));
+const cards = [
+  [8, 45, 0, "整理專案與今天的計畫", "整理本週待辦，確認花園工程的材料清單。", "Notion"],
+  [9, 60, 1, "閱讀香草栽種指南", "比較薄荷與羅勒需要的日照，記下澆水時間。", "Reader"],
+  [10, 50, 0, "估算花園的建置費用", "按區域整理報價，標出需要重新確認的項目。", "Sheets"],
+  [11, 30, 3, "討論週末的分工", "約好週六一起去花市挑選苗株。", "Messages"],
+  [12, 35, 2, "午間散步", "沿著河岸散步。", "Maps"],
+  [14, 45, 4, "整理閱讀筆記", "把日照與濕度的觀察寫進種植日曆。", "Notion"],
+].map(([h, m, c, title, summary, app], i) => ({
+  id: "item" + i,
+  app,
+  title,
+  summary,
+  category: categories[c].id,
+  source: i === 2 ? "user" : "ai",
+  start_ms: now + (h - 16.5) * hour,
+  end_ms: now + (h - 16.5) * hour + m * 60000,
+  has_replay: i === 0,
+}));
+function overview(items) {
+  const totals = (key) =>
+    [...new Set(items.map((c) => c[key]))]
+      .map((id) => ({
+        [key]: id,
+        duration_ms: items.filter((c) => c[key] === id).reduce((sum, c) => sum + c.end_ms - c.start_ms, 0),
+      }))
+      .sort((a, b) => b.duration_ms - a.duration_ms);
+  return {
+    categories: totals("category"),
+    apps: totals("app"),
+    keyword_mode: "model",
+    title_keywords: [
+      ["園藝", 3],
+      ["專案計畫", 2],
+      ["閱讀", 2],
+    ],
+  };
+}
+const data = {
+  workspace: {
+    revision: 1,
+    onboarding_version: 1,
+    output_language: "Traditional Chinese",
+    categories,
+    rules: [],
+  },
+  ai: {
+    available: true,
+    enabled: true,
+    auto_summarize: true,
+    model: "garden",
+    provider_id: "a".repeat(64),
+    protocol: "openai",
+    endpoint: "https://ai.example/v1/chat/completions",
+    has_key: true,
+  },
+  collection: { paused: false },
+  devices: {
+    devices: [
+      {
+        id: "sample",
+        scope: "journal",
+        label: "Android",
+        expires_ms: now + 720 * hour,
+        last_authenticated_ms: now - 600000,
+      },
+    ],
+  },
+  status: {
+    storage: {
+      limit_bytes: 10 * 1024 ** 3,
+      used_bytes: 3 * 1024 ** 3,
+      image_count: 250,
+      image_bytes: 50 * 1024 ** 2,
+      min_limit_bytes: 1024 ** 3,
+      max_limit_bytes: 1024 ** 4,
+    },
+  },
+  "briefs/schedule": { enabled: false },
+  briefs: {
+    briefs: ["daily", "weekly"].map((kind) => ({
+      id: kind,
+      kind,
+      from_ms: now - 12 * hour,
+      to_ms: now,
+      text: "上午整理花園計畫和預算，午休後繼續閱讀香草栽種指南。週末預計採買苗株。",
+    })),
+  },
+  replay: {
+    images: Array.from({ length: 10 }, (_, i) => ({
+      id: "sample" + i,
+      at_ms: cards[0].start_ms + i * 60000,
+      app: "Notion",
+    })),
+  },
+};
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    for (const width of process.env.WIDTH ? [+process.env.WIDTH] : [1440, 390]) {
+      const page = await browser.newPage({
+        viewport: { width, height: width > 800 ? 960 : 844 },
+        locale: "zh-TW",
+        timezoneId: "Asia/Taipei",
+        reducedMotion: "reduce",
+        isMobile: width < 800,
+        hasTouch: width < 800,
+      });
+      page.setDefaultTimeout(6500);
+      await page.clock.setFixedTime(now);
+      await page.addInitScript(() => { history.scrollRestoration = "manual"; });
+      if (process.env.LARGE_TEXT)
+        await page.addInitScript(() =>
+          document.addEventListener(
+            "DOMContentLoaded",
+            () => (document.documentElement.style.fontSize = "30px"),
+          ),
+        );
+      let mode = "login";
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.route("**/*", async (route) => {
+        const url = new URL(route.request().url()),
+          p = url.pathname;
+        if (url.host !== "fixture.invalid" || route.request().method() !== "GET") {
+          errors.push("Unexpected request");
+          return route.abort();
+        }
+        if (!p.startsWith("/v1/")) {
+          assert(
+            [
+              "/",
+              "/app.js",
+              "/app.css",
+              "/dawn.svg",
+              "/logo.png",
+              "/fonts/notosans.woff2",
+              "/fonts/notosanstc.woff2",
+            ].includes(p),
+          );
+          return route.fulfill({ path: root + (p === "/" ? "/index.html" : p) });
+        }
+        if (p.endsWith("/image")) return route.fulfill({ path: root + "/logo.png" });
+        if (mode === "login" || mode === "down")
+          return route.fulfill({ status: mode === "login" ? 401 : 503, json: {} });
+        const name = p.slice(4),
+          from = Number(url.searchParams.get("from_ms")),
+          q = url.searchParams.get("q");
+        if (name === "timeline" && mode === "error") return route.fulfill({ status: 503, json: {} });
+        if (name === "timeline" && mode === "loading") return;
+        const offset = Math.floor((now - from) / (24 * hour)) * 24 * hour;
+        const json =
+          name === "overview"
+            ? overview(
+                Array.from({ length: offset / (24 * hour) + 1 }, (_, i) => cards.slice(0, 6 - i)).flat(),
+              )
+            : name === "timeline"
+              ? {
+                  cards: ["empty", "pending"].includes(mode)
+                    ? []
+                    : cards
+                        .slice(0, 6 - offset / (24 * hour))
+                        .map((d) => ({ ...d, start_ms: d.start_ms - offset, end_ms: d.end_ms - offset })),
+                  truncated: mode === "partial",
+                  context_pending: mode === "pending",
+                }
+              : name === "activities"
+                ? { cards: cards.filter((d) => (d.title + d.summary).includes(q)), scanned: 6 }
+                : data[name];
+        if (!json) errors.push(p);
+        return route.fulfill({ json: json || {} });
+      });
+      const click = (k) =>
+        page
+          .locator('[data-key="' + k + '"]')
+          .first()
+          .click();
+      const shot = async (name) => {
+        await page.mouse.move(0, 0);
+        await page.evaluate(() => document.fonts.ready);
+        await page.waitForTimeout(160);
+        const issues = await page.evaluate(() => [
+          document.documentElement.scrollWidth > innerWidth,
+          ...[...document.querySelectorAll("button,summary,dialog[open]")]
+            .filter((e) => e.clientWidth && e.scrollWidth - e.clientWidth > 3)
+            .map((e) => e.className),
+        ]);
+        assert(!issues.some(Boolean), JSON.stringify([width, name, issues]));
+        assert.doesNotMatch(await page.locator("body").innerText(), /NaN|undefined/);
+        await page.screenshot({ path: dir + "/" + width + "-" + name + ".png", animations: "disabled" });
+      };
+      await page.goto("https://fixture.invalid/");
+      await page.waitForSelector(".gate-card");
+      await shot("login");
+      if (await page.locator("details.gate-help").count()) await page.locator(".gate-help summary").click();
+      for (let i = 0; i < 3; i++) {
+        await page.locator(".gate-help .segmented button").nth(i).click();
+        await page.locator(".gate-help").evaluate((e) => e.scrollIntoView());
+        await shot("guide" + i);
+      }
+      mode = "down";
+      await page.reload();
+      await page.waitForSelector(".gate-card");
+      await shot("down");
+      mode = "ready";
+      await page.reload();
+      await page.waitForSelector(".activity");
+      for (let i = 0; i < 3; i++) {
+        await page.evaluate((i) => {
+          ai.enabled = false;
+          onboard(i);
+        }, i);
+        await shot("intro" + i);
+      }
+      await page.reload();
+      await page.waitForSelector(".activity");
+      await shot("timeline");
+      if (root === "server/web") {
+        assert.equal(await page.locator(".stack-legend li").count(), 5);
+        assert.match(await page.locator(".status-line").innerText(), /上次連線/);
+      }
+      await page.locator(".breakdown summary").click();
+      await shot("breakdown");
+      await page.locator(".breakdown summary").click();
+      await page.locator(".activity").first().click();
+      await page.locator(".replay-play").waitFor();
+      await page.locator(".replay-play").click();
+      await shot("replay");
+      await page.locator("[data-key^=detail-card-]").first().click();
+      await shot("detail");
+      await click("edit-text");
+      await shot("edit");
+      await page.keyboard.press("Escape");
+      await page.reload();
+      await page.waitForSelector(".activity");
+      await page.getByRole("button", { name: "時間表", exact: true }).click();
+      await shot("grid");
+      await click("search-toggle");
+      await shot("search");
+      for (const [q, n] of [
+        ["花園", "hits"],
+        ["雨傘", "miss"],
+      ]) {
+        if (n === "miss") await page.locator(".search-refine summary").click();
+        await page.locator("#search-query").fill(q);
+        await page.locator("#search-query").press("Enter");
+        await page.waitForTimeout(250);
+        await shot(n);
+      }
+      await click("nav-review");
+      await page.waitForSelector(".review-layout");
+      await shot("review");
+      await page.getByRole("button", { name: "週", exact: true }).click();
+      await page.waitForSelector(".weekly-activity");
+      await shot("week");
+      await click("nav-settings");
+      await page.waitForSelector(".settings-section");
+      await shot("settings");
+      for (const id of ["record", "ai", "categories", "devices", "data", "help"]) {
+        if (await page.locator("[data-key=jump-" + id + "]").isVisible()) {
+          await click("jump-" + id);
+          assert.equal(await page.evaluate(() => document.activeElement.dataset.key), "settings-" + id);
+        }
+        await page.locator("[data-section=" + id + "]").evaluate((e) => e.scrollIntoView());
+        await page.waitForTimeout(350);
+        await shot("settings-" + id);
+      }
+      for (const id of ["ai-setup", "language", "categories-edit", "devices-manage", "storage", "delete"]) {
+        await click("settings-" + id);
+        await page.waitForSelector("dialog[open]");
+        await shot(id);
+        await page.keyboard.press("Escape");
+        await page.waitForSelector("dialog[open]", { state: "detached" });
+        if (root === "server/web") await page.waitForSelector("#modal-title", { state: "detached" });
+      }
+      for (mode of ["empty", "pending", "partial", "error", "loading"]) {
+        await page.reload();
+        await page.waitForSelector("main");
+        await page.waitForTimeout(280);
+        await shot(mode);
+      }
+      assert.deepEqual(errors, []);
+      await page.close();
+      console.log("Passed", width);
+    }
+  } finally {
+    await browser.close();
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

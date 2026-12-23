@@ -114,7 +114,7 @@ class Ui(val context: Context) {
     fun body(parent: ViewGroup?, value: CharSequence, top: Int = 0, bottom: Int = 0) = text(parent, value, 15f, top = top, bottom = bottom)
     fun meta(parent: ViewGroup?, value: CharSequence, top: Int = 0, bottom: Int = 0) = text(parent, value, 13f, Palette.MUTED, top = top, bottom = bottom)
     /** Group label above a set of cards, like a settings section title. */
-    fun groupLabel(parent: ViewGroup, value: String) = text(parent, value, 14f, Palette.ACCENT_DARK, bold = true, top = 12, bottom = 8).apply {
+    fun groupLabel(parent: ViewGroup, value: String) = text(parent, value, 16f, Palette.ACCENT_DARK, bold = true, top = 12, bottom = 8).apply {
         isAccessibilityHeading = true; setPadding(dp(4), 0, dp(4), 0)
     }
 
@@ -270,7 +270,7 @@ class Ui(val context: Context) {
             if (onClick != null) { isClickable = true; isFocusable = true; background = ripple(null, 12f); setOnClickListener { onClick() } }
         }
         val texts = column(row).apply { layoutParams = lp(0, weight = 1f) }
-        text(texts, title, 16f)
+        text(texts, title, 16f, bold = detail != null)
         if (detail != null) meta(texts, detail, top = 2)
         if (state != null) pill(row, state.first, state.second).apply { (layoutParams as LinearLayout.LayoutParams).marginStart = dp(8) }
         if (onClick != null && chevron) row.addView(icon(R.drawable.ic_chevron, Palette.MUTED, 20).apply { (layoutParams as LinearLayout.LayoutParams).marginStart = dp(6) })
@@ -289,7 +289,7 @@ class Ui(val context: Context) {
             minHeight = dp(48); minimumHeight = dp(48); setPadding(dp(14), dp(12), dp(14), dp(12))
             background = StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_focused), shape(Palette.PAPER, 12f, Palette.ACCENT, 2f))
-                addState(intArrayOf(), shape(Palette.PAPER, 12f, Palette.BORDER))
+                addState(intArrayOf(), shape(Palette.PAPER, 12f, Palette.SWITCH_OFF))
             }
             inputType = when (kind) {
                 Field.TEXT -> InputType.TYPE_CLASS_TEXT
@@ -328,19 +328,31 @@ class Ui(val context: Context) {
     @Suppress("UseSwitchCompatOrMaterialCode") // Platform widget on purpose: no AppCompat/Material dependency.
     fun switchRow(parent: ViewGroup, label: String, detail: String?, checked: Boolean, onChange: (Boolean) -> Unit): Switch = Switch(context).apply {
         text = if (detail == null) label else android.text.SpannableString("$label\n$detail").apply {
-            setSpan(android.text.style.RelativeSizeSpan(.87f), label.length + 1, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, label.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(android.text.style.RelativeSizeSpan(.9f), label.length + 1, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             setSpan(android.text.style.ForegroundColorSpan(Palette.MUTED), label.length + 1, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         textSize = 15f; setTextColor(Palette.INK); isChecked = checked; minHeight = dp(56)
         // Off: outlined track and grey thumb (>= 3:1 against paper). On: filled accent track, white thumb.
+        // Draw beneath the inset thumb too, or the platform cuts a crescent out of the track.
+        splitTrack = false
+        switchMinWidth = dp(52)
+        switchPadding = dp(12)
         thumbTintList = null; trackTintList = null
         trackDrawable = StateListDrawable().apply {
-            addState(intArrayOf(-android.R.attr.state_enabled), shape(Palette.HAIRLINE, 16f, Palette.BORDER, 2f).apply { setSize(dp(52), dp(32)) })
-            addState(intArrayOf(android.R.attr.state_checked), shape(Palette.ACCENT, 16f).apply { setSize(dp(52), dp(32)) })
-            addState(intArrayOf(), shape(Palette.PAPER, 16f, Palette.SWITCH_OFF, 2f).apply { setSize(dp(52), dp(32)) })
+            addState(intArrayOf(-android.R.attr.state_enabled), shape(Palette.HAIRLINE, 16f, Palette.BORDER, 2f).apply { setSize(dp(52), dp(32)); setPadding(dp(4), 0, dp(4), 0) })
+            addState(intArrayOf(android.R.attr.state_checked), shape(Palette.ACCENT, 16f).apply { setSize(dp(52), dp(32)); setPadding(dp(4), 0, dp(4), 0) })
+            addState(intArrayOf(), shape(Palette.PAPER, 16f, Palette.SWITCH_OFF, 2f).apply { setSize(dp(52), dp(32)); setPadding(dp(4), 0, dp(4), 0) })
         }
         // Material 3 proportions: 24 dp thumb when on, 16 dp when off, both centred in the 32 dp track.
-        fun knob(color: Int, size: Int) = android.graphics.drawable.InsetDrawable(GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color); setSize(dp(size), dp(size)) }, dp((32 - size) / 2))
+        // InsetDrawable reports padding as part
+        // of the slide range, pushing a checked thumb past the right edge on Android 16.
+        fun knob(color: Int, size: Int) = android.graphics.drawable.LayerDrawable(arrayOf(
+            GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
+        )).apply {
+            setLayerSize(0, dp(size), dp(size))
+            setLayerGravity(0, Gravity.CENTER)
+        }
         thumbDrawable = StateListDrawable().apply {
             addState(intArrayOf(-android.R.attr.state_enabled), knob(Palette.BORDER, 16))
             addState(intArrayOf(android.R.attr.state_checked), knob(Color.WHITE, 24))
