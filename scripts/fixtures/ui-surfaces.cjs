@@ -253,6 +253,31 @@ const data = {
       await shot("grid");
       await click("search-toggle");
       await shot("search");
+      if (root === "server/web") {
+        // Deliver the old match after the new empty response.
+        let release;
+        const blocked = new Promise((resolve) => { release = resolve; });
+        const old = "**/v1/activities?*q=" + encodeURIComponent("花園");
+        await page.route(old, async (route) => {
+          await blocked;
+          await route.fulfill({ json: { cards: [cards[0]], scanned: 1 } });
+        }, { times: 1 });
+        const query = page.locator("#search-query");
+        await query.fill("花園");
+        const sent = page.waitForRequest(old);
+        await query.press("Enter");
+        await sent;
+        await query.fill("雨傘");
+        await query.press("Enter");
+        await page.waitForSelector(".search-results");
+        const received = page.waitForResponse(old);
+        release();
+        await received;
+        await page.waitForTimeout(100);
+        assert.equal(await page.locator(".search-item").count(), 0);
+        assert.equal(await page.locator(".query-used").innerText(), "「雨傘」");
+        await page.locator(".search-refine summary").click();
+      }
       for (const [q, n] of [
         ["花園", "hits"],
         ["雨傘", "miss"],

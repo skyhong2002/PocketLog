@@ -1231,7 +1231,7 @@ function login(reason) {
     "Owner 金鑰",
     "",
     "password",
-    "架設伺服器時產生的 64 個字元，也是這個網站的密碼。",
+    "架設時產生的 64 個字元。持有者能查看同一本日誌、管理裝置與刪除資料。手機裝置金鑰無法登入。",
   );
   key.autocomplete = "current-password";
   key.spellcheck = false;
@@ -2755,6 +2755,10 @@ function searchPanel(parent) {
   // The rolling range spans the whole form so its two endpoints are not squeezed into one column.
   scope.classList.add("search-scope-row");
   const run = async (more) => {
+    if (!form.isConnected || !search || (more && !search.cursor)) return;
+    // A newer submission must invalidate every page of the previous request,
+    // including responses still parsing JSON or returning an error.
+    search = { ...search };
     const text = q.value.trim();
     if (!text) {
       search.error = "請輸入關鍵字。";
@@ -2763,7 +2767,7 @@ function searchPanel(parent) {
     }
     if (!more) {
       const toMs = Date.now();
-      Object.assign(search, { q: text, days: Number(days.value), category: category.value, cards: [], cursor: null, scanned: 0, done: false, toMs, fromMs: toMs - Number(days.value) * 86_400_000 });
+      Object.assign(search, { q: text, ran: false, days: Number(days.value), category: category.value, cards: [], cursor: null, scanned: 0, done: false, toMs, fromMs: toMs - Number(days.value) * 86_400_000 });
     }
     const owner = search;
     const loaded = owner.cards.length;
@@ -2772,6 +2776,7 @@ function searchPanel(parent) {
       const result = await searchActivities((path) => api(path, undefined, "GET", () => search === owner), {
         q: search.q, category: search.category, fromMs: search.fromMs, toMs: search.toMs, cursor: more ? search.cursor : null,
       });
+      if (search !== owner) return;
       owner.cards.push(...result.cards);
       Object.assign(owner, { cursor: result.cursor, scanned: search.scanned + result.scanned, done: result.done, ran: true });
     } catch (e) {
@@ -3992,7 +3997,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
       "快轉和倒退以播放時間計算。在畫面上橫拖可找時間，手指往上移再橫拖可微調。" +
       (memoryKey === null ? "" : "收合後可在本頁續播。重新整理或關閉網頁會清除位置。");
     else {
-      const time = sourceTime(item.at_ms).slice(0, 5);
+      const time = "擷取 " + sourceTime(item.at_ms).slice(0, 5);
       const selectable = minutes.length > 2;
       if (selectable && minutes.options[0].text !== time) minutes.options[0].text = time;
       stamp.replaceChildren(...tokenText("span", `${selectable ? "" : time} · ${appName(item.app)}`).childNodes);
@@ -4116,7 +4121,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   };
   const clearGap = () => {
     gapHint.textContent = waiting ? "確認後續" : hasContinuation ? "可續播"
-      : timeline.gapCount ? `${timeline.gapCount} 處空檔` : speedBtn.value === "慢讀" ? "每張 2 秒" : "縮時播放";
+      : timeline.gapCount ? `跳過 ${timeline.gapCount} 處空檔` : speedBtn.value === "慢讀" ? "每張 2 秒" : "縮時播放";
     stageNotice.toggleAttribute("data-continuation", hasContinuation && !waiting);
     stageNotice.textContent = waiting || hasContinuation ? gapHint.textContent : "";
   };
@@ -6275,7 +6280,7 @@ async function settingsPage(parent, seq) {
   if (control)
     add(record, toggleSwitch(
       "暫停所有裝置",
-      control.paused ? "已暫停：伺服器拒絕新的記錄。" : "暫停後伺服器會拒絕新的記錄。",
+      control.paused ? "伺服器已拒收新記錄。各手機下次同步才會停止。" : "暫停後伺服器會拒絕新的記錄。",
       control.paused,
       "settings-collection",
       async (pause) => {

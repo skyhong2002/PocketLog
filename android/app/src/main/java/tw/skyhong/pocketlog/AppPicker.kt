@@ -154,7 +154,7 @@ internal object AppPicker {
             override fun afterTextChanged(s: Editable?) = filter(s?.toString().orEmpty())
         })
         filter("")
-        return AlertDialog.Builder(activity).setTitle("選擇 app").setView(content)
+        return AlertDialog.Builder(activity).setTitle(if (action == "儲存排除清單") "選擇要排除的 app" else "選擇 app").setView(content)
             .setNegativeButton("取消", null)
             .setPositiveButton(action) { _, _ -> onFill(state.selected) }
             .create().also { dialog ->

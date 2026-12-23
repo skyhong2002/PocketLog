@@ -402,7 +402,7 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
     }
 
     /** Supply only the query response. Use the real card action, Back handler and focus restoration. */
-    private void renderSearchFixture(boolean match) throws Exception {
+    private void renderSearchFixture(String term) throws Exception {
         Class<?> result = Class.forName("tw.skyhong.pocketlog.MainActivity$SearchResult");
         Class<?> state = Class.forName("tw.skyhong.pocketlog.MainActivity$SearchState");
         var response = result.getDeclaredConstructor(java.util.List.class, int.class, TimelineSearch.Cursor.class,
@@ -414,7 +414,7 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
         var cards = new java.util.ArrayList<JSONObject>();
         for (int i = 0; i < data.length(); i++) cards.add(data.getJSONObject(i));
         long now = System.currentTimeMillis();
-        String term = match ? "整理專案" : "查無此項";
+        boolean match = !"查無此項".equals(term);
         Method local = java.util.Arrays.stream(TimelineSearch.class.getDeclaredMethods())
                 .filter(m -> m.getName().startsWith("localPage$") && m.getParameterCount() == 5)
                 .findFirst().orElseThrow();
@@ -430,9 +430,9 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
     }
 
     private void checkSearchReturn() throws Exception {
-        runOnMainSync(() -> { try { renderSearchFixture(false); } catch (Exception e) { throw new RuntimeException(e); } });
+        runOnMainSync(() -> { try { renderSearchFixture("查無此項"); } catch (Exception e) { throw new RuntimeException(e); } });
         settle(); capture("miss");
-        runOnMainSync(() -> { try { renderSearchFixture(true); } catch (Exception e) { throw new RuntimeException(e); } });
+        runOnMainSync(() -> { try { renderSearchFixture("整理專案"); } catch (Exception e) { throw new RuntimeException(e); } });
         settle(); capture("hits");
         runOnMainSync(() -> {
             View root = activity.getWindow().getDecorView();
@@ -469,11 +469,6 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
             try { renderFixture(24, false); } catch (Exception e) { throw new RuntimeException(e); }
         });
         checkFocus("card:synthetic-0", "hit-timeline");
-        runOnMainSync(() -> {
-            View root = activity.getWindow().getDecorView();
-            if (root.findViewWithTag("card:synthetic-1") == null)
-                throw new IllegalStateException("Matched period did not expose its second activity");
-        });
         runOnMainSync(() -> { try { invoke("handleBack"); } catch (Exception e) { throw new RuntimeException(e); } });
         checkFocus("card:synthetic-0", "hit-return");
         runOnMainSync(() -> {
@@ -495,6 +490,30 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
         int returnedY = ((ScrollView) field("scroll").get(activity)).getScrollY();
         checks.append("timeline Y before search ").append(searchOriginY).append(" after ").append(returnedY).append('\n');
         if (Math.abs(returnedY - searchOriginY) > 2) throw new IllegalStateException("Search position " + searchOriginY + " to " + returnedY);
+
+        // The second member has no independent tag on an ordinary grouped timeline.
+        runOnMainSync(() -> { try { invoke("openSearch"); renderSearchFixture("研究資料"); }
+            catch (Exception e) { throw new RuntimeException(e); } });
+        settle();
+        runOnMainSync(() -> { try {
+            activity.getWindow().getDecorView().findViewWithTag("card:synthetic-1").performClick();
+            renderFixture(24, false);
+        } catch (Exception e) { throw new RuntimeException(e); } });
+        settle();
+        runOnMainSync(() -> { try {
+            LinearLayout page = (LinearLayout) field("page").get(activity);
+            Method replace = MainActivity.class.getDeclaredMethod("replaceTimeline", LinearLayout.class,
+                    JSONObject.class, kotlin.jvm.functions.Function0.class);
+            replace.setAccessible(true);
+            kotlin.jvm.functions.Function0<kotlin.Unit> watch = () -> kotlin.Unit.INSTANCE;
+            replace.invoke(activity, page.getChildAt(page.getChildCount()-1), field("loaded").get(activity), watch);
+        } catch (Exception e) { throw new RuntimeException(e); } });
+        settle();
+        runOnMainSync(() -> {
+            View hit = activity.getWindow().getDecorView().findViewWithTag("card:synthetic-1");
+            if (hit == null || !hit.isFocused()) throw new IllegalStateException("Lost second hit on redraw");
+            checks.append("Second member search focus survived timeline refresh.\n");
+        });
     }
 
     private void checkWeekReturn() throws Exception {

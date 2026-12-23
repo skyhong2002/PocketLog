@@ -1282,7 +1282,7 @@ async function check(browser, action) {
       assert((await track.getAttribute("aria-valuetext")).includes(`1 處空檔，最長約 ${minutes} 分`));
     };
     await checkGap();
-    if (minutes === 2) assert.equal(await page.locator(".replay-gap:visible").textContent(), "1 處空檔");
+    if (minutes === 2) assert.equal(await page.locator(".replay-gap:visible").textContent(), "跳過 1 處空檔");
     const details = page.locator(".replay-read-picture");
     await details.press("Enter");
     assert((await page.locator(".replay-stamp").textContent()).includes(`1 處空檔，最長約 ${minutes} 分`));
@@ -1752,7 +1752,7 @@ async function check(browser, action) {
     const minutes = page.getByRole("combobox", { name: "跳至時間" });
     assert.equal(await read.getAttribute("aria-expanded"), "false");
     assert.deepEqual(await minutes.locator("option").allTextContents(),
-      ["09:00", "09:00:00", "09:01:00", "09:02:00", "09:03:00"]);
+      ["擷取 09:00", "09:00:00", "09:01:00", "09:02:00", "09:03:00"]);
     await play.click();
     assert.equal(await forward.getAttribute("aria-description"), null);
     await minutes.dispatchEvent("pointerdown");
@@ -1761,10 +1761,10 @@ async function check(browser, action) {
     await minutes.selectOption({ label: "09:02:00" });
     await page.locator('.replay-stage canvas[data-position="12"]').waitFor();
     assert.equal(await play.getAttribute("data-state"), "play");
-    assert(await minutes.evaluate(node => node === document.activeElement && node.selectedOptions[0].text === "09:02"));
+    assert(await minutes.evaluate(node => node === document.activeElement && node.selectedOptions[0].text === "擷取 09:02"));
     for (const mode of ["慢讀", "1×"]) {
       await speed.selectOption(mode);
-      assert.equal(await minutes.evaluate(node => node.selectedOptions[0].text), "09:02");
+      assert.equal(await minutes.evaluate(node => node.selectedOptions[0].text), "擷取 09:02");
       assert(await page.locator('.replay-stage canvas[data-position="12"]').isVisible());
     }
     await read.click();
