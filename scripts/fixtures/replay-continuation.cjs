@@ -198,7 +198,7 @@ async function check(browser, action) {
     assert(await jumps.evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth && node.offsetHeight >= 44)));
     const speed = page.getByRole("combobox", { name: "播放速度" });
     assert.equal(await speed.inputValue(), "1×");
-    assert.deepEqual(await speed.locator("option").allTextContents(), ["慢讀 · 每張 2 秒", "0.5×", "1×", "2×", "4×"]);
+    assert.deepEqual(await speed.locator("option").allTextContents(), ["慢讀 · 每張 2 秒", "縮時 0.5×", "縮時 1×", "縮時 2×", "縮時 4×"]);
     await speed.press("Home");
     assert.equal(await speed.inputValue(), "慢讀");
     assert.deepEqual(await durationLabels.allTextContents(), ["24 秒", "48 秒"]);
@@ -1492,16 +1492,16 @@ async function check(browser, action) {
     const time = page.locator(".replay-scrub-time");
     await track.evaluate(input => { input.value = 500; input.dispatchEvent(new Event("input")); });
     await track.press("j");
-    assert.equal(await time.innerText(), "目標 09:00:00");
+    assert.equal(await time.innerText(), "目標擷取時間 09:00:00");
     await move("touchStart", 0, 0);
     await move("touchMove", box.width * .3, 10);
     await move("touchMove", box.width * .8, 40);
-    await time.filter({ hasText: "尋找 09:00:20…" }).waitFor();
+    await time.filter({ hasText: "尋找擷取畫面 09:00:20…" }).waitFor();
     await page.waitForTimeout(1400);
     assert(await time.isVisible());
     assert(await first.isVisible());
     release();
-    await time.filter({ hasText: /^09:00:20$/ }).waitFor();
+    await time.filter({ hasText: /^擷取 09:00:20$/ }).waitFor();
     const target = page.locator('.replay-stage canvas[data-position="2"]');
     assert.deepEqual(await target.evaluate(node => {
       const pixel = document.createElement("canvas").getContext("2d");
@@ -1741,12 +1741,12 @@ async function check(browser, action) {
     await page.mouse.up();
     assert.equal(await track.inputValue(), "1000");
     assert(await back.isEnabled());
-    assert.equal(await destination.innerText(), "目標 09:00:10");
+    assert.equal(await destination.innerText(), "目標擷取時間 09:00:10");
     await page.getByRole("status").filter({ hasText: "目標擷取時間 09:00:10" }).waitFor({ state: "attached" });
     await track.press("j");
     assert.equal(await track.inputValue(), "0");
     assert(await back.isDisabled());
-    assert.equal(await destination.innerText(), "目標 09:00:00");
+    assert.equal(await destination.innerText(), "目標擷取時間 09:00:00");
     await destination.waitFor({ state: "hidden" });
     const read = page.getByRole("button", { name: "朗讀畫面資訊" });
     const minutes = page.getByRole("combobox", { name: "跳至時間" });
@@ -1828,9 +1828,9 @@ async function check(browser, action) {
     assert.equal(await track.evaluate(input => input.style.getPropertyValue("--played")), "95%");
     await jumps.first().click();
     assert.equal(await track.inputValue(), "40600");
-    assert.equal(await destination.innerText(), "目標 09:03:20");
+    assert.equal(await destination.innerText(), "目標擷取時間 09:03:20");
     await jumps.last().click();
-    assert.equal(await destination.innerText(), "目標 09:03:40");
+    assert.equal(await destination.innerText(), "目標擷取時間 09:03:40");
     await speed.selectOption("1×");
     assert.equal(await page.locator(".replay-gap").textContent(), "縮時播放");
     assert.equal(await track.inputValue(), "7450");
@@ -2320,7 +2320,7 @@ async function check(browser, action) {
     const rect = await track.boundingBox();
     await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
     await page.mouse.down();
-    assert.equal(await page.locator(".replay-scrub-time:visible").textContent(), "09:00:00");
+    assert.equal(await page.locator(".replay-scrub-time:visible").textContent(), "擷取 09:00:00");
     await page.evaluate(() => window.releaseIndex());
     await page.waitForTimeout(850); // Refresh timer fires at 650 ms, while the pointer is held.
     assert.equal(await track.getAttribute("max"), "1000");

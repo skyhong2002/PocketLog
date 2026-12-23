@@ -209,6 +209,12 @@ const data = {
       await page.waitForSelector(".gate-card");
       await shot("login");
       if (await page.locator("details.gate-help").count()) await page.locator(".gate-help summary").click();
+      if (root === "server/web") {
+        assert.equal(await page.locator(".gate-help .active").count(), 0);
+        assert.equal(await page.locator(".gate-help code").count(), 0);
+      }
+      await page.locator(".gate-help").evaluate((e) => e.scrollIntoView());
+      await shot("guide");
       for (let i = 0; i < 3; i++) {
         await page.locator(".gate-help .segmented button").nth(i).click();
         await page.locator(".gate-help").evaluate((e) => e.scrollIntoView());
@@ -329,6 +335,12 @@ const data = {
       await click("nav-settings");
       await page.waitForSelector(".settings-section");
       await shot("settings");
+      await click("settings-collection");
+      await page.waitForSelector("#confirm[open]");
+      if (root === "server/web") assert.match(await page.locator("#confirm").innerText(), /離線.*補傳/);
+      await shot("pause");
+      await page.keyboard.press("Escape");
+      await page.waitForSelector("#confirm[open]", { state: "detached" });
       for (const id of ["record", "ai", "categories", "devices", "data", "help"]) {
         if (await page.locator("[data-key=jump-" + id + "]").isVisible()) {
           await click("jump-" + id);

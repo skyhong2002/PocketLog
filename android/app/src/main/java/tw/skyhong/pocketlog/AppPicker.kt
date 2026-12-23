@@ -51,7 +51,7 @@ internal object AppPicker {
 
     enum class Purpose(val title: String, val action: String, val hint: String) {
         EDIT("選擇 app", "填入清單", "未列出的手動套件會保留。填入後請按「儲存」。"),
-        EXCLUDE("選擇要排除的 app", "儲存排除清單", "勾選的 app 不記錄使用時段或畫面。儲存清單不會開始記錄。"),
+        EXCLUDE("選擇要排除的 app", "儲存排除清單", "勾選的 app 不記錄使用時段或畫面。儲存清單不會開始記錄。未列出的 app 可取消後手動輸入套件。"),
         CAPTURE("選擇要記錄畫面的 app", "儲存選擇", "確認儲存後立即生效。只勾選願意記錄畫面的 app，排除清單優先。")
     }
 
@@ -139,7 +139,7 @@ internal object AppPicker {
             val reason = if (state.apps.isEmpty()) "沒有可顯示的 app。僅列出可啟動的 app。" else "找不到符合的 app。請嘗試其他名稱或套件。"
             empty.text = reason + when (purpose) {
                 Purpose.EDIT -> "\n也可以取消後手動輸入完整套件名稱。"
-                Purpose.EXCLUDE -> "\n若無法排除敏感 app，請先取消並暫緩開始記錄。"
+                Purpose.EXCLUDE -> "\n可以取消，改用「手動輸入要排除的套件」。"
                 Purpose.CAPTURE -> "\n可以取消並選擇只記錄 app 使用時段。"
             }
             emptyScroll.visibility = if (shown.isEmpty()) View.VISIBLE else View.GONE

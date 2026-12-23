@@ -58,8 +58,9 @@ class RecordingSettings(private val context: Context) {
             if (!value) editor.remove("continuous_context")
             update(editor)
         }
+    val hasContinuousGrant: Boolean get() = prefs.getBoolean("continuous_context", false)
     var continuousContext: Boolean
-        get() = contextEnabled && prefs.getBoolean("continuous_context", false)
+        get() = contextEnabled && hasContinuousGrant
         set(value) {
             require(!value || contextEnabled)
             update(prefs.edit().putBoolean("continuous_context", value))

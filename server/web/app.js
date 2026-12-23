@@ -1089,12 +1089,12 @@ function gate() {
 }
 function keyHelp() {
   const box = el("details", null, "gate-help panel");
-  add(box, el("summary", "Owner 金鑰在哪裡？"));
+  add(box, el("summary", "找金鑰或連接手機"));
   add(
     box,
     el(
       "p",
-      "PocketLog 沒有帳號註冊，也不會寄送密碼。每個伺服器只有一把 Owner 金鑰，由架設的人保管。",
+      "請選擇你的情況。網站沒有帳號註冊，每台伺服器只有一把 Owner 金鑰。",
     ),
   );
   const body = el("div", null, "help-body");
@@ -1150,7 +1150,7 @@ function keyHelp() {
       ),
     ],
   };
-  let chosen = "deployer";
+  let chosen = null;
   const tabs = el("div");
   const render = () => {
     tabs.replaceChildren(
@@ -1169,7 +1169,8 @@ function keyHelp() {
         },
       ),
     );
-    body.replaceChildren(...guides[chosen]());
+    body.hidden = !chosen;
+    if (chosen) body.replaceChildren(...guides[chosen]());
   };
   render();
   add(box, tabs, body);
@@ -1231,7 +1232,7 @@ function login(reason) {
     "Owner 金鑰",
     "",
     "password",
-    "架設時產生的 64 個字元。持有者能查看同一本日誌、管理裝置與刪除資料。手機裝置金鑰無法登入。",
+    "由架設者保管的 64 字元金鑰。可查看整本日誌、管理裝置與刪除資料。手機的裝置金鑰無法登入。",
   );
   key.autocomplete = "current-password";
   key.spellcheck = false;
@@ -1251,7 +1252,7 @@ function login(reason) {
     );
     key.focus();
   };
-  const reveal = check(form, "顯示金鑰（確認周圍沒有人或螢幕分享）");
+  const reveal = check(form, "顯示金鑰", false, "請先確認旁人看不到畫面，並停止螢幕分享。");
   reveal.onchange = () => (key.type = reveal.checked ? "text" : "password");
   const submit = el("button", "開啟我的日誌", "primary wide");
   submit.type = "submit";
@@ -1261,7 +1262,7 @@ function login(reason) {
     form,
     el(
       "p",
-      "金鑰只用來建立最長八小時的工作階段，不會寫進網址或瀏覽器儲存空間。用完可在「設定」登出。",
+      "登入最長維持 8 小時，可在「設定」登出。PocketLog 不會將金鑰寫入網址或瀏覽器儲存空間。",
       "muted",
     ),
   );
@@ -3106,7 +3107,8 @@ function activityList(parent, cards, dayCards = cards) {
       const toggle = b;
       toggle.classList.add("activity-replay-toggle");
       toggle.id = `replay-toggle-${c.id}`;
-      toggle.querySelector(".activity-title").prepend(icon("play"));
+      const playLabel = add(el("span", null, "play-label"), icon("play"), el("span", "回放"));
+      toggle.querySelector(".activity-title").prepend(playLabel, " ");
       const detail = keyed(btn("詳情", () => {
         closeReplay?.(false);
         openCard(c);
@@ -4145,6 +4147,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   const progress = el("input");
   progress.type = "range"; progress.min = "0"; progress.max = String(timeline.duration); progress.step = "1";
   progress.setAttribute("aria-label", "回放進度");
+  progress.setAttribute("aria-description", "縮時回放會跳過空檔。快轉和倒退使用播放秒數，擷取時間是手機記錄當下的時間。");
   progress.className = "replay-slider-input";
   progress.replayStarts = images.map((_, i) => timeline.startOf(i));
   const elapsed = el("span", "0 秒"), total = el("span", replayPlaybackTime(timeline.duration));
@@ -4230,7 +4233,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   timeLapse.label = "縮時播放";
   for (const label of REPLAY_SPEEDS) {
     if (label === "慢讀") speedBtn.add(new Option("慢讀 · 每張 2 秒", label));
-    else timeLapse.append(new Option(label, label));
+    else timeLapse.append(new Option("縮時 " + label, label));
   }
   speedBtn.append(timeLapse);
   speedBtn.value = replaySpeed;
@@ -4518,7 +4521,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
     const item = images[timeline.frameAt(position)];
     if (!item) return;
     const gaps = !playing && timeline.gapCount ? "，" + gapSummary() : "";
-    progress.setAttribute("aria-valuetext", `${replaySpoken(position)}，共 ${replaySpoken(timeline.duration)}，${sourceTime(item.at_ms)}，${appName(item.app)}${gaps}`);
+    progress.setAttribute("aria-valuetext", `${replaySpoken(position)}，共 ${replaySpoken(timeline.duration)}，擷取 ${sourceTime(item.at_ms)}，${appName(item.app)}${gaps}`);
   };
   let waiting = false, waitTimer, timedOutTail = null, hasContinuation = false, disposed = false;
   clearGap();
@@ -4547,7 +4550,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
     if (seeking && !scrubTime.hidden) {
       const target = timeline.frameAt(position);
       const time = sourceTime(images[target].at_ms);
-      const targetTime = shown === target && onStage ? time : `尋找 ${time}…`;
+      const targetTime = shown === target && onStage ? `擷取 ${time}` : `尋找擷取畫面 ${time}…`;
       const label = pan?.fine ? `微調 · ${targetTime}` : pan?.hint ? `${targetTime}\n上移可微調` : targetTime;
       if (pan?.hint) fineHintSeen = true;
       if (scrubTime.textContent !== label) scrubTime.textContent = label;
@@ -4822,7 +4825,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
     // A playback second can span many capture seconds. Keep the requested
     // instant distinct from the caption of the picture currently on screen.
     const time = sourceTime(images[timeline.frameAt(position)].at_ms);
-    scrubTime.textContent = `目標 ${time}`;
+    scrubTime.textContent = `目標擷取時間 ${time}`;
     scrubTime.hidden = false;
     say(`目標擷取時間 ${time}`);
     jumpTimer = setTimeout(() => {
@@ -6305,8 +6308,10 @@ async function settingsPage(parent, seq) {
           !(await ask(
             pause ? "暫停所有裝置？" : "恢復接收手機記錄？",
             pause
-              ? "伺服器會立刻拒絕新的記錄，並刪除還沒整理的截圖和畫面文字（已整理的活動卡會保留）。手機要到下次同步才會停止。"
-              : "手機會在下次同步時繼續上傳。恢復不會替手機打開任何權限。",
+              ? ["伺服器會立刻拒收新記錄，刪除未整理的截圖和畫面文字，保留已整理的活動卡。",
+                "手機要到下次同步才會停止。如果手機離線直到恢復後才連線，這段期間的記錄可能會補傳。要立即停止，請在手機關閉自動記錄。"]
+              : ["手機下次同步時會依原本授權繼續記錄及上傳。恢復不會替手機打開任何權限。",
+                "若手機一直離線而沒有收到暫停通知，可能會補傳暫停期間的記錄。"],
             pause ? "暫停" : "恢復記錄",
             pause,
           ))

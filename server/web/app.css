@@ -501,7 +501,9 @@ details.topic > summary {
 }
 .gate-help[open] { padding-bottom: 20px; }
 .gate-help .segmented { width: 100%; }
-.gate-help .segmented button { flex: 1; padding-inline: 4px; }
+.gate-help .segmented button { flex: 1; min-height: 44px; padding-inline: 4px; }
+.gate-help .segmented:not(:has(.active)) { background: transparent; gap: 6px; padding: 0; }
+.gate-help .segmented:not(:has(.active)) button { background: var(--wash); color: var(--accent-deep); }
 .gate-card .brand-lockup { margin-bottom: 18px; }
 .gate-card .two-lists > div {
   padding: 14px 16px;
@@ -516,7 +518,7 @@ details.topic > summary {
   .gate-card .two-lists ul { margin-top: 4px; }
 }
 .gate-card .two-lists li::marker { color: var(--accent); }
-@media (min-width: 861px) {
+@media (min-width: 22em) {
   .gate-intro:has(.points) .brand-lockup {
     background: #fff4df url(/dawn.svg) no-repeat right bottom / auto 100%;
     border-radius: 18px;
@@ -4208,7 +4210,13 @@ button.secondary:not(:disabled) {
 .activity-item .activity-summary { line-height: 1.55; }
 .activity-item .activity-time { font-size: 14px; }
 .activity-item .activity-title { line-height: 1.45; }
-.activity-item .activity-replay-toggle .activity-title .icon { color: var(--accent); }
+.activity-item .play-label {
+  display: inline-flex; align-items: center; padding: 1px 6px;
+  font-weight: 600; font-size: 13px; vertical-align: 1px;
+  color: var(--accent-deep); background: var(--wash); border-radius: 6px;
+}
+.activity-item .play-label .icon { width: .8em; height: .8em; }
+.activity-item.is-replaying .play-label { display: none; }
 .activity-item.is-replaying .activity-details { align-self: start; margin-top: 8px; }
 .day-summary .status-line { color: var(--accent-deep); font-size: 14px; }
 .day-summary .status-line:is(.status-paused, .status-expired, .status-stale, .status-unknown) {
@@ -4697,7 +4705,7 @@ button.secondary:not(:disabled) {
   cursor: pointer;
 }
 /* Keep the closed selector compact while the menu explains reading mode. */
-.replay-player .replay-actions .replay-speed { width: 4.1em; text-overflow: clip; }
+.replay-player .replay-actions .replay-speed { width: 6.7em; font-size: 14px; text-overflow: clip; }
 .replay-player .replay-speed:has(option:checked:not([value="慢讀"])) { text-align-last: end; }
 .replay-player:is(:fullscreen, .is-filling) :is(.replay-speed, .replay-chapters, .replay-minutes) { color: white; color-scheme: dark; }
 .replay-player:fullscreen { display: flex; flex-direction: column; padding: 12px 16px; background: #1b201c; color: #fff; }
@@ -4841,7 +4849,7 @@ html.replay-filling { overflow: hidden; }
 /* Keep jumps centred at every speed. Narrow cards and the landscape
    side panel need a second row. Idle controls stay out of the layout. */
 .replay-player { container-type: inline-size; }
-@container (max-width: 344px) {
+@container (max-width: 398px) {
   .replay-player .replay-actions {
     display: grid;
     grid-template-columns: 1fr auto 1fr;
