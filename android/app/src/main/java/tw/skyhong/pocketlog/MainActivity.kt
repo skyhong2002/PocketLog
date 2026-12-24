@@ -163,8 +163,12 @@ class MainActivity : Activity() {
     /** Fixed action below the scrolling page; [screen] removes it. */
     private var appListActions: View? = null
     private var exportBytes: ByteArray? = null
-    private data class RetainedEditors(val questions: EditorDrafts, val conversations: LinkedHashMap<String, String>, val weekly: Boolean, val ask: JSONObject?, val brief: JSONObject?, val export: ByteArray?, val positions: Map<String, Int>, val replay: ReplayPlayer.Reopen?, val lists: AppListDraft?)
-    private fun clearDrafts() { appListDraft = null; lastUnreadablePeriod = null; searchOrigin = null; lastSearch = null; timelineBack = null; pendingCardFocus = null; questionDrafts.clear(); conversations.clear(); categoryFilter = null; readingPositions.clear(); readingAnchors.clear(); readingKey = null; readingReady = false; exportBytes?.fill(0); exportBytes = null }
+    private data class RetainedEditors(val questions: EditorDrafts, val conversations: LinkedHashMap<String, String>, val weekly: Boolean, val ask: JSONObject?, val brief: JSONObject?, val export: ByteArray?, val positions: Map<String, Int>, val replay: ReplayPlayer.Reopen?, val lists: AppListDraft?, val classes: ClassificationDraft?)
+    /** Unsaved categories and rules, kept in memory only. [collect] writes the fields on screen back into [draft]. */
+    private class ClassificationDraft(val draft: JSONObject, val baseline: JSONObject, val collect: () -> Unit = {})
+    /** Set while the editor, its preview or its conflict page is open. [screen] ends it with the page it belongs to. */
+    private var classificationDraft: ClassificationDraft? = null
+    private fun clearDrafts() { appListDraft = null; classificationDraft = null; lastUnreadablePeriod = null; searchOrigin = null; lastSearch = null; timelineBack = null; pendingCardFocus = null; questionDrafts.clear(); conversations.clear(); categoryFilter = null; readingPositions.clear(); readingAnchors.clear(); readingKey = null; readingReady = false; exportBytes?.fill(0); exportBytes = null }
     private val baseCategories = listOf("unsorted", "work", "learning", "communication", "social_media", "entertainment", "news_reading", "life_admin", "rest", "idle", "distraction")
     private val categoryLabels = listOf("未分類", "工作", "學習", "溝通", "社群", "娛樂", "新聞／閱讀", "生活事務", "休息", "閒置", "分心")
     // Server defaults (server/src/workspace.rs) so offline pages still distinguish categories by color.
@@ -191,6 +195,7 @@ class MainActivity : Activity() {
             readingPositions.putAll(it.positions)
             reopenPeriod = it.replay
             appListDraft = it.lists
+            classificationDraft = it.classes
             if (reopenPeriod != null) handler.postDelayed({ reopenPeriod = null }, 30_000)
         }
         applyScreenProtection()
@@ -210,7 +215,9 @@ class MainActivity : Activity() {
         val pendingExport = exportBytes; exportBytes = null
         rememberReadingPosition()
         return RetainedEditors(questionDrafts, conversations, reviewWeekly, pendingAsk, pendingBrief, pendingExport, readingPositions.toMap(),
-            replayDialog?.recreationState(), appListDraft)
+            replayDialog?.recreationState(), appListDraft,
+            // Collect now: the new Activity must not hold on to these fields.
+            classificationDraft?.let { it.collect(); ClassificationDraft(it.draft, it.baseline) })
     }
 
     override fun onUserInteraction() {
@@ -478,6 +485,7 @@ class MainActivity : Activity() {
 
     private fun screen(title: String, subtitle: String? = null, tab: Tab? = null, back: (() -> Unit)? = null, nav: Boolean = true, logo: Boolean = false,
                        action: Triple<Int, String, () -> Unit>? = null, refresh: (() -> Unit)? = null, positionKey: String? = null): LinearLayout {
+        classificationDraft = null
         rememberReadingPosition()
         // Without touch mode, removing a focused field moves focus to a button in the same pass. Android
         // then keeps the keyboard open, and its inset, over a page that has nothing to type in.
@@ -1046,7 +1054,10 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------- first run, connection and onboarding
 
     private fun boot() {
+        val unsaved = classificationDraft
         val body = screen("PocketLog", "私人活動日誌", nav = false, logo = true)
+        // Still loading. Another rotation here must find the draft too.
+        classificationDraft = unsaved
         val slot = ui.column(body)
         val fresh = lastNonConfigurationInstance == null
         load(slot, "開啟加密的連線資料…", {
@@ -1064,7 +1075,7 @@ class MainActivity : Activity() {
                 appListEditor(exclusionsOnly = draft.allowed == null, manual = draft.beforeConsent) {
                     if (draft.beforeConsent) autoRecordFlow(0) { settings() } else settings()
                 }
-            } ?: go(restoreTab ?: Tab.TIMELINE)
+            } ?: unsaved?.let { categoryRulesEditor(it.draft, it.baseline) } ?: go(restoreTab ?: Tab.TIMELINE)
             restoreTab = null
         }
         // Recovery path if Keystore or the stored connection cannot be read.
@@ -6222,6 +6233,7 @@ class MainActivity : Activity() {
         }
         // The tab bar would leave without asking. Back and 取消 both check the draft first.
         val body = screen("分類與自動規則", "儲存後同步到網站", tab = Tab.SETTINGS, nav = false, back = ::leave)
+        classificationDraft = ClassificationDraft(draft, baseline, ::remember)
         ui.banner(body, "規則由上往下套用，第一個符合的生效；同時填 app 和關鍵字時兩個都要符合。你手動選的分類永遠優先。還有活動在用的分類不能移除。")
         // Rebuilding keeps captured drafts; stable IDs keep the next action in view.
         val editorGeneration = generation
@@ -6428,6 +6440,7 @@ class MainActivity : Activity() {
 
     private fun classificationRecovery(draft: JSONObject, baseline: JSONObject, attemptedRevision: Long) {
         val body = screen("分類草稿還在", "尚未儲存", tab = Tab.SETTINGS, nav = false, back = { categoryRulesEditor(draft, baseline) })
+        classificationDraft = ClassificationDraft(draft, baseline)
         ui.banner(body, "你的分類與規則草稿還保留在這裡。看過最新設定後再決定；離開這個畫面或關閉 app 前請先儲存。")
         ui.button(body, "回到草稿", Tone.OUTLINE) { categoryRulesEditor(draft, baseline) }
         val slot = ui.column(body)
@@ -6479,7 +6492,10 @@ class MainActivity : Activity() {
     }
 
     private fun rulePreview(draft: JSONObject, back: () -> Unit) {
+        val unsaved = classificationDraft
         val body = screen("試算規則", "確認結果後再回去儲存", tab = Tab.SETTINGS, nav = false, back = back)
+        // The editor collected its fields before opening this page.
+        classificationDraft = unsaved?.let { ClassificationDraft(it.draft, it.baseline) }
         val token = generation
         ui.banner(body, "用還沒儲存的規則試算一個例子。不會儲存設定、不會加入記錄，也不會用到 AI。")
         val styles = draft.getJSONArray("categories")

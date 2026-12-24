@@ -190,6 +190,12 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
                 finish(Activity.RESULT_OK, result);
                 return;
             }
+            if ("yes".equals(args.getString("classificationDraft"))) {
+                checkClassificationDraft();
+                result.putString("stream", "Unsaved categories survived rotation, dark mode and preview, and a discarded draft stayed gone.\n");
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
             if ("yes".equals(args.getString("surfaces"))) {
                 if (!getTargetContext().getPackageName().endsWith(".sandbox.startup") ||
                         !java.util.Set.of("ranchu", "goldfish").contains(android.os.Build.HARDWARE))
@@ -350,7 +356,7 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
             result.putString("stream", "Synthetic emulator view snapshots of the three tabs saved.\n" + checks);
             finish(Activity.RESULT_OK, result);
         } catch (Throwable error) {
-            result.putString("stream", "Snapshot failure: " + error.getClass().getSimpleName() + (("yes".equals(args.getString("navigation")) || args.containsKey("replayStartup") || "yes".equals(args.getString("denseReplay")) || "yes".equals(args.getString("periodFixture")) || "yes".equals(args.getString("galleryPinch")) || "yes".equals(args.getString("galleryTalkBack")) || "yes".equals(args.getString("rejectedConnection")) || "yes".equals(args.getString("ruleAppPicker")) || "yes".equals(args.getString("classificationFocus")) || "yes".equals(args.getString("capture")) || "yes".equals(args.getString("appPicker")) || "yes".equals(args.getString("replayOwnership")) || "yes".equals(args.getString("exportLifecycle")) || "yes".equals(args.getString("keyboardTraversal")) || "yes".equals(args.getString("replaySeed"))) ? " " + error.getMessage() + (error.getCause() != null ? " cause: " + error.getCause() : "") : "") + "\n");
+            result.putString("stream", "Snapshot failure: " + error.getClass().getSimpleName() + (("yes".equals(args.getString("navigation")) || "yes".equals(args.getString("classificationDraft")) || args.containsKey("replayStartup") || "yes".equals(args.getString("denseReplay")) || "yes".equals(args.getString("periodFixture")) || "yes".equals(args.getString("galleryPinch")) || "yes".equals(args.getString("galleryTalkBack")) || "yes".equals(args.getString("rejectedConnection")) || "yes".equals(args.getString("ruleAppPicker")) || "yes".equals(args.getString("classificationFocus")) || "yes".equals(args.getString("capture")) || "yes".equals(args.getString("appPicker")) || "yes".equals(args.getString("replayOwnership")) || "yes".equals(args.getString("exportLifecycle")) || "yes".equals(args.getString("keyboardTraversal")) || "yes".equals(args.getString("replaySeed"))) ? " " + error.getMessage() + (error.getCause() != null ? " cause: " + error.getCause() : "") : "") + "\n");
             finish(Activity.RESULT_CANCELED, result);
         } finally { if (activity != null) runOnMainSync(() -> activity.finish()); }
     }
@@ -1196,6 +1202,102 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
             throw new IllegalStateException("Clipped control " + ((android.widget.TextView) view).getText());
         if (view instanceof android.view.ViewGroup group)
             for (int i = 0; i < group.getChildCount(); i++) rejectClipped(group.getChildAt(i));
+    }
+
+    /** Real configuration changes, not a direct recreate(): both rebuild the Activity while a category is being renamed. */
+    private void checkClassificationDraft() throws Exception {
+        if (!getTargetContext().getPackageName().endsWith(".sandbox.startup") ||
+                !java.util.Set.of("ranchu", "goldfish").contains(android.os.Build.HARDWARE))
+            throw new IllegalStateException("Isolated emulator required");
+        var draft = new JSONObject().put("revision", 1).put("rules", new JSONArray()).put("categories", new JSONArray()
+                .put(new JSONObject().put("id", "work").put("name", "工作").put("color", "#31634f").put("role", "focus")));
+        var editor = MainActivity.class.getDeclaredMethod("categoryRulesEditor", JSONObject.class);
+        editor.setAccessible(true);
+        var ui = getUiAutomation();
+        String night = shell("cmd uimode night");
+        try {
+            runOnMainSync(() -> { try { editor.invoke(activity, draft); } catch (Exception e) { throw new RuntimeException(e); } });
+            settle();
+            String typed = "還沒儲存的名稱";
+            runOnMainSync(() -> nameField("工作").setText(typed));
+            rebuilt(() -> ui.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90));
+            requireDraft(typed, "rotation");
+            rebuilt(() -> shell("cmd uimode night " + (night.contains("yes") ? "no" : "yes")));
+            requireDraft(typed, "dark mode");
+            // The restored page still knows what was saved, so leaving asks first.
+            runOnMainSync(() -> { try { invoke("handleBack"); } catch (Exception e) { throw new RuntimeException(e); } });
+            settle();
+            runOnMainSync(() -> dialogButton("放棄還沒儲存的修改？", android.R.id.button2).performClick());
+            settle();
+            requireDraft(typed, "keep editing");
+            // The preview has its own copy. Rebuilding there returns to the same draft.
+            runOnMainSync(() -> { if (!emptyAction("試算規則（不儲存）").performClick()) throw new IllegalStateException("Open preview"); });
+            settle();
+            rebuilt(() -> ui.setRotation(android.app.UiAutomation.ROTATION_FREEZE_0));
+            requireDraft(typed, "preview rotation");
+            runOnMainSync(() -> { try { invoke("handleBack"); } catch (Exception e) { throw new RuntimeException(e); } });
+            settle();
+            runOnMainSync(() -> dialogButton("放棄還沒儲存的修改？", android.R.id.button1).performClick());
+            settle();
+            rebuilt(() -> ui.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90));
+            for (int i = 0; i < 6; i++) settle();
+            runOnMainSync(() -> { if (nameField(typed) != null) throw new IllegalStateException("Discarded draft came back"); });
+        } finally {
+            shell("cmd uimode night " + (night.contains("yes") ? "yes" : night.contains("auto") ? "auto" : "no"));
+            ui.setRotation(android.app.UiAutomation.ROTATION_FREEZE_0);
+            settle();
+            ui.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE);
+        }
+    }
+
+    private interface Change { void run() throws Exception; }
+
+    /** Runs a configuration change and moves [activity] to the instance Android builds for it. */
+    private void rebuilt(Change change) throws Exception {
+        var monitor = addMonitor(MainActivity.class.getName(), null, false);
+        try {
+            change.run();
+            var next = waitForMonitorWithTimeout(monitor, 8000);
+            if (next == null) throw new IllegalStateException("Activity was not rebuilt");
+            activity = next;
+        } finally { removeMonitor(monitor); }
+        settle();
+    }
+
+    private void requireDraft(String typed, String after) throws Exception {
+        for (int i = 0; i < 20; i++) {
+            settle();
+            var found = new java.util.concurrent.atomic.AtomicBoolean();
+            runOnMainSync(() -> found.set(nameField(typed) != null));
+            if (found.get()) return;
+        }
+        throw new IllegalStateException("Unsaved category name lost after " + after);
+    }
+
+    private android.widget.EditText nameField(String text) {
+        var pending = new java.util.ArrayDeque<View>();
+        pending.add(activity.getWindow().getDecorView());
+        while (!pending.isEmpty()) {
+            View view = pending.poll();
+            if (view instanceof android.widget.EditText field && field.isShown() && field.getText().toString().equals(text)) return field;
+            if (view instanceof android.view.ViewGroup group) for (int i = 0; i < group.getChildCount(); i++) pending.add(group.getChildAt(i));
+        }
+        return null;
+    }
+
+    private View dialogButton(String title, int id) {
+        for (View window : android.view.inspector.WindowInspector.getGlobalWindowViews()) {
+            var titles = new java.util.ArrayList<View>();
+            window.findViewsWithText(titles, title, View.FIND_VIEWS_WITH_TEXT);
+            if (!titles.isEmpty() && window.findViewById(id) != null) return window.findViewById(id);
+        }
+        throw new IllegalStateException("Missing dialog " + title);
+    }
+
+    private String shell(String command) throws Exception {
+        try (var in = new android.os.ParcelFileDescriptor.AutoCloseInputStream(getUiAutomation().executeShellCommand(command))) {
+            return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
     }
 
     private void captureSurfaces() throws Exception {
