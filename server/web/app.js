@@ -980,12 +980,14 @@ function classificationRecovery(base, draft, latest, attemptedRevision = draft.r
 }
 
 /* ---------- dialogs ---------- */
-function modal(title, build, { back = null, activityDetail = false } = {}) {
+/* `guard` answers whether the dialog may close. It runs for the close button and Escape alike. */
+function modal(title, build, { back = null, activityDetail = false, guard = null } = {}) {
   modalEpoch++;
   const dialog = $("#modal");
   dialog.classList.toggle("activity-detail", activityDetail);
-  const dismiss = (back || activityDetail) ? (event) => {
+  const dismiss = (back || activityDetail || guard) ? async (event) => {
     event.preventDefault();
+    if (guard && !(await guard())) return;
     if (back) back();
     else close(true);
   } : null;
@@ -2425,7 +2427,7 @@ function replayPeriod(members) {
   const sameAppVisits = collapseAppOnly(members).length === 1;
   return {
     id: first.id, start_ms: first.start_ms, end_ms: until, members,
-    title: main,
+    title: others.length ? `${main}，另\u00a0${others.length}\u00a0項` : main,
     app: apps.length === 1 ? first.app : "", summary: others.length ? `另有：${others.slice(0, 2).join("、")}${others.length > 2 ? `等 ${others.length} 項` : ""}` : "",
     category: members.every(m => m.category === first.category) ? first.category : null,
     screen_derived: true, capture_gaps: gaps, sameAppVisits,
@@ -3746,7 +3748,12 @@ function cardReplay(c, current, inlineHeading = null, opening = null) {
   poster.setAttribute("aria-hidden", "true");
   add(poster, icon("play"));
   const length = el("small", "準備中…");
-  const action = el("span", "播放回放");
+  // The same position is called 續播 on the card and here.
+  const playLabel = () => {
+    const at = replayMemory.get(memoryKey)?.at;
+    return at >= c.start_ms && at < c.end_ms ? `續播回放 · 上次 ${time(at)}` : "播放回放";
+  };
+  const action = el("span", playLabel());
   const summary = add(el("summary"), poster, add(el("span"), action, length));
   const status = el("p", "", "hint replay-status");
   status.setAttribute("role", "status");
@@ -3762,7 +3769,7 @@ function cardReplay(c, current, inlineHeading = null, opening = null) {
   let playOnOpen = false, recheck = false;
   function setRecheck(value) {
     recheck = value;
-    action.textContent = value ? "重新檢查回放" : "播放回放";
+    action.textContent = value ? "重新檢查回放" : playLabel();
   }
   holder.playReplay = () => { playOnOpen = true; holder.open = true; };
   summary.onclick = () => { playOnOpen = !holder.open && (!recheck || !!holder.recoverOpening); };
@@ -4066,7 +4073,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   const gapSummary = () => {
     const i = timeline.longestGap;
     if (i == null) return "";
-    return `${timeline.gapCount} 處空檔，最長約 ${duration(images[i].at_ms - images[i - 1].at_ms)}`;
+    return `${timeline.gapCount} 處沒有記錄，最長約 ${duration(images[i].at_ms - images[i - 1].at_ms)}`;
   };
   const gapDetails = () => {
     const i = timeline.longestGap;
@@ -4207,9 +4214,14 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
     clearTimeout(gapTimer);
     gapTimer = setTimeout(clearGap, 1100);
   };
+  // Say what the time-lapse does with this period, for example 45 分縮成 10 秒.
+  const condensed = () => {
+    const span = images.at(-1).at_ms - images[0].at_ms;
+    return span < 60000 ? "縮時播放" : `${duration(span)}縮成 ${replayPlaybackTime(timeline.duration)}`;
+  };
   const clearGap = () => {
     gapHint.textContent = waiting ? "確認後續" : hasContinuation ? "可續播"
-      : timeline.gapCount ? `跳過 ${timeline.gapCount} 處空檔` : speedBtn.value === "慢讀" ? "每張 2 秒" : "縮時播放";
+      : timeline.gapCount ? `${timeline.gapCount} 處沒有記錄，已跳過` : speedBtn.value === "慢讀" ? "每張 2 秒" : condensed();
     // The mark before the words is the legend for the marks under the track.
     gapHint.toggleAttribute("data-gaps", !waiting && !hasContinuation && timeline.gapCount > 0);
     stageNotice.toggleAttribute("data-continuation", hasContinuation && !waiting);
@@ -5762,6 +5774,19 @@ function timeSplit(parent, overview, partial = false) {
   });
   add(box, chart);
 }
+/* Apps share one color. Category colors keep a single meaning on this page. */
+function appBars(apps) {
+  const total = apps.reduce((sum, item) => sum + item.duration_ms, 0);
+  const chart = el("ul", null, "bars app-bars");
+  for (const item of apps) {
+    const bar = add(el("div", null, "bar"), el("i"));
+    bar.style.setProperty("--progress", `${100 * item.duration_ms / apps[0].duration_ms}%`);
+    bar.style.setProperty("--cat", "var(--accent)");
+    add(chart, add(el("li", null, "chart-row"), el("span", appName(item.app), "app-bar-name"), bar,
+      tokenText("small", duration(item.duration_ms))));
+  }
+  return add(el("div"), chart, tokenText("p", `前 ${apps.length} 項合計 ${duration(total)}`, "hint"));
+}
 function weeklyAppsPanel(apps) {
   const top = panel("常用應用程式", "apps-card");
 
@@ -5779,28 +5804,7 @@ function weeklyAppsPanel(apps) {
     return add(top, add(el("div", null, "single-app"), el("strong", appName(only.app)),
       tokenText("span", `${duration(only.duration_ms)} · 100%`)));
   }
-  const colors = ["#6d9f80", "#efc08a", "#85a8ce", "#b9a1d8", "#dfa4a7"];
-  const total = ranked.reduce((sum, item) => sum + item.duration_ms, 0);
-  const ring = el("div", null, "donut");
-  ring.setAttribute("aria-hidden", "true");
-  let start = 0;
-  ring.style.background = `conic-gradient(${ranked.map((item, index) => {
-    const end = start + 360 * item.duration_ms / total;
-    const stop = `${colors[index]} ${start}deg ${end}deg`;
-    start = end;
-    return stop;
-  }).join(",")})`;
-  add(ring, add(el("div"), el("small", `前 ${ranked.length} 項合計`), el("strong", duration(total))));
-  const legend = el("ul", null, "legend");
-  for (const [index, item] of ranked.entries()) {
-    const line = el("li");
-    line.style.setProperty("--cat", colors[index]);
-    add(legend, add(line,
-      add(el("span"), el("i", null, "dot"), document.createTextNode(appName(item.app))),
-      el("span", duration(item.duration_ms)),
-    ));
-  }
-  add(top, add(el("div", null, "week-app-chart"), ring, legend));
+  add(top, appBars(ranked));
   return top;
 }
 
@@ -5810,9 +5814,7 @@ function topApps(parent, overview) {
   if (!overview) return failed(box, "常用應用程式");
   const apps = overview.apps.filter((a) => a.duration_ms > 0).slice(0, 5);
   if (!apps.length) return add(box, el("p", "這段時間沒有 app 記錄。", "muted"));
-  const list = el("ol", null, "app-list");
-  apps.forEach((a) => add(list, add(el("li"), el("span", appName(a.app)), el("small", duration(a.duration_ms)))));
-  add(box, list);
+  add(box, appBars(apps));
 }
 /* Topics only when the server labelled them with the model; local keywords are just card titles. */
 function topicsVisible(overview) {
@@ -6847,6 +6849,11 @@ function aiForm(p, saved, probeFailed) {
     add(form, row(loadModels), listBox);
     const images = check(form, "讓 AI 看截圖", same ? ai.image_support : preset.images !== false,
       "開啟後，若另行同意自動整理，畫面文字與截圖都可能傳給這項服務。只想傳文字可關閉。");
+    const savedImages = images.checked;
+    const unsaved = el("p", "", "hint unsaved-note");
+    unsaved.setAttribute("role", "status");
+    images.addEventListener("change", () => { unsaved.textContent = images.checked === savedImages ? "" : "尚未儲存。按「測試並儲存」後才會生效。"; });
+    add(form, unsaved);
     let format = null;
     if (custom) {
       const advanced = el("details", null, "topic");
@@ -7135,6 +7142,8 @@ function languageDialog() {
   });
 }
 function categoriesDialog() {
+  let dirty = () => false;
+  const mayLeave = async () => !dirty() || await ask("放棄還沒儲存的修改？", "分類與規則的修改還沒儲存，離開後不會保留。", "放棄修改", true);
   modal("分類與自動規則", (container) => {
     const p = el("div");
     add(container, p);
@@ -7155,6 +7164,9 @@ function categoriesDialog() {
     const draft = structuredClone(workspaceBaseline);
     let invalidatePreview = () => {};
     draft.rules ||= [];
+    const edited = value => JSON.stringify([value.categories, value.rules || []]);
+    const untouched = edited(draft);
+    dirty = () => p.isConnected && edited(draft) !== untouched;
     const categoryList = el("div");
     add(p, categoryList);
     function renderCategory(c) {
@@ -7477,8 +7489,8 @@ function categoriesDialog() {
     add(
       p,
       add(
-        el("div", null, "actions"),
-        btn("取消", () => close()),
+        el("div", null, "actions sticky-actions"),
+        btn("取消", async () => { if (await mayLeave()) close(true); }),
         btn(
           "儲存分類",
           () => saveCategories(),
@@ -7486,7 +7498,7 @@ function categoriesDialog() {
         ),
       ),
     );
-  });
+  }, { guard: mayLeave });
 }
 function storageLine(storage) {
   return `已用 ${gib(storage.used_bytes)} / ${gib(storage.limit_bytes)}`;

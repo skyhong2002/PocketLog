@@ -3,6 +3,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright-core");
 
+// 45 分縮成 10 秒, or the plain words when the period is shorter than a minute.
+const CONDENSED = /^(縮時播放|(\d+ 小時)?( ?\d+ 分)?縮成 .+秒)$/;
 async function check(browser, action) {
   const page = await browser.newPage({ hasTouch: ["parts", "manyParts", "scrub", "toolbar", "viewport", "zoomPlayback", "fineScrub", "fling", "fallback"].includes(action), viewport: { width: 390, height: 860 }, timezoneId: "UTC", reducedMotion: "reduce" });
   const errors = [];
@@ -1292,13 +1294,13 @@ async function check(browser, action) {
       assert(Math.abs(tick.x + tick.width / 2 - rail.x - rail.width / 2) < 1);
       assert(tick.y > rail.y + rail.height / 2 && tick.y + tick.height <= rail.y + rail.height);
       assert.equal(await marker.evaluate(node => getComputedStyle(node).pointerEvents), "none");
-      assert((await track.getAttribute("aria-valuetext")).includes(`1 處空檔，最長約 ${minutes} 分`));
+      assert((await track.getAttribute("aria-valuetext")).includes(`1 處沒有記錄，最長約 ${minutes} 分`));
     };
     await checkGap();
-    if (minutes === 2) assert.equal(await page.locator(".replay-gap:visible").textContent(), "跳過 1 處空檔");
+    if (minutes === 2) assert.equal(await page.locator(".replay-gap:visible").textContent(), "1 處沒有記錄，已跳過");
     const details = page.locator(".replay-read-picture");
     await details.press("Enter");
-    assert((await page.locator(".replay-stamp").textContent()).includes(`1 處空檔，最長約 ${minutes} 分`));
+    assert((await page.locator(".replay-stamp").textContent()).includes(`1 處沒有記錄，最長約 ${minutes} 分`));
     await details.press("Enter");
     await page.setViewportSize({ width: 844, height: 390 });
     await page.locator(".replay-full").press("Enter");
@@ -1584,7 +1586,7 @@ async function check(browser, action) {
     assert.equal(await play.getAttribute("data-state"), "play");
     assert(await play.evaluate(node => node === document.activeElement));
     assert(await retry.isHidden());
-    assert.equal(await page.locator(".replay-gap").textContent(), "縮時播放");
+    assert.match(await page.locator(".replay-gap").textContent(), CONDENSED);
     await page.clock.fastForward(60000);
     assert.equal(await page.evaluate(() => window.checks), 3);
     assert.deepEqual(errors, []);
@@ -1818,7 +1820,7 @@ async function check(browser, action) {
     assert(await previous.isDisabled());
     await first.waitFor();
     await speed.selectOption("2×");
-    assert.equal(await page.locator(".replay-gap").textContent(), "縮時播放");
+    assert.match(await page.locator(".replay-gap").textContent(), CONDENSED);
     assert.equal(await speed.locator("optgroup").getAttribute("label"), "縮時播放");
     await page.locator(".replay-zoom").click();
     await play.click();
@@ -1846,7 +1848,7 @@ async function check(browser, action) {
     await jumps.last().click();
     assert.equal(await destination.innerText(), "目標擷取時間 09:03:40");
     await speed.selectOption("1×");
-    assert.equal(await page.locator(".replay-gap").textContent(), "縮時播放");
+    assert.match(await page.locator(".replay-gap").textContent(), CONDENSED);
     assert.equal(await track.inputValue(), "7450");
     await speed.selectOption("慢讀");
     await play.click();
@@ -2348,7 +2350,7 @@ async function check(browser, action) {
     assert.match(await page.locator(".replay-stage").getAttribute("aria-label"), /取消續播/);
     if (action === "timeout") {
       await page.locator('.replay-play[data-state="restart"]').waitFor({ timeout: 1800 });
-      assert.equal(await page.locator(".replay-gap").textContent(), "縮時播放");
+      assert.match(await page.locator(".replay-gap").textContent(), CONDENSED);
     }
     if (action === "cancel") await play.click();
     await page.evaluate(() => window.releaseIndex());

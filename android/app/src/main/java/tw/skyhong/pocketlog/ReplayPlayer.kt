@@ -143,6 +143,11 @@ internal class ReplayPlayer(
     private var transientNotice: String? = null
     private lateinit var chapters: android.widget.Button
     private fun showingPreview() = opening.active && shownBitmap != null && shown in frames.indices && shown != wanted
+    /** What the time-lapse does with this period, for example 45 分縮成 10 秒. */
+    private fun condensed(): String {
+        val span = if (frames.isEmpty()) 0 else frames.last().at - frames.first().at
+        return if (span < 60_000) "縮時播放" else "${TimelineMath.duration(span)}縮成 ${ReplayTimeline.playbackTime(timeline.duration)}"
+    }
     private val clearGap = Runnable {
         transientNotice = null
         gapHint.text = when {
@@ -150,9 +155,9 @@ internal class ReplayPlayer(
             resumeAfterIndex -> "確認後續"
             continuationKey != null -> "可續播"
             awaitingIndex -> "目前可播"
-            timeline.gapCount > 0 -> "${timeline.gapCount} 處空檔"
+            timeline.gapCount > 0 -> "${timeline.gapCount} 處沒有記錄"
             speed == ReplaySpeed.READING -> "每張 2 秒"
-            else -> "縮時播放"
+            else -> condensed()
         }
         updatePanControls()
     }
@@ -2476,7 +2481,7 @@ internal class ReplayPlayer(
 
     private fun gapSummary() = timeline.longestGap?.let { i ->
         val length = TimelineMath.duration(frames[i].at - frames[i - 1].at)
-        "${timeline.gapCount} 處空檔，最長約 $length"
+        "${timeline.gapCount} 處沒有記錄，最長約 $length"
     }
 
     private fun pictureDetails(frame: ReplayFrame): String {

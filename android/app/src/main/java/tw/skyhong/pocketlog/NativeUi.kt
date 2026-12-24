@@ -115,11 +115,11 @@ class Ui(val context: Context) {
     fun body(parent: ViewGroup?, value: CharSequence, top: Int = 0, bottom: Int = 0) = text(parent, value, 15f, top = top, bottom = bottom)
     fun meta(parent: ViewGroup?, value: CharSequence, top: Int = 0, bottom: Int = 0) = text(parent, value, 13f, Palette.MUTED, top = top, bottom = bottom)
     /** One scannable fact: a bold lead and its explanation, with a hanging bullet. Read as a single item. */
-    fun point(parent: ViewGroup, lead: String, detail: String): TextView =
-        text(parent, android.text.SpannableString("$lead：$detail").apply {
-            setSpan(android.text.style.BulletSpan(dp(8), Palette.ACCENT, dp(2)), 0, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, lead.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }, 15f, top = 4)
+    fun point(parent: ViewGroup, lead: String, detail: String): TextView = text(parent, pointText(lead, detail), 15f, top = 4)
+    fun pointText(lead: String, detail: String): CharSequence = android.text.SpannableString("$lead：$detail").apply {
+        setSpan(android.text.style.BulletSpan(dp(8), Palette.ACCENT, dp(2)), 0, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, lead.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
     /** Group label above a set of cards, like a settings section title. */
     fun groupLabel(parent: ViewGroup, value: String) = text(parent, value, 16f, Palette.ACCENT_DARK, bold = true, top = 12, bottom = 8).apply {
         isAccessibilityHeading = true; setPadding(dp(4), 0, dp(4), 0)
@@ -179,6 +179,15 @@ class Ui(val context: Context) {
         text(copy, TimelineReading.unbreakable(title), 20f, bold = true).isAccessibilityHeading = true
         text(copy, detail, 13f, Palette.ACCENT_DARK, top = 1)
         parent.addView(row, lp(bottom = 2))
+    }
+
+    /** A rounded surface in hard-edged vertical bands. Each band ends at its fraction of the height. */
+    fun stripes(bands: List<Pair<Float, Int>>, radius: Float): GradientDrawable = GradientDrawable().apply {
+        orientation = GradientDrawable.Orientation.TOP_BOTTOM
+        cornerRadius = dp(1) * radius
+        var from = 0f
+        val stops = bands.flatMap { (to, color) -> listOf(from to color, to to color).also { from = to } }
+        setColors(stops.map { it.second }.toIntArray(), stops.map { it.first }.toFloatArray())
     }
 
     /** The marker is decorative. The card still announces its time and category as one unit. */

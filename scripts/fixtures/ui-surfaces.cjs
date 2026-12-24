@@ -299,6 +299,11 @@ const data = {
       await page.locator(".activity-replay-toggle").first().click();
       await page.locator(".replay-play").waitFor();
       await page.locator(".replay-play").click();
+      // The player scrolls into its final place after the first picture. Record that place, not the way there.
+      if (root === "server/web") await page.waitForFunction(() => {
+        const nav = document.querySelector("nav").getBoundingClientRect();
+        return document.querySelector(".replay-actions").getBoundingClientRect().bottom <= (nav.top > innerHeight / 2 ? nav.top : innerHeight);
+      });
       await shot("replay");
       await page.locator(root === "server/web" ? ".activity" : "[data-key^=detail-card-]").first().click();
       if (root === "server/web") {
@@ -426,6 +431,25 @@ const data = {
         await click("settings-" + id);
         await page.waitForSelector("dialog[open]");
         await shot(id);
+        if (id === "categories-edit" && root === "server/web") {
+          const form = page.locator("#modal"), confirm = page.locator("#confirm");
+          const name = form.locator(".category-row input:not([type=color])").first();
+          // Saving is on screen before any scrolling.
+          const save = await page.getByRole("button", { name: "儲存分類" }).boundingBox();
+          assert(save.y + save.height <= page.viewportSize().height, "Save below the fold");
+          const before = await name.inputValue();
+          for (const leave of [() => page.keyboard.press("Escape"), () => form.locator("form .close").click(), () => form.getByRole("button", { name: "取消" }).click()]) {
+            await name.fill("尚未儲存的名稱");
+            await leave();
+            await confirm.getByText("放棄還沒儲存的修改？").waitFor();
+            await confirm.getByRole("button", { name: "取消" }).click();
+            await confirm.waitFor({ state: "hidden" });
+            assert(await form.isVisible());
+            assert.equal(await name.inputValue(), "尚未儲存的名稱");
+          }
+          // An edit that was undone by hand is not a change: the shared close step below must not ask.
+          await name.fill(before);
+        }
         if (id === "ai-setup") {
           await page.locator(".ai-automation").scrollIntoViewIfNeeded();
           await shot("automation");

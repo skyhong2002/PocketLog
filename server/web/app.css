@@ -4574,8 +4574,10 @@ button.secondary:not(:disabled) {
     .summary-actions:has(.status-ok) .activity-jump { grid-row: 2; min-height: 44px; }
     .summary-actions:has(.status-ok) .activity-jump :is(.jump-count, .jump-divider) { display: none; }
     .summary-actions .status-ok { grid-area: 2 / 1; justify-self: start; }
+    /* The categories open right under their own control. The phone status follows them. */
     .summary-actions:has(.status-ok) .breakdown::details-content,
-    .summary-actions:has(.status-ok) .breakdown > :not(summary) { grid-row-start: 3; }
+    .summary-actions:has(.status-ok) .breakdown > :not(summary) { grid-row-start: 2; }
+    .summary-actions:has(.breakdown[open]) :is(.status-ok, .activity-jump) { grid-row: 3; }
   }
 }
 @media (min-width: 1100px) {
@@ -4958,3 +4960,13 @@ html.replay-filling { overflow: hidden; }
   & .today-btn { flex: none; padding-inline: 6px; }
 }
 .main-timeline .top.is-one-row .has-today .date-button { font-size: 14px; }
+
+/* Saving stays in reach while a long form scrolls behind it. */
+.sticky-actions { position: sticky; bottom: 0; z-index: 2; margin-inline: -4px; padding: 10px 4px; background: var(--panel); border-top: 1px solid var(--edge); box-shadow: 0 28px 0 var(--panel); }
+.unsaved-note:empty { display: none; }
+.unsaved-note { margin: -4px 0 8px; color: #714918; }
+.app-bars .app-bar-name { min-width: 0; overflow-wrap: anywhere; }
+/* On a phone the login field comes soon after the name. The introduction returns on wider screens. */
+@media (max-width: 860px) { .gate-intro:has(.points) > :is(p, .points) { display: none; } }
+.main-settings .settings-section > h2 { margin-bottom: 12px; }
+.main-settings .settings-section > p + :not(p) { margin-top: 12px; }

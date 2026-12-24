@@ -1209,6 +1209,16 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
             surface("intro" + i, "onboarding", new Class<?>[]{int.class, callback}, i, back);
         for (int i = 0; i < 4; i++)
             surface("record" + i, "autoRecordFlow", new Class<?>[]{int.class, callback}, i, back);
+        if ("after".equals(args.getString("variant"))) {
+            // Agreeing deletes queued captures. That must be readable without scrolling, next to the button.
+            surface("record0", "autoRecordFlow", new Class<?>[]{int.class, callback}, 0, back);
+            runOnMainSync(() -> {
+                var notes = new java.util.ArrayList<View>();
+                activity.getWindow().getDecorView().findViewsWithText(notes, "都會刪除", View.FIND_VIEWS_WITH_TEXT);
+                if (notes.stream().noneMatch(v -> { var r = new android.graphics.Rect(); return v.getGlobalVisibleRect(r) && r.height() == v.getHeight(); }))
+                    throw new IllegalStateException("Deletion notice hidden on the first consent page");
+            });
+        }
         // Identical fictional apps for both picker states. Never enumerate installed packages here.
         var apps = java.util.List.of(new AppPicker.App("org.example.notes", "筆記"),
                 new AppPicker.App("org.example.reader", "閱讀"));

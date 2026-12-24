@@ -18,6 +18,9 @@ import java.io.File
 import java.time.ZonedDateTime
 import java.util.concurrent.FutureTask
 
+/** 45 分縮成 10 秒, or the plain words for less than a minute. */
+internal val CONDENSED = Regex("縮時播放|(\\d+ 小時)?( ?\\d+ 分)?縮成 .+秒")
+
 /** Disposable emulator only. Render a real period card and open encrypted synthetic captures. */
 internal class ReplayPeriodFixture(private val test: Instrumentation) {
     private fun <T> main(block: () -> T): T {
@@ -609,7 +612,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             }
             // A missed tap on the transport must not activate the enclosing card.
             main {
-                val label = views(card).filterIsInstance<TextView>().single { it.text == "縮時播放" }
+                val label = views(card).filterIsInstance<TextView>().single { it.text.matches(CONDENSED) }
                 val bounds = android.graphics.Rect()
                 label.getDrawingRect(bounds)
                 (card as ViewGroup).offsetDescendantRectToMyCoords(label, bounds)
@@ -696,7 +699,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             controls.selectSpeed("縮時 1×")
             main {
                 val seek = views(card).filterIsInstance<SeekBar>().single()
-                check(views(card).filterIsInstance<TextView>().any { it.isShown && it.text == "縮時播放" })
+                check(views(card).filterIsInstance<TextView>().any { it.isShown && it.text.matches(CONDENSED) })
                 check(seek.max == 24000 && seek.progress == position && (picture.drawable as android.graphics.drawable.BitmapDrawable).bitmap === original)
             }
             // Preserve the actual part of the image being read across both changes of window.
@@ -977,7 +980,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             while (!main {
                 views(completeCard).filterIsInstance<SeekBar>().any { it.max == 23_000 } &&
                     views(completeCard).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null } &&
-                    views(completeCard).filterIsInstance<TextView>().any { it.text == "1 處空檔" }
+                    views(completeCard).filterIsInstance<TextView>().any { it.text == "1 處沒有記錄" }
             }) {
                 check(SystemClock.uptimeMillis() < settled) { "Missing offline gap after upload" }
                 SystemClock.sleep(30)
@@ -998,8 +1001,8 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val seek = views(completeCard).filterIsInstance<SeekBar>().single()
                 val durations = views(completeCard).filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
                 check("已播\n12 秒" in durations && "全長\n23 秒" in durations)
-                check(seek.progress == 12_000 && seek.createAccessibilityNodeInfo().stateDescription.toString().contains("1 處空檔"))
-                check(views(completeCard).filterIsInstance<TextView>().any { it.isShown && it.text == "1 處空檔" })
+                check(seek.progress == 12_000 && seek.createAccessibilityNodeInfo().stateDescription.toString().contains("1 處沒有記錄"))
+                check(views(completeCard).filterIsInstance<TextView>().any { it.isShown && it.text == "1 處沒有記錄" })
                 // Picture 22 was removed. Its successor now starts at 22 of 23 seconds.
                 val rail = Bitmap.createBitmap(seek.width, seek.height, Bitmap.Config.ARGB_8888)
                 try {
