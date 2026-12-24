@@ -617,6 +617,30 @@ async fn a_saved_key_follows_the_gemini_service_but_not_another_address() {
     )
     .await;
     assert_eq!(moved.1["has_key"], false);
+    // Nor to another path on the same host, however the address spells it.
+    for endpoint in [
+        "https://generativelanguage.example/other/models/two:generateContent",
+        "https://generativelanguage.example/v1beta/models/..\\..\\evil\\models\\two:generateContent",
+        "https://generativelanguage.example/v1beta/models/.\t./.\t./evil/models/two:generateContent",
+        "https://generativelanguage.example/v1beta/models/../../evil/models/two:generateContent",
+        "https://generativelanguage.example:8443/v1beta/models/two:generateContent",
+    ] {
+        let mut saved = gemini("generativelanguage.example", "one");
+        saved["api_key"] = json!("dummy-private-provider-key");
+        assert_eq!(
+            call(&app, "PUT", "/v1/ai", saved, true).await.1["has_key"],
+            true
+        );
+        let other = call(
+            &app,
+            "PUT",
+            "/v1/ai",
+            config("gemini", endpoint, "two"),
+            true,
+        )
+        .await;
+        assert_ne!(other.1["has_key"], json!(true), "{endpoint}");
+    }
     let mut openai = config(
         "openai",
         "https://api.example.com/models/a/v1/chat/completions",

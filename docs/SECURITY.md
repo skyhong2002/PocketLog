@@ -317,7 +317,7 @@ BYO settings use a separate volume, directory 0700/file 0600 with atomic rename.
 Keys are plaintext to the host administrator, outside SQLite and exports, never
 read back by the API. Endpoint changes do not reuse a previous key; model changes
 on the same endpoint may retain it. Gemini names the model inside its path, so there
-the address before `/models/` has to match. Tombstones disable legacy env fallback. A
+the parsed origin and the path before the model have to match. Tombstones disable legacy env fallback. A
 failed/ambiguous save should be followed by a redacted settings read; filesystem
 rename and SQLite commit are not a single cross-resource transaction. Provider
 identity checks prevent old consent from authorizing a new configuration even

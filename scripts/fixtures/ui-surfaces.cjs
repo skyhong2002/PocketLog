@@ -371,6 +371,8 @@ const data = {
         assert.equal(await page.locator(".query-used").innerText(), "「雨傘」");
         assert(await page.locator(".search-draft").isVisible());
         await query.fill("雨傘");
+        assert(await page.locator(".search-draft").isHidden());
+        assert.equal(await page.evaluate(() => search.draft), null);
         const received = page.waitForResponse(old);
         release();
         await received;
@@ -479,6 +481,12 @@ const data = {
             await r.fulfill({ status: 500, json: {} });
           }, { times: 1 });
           await page.getByRole("button", { name: "儲存分類" }).click();
+          // The pressed button is disabled now, so the keys start outside the dialog.
+          for (let i = 0; i < 3; i++) {
+            await page.keyboard.press("Escape");
+            await page.waitForTimeout(60);
+          }
+          assert(await form.isVisible());
           await form.locator("form .close").click();
           await page.getByText("正在儲存，完成後會自動關閉。").waitFor();
           assert(await form.isVisible() && await confirm.isHidden());

@@ -177,8 +177,7 @@ async fn update(
                     .filter(|s| {
                         s.enabled
                             && s.protocol == change.protocol
-                            && key_scope(s.protocol, &s.endpoint)
-                                == key_scope(change.protocol, &change.endpoint)
+                            && same_key_scope(s.protocol, &s.endpoint, &change.endpoint)
                     })
                     .map(|s| s.key)
                     .unwrap_or_default(),
@@ -212,15 +211,26 @@ async fn update(
         })
         .await
 }
-/// The part of an endpoint that a saved key belongs to. Gemini puts the model name in the path, so another
-/// model on the same service is still the same key. Every other endpoint has to match in full.
-fn key_scope(protocol: Protocol, endpoint: &str) -> &str {
-    match protocol {
-        Protocol::Gemini => endpoint
-            .rsplit_once("/models/")
-            .map_or(endpoint, |(service, _)| service),
-        _ => endpoint,
+/// Whether a saved key may be used at another endpoint without being entered again.
+/// Gemini puts the model name in the path, so another model on the same service keeps its key.
+/// Every other endpoint has to match in full.
+fn same_key_scope(protocol: Protocol, saved: &str, next: &str) -> bool {
+    saved == next
+        || protocol == Protocol::Gemini
+            && gemini_service(saved).is_some_and(|service| Some(service) == gemini_service(next))
+}
+/// Origin and path before the model, taken from the parsed address that requests really use.
+/// Comparing the text would let a backslash or tab point the same prefix at another path.
+fn gemini_service(endpoint: &str) -> Option<(String, String)> {
+    let url = reqwest::Url::parse(endpoint).ok()?;
+    if !url.username().is_empty() || url.password().is_some() || url.query().is_some() {
+        return None;
     }
+    let (service, model) = url
+        .path()
+        .strip_suffix(":generateContent")?
+        .rsplit_once("/models/")?;
+    (!model.contains('/')).then(|| (url.origin().ascii_serialization(), service.to_owned()))
 }
 async fn clear(State(state): State<AppState>) -> Result<StatusCode> {
     let store = state.ai_settings.clone().ok_or(ApiError(
@@ -328,7 +338,11 @@ async fn models(
             None => store
                 .load()
                 .map_err(storage_error)?
-                .filter(|s| s.enabled && s.endpoint == endpoint && s.protocol == request.protocol)
+                .filter(|s| {
+                    s.enabled
+                        && s.protocol == request.protocol
+                        && same_key_scope(s.protocol, &s.endpoint, &endpoint)
+                })
                 .map(|s| s.key)
                 .unwrap_or_default(),
         };

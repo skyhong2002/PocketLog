@@ -980,6 +980,7 @@ function classificationRecovery(base, draft, latest, attemptedRevision = draft.r
 }
 
 /* ---------- dialogs ---------- */
+let guardedKeys = null;
 /* `guard` answers whether the dialog may close. It runs for the close button and Escape alike. */
 function modal(title, build, { back = null, activityDetail = false, guard = null } = {}) {
   modalEpoch++;
@@ -994,11 +995,14 @@ function modal(title, build, { back = null, activityDetail = false, guard = null
   dialog.oncancel = dismiss;
   // A browser lets a page refuse only one close request per user activation, and Escape does not count as one.
   // Handle the key itself, so pressing it again and again can never skip the question.
-  dialog.onkeydown = guard ? (event) => {
-    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+  // Listen on the document: disabling the pressed button moves focus to the body, outside the dialog.
+  guardedKeys?.abort();
+  guardedKeys = guard ? new AbortController() : null;
+  if (guard) document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.isComposing || !dialog.open || $("#confirm").open) return;
     event.preventDefault();
     if (!event.repeat) void dismiss(event);
-  } : null;
+  }, { capture: true, signal: guardedKeys.signal });
   dialog.querySelector('form[method="dialog"]').onsubmit = dismiss;
   dialog.querySelector('form[method="dialog"] #modal-title')?.remove();
   const p = $("#modal-body");
@@ -2896,6 +2900,8 @@ function searchPanel(parent) {
       summary.textContent = choice.join(" · ");
       const changed = Number(days.value) !== search.days || category.value !== search.category;
       const edited = changed || q.value.trim() !== search.q;
+      // Returning from a result shows what was last in the form, not words that were taken back.
+      search.draft = edited ? { q: q.value, days: Number(days.value), category: category.value } : null;
       draft.hidden = !edited;
       for (const action of box.querySelectorAll(".search-more, #search-widen")) action.disabled = edited;
       used.hidden = !changed;
@@ -7450,6 +7456,8 @@ function categoriesDialog() {
     }
     async function recover(attemptedRevision) {
       const seq = ++recoverySeq;
+      // 「正在儲存，完成後會自動關閉」 is no longer true once the server refused.
+      $("#modal").querySelectorAll(".dialog-feedback").forEach(node => node.remove());
       announceRecovery("分類草稿已保留", "正在核對私人伺服器的最新設定，尚未重試儲存。");
       let latest;
       try { latest = await api("/v1/workspace", null, undefined, () => current() && seq === recoverySeq); }
@@ -7664,7 +7672,8 @@ if (inBrowser) {
   $("#modal").addEventListener("close", (event) => {
     const dialog = event.currentTarget;
     if (!dialog.open) {
-      dialog.oncancel = dialog.onkeydown = null;
+      dialog.oncancel = null;
+      guardedKeys?.abort();
       dialog.querySelector('form[method="dialog"]').onsubmit = null;
       clearModalContent();
       restoreModalFocus();
