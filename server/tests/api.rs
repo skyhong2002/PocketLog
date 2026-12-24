@@ -591,6 +591,54 @@ async fn byo_settings_are_owner_only_redacted_persistent_and_can_be_deleted() {
     );
 }
 #[tokio::test]
+async fn a_saved_key_follows_the_gemini_service_but_not_another_address() {
+    let (app, _directory) = configured_app();
+    let config = |protocol: &str, endpoint: &str, model: &str| json!({"protocol":protocol,"endpoint":endpoint,"model":model});
+    let gemini = |host: &str, model: &str| {
+        let endpoint = format!("https://{host}/v1beta/models/{model}:generateContent");
+        config("gemini", &endpoint, model)
+    };
+    let mut first = gemini("generativelanguage.example", "one");
+    first["api_key"] = json!("dummy-private-provider-key");
+    assert_eq!(
+        call(&app, "PUT", "/v1/ai", first, true).await.1["has_key"],
+        true
+    );
+    let other_model = gemini("generativelanguage.example", "two");
+    let kept = call(&app, "PUT", "/v1/ai", other_model, true).await;
+    assert_eq!((kept.0, &kept.1["has_key"]), (StatusCode::OK, &json!(true)));
+    // The key never travels to another host.
+    let moved = call(
+        &app,
+        "PUT",
+        "/v1/ai",
+        gemini("elsewhere.example", "two"),
+        true,
+    )
+    .await;
+    assert_eq!(moved.1["has_key"], false);
+    let mut openai = config(
+        "openai",
+        "https://api.example.com/models/a/v1/chat/completions",
+        "m",
+    );
+    openai["api_key"] = json!("dummy-private-provider-key");
+    assert_eq!(
+        call(&app, "PUT", "/v1/ai", openai, true).await.1["has_key"],
+        true
+    );
+    // Only Gemini names the model in its path. Any other address must match in full.
+    let similar = config(
+        "openai",
+        "https://api.example.com/models/b/v1/chat/completions",
+        "m",
+    );
+    assert_eq!(
+        call(&app, "PUT", "/v1/ai", similar, true).await.1["has_key"],
+        false
+    );
+}
+#[tokio::test]
 async fn automatic_summaries_are_bound_to_the_current_provider() {
     let (app, _directory) = configured_app();
     let config = json!({"endpoint":"https://api.example.com/v1/chat/completions","model":"my-model","api_key":"dummy-private-provider-key"});

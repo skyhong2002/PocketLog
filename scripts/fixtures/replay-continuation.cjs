@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright-core");
 
 // 45 分縮成 10 秒, or the plain words when the period is shorter than a minute.
-const CONDENSED = /^(縮時播放|(\d+ 小時)?( ?\d+ 分)?縮成 .+秒)$/;
+const CONDENSED = /^(縮時播放|(?:\d+ 小時(?: \d+ 分)?|\d+ 分)縮成 .+秒)$/;
 async function check(browser, action) {
   const page = await browser.newPage({ hasTouch: ["parts", "manyParts", "scrub", "toolbar", "viewport", "zoomPlayback", "fineScrub", "fling", "fallback"].includes(action), viewport: { width: 390, height: 860 }, timezoneId: "UTC", reducedMotion: "reduce" });
   const errors = [];
@@ -154,6 +154,11 @@ async function check(browser, action) {
       await edit.waitFor({ state: "detached" });
       await page.locator(".event-replay").click();
       await pause.click();
+      if (width === 1280) {
+        // The open player answers the same button: it resumes instead of ignoring the press.
+        await page.locator(".event-replay").click();
+        await pause.click();
+      }
       assert.deepEqual(latest(), second);
       assert.equal(await track.getAttribute("max"), "27000");
       assert(Number(await track.inputValue()) >= 5000);
@@ -522,6 +527,15 @@ async function check(browser, action) {
     assert(await scale.isVisible());
     await track.dispatchEvent("pointerup");
     assert(await scale.isHidden());
+    // Between the phone and desktop layouts the speed menu is wider than full screen. Play must stay centred.
+    for (const width of [440, 480, 560, 640]) {
+      await page.setViewportSize({ width, height: 740 });
+      const offset = await page.locator(".replay-actions").evaluate(node => {
+        const mid = el => el.getBoundingClientRect().left + el.getBoundingClientRect().width / 2;
+        return mid(node.querySelector(".replay-play")) - mid(node);
+      });
+      assert(Math.abs(offset) <= 1, JSON.stringify({ width, offset }));
+    }
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 740 });
       // Inspect both rectangles in the same layout, even during scroll alignment.
@@ -1207,6 +1221,15 @@ async function check(browser, action) {
       }));
       return;
     }
+    if (action === "emptyWait") {
+      // Everything was deleted elsewhere while the player waited for more.
+      document.body.append(...replayPlayer(images.slice(0, 2), {
+        current: () => true, setStop: stop => { window.stopPlayer = stop; }, startPlaying: true,
+        refreshIndex: () => new Promise(resolve => { window.releaseIndex = () => resolve([]); }),
+        onEmpty: () => { window.emptied = true; },
+      }));
+      return;
+    }
     if (action === "deleteRefresh") {
       window.checks = 0;
       const inlineHeading = el("div", null, "replay-heading");
@@ -1532,6 +1555,15 @@ async function check(browser, action) {
     console.log("Passed", action);
     return;
   }
+  if (action === "emptyWait") {
+    await page.locator(".replay-gap").filter({ hasText: "確認後續" }).waitFor();
+    await page.evaluate(() => window.releaseIndex());
+    await page.waitForFunction(() => window.emptied === true);
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
   if (action === "deleteRefresh") {
     // The first list request starts before deletion but completes afterwards.
     // Both responses include the removed ID and a new, distinct capture.
@@ -1820,7 +1852,8 @@ async function check(browser, action) {
     assert(await previous.isDisabled());
     await first.waitFor();
     await speed.selectOption("2×");
-    assert.match(await page.locator(".replay-gap").textContent(), CONDENSED);
+    // Twenty-four pictures, ten seconds apart.
+    assert.equal(await page.locator(".replay-gap").textContent(), "4 分縮成 7 秒");
     assert.equal(await speed.locator("optgroup").getAttribute("label"), "縮時播放");
     await page.locator(".replay-zoom").click();
     await play.click();
@@ -2398,6 +2431,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["panNotice", "emptyParts", "chapterNotice", "gridParts", "dayAccessibility", "explicitPlay", "zoomPlayback", "viewport", "indexTimeout", "toolbar", "deleteRefresh", "scrub", "readiness", "fineScrub", "fling", "poster", "parts", "manyParts", "late", "reconnect", "manualRetry", "tail", "missingTail", "chapters", "resume", "regroup", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "blockedWindow", "stall", "pausedStall", "pausedFailure", "evict", "fullscreen", "fallback"]) await check(browser, action);
+    for (const action of ["panNotice", "emptyParts", "chapterNotice", "gridParts", "dayAccessibility", "explicitPlay", "zoomPlayback", "viewport", "indexTimeout", "toolbar", "deleteRefresh", "emptyWait", "scrub", "readiness", "fineScrub", "fling", "poster", "parts", "manyParts", "late", "reconnect", "manualRetry", "tail", "missingTail", "chapters", "resume", "regroup", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "blockedWindow", "stall", "pausedStall", "pausedFailure", "evict", "fullscreen", "fallback"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

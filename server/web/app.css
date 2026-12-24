@@ -4895,7 +4895,7 @@ html.replay-filling { overflow: hidden; }
 /* Keep jumps centred at every speed. Narrow cards and the landscape
    side panel need a second row. Idle controls stay out of the layout. */
 .replay-player { container-type: inline-size; }
-@container (max-width: 398px) {
+@container (max-width: 560px) {
   .replay-player .replay-actions {
     display: grid;
     grid-template-columns: minmax(44px, 1fr) minmax(44px, 1fr) auto minmax(44px, 1fr) minmax(44px, 1fr);

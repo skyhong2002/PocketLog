@@ -992,6 +992,13 @@ function modal(title, build, { back = null, activityDetail = false, guard = null
     else close(true);
   } : null;
   dialog.oncancel = dismiss;
+  // A browser lets a page refuse only one close request per user activation, and Escape does not count as one.
+  // Handle the key itself, so pressing it again and again can never skip the question.
+  dialog.onkeydown = guard ? (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+    event.preventDefault();
+    if (!event.repeat) void dismiss(event);
+  } : null;
   dialog.querySelector('form[method="dialog"]').onsubmit = dismiss;
   dialog.querySelector('form[method="dialog"] #modal-title')?.remove();
   const p = $("#modal-body");
@@ -2730,8 +2737,8 @@ function track(data, visible) {
           const detail = inspectorMedia.matches ? $("#activity-inspector") : $("#modal-body");
           const movie = detail?.querySelector(".card-replay");
           if (movie) {
-            movie.playReplay();
             movie.onready = () => detail.querySelector(".card-replay")?.scrollIntoView({ block: "nearest" });
+            movie.playReplay();
           }
         }, "event-replay"), `play-${cardKey(c)}`);
         add(play, icon("play"), el("span", "回放"));
@@ -2776,7 +2783,9 @@ function searchPanel(parent) {
   q.name = "q";
   q.autocomplete = "off";
   q.placeholder = "輸入關鍵字";
-  q.value = search.q;
+  // Words typed while an earlier search was still running. They outlive the redraw that shows its results.
+  const typed = search.draft;
+  q.value = typed?.q ?? search.q;
   q.maxLength = 100;
   q.required = true;
   const qLabel = el("label", "關鍵字");
@@ -2786,9 +2795,9 @@ function searchPanel(parent) {
   q.setAttribute("aria-describedby", hint.id);
   add(queryCell, qLabel, q);
   const rangeCell = cell("search-range");
-  const days = keyed(select(rangeCell, "範圍", [["1", "最近 24 小時"], ["7", "最近 7 天"], ["30", "最近 30 天"]], String(search.days)), "search-days");
+  const days = keyed(select(rangeCell, "範圍", [["1", "最近 24 小時"], ["7", "最近 7 天"], ["30", "最近 30 天"]], String(typed?.days ?? search.days)), "search-days");
   const categoryCell = cell();
-  const category = keyed(select(categoryCell, "分類（選填）", [["", "全部分類"], ...prefs.categories.map((c) => [c.id, c.name])], search.category), "search-category");
+  const category = keyed(select(categoryCell, "分類（選填）", [["", "全部分類"], ...prefs.categories.map((c) => [c.id, c.name])], typed?.category ?? search.category), "search-category");
   if (category.selectedIndex < 0) category.value = "";
   const period = (from, to) => [from, to].map(ms => new Date(ms).toLocaleString("zh-TW", { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })).join(" 至 ");
   const scope = el("p", null, "hint search-scope");
@@ -2812,8 +2821,9 @@ function searchPanel(parent) {
     if (!form.isConnected || !search || (more && !search.cursor)) return;
     // A newer submission must invalidate every page of the previous request,
     // including responses still parsing JSON or returning an error.
-    search = { ...search };
+    search = { ...search, draft: null };
     const text = q.value.trim();
+    const submitted = [q.value, days.value, category.value];
     if (!text) {
       search.error = "請輸入關鍵字。";
       focusKey = "search-q";
@@ -2849,7 +2859,10 @@ function searchPanel(parent) {
     // After 繼續搜尋, focus stays on it while more remain; otherwise on the first newly loaded result.
     // Results list newest first, so the newest newly loaded card is the first new one shown.
     const added = searchOrder(owner.cards.slice(loaded))[0];
-    focusKey = !more ? "search-results" : !owner.done ? "search-more" : added ? "search-" + cardKey(added) : "search-results";
+    const editing = [q, days, category].find(control => control === document.activeElement);
+    if (form.isConnected && [q.value, days.value, category.value].some((value, i) => value !== submitted[i]))
+      owner.draft = { q: q.value, days: Number(days.value), category: category.value };
+    focusKey = owner.draft && editing ? editing.dataset.key : !more ? "search-results" : !owner.done ? "search-more" : added ? "search-" + cardKey(added) : "search-results";
     await shell();
   };
   form.onsubmit = (event) => {
@@ -2901,7 +2914,7 @@ function searchPanel(parent) {
       else form.after(scope);
       if (interval) interval.hidden = refine.open;
     };
-    refine.open = !!search.error;
+    refine.open = !!search.error || (!!typed && (typed.days !== search.days || typed.category !== search.category));
   } else add(box, form, hint);
   add(box, progress);
   if (search.error) {
@@ -3771,7 +3784,16 @@ function cardReplay(c, current, inlineHeading = null, opening = null) {
     recheck = value;
     action.textContent = value ? "重新檢查回放" : playLabel();
   }
-  holder.playReplay = () => { playOnOpen = true; holder.open = true; };
+  holder.playReplay = () => {
+    if (holder.open && results.childElementCount) {
+      // Already open: the same button resumes a paused movie or starts a finished one again.
+      results.querySelector('.replay-play:not([data-state="pause"])')?.click();
+      holder.onready?.();
+      return;
+    }
+    playOnOpen = true;
+    holder.open = true;
+  };
   summary.onclick = () => { playOnOpen = !holder.open && (!recheck || !!holder.recoverOpening); };
   add(holder, summary, status, error, retry, results);
   let reading = null, stop = () => {}, index = null, expires = 0, coverRevision = 0;
@@ -4216,6 +4238,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   };
   // Say what the time-lapse does with this period, for example 45 分縮成 10 秒.
   const condensed = () => {
+    if (images.length < 2) return "縮時播放";
     const span = images.at(-1).at_ms - images[0].at_ms;
     return span < 60000 ? "縮時播放" : `${duration(span)}縮成 ${replayPlaybackTime(timeline.duration)}`;
   };
@@ -6865,7 +6888,7 @@ function aiForm(p, saved, probeFailed) {
     const describe = () => {
       let host = "";
       try { host = new URL(custom ? endpoint.value.trim() : preset.endpoint.replace("{model}", "m")).host; } catch { host = "你填的網址"; }
-      disclosure.textContent = `先儲存，再送一段固定測試文字到 ${host}（不含記錄，可能有極少費用）。`;
+      disclosure.textContent = `先儲存，再送一段固定測試文字到 ${host}（不含記錄，可能有極少費用）。${ai.enabled ? "只要重新儲存，已開啟的自動整理和每日回顧就會先關閉，要再開啟一次。" : ""}`;
     };
     describe();
     if (endpoint) endpoint.oninput = describe;
@@ -6874,6 +6897,7 @@ function aiForm(p, saved, probeFailed) {
       feedback.replaceChildren();
       const settings = providerSettings(chosen, model.value, endpoint?.value);
       if (!custom && !(same && ai.has_key) && !key.value.trim()) throw Error("請貼上金鑰。");
+      const wasAutomatic = ai.enabled && !!ai.auto_summarize;
       const body = { ...settings, image_support: images.checked };
       if (format) body.response_format = format.value;
       if (key.value.trim()) body.api_key = key.value.trim();
@@ -6906,7 +6930,7 @@ function aiForm(p, saved, probeFailed) {
           return;
         }
         await saved();
-        notice(`已連接：${aiLabel(ai)}`);
+        notice(`已連接：${aiLabel(ai)}${wasAutomatic ? "。自動整理已關閉，需要時請到「AI」重新開啟。" : ""}`);
       });
     }, "primary large"), "ai-save");
     add(form, row(submit), disclosure, feedback);
@@ -7143,7 +7167,15 @@ function languageDialog() {
 }
 function categoriesDialog() {
   let dirty = () => false;
-  const mayLeave = async () => !dirty() || await ask("放棄還沒儲存的修改？", "分類與規則的修改還沒儲存，離開後不會保留。", "放棄修改", true);
+  let pending = () => false;
+  const mayLeave = async () => {
+    // The request is already on its way, so 放棄 would promise something this page cannot do.
+    if (pending()) {
+      notice("正在儲存，完成後會自動關閉。");
+      return false;
+    }
+    return !dirty() || await ask("放棄還沒儲存的修改？", "分類與規則的修改還沒儲存，離開後不會保留。", "放棄修改", true);
+  };
   modal("分類與自動規則", (container) => {
     const p = el("div");
     add(container, p);
@@ -7404,6 +7436,7 @@ function categoriesDialog() {
     recovery.setAttribute("aria-label", "分類儲存復原");
     add(p, recovery);
     let saving = false, recoverySeq = 0;
+    pending = () => saving && p.isConnected;
     function announceRecovery(title, message) {
       recovery.hidden = false;
       const heading = el("h3", title);
@@ -7631,7 +7664,7 @@ if (inBrowser) {
   $("#modal").addEventListener("close", (event) => {
     const dialog = event.currentTarget;
     if (!dialog.open) {
-      dialog.oncancel = null;
+      dialog.oncancel = dialog.onkeydown = null;
       dialog.querySelector('form[method="dialog"]').onsubmit = null;
       clearModalContent();
       restoreModalFocus();

@@ -175,7 +175,10 @@ async fn update(
                 Some(key) => key,
                 None => previous
                     .filter(|s| {
-                        s.enabled && s.endpoint == change.endpoint && s.protocol == change.protocol
+                        s.enabled
+                            && s.protocol == change.protocol
+                            && key_scope(s.protocol, &s.endpoint)
+                                == key_scope(change.protocol, &change.endpoint)
                     })
                     .map(|s| s.key)
                     .unwrap_or_default(),
@@ -208,6 +211,16 @@ async fn update(
             Ok(Json(redacted(Some(&settings))))
         })
         .await
+}
+/// The part of an endpoint that a saved key belongs to. Gemini puts the model name in the path, so another
+/// model on the same service is still the same key. Every other endpoint has to match in full.
+fn key_scope(protocol: Protocol, endpoint: &str) -> &str {
+    match protocol {
+        Protocol::Gemini => endpoint
+            .rsplit_once("/models/")
+            .map_or(endpoint, |(service, _)| service),
+        _ => endpoint,
+    }
 }
 async fn clear(State(state): State<AppState>) -> Result<StatusCode> {
     let store = state.ai_settings.clone().ok_or(ApiError(

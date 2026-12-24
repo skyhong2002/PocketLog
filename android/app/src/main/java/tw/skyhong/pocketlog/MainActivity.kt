@@ -2346,6 +2346,7 @@ class MainActivity : Activity() {
                 timelineWatch = null
                 slot.removeAllViews()
                 errorPage(slot, day, describe(error)) { home() }
+                attachSyncEntry(slot)
                 timelineBanner?.invoke()
             }
         }) { fresh ->
@@ -3041,8 +3042,13 @@ class MainActivity : Activity() {
         /** Label of [play]. [choice] names the range or position a tap will start from, when it is known. */
         fun paintPlay(choice: String? = null) {
             val open = active != null
-            // The open player has its own close button. Keep the space so the text does not move.
-            play.visibility = if (open) View.INVISIBLE else View.VISIBLE
+            // The open player has its own close button. Beside the text, keep the space so the title does not wrap again.
+            // On its own row, or when another button had already replaced this one, there is no space to keep.
+            play.visibility = when {
+                !open -> View.VISIBLE
+                play.parent === card || play.visibility == View.GONE -> View.GONE
+                else -> View.INVISIBLE
+            }
             val retry = phoneResult == ReplayPlayer.PhoneResult.UNREADABLE
             play.text = when {
                 open -> "收合"
@@ -3180,8 +3186,8 @@ class MainActivity : Activity() {
                         originY = -1
                         scroll.scrollTo(0, returnY)
                         // Finishing the day scan can swap the control that opened the player for the other one.
-                        val origin = if (trigger.isShown) trigger
-                            else card.findViewWithTag<View>("${card.tag}:primary")?.takeIf { it.isShown } ?: card
+                        val origin = sequenceOf(trigger, card.findViewWithTag<View>("${card.tag}:primary"), play)
+                            .firstOrNull { it?.isShown == true } ?: card
                         origin.requestFocusFromTouch()
                         refreshAfterReplay()
                         // The collapse and any deferred timeline refresh both change the view tree.
@@ -5175,6 +5181,8 @@ class MainActivity : Activity() {
                         s.hasContextGrant -> "恢復記錄使用時段，並沿用先前同意的畫面記錄。"
                         else -> "只同意記錄未排除 app 的使用時段。畫面要先選 app，再另外同意。"
                     })
+                    // Queued data expires. This stays on the first screen, where the fixed button can already be pressed.
+                    ui.meta(this, pendingLimit, top = 4)
                 }
                 val sections = ui.flow(intro)
                 ui.card(body).apply {
@@ -5223,9 +5231,8 @@ class MainActivity : Activity() {
                 }
                 footer {
                     // The button is reachable before scrolling, so what it starts and deletes is stated beside it.
-                    if (!s.hasUsageGrant) ui.meta(this, "按下後，允許「使用情況存取」就會開始記錄未排除的 app" +
-                        (if (s.hasContextGrant) "，並恢復先前同意的${captureScope(s)}" else "") + "。" + clearsPending, top = 4)
-                  ui.button(this, "同意並繼續") {
+                    if (!s.hasUsageGrant) ui.meta(this, startNotice(s, s.hasUsagePermission()), top = 4)
+                    ui.button(this, "同意並繼續") {
                     if (s.hasUsageGrant) { next(); return@button }
                     task("開始記錄…", { synchronized(SyncEngine.lock) { require(!s.remotePaused && !s.isAuthRejected(credentials)); UsageCollector(this@MainActivity).reset(); s.enabled = true; JournalQueue(this@MainActivity).clearContexts() } }) {
                         SyncEngine.schedule(this@MainActivity); next()
@@ -5422,7 +5429,7 @@ class MainActivity : Activity() {
         val copies = "到期或超過張數會自動刪除，不影響一般截圖。"
         if (s == null) box("回放副本", "最多 24 小時", false, "另外開啟後才會保存，用來播放時段。手機和伺服器各保留最近 256 張。", copies)
         else box("回放副本", "最多 24 小時", false,
-            if (s.hasReplayGrant) "伺服器：先前的授權仍保留，同意後會恢復另存最近 256 張截圖供回看。"
+            if (s.hasReplayGrant) "伺服器：先前的授權仍保留。記錄截圖時才會恢復另存最近 256 張供回看。"
             else "伺服器：目前關閉。另外開啟「保存截圖供回看」才會另存。",
             if (s.localReplay) "手機：離線回放已開啟，上傳後仍加密保留最近 256 張。" else "手機：離線回放目前關閉，上傳後不另存。",
             copies)
@@ -5472,6 +5479,11 @@ class MainActivity : Activity() {
         }
         expandable(this, "完整說明", detail, "完整說明，包含隱私限制和各項保存期限")
     }
+
+    /** What agreeing to usage periods does at once. With Android's permission already on, nothing else stands in between. */
+    private fun startNotice(s: RecordingSettings, permitted: Boolean): String =
+        (if (permitted) "「使用情況存取」已允許，按下後立即開始記錄未排除的 app" else "按下後，允許「使用情況存取」就會開始記錄未排除的 app") +
+            (if (s.hasContextGrant) "，並恢復先前同意的${captureScope(s)}" else "") + "。" + clearsPending
 
     /** Disclose retained independent choices before releasing an upstream capture gate. */
     private fun savedCaptureDisclosure(s: RecordingSettings): String {
@@ -5742,6 +5754,11 @@ class MainActivity : Activity() {
 
     /** Actions that stay below the scrolling page. [screen] removes them with the page they belong to. */
     private fun footer(build: LinearLayout.() -> Unit) {
+        // On a short screen with large text a fixed bar would cover most of what it asks about. End the page with it instead.
+        if (resources.configuration.run { screenHeightDp / fontScale < 400f }) {
+            ui.column(page).build()
+            return
+        }
         val bar = ui.column().apply {
             setBackgroundColor(Palette.CANVAS); setPadding(page.paddingLeft, ui.dp(4), page.paddingRight, ui.dp(8))
             build()
@@ -6203,7 +6220,8 @@ class MainActivity : Activity() {
             if (edited(draft) == edited(baseline)) categoriesPage()
             else dialog().setTitle("放棄還沒儲存的修改？").setNegativeButton("繼續編輯", null).setPositiveButton("放棄") { _, _ -> categoriesPage() }.showSecure()
         }
-        val body = screen("分類與自動規則", "儲存後同步到網站", tab = Tab.SETTINGS, back = ::leave)
+        // The tab bar would leave without asking. Back and 取消 both check the draft first.
+        val body = screen("分類與自動規則", "儲存後同步到網站", tab = Tab.SETTINGS, nav = false, back = ::leave)
         ui.banner(body, "規則由上往下套用，第一個符合的生效；同時填 app 和關鍵字時兩個都要符合。你手動選的分類永遠優先。還有活動在用的分類不能移除。")
         // Rebuilding keeps captured drafts; stable IDs keep the next action in view.
         val editorGeneration = generation
@@ -6409,7 +6427,7 @@ class MainActivity : Activity() {
     }
 
     private fun classificationRecovery(draft: JSONObject, baseline: JSONObject, attemptedRevision: Long) {
-        val body = screen("分類草稿還在", "尚未儲存", tab = Tab.SETTINGS, back = { categoryRulesEditor(draft, baseline) })
+        val body = screen("分類草稿還在", "尚未儲存", tab = Tab.SETTINGS, nav = false, back = { categoryRulesEditor(draft, baseline) })
         ui.banner(body, "你的分類與規則草稿還保留在這裡。看過最新設定後再決定；離開這個畫面或關閉 app 前請先儲存。")
         ui.button(body, "回到草稿", Tone.OUTLINE) { categoryRulesEditor(draft, baseline) }
         val slot = ui.column(body)
@@ -6461,7 +6479,7 @@ class MainActivity : Activity() {
     }
 
     private fun rulePreview(draft: JSONObject, back: () -> Unit) {
-        val body = screen("試算規則", "確認結果後再回去儲存", tab = Tab.SETTINGS, back = back)
+        val body = screen("試算規則", "確認結果後再回去儲存", tab = Tab.SETTINGS, nav = false, back = back)
         val token = generation
         ui.banner(body, "用還沒儲存的規則試算一個例子。不會儲存設定、不會加入記錄，也不會用到 AI。")
         val styles = draft.getJSONArray("categories")

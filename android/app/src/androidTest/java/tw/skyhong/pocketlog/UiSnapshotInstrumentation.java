@@ -1218,6 +1218,13 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
                 if (notes.stream().noneMatch(v -> { var r = new android.graphics.Rect(); return v.getGlobalVisibleRect(r) && r.height() == v.getHeight(); }))
                     throw new IllegalStateException("Deletion notice hidden on the first consent page");
             });
+            // The wording follows Android's permission: when it is on, recording starts with the tap.
+            var notice = MainActivity.class.getDeclaredMethod("startNotice", RecordingSettings.class, boolean.class);
+            notice.setAccessible(true);
+            var settings = new RecordingSettings(getTargetContext());
+            String waiting = (String) notice.invoke(activity, settings, false), now = (String) notice.invoke(activity, settings, true);
+            if (!now.contains("立即開始記錄") || waiting.contains("立即") || !now.contains("都會刪除") || !waiting.contains("都會刪除"))
+                throw new IllegalStateException("Start notice does not match the permission");
         }
         // Identical fictional apps for both picker states. Never enumerate installed packages here.
         var apps = java.util.List.of(new AppPicker.App("org.example.notes", "筆記"),

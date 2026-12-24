@@ -298,12 +298,13 @@ const data = {
       await page.locator(".breakdown summary").click();
       await page.locator(".activity-replay-toggle").first().click();
       await page.locator(".replay-play").waitFor();
-      await page.locator(".replay-play").click();
-      // The player scrolls into its final place after the first picture. Record that place, not the way there.
+      // The player scrolls into its final place after the first picture. An earlier click makes the test tool
+      // scroll the page itself, and the player then rightly leaves the page where it was put.
       if (root === "server/web") await page.waitForFunction(() => {
         const nav = document.querySelector("nav").getBoundingClientRect();
         return document.querySelector(".replay-actions").getBoundingClientRect().bottom <= (nav.top > innerHeight / 2 ? nav.top : innerHeight);
       });
+      await page.locator(".replay-play").click();
       await shot("replay");
       await page.locator(root === "server/web" ? ".activity" : "[data-key^=detail-card-]").first().click();
       if (root === "server/web") {
@@ -357,6 +358,19 @@ const data = {
         await query.fill("雨傘");
         await query.press("Enter");
         await page.waitForSelector(".search-results");
+        // Words typed while a search runs survive its answer, and keep the focus.
+        let finish;
+        const hold = new Promise(resolve => { finish = resolve; });
+        await page.route("**/v1/activities?*q=" + encodeURIComponent("雨傘"), async r => { await hold; await r.fallback(); }, { times: 1 });
+        await query.press("Enter");
+        await query.fill("澆水");
+        finish();
+        await page.waitForSelector(".search-results:visible");
+        assert.equal(await query.inputValue(), "澆水");
+        assert(await query.evaluate(node => node === document.activeElement));
+        assert.equal(await page.locator(".query-used").innerText(), "「雨傘」");
+        assert(await page.locator(".search-draft").isVisible());
+        await query.fill("雨傘");
         const received = page.waitForResponse(old);
         release();
         await received;
@@ -447,6 +461,30 @@ const data = {
             assert(await form.isVisible());
             assert.equal(await name.inputValue(), "尚未儲存的名稱");
           }
+          // Escape grants no user activation. Repeating it with nothing in between must keep asking.
+          await name.fill("連按三次也要保留");
+          for (let i = 0; i < 3; i++) {
+            await page.keyboard.press("Escape");
+            await page.waitForTimeout(60);
+          }
+          assert(await form.isVisible());
+          assert.equal(await name.inputValue(), "連按三次也要保留");
+          if (await confirm.isVisible()) await confirm.getByRole("button", { name: "取消" }).click();
+          await confirm.waitFor({ state: "hidden" });
+          // A save in flight cannot be abandoned.
+          let answer;
+          const gate = new Promise(resolve => { answer = resolve; });
+          await page.route("https://fixture.invalid/v1/workspace", async r => {
+            await gate;
+            await r.fulfill({ status: 500, json: {} });
+          }, { times: 1 });
+          await page.getByRole("button", { name: "儲存分類" }).click();
+          await form.locator("form .close").click();
+          await page.getByText("正在儲存，完成後會自動關閉。").waitFor();
+          assert(await form.isVisible() && await confirm.isHidden());
+          answer();
+          await page.waitForFunction(() => !document.querySelector("#modal .category-row input:not([type=color])").disabled);
+          assert.equal(await name.inputValue(), "連按三次也要保留");
           // An edit that was undone by hand is not a change: the shared close step below must not ask.
           await name.fill(before);
         }
