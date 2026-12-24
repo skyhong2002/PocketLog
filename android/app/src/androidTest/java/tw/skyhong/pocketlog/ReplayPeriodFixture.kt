@@ -18,14 +18,18 @@ import java.io.File
 import java.time.ZonedDateTime
 import java.util.concurrent.FutureTask
 
+/** 45 分縮成 10 秒, or the plain words for less than a minute. */
+internal val CONDENSED = Regex("縮時播放|(\\d+ 小時)?( ?\\d+ 分)?縮成 .+秒")
+
 /** Disposable emulator only. Render a real period card and open encrypted synthetic captures. */
 internal class ReplayPeriodFixture(private val test: Instrumentation) {
     private fun <T> main(block: () -> T): T {
         val task = FutureTask(block)
         test.runOnMainSync(task)
         return try { task.get() } catch (error: java.util.concurrent.ExecutionException) {
-            val line = error.cause?.stackTrace?.firstOrNull { it.fileName == "ReplayPeriodFixture.kt" }?.lineNumber
-            throw IllegalStateException("Period fixture line $line", error.cause)
+            // Inlined helpers report line numbers past the end of the file. List the callers too, with the reason.
+            val lines = error.cause?.stackTrace?.filter { it.fileName == "ReplayPeriodFixture.kt" }?.take(5)?.map { it.lineNumber }
+            throw IllegalStateException("Period fixture lines $lines: ${error.cause?.message}", error.cause)
         }
     }
 
@@ -33,6 +37,12 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
         yield(view)
         if (view is ViewGroup) for (i in 0 until view.childCount) yieldAll(views(view.getChildAt(i)))
     }
+
+    // A known segment replaces the general play button. Exercise only the visible target.
+    // While the player is open its own close button is the only control that ends playback.
+    private fun playback(card: View): View = (views(card).singleOrNull {
+        it.visibility == View.VISIBLE && (it.tag == "${card.tag}:play" || it.tag == "${card.tag}:primary")
+    } ?: views(card).single { it.isShown && it.contentDescription == "收合時段回放" }).also { check(it.isClickable && it.isEnabled) }
 
     private fun checkLargePicture() {
         val original = Bitmap.createBitmap(1440, 3200, Bitmap.Config.ARGB_8888)
@@ -178,7 +188,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
         var card = buildCard()
         fun labels() = views(card).filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
         fun open(repaired: Boolean) {
-            main { check(card.performClick()) }
+            main { check(playback(card).performClick()) }
             val by = SystemClock.uptimeMillis() + 5000
             while (!main {
                 if (repaired) views(card).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null }
@@ -187,7 +197,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(SystemClock.uptimeMillis() < by) { "Missing card result (repaired=$repaired)" }
                 SystemClock.sleep(30)
             }
-            main { check(card.performClick()) }
+            main { check(playback(card).performClick()) }
             test.waitForIdleSync()
         }
         val original = checkNotNull(files.read(file))
@@ -197,14 +207,14 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             files.write(file, byteArrayOf(1, 2))
             open(repaired = false)
             main {
-                check("上次無法讀取，點按重試" in labels())
+                check("上次無法讀取" in labels())
                 parent.removeView(card)
             }
             card = buildCard()
             test.waitForIdleSync()
             main {
-                check("上次無法讀取，點按重試" in labels())
-                check(card.contentDescription.contains("上次無法讀取") && card.contentDescription.endsWith("重試播放時段回放"))
+                check("上次無法讀取" in labels())
+                check(card.contentDescription.contains("上次無法讀取") && playback(card).contentDescription.endsWith("重試播放時段回放"))
                 check(labels().none { it.contains("續播") || it.startsWith("離線畫面 ") })
             }
         } finally {
@@ -214,14 +224,14 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
         main {
             check(labels().any { it.startsWith("離線畫面 ") })
             check(labels().none { it.contains("上次無法讀取") })
-            check(!card.contentDescription.contains("重試播放"))
+            check(!playback(card).contentDescription.contains("重試播放"))
             parent.removeView(card)
         }
         card = buildCard()
         test.waitForIdleSync()
         main {
             check(labels().any { it.startsWith("離線畫面 ") })
-            check(!card.contentDescription.contains("重試播放"))
+            check(!playback(card).contentDescription.contains("重試播放"))
             parent.removeView(card)
         }
     }
@@ -348,7 +358,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     check(!unavailable.contentDescription.contains("播放時段回放"))
                     check(unavailable.contentDescription.contains("離線無畫面") == showOfflineHint)
                     check(views(unavailable).filterIsInstance<TextView>().any { it.text == "離線無畫面" } == showOfflineHint)
-                    check(views(unavailable).none { it.contentDescription?.startsWith("活動詳情，") == true })
+                    check(views(unavailable).none { it.tag == "${unavailable.tag}:play" || it.tag == "${unavailable.tag}:primary" })
                 }
                 verifyDetailsOnly()
                 val offline = JSONObject().put("offline", true)
@@ -360,10 +370,10 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 empty.remove("protected_screen")
                 empty.remove("has_replay")
                 val checking = method.invoke(activity, listOf(JSONObject(empty.toString()))) as View
-                check(checking.contentDescription.contains("查找並播放這個時段的回放"))
+                check(playback(checking).contentDescription.contains("查找並播放這個時段的回放"))
                 check(!checking.contentDescription.contains("離線無畫面"))
                 check(views(checking).filterIsInstance<TextView>().any { it.text == "確認回放中" })
-                check(views(checking).any { it.contentDescription?.startsWith("活動詳情，") == true })
+                check(checking.isClickable && checking.contentDescription.endsWith("開啟活動詳情"))
                 empty.put("has_replay", true)
                 offline.put("phone_scan_complete", true)
                 verifyDetailsOnly(showOfflineHint = true)
@@ -407,10 +417,12 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             }
             test.waitForIdleSync()
             main {
+                check(playback(card).height >= Ui(activity).dp(48))
+                check(card.isClickable && card.contentDescription.endsWith("開啟活動詳情"))
                 if (talkBack) {
-                    if (!card.isAccessibilityFocused) check(card.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null))
-                    check(card.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
-                } else check(card.performClick())
+                    if (!playback(card).isAccessibilityFocused) check(playback(card).performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null))
+                    check(playback(card).performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
+                } else check(playback(card).performClick())
             }
             val deadline = SystemClock.uptimeMillis() + 10_000
             while (SystemClock.uptimeMillis() < deadline) {
@@ -465,14 +477,11 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                         it.text.matches(Regex("回放畫面，[0-9]{2}:[0-9]{2}:[0-9]{2}，Notes。活動說明，整理花園筆記，安排週末的播種工作"))
                 }) { "No on-demand picture announcement" }
                 check(views(card).any { it.contentDescription == "暫停" })
-                check(views(card).none { it.isShown && it.contentDescription in listOf("上一張", "下一張") })
-                val progress = views(card).filterIsInstance<SeekBar>().single().progress
+                // The picture steps keep their place beside the jumps during playback.
+                check(views(card).count { it.isShown && it.contentDescription in listOf("上一張", "下一張") } == 2)
                 for ((action, delta) in listOf("倒退" to -5000, "快轉" to 5000)) {
                     val button = views(card).single { it.contentDescription == "回放$action 5 秒" } as TextView
-                    val target = ((progress + delta) / 1000).coerceIn(0, 23)
-                    val minute = java.time.Instant.ofEpochMilli(start + target * 50_000L).atZone(now.zone)
-                        .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
-                    check(button.isShown && button.text.toString() == "${if (delta < 0) "−5" else "+5"} 秒\n擷取 $minute")
+                    check(button.isShown && button.text.toString() == "${if (delta < 0) "−5" else "+5"} 秒")
                     check(button.stateDescription == null)
                 }
                 val collapse = views(card).single { it.contentDescription == "收合時段回放" }
@@ -538,7 +547,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                         .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
                     check(button.tooltipText == "$label，目標擷取時間 $time")
                     check(button.createAccessibilityNodeInfo().stateDescription == "目標擷取時間 $time")
-                    check((button as TextView).text.toString().endsWith("\n擷取 ${time.take(5)}")) { "Jump capture time missing from ${button.text}" }
+                    check((button as TextView).text.toString().endsWith(" 秒")) { "Jump label mixes two kinds of time: ${button.text}" }
                     check(button.performClick())
                     check(views(card).filterIsInstance<TextView>().single { it.text == "目標 $time" }.isShown)
                     check(views(card).filterIsInstance<SeekBar>().single().progress == index * 1000)
@@ -603,7 +612,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             }
             // A missed tap on the transport must not activate the enclosing card.
             main {
-                val label = views(card).filterIsInstance<TextView>().single { it.text == "縮時播放" }
+                val label = views(card).filterIsInstance<TextView>().single { it.text.matches(CONDENSED) }
                 val bounds = android.graphics.Rect()
                 label.getDrawingRect(bounds)
                 (card as ViewGroup).offsetDescendantRectToMyCoords(label, bounds)
@@ -684,13 +693,13 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
                 val forward = views(card).single { it.contentDescription == "回放快轉 5 秒" }
                 check(forward.createAccessibilityNodeInfo().stateDescription == "目標擷取時間 $time")
-                check((forward as TextView).text.toString() == "+5 秒\n擷取 ${time.take(5)}")
-                check(forward.lineCount == 2 && forward.layout.getLineWidth(1) <= forward.width - forward.paddingLeft - forward.paddingRight)
+                check((forward as TextView).text.toString() == "+5 秒")
+                check(forward.lineCount == 1 && forward.layout.getLineWidth(0) <= forward.width - forward.paddingLeft - forward.paddingRight)
             }
             controls.selectSpeed("縮時 1×")
             main {
                 val seek = views(card).filterIsInstance<SeekBar>().single()
-                check(views(card).filterIsInstance<TextView>().any { it.isShown && it.text == "縮時播放" })
+                check(views(card).filterIsInstance<TextView>().any { it.isShown && it.text.matches(CONDENSED) })
                 check(seek.max == 24000 && seek.progress == position && (picture.drawable as android.graphics.drawable.BitmapDrawable).bitmap === original)
             }
             // Preserve the actual part of the image being read across both changes of window.
@@ -870,8 +879,8 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             }
             controls.selectSpeed("縮時 2×")
             main {
-                check(card.performClick())
-                check(card.performClick())
+                check(playback(card).performClick())
+                check(playback(card).performClick())
             }
             val deadlineSpeed = SystemClock.uptimeMillis() + 5000
             while (!main { views(card).any { it.isShown && it.contentDescription == "播放速度 縮時 2×" } }) {
@@ -942,7 +951,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     JSONObject::class.java, Function0::class.java).apply { isAccessible = true }
                     .invoke(activity, slot, snapshot, {})
                 check(card.isAttachedToWindow && views(card).filterIsInstance<SeekBar>().single().max == 23_000)
-                check(card.performClick())
+                check(playback(card).performClick())
                 slot
             }
             test.waitForIdleSync()
@@ -954,7 +963,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val resume = restored.single { it.startsWith("續播 · 上次 ") }.removePrefix("續播 · 上次 ")
                 val progress = views(result).filterIsInstance<android.widget.ProgressBar>().single { it.isShown }
                 check(progress.progress in 90..99 && progress.width > 0 && !progress.isClickable)
-                check("確認回放中" !in restored && result.contentDescription.endsWith("續播時段回放，上次停在 $resume，已播 ${progress.progress}%"))
+                check("確認回放中" !in restored && playback(result).contentDescription.endsWith("續播時段回放，上次停在 $resume，已播 ${progress.progress}%"))
                 val output = Bitmap.createBitmap(result.width, result.height, Bitmap.Config.ARGB_8888)
                 result.draw(Canvas(output))
                 File(ctx.getExternalFilesDir(null), "synthetic-offline-card.png").outputStream().use {
@@ -966,12 +975,12 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             check(pending().isEmpty())
             // The old day still has both endpoints, but picture 22 was
             // removed during upload. Only playback knows about the gap.
-            main { check(completeCard.performClick()) }
+            main { check(playback(completeCard).performClick()) }
             val settled = SystemClock.uptimeMillis() + 5000
             while (!main {
                 views(completeCard).filterIsInstance<SeekBar>().any { it.max == 23_000 } &&
                     views(completeCard).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null } &&
-                    views(completeCard).filterIsInstance<TextView>().any { it.text == "1 處空檔" }
+                    views(completeCard).filterIsInstance<TextView>().any { it.text == "1 處沒有記錄" }
             }) {
                 check(SystemClock.uptimeMillis() < settled) { "Missing offline gap after upload" }
                 SystemClock.sleep(30)
@@ -991,9 +1000,9 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             main {
                 val seek = views(completeCard).filterIsInstance<SeekBar>().single()
                 val durations = views(completeCard).filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
-                check("12 秒" in durations && "23 秒" in durations)
-                check(seek.progress == 12_000 && seek.createAccessibilityNodeInfo().stateDescription.toString().contains("1 處空檔"))
-                check(views(completeCard).filterIsInstance<TextView>().any { it.isShown && it.text == "1 處空檔" })
+                check("已播\n12 秒" in durations && "全長\n23 秒" in durations)
+                check(seek.progress == 12_000 && seek.createAccessibilityNodeInfo().stateDescription.toString().contains("1 處沒有記錄"))
+                check(views(completeCard).filterIsInstance<TextView>().any { it.isShown && it.text == "1 處沒有記錄" })
                 // Picture 22 was removed. Its successor now starts at 22 of 23 seconds.
                 val rail = Bitmap.createBitmap(seek.width, seek.height, Bitmap.Config.ARGB_8888)
                 try {
@@ -1013,12 +1022,12 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 // Seek away from the middle and close before a new bitmap can appear.
                 check(seek.performAccessibilityAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id,
                     android.os.Bundle().apply { putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 5000f) }))
-                check(completeCard.performClick())
+                check(playback(completeCard).performClick())
                 val labels = views(completeCard).filterIsInstance<TextView>().map { it.text.toString() }.toList()
                 check("離線有空檔" in labels && "有離線畫面" !in labels)
                 check(completeCard.contentDescription.contains("離線有空檔，最早 "))
                 val resume = labels.single { it.startsWith("從 ") && it.endsWith(" 續播") }
-                check(completeCard.contentDescription.endsWith("${resume}時段回放"))
+                check(playback(completeCard).contentDescription.endsWith("${resume}時段回放"))
                 check(views(completeCard).none { it is android.widget.ProgressBar })
             }
             checkUnreadableCard(activity, slot, period, files, saved.first())
@@ -1139,7 +1148,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                         check(SystemClock.uptimeMillis() < deadline) { "Missed queued picture after 24 hours" }
                         SystemClock.sleep(40)
                     }
-                    main { check(provisional.performClick()) }
+                    main { check(playback(provisional).performClick()) }
                 }
                 test.waitForIdleSync()
                 return main {
@@ -1179,7 +1188,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(SystemClock.uptimeMillis() < pickerBy) { "Selected part lost during timeline refresh" }
                 SystemClock.sleep(40)
             }
-            main { check(searching.performClick()) }
+            main { check(playback(searching).performClick()) }
             test.waitForIdleSync()
             val afterSearch = main {
                 check(!searching.isAttachedToWindow)
@@ -1193,7 +1202,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val primary = views(many).single { it.tag == "card:many:primary" } as TextView
                 val chooser = views(many).single { it.tag == "card:many:choose" }
                 check(primary.text.startsWith("播放 ") && !primary.text.contains("需連線"))
-                check(many.contentDescription.endsWith(primary.contentDescription))
+                check(playback(many) === primary && primary.contentDescription == "${primary.text} 時段回放")
                 check(views(many).none { (it.tag as? String)?.startsWith("card:many:part:") == true })
                 check(chooser.height >= Ui(activity).dp(48) && chooser.performClick())
             }
@@ -1213,7 +1222,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(SystemClock.uptimeMillis() < untilPicture) { "No local picture from the eight-part picker" }
                 SystemClock.sleep(50)
             }
-            main { check(many.performClick()) }
+            main { check(playback(many).performClick()) }
             test.waitForIdleSync()
             main { check((views(many).single { it.tag == "card:many:primary" } as TextView).text.startsWith("續播 ")) }
             // The first three half hours have verified headers but unreadable
@@ -1240,7 +1249,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 SystemClock.sleep(40)
             }
             main {
-                check(fourParts.performClick())
+                check(playback(fourParts).performClick())
                 val primary = views(fourParts).single { it.tag == "card:damaged:primary" } as TextView
                 check(primary.text.startsWith("續播 "))
             }
@@ -1281,7 +1290,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                     val button = primary()
                     check(button.visibility == View.VISIBLE && chooser().text == "選擇時段 ▾")
                     check(button.contentDescription == "${button.text} 時段回放")
-                    check(longCard.contentDescription.endsWith("，${button.contentDescription}"))
+                    check(playback(longCard) === button && longCard.contentDescription.endsWith("開啟活動詳情"))
                     if (button.text.startsWith("續播 ")) (0..1).single { button.text == "續播 ${rangeLabel(it)}" }
                     else null
                 }
@@ -1290,7 +1299,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             fun openLong(from: Long, to: Long = end, selection: Int? = null) {
                 if (selection != null) menu(selection)
                 main {
-                    if (selection == null) check(longCard.performClick())
+                    if (selection == null) check(playback(longCard).performClick())
                     val label = when {
                         selection == -1 -> "完整回放"
                         from == end - 2_700_000L -> rangeLabel(0)
@@ -1305,7 +1314,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                         isAccessible = true
                     }.get(player)
                     check(window == (from until to))
-                    check(longCard.contentDescription.startsWith("收合時段回放"))
+                    check(playback(longCard).contentDescription.startsWith("收合時段回放"))
                 }
                 val until = SystemClock.uptimeMillis() + 5000
                 // Close on an indexed picture, in the same UI turn as
@@ -1315,7 +1324,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                         return@main false
                     val seek = views(longCard).filterIsInstance<SeekBar>().single()
                     check(seek.isEnabled && seek.progress < seek.max) { "Range ended before collapse" }
-                    check(longCard.performClick())
+                    check(playback(longCard).performClick())
                     true
                 }) {
                     check(SystemClock.uptimeMillis() < until) {
@@ -1334,7 +1343,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(chooser().height >= Ui(activity).dp(48))
             }
             check(menu(0).first() == "${rangeLabel(0)} · 需連線")
-            main { check(longCard.performClick()) }
+            main { check(playback(longCard).performClick()) }
             check(resumePart() == null) // An unavailable request never started.
             // Start without a bookmark or hints. The first half is empty,
             // so the first visible picture must come from the second half.
@@ -1350,7 +1359,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             // window and bookmark. It must not default to all 45 minutes.
             longCard = rebuild(longCard, checking = true)
             test.waitForIdleSync()
-            main { check(longCard.contentDescription.contains("查找並播放")) }
+            main { check(playback(longCard).contentDescription.contains("查找並播放")) }
             openLong(end - 1_350_000L)
             longCard = rebuild(longCard)
             test.waitForIdleSync()
@@ -1416,7 +1425,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 check(SystemClock.uptimeMillis() < recoveredBy) { "Other range did not supply a picture" }
                 SystemClock.sleep(40)
             }
-            main { check(longCard.performClick()) }
+            main { check(playback(longCard).performClick()) }
             check(resumePart() == 1)
             replay.save(extra, JSONObject().put("destination", destination).put("body", body))
             openLong(end - 2_700_000L, end - 1_350_000L, selection = 0)
@@ -1426,7 +1435,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             replay.delete(LocalReplay.Ref(extra.replaceFirst("q_", "preview_"), earlier, archive = true))
             // Do not refresh the card. A stale automatic choice should now
             // switch to part one even though part zero was last watched.
-            main { check(longCard.performClick()) }
+            main { check(playback(longCard).performClick()) }
             val fallbackDeadline = SystemClock.uptimeMillis() + 5_000
             while (!main { views(longCard).filterIsInstance<ScreenshotCanvas>().any { it.drawable != null } }) {
                 check(SystemClock.uptimeMillis() < fallbackDeadline) { "Stale main card missed the surviving phone part" }
@@ -1434,7 +1443,7 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
             }
             main {
                 check(!primary().isShown && chooser().text == "${rangeLabel(1)} ▾")
-                check(longCard.performClick())
+                check(playback(longCard).performClick())
             }
             check(resumePart() == 1)
             check(menu().first().endsWith(" · 需連線"))
@@ -1563,6 +1572,30 @@ internal class ReplayPeriodFixture(private val test: Instrumentation) {
                 val pictureBounds = android.graphics.Rect()
                 check(transport.getGlobalVisibleRect(panel) && stage.getGlobalVisibleRect(pictureBounds))
                 check(pictureBounds.right <= panel.left && pictureBounds.width() >= window.width * .6f)
+                fun visibleButton(name: String) = android.graphics.Rect().also { bounds ->
+                    val button = views(window).single { it.contentDescription == name && it.isShown }
+                    check(button.getGlobalVisibleRect(bounds) && bounds.width() == button.width && bounds.height() == button.height) {
+                        "Landscape control clipped: $name"
+                    }
+                }
+                val play = visibleButton("播放")
+                val clearance = Ui(next).dp(4)
+                fun inRow(names: List<String>) = names.map(::visibleButton).zipWithNext()
+                    .all { (a, b) -> a.right <= b.left && a.top < b.bottom && b.top < a.bottom }
+                val jumps = listOf("回放倒退 5 秒", "播放", "回放快轉 5 秒")
+                val pictures = listOf("上一張", "下一張")
+                // One row in order around play. A narrow side panel moves both picture steps to the row above, never one.
+                check(inRow(listOf(pictures[0]) + jumps + pictures[1]) ||
+                    inRow(jumps) && inRow(pictures) && visibleButton(pictures[0]).bottom <= play.top) { "Transport order" }
+                check(play.left - visibleButton("回放倒退 5 秒").right >= clearance)
+                check(visibleButton("回放快轉 5 秒").left - play.right >= clearance)
+                for (prefix in listOf("已播\n", "全長\n")) {
+                    val clock = views(window).filterIsInstance<TextView>().single { it.isShown && it.text.startsWith(prefix) }
+                    val rect = android.graphics.Rect()
+                    val inset = (12 * window.resources.displayMetrics.density).toInt()
+                    check(clock.getGlobalVisibleRect(rect) && rect.height() == clock.height &&
+                        rect.left >= panel.left + inset && rect.right <= panel.right - inset) { "Clock clipped or too close to panel edge" }
+                }
                 test.sendStatus(1, android.os.Bundle().apply {
                     putString("stream", "Landscape width=${window.width}, picture=${pictureBounds.width()}, panel=${panel.width()}\n")
                 })

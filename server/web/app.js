@@ -7,7 +7,7 @@ const $ = (s) => document.querySelector(s);
 const root = inBrowser ? $("#app") : null;
 const STALE = Symbol("stale render");
 const REPO = "https://github.com/skyhong2002/PocketLog";
-const PROMISE = "手機自動記下你看過的畫面，你的 AI 幫你整理成可回顧的一天。";
+const PROMISE = "在 Android 手機記下使用時段，選擇哪些 app 可以記錄畫面，再回到這裡查看時間軸。也可以用自己的 AI 整理活動。";
 let prefs,
   ai,
   page = "timeline",
@@ -49,6 +49,10 @@ function fitChrome(target) {
     document.documentElement.style.setProperty("--nav-clear", `${bottomBar ? Math.ceil(r.height) : 0}px`);
     return;
   }
+  // One row needs room for the date at the reader's text size. CSS alone cannot compare the two.
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  target.classList.toggle("is-one-row", innerWidth <= 640 && innerWidth >= rem * 22 &&
+    target.parentElement.matches(".main-timeline") && !target.matches(".search-top") && !target.querySelector(".back-btn"));
   const height = target.getBoundingClientRect().height;
   const tall = height > innerHeight * (target.classList.contains("search-top") ? SEARCH_STICKY_MAX_SHARE : STICKY_MAX_SHARE);
   target.classList.toggle("is-unstuck", tall);
@@ -976,24 +980,37 @@ function classificationRecovery(base, draft, latest, attemptedRevision = draft.r
 }
 
 /* ---------- dialogs ---------- */
-function modal(title, build, { back = null, activityDetail = false } = {}) {
+let guardedKeys = null;
+/* `guard` answers whether the dialog may close. It runs for the close button and Escape alike. */
+function modal(title, build, { back = null, activityDetail = false, guard = null } = {}) {
   modalEpoch++;
   const dialog = $("#modal");
   dialog.classList.toggle("activity-detail", activityDetail);
-  const dismiss = (back || activityDetail) ? (event) => {
+  const dismiss = (back || activityDetail || guard) ? async (event) => {
     event.preventDefault();
+    if (guard && !(await guard())) return;
     if (back) back();
     else close(true);
   } : null;
   dialog.oncancel = dismiss;
+  // A browser lets a page refuse only one close request per user activation, and Escape does not count as one.
+  // Handle the key itself, so pressing it again and again can never skip the question.
+  // Listen on the document: disabling the pressed button moves focus to the body, outside the dialog.
+  guardedKeys?.abort();
+  guardedKeys = guard ? new AbortController() : null;
+  if (guard) document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.isComposing || !dialog.open || $("#confirm").open) return;
+    event.preventDefault();
+    if (!event.repeat) void dismiss(event);
+  }, { capture: true, signal: guardedKeys.signal });
   dialog.querySelector('form[method="dialog"]').onsubmit = dismiss;
   dialog.querySelector('form[method="dialog"] #modal-title')?.remove();
   const p = $("#modal-body");
   const content = el("div");
   const heading = el("h2", title);
   heading.id = "modal-title";
-  p.replaceChildren(heading, content);
-  if (activityDetail) dialog.querySelector('form[method="dialog"]').prepend(heading);
+  p.replaceChildren(content);
+  dialog.querySelector('form[method="dialog"]').prepend(heading);
   // Late async builders retain a detached container after close, never a newer dialog.
   safe(() => build(content), content);
   if (!dialog.open) {
@@ -1003,10 +1020,8 @@ function modal(title, build, { back = null, activityDetail = false } = {}) {
   }
   // Announce the dialog by its title instead of landing on the close button.
   heading.tabIndex = -1;
-  if (activityDetail) {
-    p.scrollTop = 0;
-    heading.focus({ preventScroll: true });
-  } else heading.focus();
+  dialog.scrollTop = p.scrollTop = 0;
+  heading.focus({ preventScroll: true });
 }
 function restoreModalFocus(restoreOrigin = false) {
   const key = $("#modal").dataset.returnKey;
@@ -1015,9 +1030,13 @@ function restoreModalFocus(restoreOrigin = false) {
   if (restoreOrigin || active === document.body || (key?.startsWith("card-") && active?.dataset.key === key))
     restoreFocus(key, true);
 }
+function clearModalContent() {
+  $("#modal-title")?.remove();
+  $("#modal-body").replaceChildren();
+}
 function close(restoreOrigin = false) {
   $("#modal").close();
-  $("#modal-body").replaceChildren();
+  clearModalContent();
   // Save handlers can rebuild the shell before the asynchronous close event.
   restoreModalFocus(restoreOrigin);
 }
@@ -1065,7 +1084,7 @@ function resetPrivateState() {
   askState = null;
   if ($("#confirm").open) $("#confirm").close();
   if ($("#modal").open) $("#modal").close();
-  $("#modal-body").replaceChildren();
+  clearModalContent();
   timelineInspector = inspectedCard = null;
   refreshOnClose = false;
   savedInDialog = false;
@@ -1082,17 +1101,12 @@ function gate() {
   const main = el("main", null, "gate");
   main.id = "main";
   add(root, main);
+  window.scrollTo(0, 0);
   return main;
 }
 function keyHelp() {
-  const box = panel("Owner 金鑰在哪裡？", "gate-help");
-  add(
-    box,
-    el(
-      "p",
-      "PocketLog 沒有帳號註冊，也不會寄送密碼。每個伺服器只有一把 Owner 金鑰，由架設的人保管。",
-    ),
-  );
+  const box = el("section", null, "gate-help panel");
+  add(box, el("h2", "第一次使用？"));
   const body = el("div", null, "help-body");
   body.id = "key-help-body";
   const guides = {
@@ -1114,14 +1128,14 @@ function keyHelp() {
           code("./scripts/init-secret.sh production"),
           "。",
         ],
-        "在伺服器上私下開啟檔案，透過 SSH 終端機或密碼管理器把 64 個字元帶到這台裝置，貼進上方欄位。",
+        "在伺服器上私下開啟檔案，透過 SSH 終端機或密碼管理器把 64 個字元帶到這台裝置，貼進下方欄位。",
         "請勿把金鑰放進網址、截圖、聊天訊息、QR code 或 Git。",
       ]),
       rich(
         "p",
         "muted",
         "完整步驟請見 ",
-        link("安裝文件 docs/SETUP.md", `${REPO}/blob/main/docs/SETUP.md`),
+        link("查看架設步驟", `${REPO}/blob/main/docs/SETUP.md`),
         "。",
       ),
     ],
@@ -1146,26 +1160,32 @@ function keyHelp() {
       ),
     ],
   };
-  let chosen = "deployer";
+  let chosen = null;
   const tabs = el("div");
   const render = () => {
     tabs.replaceChildren(
       segmented(
         "你的情況",
         [
-          ["deployer", "我自己架設的"],
-          ["invited", "別人請我來用"],
-          ["phone", "我要連接手機"],
+          ["deployer", "自己架設"],
+          ["invited", "受邀使用"],
+          ["phone", "連接手機"],
         ],
         chosen,
         (id) => {
-          chosen = id;
+          const index = ["deployer", "invited", "phone"].indexOf(id);
+          chosen = chosen === id ? null : id;
           render();
-          tabs.querySelector('[aria-pressed="true"]').focus();
+          tabs.querySelectorAll("button")[index].focus({ preventScroll: true });
         },
       ),
     );
-    body.replaceChildren(...guides[chosen]());
+    for (const button of tabs.querySelectorAll("button")) {
+      button.setAttribute("aria-controls", body.id);
+      button.setAttribute("aria-expanded", button.getAttribute("aria-pressed"));
+    }
+    body.hidden = !chosen;
+    body.replaceChildren(...(chosen ? guides[chosen]() : []));
   };
   render();
   add(box, tabs, body);
@@ -1188,7 +1208,7 @@ function login(reason) {
       [
         "日誌存放在你或你信任的人架設的伺服器，沒有公開頁面與使用分析。",
         "手機記錄、畫面內容與 AI 都是選用的，預設關閉、各自需要同意。",
-        "登入後連接你的 AI 和 Android 手機，就能在時間軸回顧每一天。",
+        "Owner 金鑰只用於網站登入與復原。手機請使用獨立的裝置金鑰。",
       ],
       "points",
     ),
@@ -1220,14 +1240,15 @@ function login(reason) {
         "callout warn",
       ),
     );
+  add(card, el("p", "這個網站只有一本日誌。有登入金鑰的人都能讀取、修改和刪除全部內容。", "gate-scope"));
   const form = el("form");
   form.noValidate = true;
   const key = field(
     form,
-    "Owner 金鑰",
+    "登入金鑰（Owner）",
     "",
     "password",
-    "架設伺服器時產生的 64 個字元，也是這個網站的密碼。",
+    "向架設這個網站的人索取。手機用的裝置金鑰不能在這裡登入。",
   );
   key.autocomplete = "current-password";
   key.spellcheck = false;
@@ -1247,7 +1268,7 @@ function login(reason) {
     );
     key.focus();
   };
-  const reveal = check(form, "顯示金鑰（確認周圍沒有人或螢幕分享）");
+  const reveal = check(form, "顯示金鑰", false, "請先確認旁人看不到畫面，並停止螢幕分享。");
   reveal.onchange = () => (key.type = reveal.checked ? "text" : "password");
   const submit = el("button", "開啟我的日誌", "primary wide");
   submit.type = "submit";
@@ -1257,7 +1278,7 @@ function login(reason) {
     form,
     el(
       "p",
-      "金鑰只用來建立最長八小時的工作階段，不會寫進網址或瀏覽器儲存空間。用完可在「設定」登出。",
+      "登入最長維持 8 小時，可在「設定」登出。PocketLog 不會將金鑰寫入網址或瀏覽器儲存空間。",
       "muted",
     ),
   );
@@ -1267,7 +1288,7 @@ function login(reason) {
       const token = key.value.trim();
       error.hidden = true;
       key.removeAttribute("aria-invalid");
-      if (!token) return fail("請貼上 Owner 金鑰。不知道金鑰在哪裡？請看下方說明。");
+      if (!token) return fail("請貼上 Owner 金鑰。不知道金鑰在哪裡？請從上方選擇你的情況。");
       if (!/^[0-9a-f]{64}$/.test(token))
         return fail(
           "格式不符：Owner 金鑰是 64 個小寫十六進位字元（0–9、a–f）。請確認沒有漏字，或貼到別的密碼。",
@@ -1302,7 +1323,7 @@ function login(reason) {
       await boot(true);
     });
   };
-  add(main, intro, add(el("div", null, "gate-side"), card, keyHelp()));
+  add(main, intro, add(el("div", null, "gate-side"), keyHelp(), card));
   if (reason) key.focus();
 }
 function unreachable(error) {
@@ -1314,14 +1335,12 @@ function unreachable(error) {
     el("p", error.message || "無法載入，請再試一次。"),
     listOf(false, [
       `確認這台裝置的網路，以及需要的${PRIVATE_NETWORKS}已連線。`,
-      [
-        "如果你是架設者：在伺服器上執行 ",
-        code("./scripts/setup-status.sh production"),
-        " 檢查服務是否正在回應。",
-      ],
+      "受邀使用時，請向架設者確認網址和服務狀態，不必傳送金鑰。",
       "這個頁面沒有保存任何日誌內容；恢復連線後重新載入即可。",
     ]),
     btn("再試一次", start, "primary"),
+    add(el("details", null, "topic"), el("summary", "自己架設？檢查伺服器"),
+      rich("p", null, "在伺服器上執行 ", code("./scripts/setup-status.sh production"), " 檢查服務是否正在回應。")),
   );
   add(main, add(el("div", null, "gate-intro"), brand()), card);
 }
@@ -1371,42 +1390,46 @@ function onboard(step) {
   const actions = el("div", null, "actions");
   const skip = keyed(btn("略過設定", finishOnboarding, "quiet"), "onboard-skip");
   if (step === 0) {
-    heading("看過的畫面，自動變成可回顧的一天。");
+    heading("在手機上決定記錄範圍");
     add(
       p,
-      el("p", PROMISE, "lead"),
       add(
         el("div", null, "two-lists"),
         add(el("div"), el("h2", "會記下"), listOf(false, [
-          "你允許的 app 什麼時候在使用",
-          "這些 app 畫面上的文字和截圖（每 10 秒，以及切換 app 時）",
+          "未排除 app 的使用時段，即使沒有記錄畫面",
+          "另行授權後，僅記下所選 app 的畫面文字與截圖（每 10 秒及切換 app 時）",
           "AI 整理出的活動卡：標題、一句摘要、分類",
         ])),
         add(el("div"), el("h2", "不會記下"), listOf(false, [
-          "密碼、正在輸入的欄位和鎖定畫面",
-          "你排除的應用程式",
-          "受保護畫面（例如影音或銀行 app）的截圖，只留文字",
+          "鎖定畫面和已辨識的輸入欄位畫面。圖片中的密碼等敏感內容可能無法辨識。",
+          "你排除的 app。系統無法辨識所有敏感 app，請自行加入排除清單。",
+          "受保護畫面的截圖。若允許記錄畫面，仍可能保留文字。",
           "這台電腦的畫面：網站不會擷取任何東西",
         ])),
       ),
-      el("p", "內容只存在你自己的伺服器。手機要在 app 裡另外同意，才會開始記錄。", "muted"),
+      el("p", "這裡不會啟動記錄。手機需另行授權。開啟 AI 自動整理後，伺服器會把畫面內容傳給你選的服務。", "muted"),
     );
     add(actions, skip, keyed(btn("開始設定", () => onboard(1), "primary"), "onboard-next"));
   }
   if (step === 1) {
     heading("連接你的 AI");
-    add(p, el("p", "AI 會看截圖和畫面文字，替每段時間寫標題和一句摘要。使用你自己的 API 金鑰，費用由提供者計算。沒有 AI 也能用，只是卡片只會顯示 app 名稱。"));
+    add(p, el("p", "選用功能。儲存後還要開啟自動整理，才會將畫面文字和適用的截圖傳給提供者。使用自己的 API 金鑰，費用由提供者計算。"));
     const holder = el("div", null, "ai-holder");
     add(p, holder);
     if (ai.enabled) {
       add(holder, el("p", `已連接：${aiLabel(ai)}`, "state-line ok"));
       aiSwitches(holder, () => onboard(1));
       add(holder, row(keyed(btn("更換 AI", () => providerDialog(() => onboard(1))), "onboard-ai-change")));
-    } else aiForm(holder, () => onboard(1));
+    } else aiForm(holder, () => onboard(1), () => {
+      // Keep the warning and retry form, but the provider has already been saved.
+      const next = p.querySelector('[data-key="onboard-next"]');
+      next.textContent = "下一步";
+      next.classList.add("primary");
+    });
     add(
       actions,
       btn("上一步", () => onboard(0)),
-      keyed(btn(ai.enabled ? "下一步" : "稍後再說", () => onboard(2), ai.enabled ? "primary" : ""), "onboard-next"),
+      keyed(btn(ai.enabled ? "下一步" : "略過 AI，繼續連接手機", () => onboard(2), ai.enabled ? "primary" : ""), "onboard-next"),
     );
   }
   if (step === 2) {
@@ -1414,7 +1437,7 @@ function onboard(step) {
     add(
       p,
       listOf(true, [
-        "在手機安裝 PocketLog Android app。",
+        ["在手機", link("下載 PocketLog Android app", `${REPO}/releases/latest`), " 並安裝。"],
         "在這裡建立一把手機金鑰；它只會顯示一次。",
         ["在 app 填入伺服器網址 ", code(location.origin), " 和那把金鑰，按「驗證並連線」。"],
         "在手機打開「自動記錄」，依照畫面一步步授予權限。",
@@ -1439,9 +1462,10 @@ function deviceConnectionState(devices, now) {
 /* The single most important capture state for the timeline status line. Inputs
    are server facts: collection pause, device keys (with last authentication),
    AI settings and how many loaded cards still have evidence waiting for AI.
-   null means "could not read"; an unknown fact never produces a warning. */
+   null means "could not read". Never infer a recording session from authentication. */
 function captureStatus({ paused, devices, ai: config, pending = 0, contextPending = false, now }) {
   if (paused === true) return { kind: "paused", text: "已暫停", target: "record" };
+  let lastContact = 0;
   if (devices) {
     const journal = devices.filter((d) => d.scope === "journal");
     const active = journal.filter((d) => d.expires_ms > now);
@@ -1451,6 +1475,7 @@ function captureStatus({ paused, devices, ai: config, pending = 0, contextPendin
     const state = deviceConnectionState({ devices }, now);
     if (state.authenticated === false)
       return { kind: "not-started", text: "尚未開始記錄", target: "start" };
+    lastContact = state.lastAuthenticatedMs;
     if (state.lastAuthenticatedMs && now - state.lastAuthenticatedMs > 86400000)
       return { kind: "stale", text: "手機超過一天沒有連線", target: "record" };
   }
@@ -1462,7 +1487,10 @@ function captureStatus({ paused, devices, ai: config, pending = 0, contextPendin
     return { kind: "processing", text: `AI 整理中（${pending} 張）`, target: "record" };
   if (contextPending)
     return { kind: "processing", text: "AI 整理中", target: "record" };
-  return { kind: "ok", text: "記錄中", target: "record" };
+  // A journal key can authenticate without the phone recording or uploading.
+  if (!devices || paused == null)
+    return { kind: "unknown", text: "無法確認裝置狀態", target: "record" };
+  return { kind: "ok", text: lastContact ? `裝置上次連線 ${shortStamp(lastContact)}` : "裝置金鑰有效，連線時間未知", target: "record" };
 }
 function openStatusTarget(target) {
   if (target === "start") return onboard(2);
@@ -1470,7 +1498,7 @@ function openStatusTarget(target) {
 }
 function statusLine(status) {
   const b = keyed(btn("", () => openStatusTarget(status.target), `status-line status-${status.kind}`), "status-line");
-  const label = status.kind === "not-started" ? "尚未連接手機" : `目前：${status.text}`;
+  const label = status.kind === "not-started" ? "尚未連接手機" : status.text;
   add(b, icon("phone"), el("span", label), el("span", "›", "status-go"));
   b.setAttribute("aria-label", `${label}。開啟${status.target === "start" ? "連接手機的步驟" : "設定"}`);
   return b;
@@ -1710,10 +1738,13 @@ async function shell(retry = false) {
     open.id = "search-open";
     add(actions, open);
   }
-  if (dated.includes(page) && !searching)
+  if (!searching)
     add(actions, keyed(iconBtn("refresh", "重新整理", async () => {
-      prefs = await api("/v1/workspace");
-      ai = await api("/v1/ai");
+      const workspace = await api("/v1/workspace");
+      const provider = await api("/v1/ai");
+      live(seq);
+      prefs = workspace;
+      ai = provider;
       await shell();
     }, "refresh-btn quiet-icon"), "refresh"));
   if (actions.childElementCount) add(topRow, actions);
@@ -1923,14 +1954,23 @@ function watchTimeline(parent, days, seq) {
     }
     window.scrollTo(position.x, position.y);
   }), "timeline-load-updates");
-  add(banner, status, reload);
+  const cadence = el("p", watchToday
+    ? "保持連線並停留在今日時間軸，頁面會每 2 分鐘檢查一次。完成時間取決於伺服器。"
+    : "完成時間取決於伺服器。過去的日期不會自動檢查，請稍後再試。", "hint");
+  add(banner, add(el("div"), status, cadence), reload);
   add(parent, banner);
   const show = (message, warning = false) => {
+    const waiting = !!message && message === pendingMessage;
+    cadence.hidden = !waiting;
+    const label = waiting || warning ? "重新檢查" : "載入更新";
+    if (reload.textContent !== label) reload.textContent = label;
     if (status.textContent !== message) status.textContent = message;
     // Inserting a newly visible banner above the stream changes the scroll offset
     // and the reload anchor. Keep the action reachable at the end during a read.
     if (banner.hidden && message && scrollY > 0 && parent.querySelector(".dashboard")) parent.append(banner);
     banner.className = warning ? "callout update-notice warn" : "callout update-notice";
+    banner.classList.toggle("waiting", waiting);
+    reload.classList.toggle("primary", waiting);
     banner.hidden = !message;
     const refresh = parent.closest("main")?.querySelector(".refresh-btn");
     if (refresh) {
@@ -1939,7 +1979,7 @@ function watchTimeline(parent, days, seq) {
     }
   };
   const pendingMessage = snapshot.context_pending === true
-    ? (snapshot.cards.length ? "還有畫面待整理，可稍後載入更新。" : "畫面已收到，活動卡待整理") : "";
+    ? (snapshot.cards.length ? "還有畫面待整理。" : "畫面已收到，活動卡待整理") : "";
   show(pendingMessage);
   if (!watchToday) return;
   mounted.push(() => {
@@ -1958,7 +1998,7 @@ function watchTimeline(parent, days, seq) {
         show(fingerprint(latest) !== baseline
           ? "有新的活動卡或更新。準備好時按「載入更新」。" : pendingMessage);
       } catch (error) {
-        if (current()) show("暫時無法檢查新的活動；畫面保留先前的內容。可稍後按「載入更新」重試。", true);
+        if (current()) show("暫時無法檢查新的活動；畫面保留先前的內容。可稍後按「重新檢查」重試。", true);
       } finally { reading = false; }
     }, 120000);
   });
@@ -2063,6 +2103,7 @@ async function timelinePage(parent, seq) {
       }, "view"),
     ), filterSelect));
   if (cards.length && currentView() === "grid") add(stream, el("p", "左側色條為實際時長，卡片高度依文字調整。", "hint schedule-key"));
+  let markNear = null;
   const grid = el("div", null, "dashboard"),
     left = el("section", null, "timeline-panel"),
     aside = el("aside");
@@ -2073,7 +2114,9 @@ async function timelinePage(parent, seq) {
   if (!cards.length && data.context_pending === true) {
     inspectedCard = null;
     watchTimeline(left, days, seq);
-    if (showStatus) add(left, statusLine(status));
+    left.classList.add("pending-day");
+    if (showStatus) add(left, statusLine(status.kind === "processing"
+      ? { ...status, text: "查看記錄設定" } : status));
     add(parent, left);
     return;
   }
@@ -2082,7 +2125,7 @@ async function timelinePage(parent, seq) {
     grid.classList.add("with-overview");
     const summary = daySummary(cards, showStatus ? status : null);
     if (displayCards.length) add(summary.querySelector(".landscape"), el("span", `${displayCards.length}\u00a0張`, "landscape-count"));
-    const jump = keyed(btn(displayCards.length ? "跳至首張" : "到結果", () => {
+    const jump = keyed(btn(displayCards.length ? "" : "到結果", () => {
       const target = left.querySelector(".activity, .event, button") || left;
       target.focus({ preventScroll: true });
       // Keep the complete summary controls in view when they fit above a full
@@ -2097,19 +2140,37 @@ async function timelinePage(parent, seq) {
       clearActivityHeader(start);
     }, "activity-jump"), "jump-activity");
     if (displayCards.length) {
-      jump.prepend(el("span", "↓ ", "jump-arrow"));
-      add(jump, el("span", ` · ${displayCards.length} 張`, "jump-count"));
-      jump.setAttribute("aria-label", `到首張活動，共 ${displayCards.length} 張活動卡`);
+      add(jump, el("span", "↓ ", "jump-arrow"), el("span", "跳至首張", "jump-label"),
+        el("span", " · ", "jump-divider"), el("span", `${displayCards.length} 張`, "jump-count"));
+      jump.title = "跳至第一張活動卡";
+      jump.querySelector(".jump-arrow").setAttribute("aria-hidden", "true");
+      jump.setAttribute("aria-label", `跳至首張 · ${displayCards.length} 張活動卡`);
     }
     const holder = el("div", null, "summary-actions");
     const details = summary.querySelector(".breakdown");
+    markNear = () => {
+      const first = left.querySelector(".activity, .event");
+      if (!first || !jump.isConnected) return;
+      const bar = $("nav")?.getBoundingClientRect();
+      const limit = bar && bar.top > innerHeight / 2 ? bar.top : innerHeight;
+      // Measured from the top of the page, so scrolling never makes the control come and go.
+      jump.classList.toggle("is-near", first.getBoundingClientRect().bottom + scrollY <= limit);
+    };
     if (details) {
       details.before(holder);
       add(holder, details, jump);
+      const connected = summary.querySelector(".status-ok");
+      if (connected) add(holder, connected);
     } else add(summary, jump);
     add(grid, summary);
   }
   add(grid, add(stream, left), aside);
+  if (markNear && typeof ResizeObserver !== "undefined") {
+    const observer = new ResizeObserver(() => left.isConnected ? markNear() : observer.disconnect());
+    observer.observe(left);
+    observer.observe(grid.firstElementChild);
+    observer.observe(document.documentElement);
+  }
   add(parent, grid);
   if (!cards.length) {
     add(left, day === journalDate() ? todayOnboarding(status) : emptyDay(history));
@@ -2154,7 +2215,14 @@ function todayOnboarding(status) {
       : status.kind === "no-ai"
         ? keyed(btn("設定 AI", () => go("settings", "settings-ai"), "primary"), "empty-ai")
         : null;
-  const box = emptyState("今天還沒有活動卡", action ? PROMISE : `${PROMISE}手機會在背景記錄，AI 整理後會出現在這裡。`, action);
+  const guidance = {
+    start: "先建立裝置金鑰，再到手機授權記錄。連線本身不會啟動擷取。",
+    devices: "請在「連線與裝置」建立新金鑰，並在手機上重新連線。",
+    ai: "不使用 AI 也能記錄。請確認手機已開啟自動記錄並完成同步。",
+    record: status.kind === "paused" ? "所有裝置已暫停上傳。可到設定恢復接收記錄。" : "請在手機確認自動記錄是否開啟，並查看「同步診斷」有沒有待傳時段。",
+  };
+  const box = emptyState("今天還沒有活動卡", guidance[status.target], action,
+    day > JOURNAL_START ? btn("查看前一天", () => { focusKey = "day-date"; return setDay(shift(day, -1)); }, action ? "quiet" : "primary") : null);
   add(box, statusLine(status));
   return box;
 }
@@ -2224,10 +2292,7 @@ function daySummary(cards, status = null) {
   const attributed = attributedCategoryTotals(cards, 0, Number.MAX_SAFE_INTEGER);
   const entries = Object.entries(attributed).filter(([, ms]) => ms > 0).sort((a, b) => b[1] - a[1]);
   if (entries.length) {
-    const top = entries.slice(0, 4);
-    const rest = entries.slice(4).reduce((n, [, ms]) => n + ms, 0);
-    const parts = [...top.map(([id, ms]) => ({ name: styleFor(id).name, color: styleFor(id).color, ms })),
-      ...(rest ? [{ name: "其他", color: "#b7c2b5", ms: rest }] : [])];
+    const parts = entries.map(([id, ms]) => ({ name: styleFor(id).name, color: styleFor(id).color, ms }));
     const bar = el("div", null, "stack day-stack");
     bar.setAttribute("aria-hidden", "true");
     const legend = el("ul", null, "stack-legend");
@@ -2255,7 +2320,10 @@ function daySummary(cards, status = null) {
         clearActivityHeader(anchor);
       }
     };
-    add(details, add(el("summary"), el("span", "分類明細", "summary-full"), el("span", "明細", "summary-short"), bar), legend);
+    const leading = parts[0];
+    const lead = el("span", `最多　${leading.name} · ${duration(leading.ms)}`, "leading-category");
+    lead.title = lead.textContent;
+    add(details, add(el("summary"), el("span", "分類明細", "summary-full"), el("span", "明細", "summary-short"), bar, lead), legend);
     if (m.categoryTotal > m.total) {
       const reduced = Object.keys(m.totals).filter(id => m.totals[id] > (attributed[id] || 0));
       const subject = reduced.length === 1 ? `${styleFor(reduced[0]).name}計入 ${duration(attributed[reduced[0]] || 0)}，` : "總計";
@@ -2267,22 +2335,13 @@ function daySummary(cards, status = null) {
       add(details, add(el("details", null, "overlap-rule"), el("summary", "如何計算重疊？"),
         el("p", "重疊時段只算一次，依序採用手動修正、畫面記錄、摘要、App 使用時段。同級時採用較晚開始的活動。", "day-footnote")));
     }
-    const description = el("span", parts.map(p => `${p.name} ${duration(p.ms)}`).join("，"), "sr-only");
+    const description = el("span", parts.length > 4 ? `共 ${parts.length} 個分類，展開查看各分類時長` : parts.map(p => `${p.name} ${duration(p.ms)}`).join("，"), "sr-only");
     description.id = "day-breakdown-description";
     details.querySelector("summary").setAttribute("aria-describedby", description.id);
     add(box, details, description);
   }
-  if (pastDayReplayNote(cards)) add(box, tokenText("p", "截圖只保留 24 小時，這天的卡片沒有回放", "day-footnote day-replay-note"));
-  if (status) {
-    const line = statusLine(status);
-    const breakdown = box.querySelector(".breakdown");
-    if (breakdown && status.kind === "not-started" && !inspectorMedia.matches) {
-      const summary = breakdown.querySelector("summary span");
-      summary.textContent = "分類與狀態";
-      breakdown.querySelector("summary").setAttribute("aria-label", "分類與狀態明細");
-      add(breakdown, line);
-    } else add(box, line);
-  }
+  if (pastDayReplayNote(cards)) add(box, tokenText("p", "回放副本最多保留 24 小時，這天的卡片沒有回放", "day-footnote day-replay-note"));
+  if (status) add(box, statusLine(status));
   return box;
 }
 /* Consecutive app-only cards of one app with at most five minutes between them become
@@ -2372,12 +2431,15 @@ function replayPeriod(members) {
   if (end < until) gaps.push({ start_ms: end, end_ms: until });
   const apps = [...new Set(members.map(m => m.app))];
   const titles = [...new Set(members.map(cardTitle))];
-  const names = apps.slice(0, 2).map(appName).join("、");
+  // Name the period after its longest activity. An app name repeats on every card of a busy day.
+  const spent = c => capturedIntervals(c).reduce((ms, range) => ms + range.end_ms - range.start_ms, 0);
+  const main = cardTitle(members.reduce((best, c) => spent(c) > spent(best) ? c : best));
+  const others = titles.filter(title => title !== main);
   const sameAppVisits = collapseAppOnly(members).length === 1;
   return {
     id: first.id, start_ms: first.start_ms, end_ms: until, members,
-    title: titles.length === 1 ? titles[0] : apps.length > 2 ? `${names}等 ${apps.length} 個 App` : names,
-    app: apps.length === 1 ? first.app : "", summary: titles.length > 1 ? titles.slice(0, 3).join(" · ") : "",
+    title: others.length ? `${main}，另\u00a0${others.length}\u00a0項` : main,
+    app: apps.length === 1 ? first.app : "", summary: others.length ? `另有：${others.slice(0, 2).join("、")}${others.length > 2 ? `等 ${others.length} 項` : ""}` : "",
     category: members.every(m => m.category === first.category) ? first.category : null,
     screen_derived: true, capture_gaps: gaps, sameAppVisits,
     has_replay: members.some(m => m.has_replay !== false),
@@ -2402,13 +2464,12 @@ function installTimelineInspector(aside, left, cards, dayCards) {
       b.classList.toggle("is-selected", selected);
       if (inspectorMedia.matches && !b.hasAttribute("aria-expanded")) b.setAttribute("aria-pressed", String(selected));
       else b.removeAttribute("aria-pressed");
-      const detail = b.parentElement.querySelector(".activity-details") || b;
-      if (selected) detail.setAttribute("aria-controls", "activity-inspector");
-      else detail.removeAttribute("aria-controls");
+      if (selected) b.setAttribute("aria-controls", "activity-inspector");
+      else b.removeAttribute("aria-controls");
     });
   };
   const reset = (focus) => {
-    const origin = inspectedCard?.key;
+    const origin = inspectedCard?.trigger || inspectedCard?.key;
     inspectedCard = null;
     mark(null);
     aside.classList.remove("inspecting");
@@ -2417,10 +2478,7 @@ function installTimelineInspector(aside, left, cards, dayCards) {
       add(el("div", null, "inspector-hint"),
         el("p", cards.length ? "選擇詳情，查看或修改活動。" : "有活動卡時，可在這裡查看與修改。", "muted")),
     );
-    if (focus) {
-      const detailKey = `detail-${origin}`;
-      restoreFocus(left.querySelector(`[data-key="${CSS.escape(detailKey)}"]`) ? detailKey : origin, true);
-    }
+    if (focus) restoreFocus(origin, true);
   };
   const open = (c, focus, group = null, returnKey = null) => {
     const key = cardKey(group ?? c);
@@ -2545,7 +2603,7 @@ function cardMeta(c, category = styleFor(c.category)) {
 function track(data, visible) {
   const lane = el("div", null, "timeline");
   lane.addEventListener("focusin", ({ target }) => {
-    if (target.matches(".event")) requestAnimationFrame(() => {
+    if (target.matches(".event, .event-replay")) requestAnimationFrame(() => {
       if (document.activeElement === target) clearActivityHeader(target);
     });
   });
@@ -2559,7 +2617,7 @@ function track(data, visible) {
   // Pack those visual spans, since nonoverlapping times can still overlap in pixels.
   const font = parseFloat(getComputedStyle(document.documentElement).fontSize);
   const narrow = innerWidth < font * 15;
-  const minCardHeight = Math.max(52, Math.ceil(font * (narrow ? 8.8 : 3.5)));
+  const minCardHeight = Math.max(52, Math.ceil(font * (narrow ? 10.5 : 3.5)));
   const hourPx = Math.max(HOUR_PX, minCardHeight * 3.8);
   // A short card's reserved height stays on the time scale, never over a collapsed gap.
   const reserve = (minCardHeight / hourPx) * 3600000;
@@ -2643,29 +2701,24 @@ function track(data, visible) {
       continue;
     }
     for (const { card: c, lane: index, lanes, top, bottom } of group.placed) {
-      // A fixed-height schedule cell opens its movie in the inspector or mobile detail sheet.
-      const b = keyed(btn("", () => {
-        openCard(c);
-        if (!replayAvailable(c)) return;
-        const detail = inspectorMedia.matches ? document.querySelector("#activity-inspector") : $("#modal-body");
-        const movie = detail?.querySelector(".card-replay");
-        if (movie) {
-          movie.playReplay();
-          movie.onready = () => detail.querySelector(".card-replay")?.scrollIntoView({ block: "nearest" });
-        }
-      }, "event"), cardKey(c));
+      // Opening the record must not start playback.
+      const b = keyed(btn("", () => openCard(c), "event"), cardKey(c));
+      const slot = el("div", null, "event-slot");
+      add(slot, b);
       if (c.members) b.visitKeys = c.members.map(cardKey);
       const height = bottom - top;
       const category = styleFor(c.category);
-      b.style.setProperty("--top", `${top}px`);
-      b.style.setProperty("--height", `${height}px`);
-      b.style.setProperty("--cat", category.color);
-      b.style.setProperty("--lane", index);
-      b.style.setProperty("--lanes", lanes);
+      slot.style.setProperty("--top", `${top}px`);
+      slot.style.setProperty("--height", `${height}px`);
+      slot.style.setProperty("--cat", category.color);
+      slot.style.setProperty("--lane", index);
+      slot.style.setProperty("--lanes", lanes);
       const replay = replayAvailable(c);
-      b.setAttribute("aria-label", `${eventLabel(c)}，${replay ? "播放時段回放" : "查看詳情"}`);
+      b.setAttribute("aria-label", `${eventLabel(c)}，查看詳情`);
       b.title = b.getAttribute("aria-label").replaceAll("，", " · ");
-      if (!narrow && bottom > top + minCardHeight) {
+      // Leave room for a wrapped metadata row and a full title before showing a summary.
+      if (!narrow && height >= Math.max(minCardHeight, 6 * font)) {
+        if (lanes === 1 && height >= 8 * font) b.classList.add("roomy");
         add(b, add(el("span", null, "event-head"),
           el("span", `${cardTimes(c)} · ${cardLength(c)}`, "event-time"),
           c.pending_context === true || c.category === null ? null : catChip(category),
@@ -2681,17 +2734,32 @@ function track(data, visible) {
         if (narrow) add(b, el("small", cardTimes(c)), el("small", `${c.category === null ? "" : category.name + " · "}${cardLength(c)}`));
         else add(b, el("small", `${c.category === null ? "" : category.name + " · "}${cardTimes(c)} · ${cardLength(c)}`));
       }
-      const affordance = el("span", replay ? "▶ 回放  ›" : "›", "event-go");
-      affordance.setAttribute("aria-hidden", "true");
-      add(b, affordance);
-      if (replay) b.classList.add("has-replay");
+      if (replay) {
+        const play = keyed(btn("", () => {
+          if (!inspectorMedia.matches || timelineInspector?.key !== cardKey(c)) openCard(c);
+          if (inspectorMedia.matches && inspectedCard) inspectedCard.trigger = play.dataset.key;
+          const detail = inspectorMedia.matches ? $("#activity-inspector") : $("#modal-body");
+          const movie = detail?.querySelector(".card-replay");
+          if (movie) {
+            movie.onready = () => detail.querySelector(".card-replay")?.scrollIntoView({ block: "nearest" });
+            movie.playReplay();
+          }
+        }, "event-replay"), `play-${cardKey(c)}`);
+        add(play, icon("play"), el("span", "回放"));
+        play.setAttribute("aria-label", `回放，${cardTitle(c)}，${cardTimes(c)}`);
+        add(slot, play);
+      } else {
+        const arrow = el("span", "›", "event-go");
+        arrow.setAttribute("aria-hidden", "true");
+        add(b, arrow);
+      }
       const highlight = () => {
-        const active = b.matches(":focus-visible") || (b.matches(":hover") && !lane.querySelector(".event:focus-visible"));
+        const active = slot.matches(":focus-within") || (slot.matches(":hover") && !lane.querySelector(".event-slot:focus-within"));
         for (const marker of lane.querySelectorAll(`.recorded-span[data-card="${CSS.escape(cardKey(c))}"]`))
           marker.classList.toggle("is-active", active);
       };
-      for (const event of ["pointerenter", "pointerleave", "focus", "blur"]) b.addEventListener(event, highlight);
-      add(lane, b);
+      for (const event of ["pointerenter", "pointerleave", "focusin", "focusout"]) slot.addEventListener(event, highlight);
+      add(lane, slot);
     }
   }
   if (today) {
@@ -2719,7 +2787,9 @@ function searchPanel(parent) {
   q.name = "q";
   q.autocomplete = "off";
   q.placeholder = "輸入關鍵字";
-  q.value = search.q;
+  // Words typed while an earlier search was still running. They outlive the redraw that shows its results.
+  const typed = search.draft;
+  q.value = typed?.q ?? search.q;
   q.maxLength = 100;
   q.required = true;
   const qLabel = el("label", "關鍵字");
@@ -2729,8 +2799,10 @@ function searchPanel(parent) {
   q.setAttribute("aria-describedby", hint.id);
   add(queryCell, qLabel, q);
   const rangeCell = cell("search-range");
-  const days = keyed(select(rangeCell, "範圍", [["1", "最近 24 小時"], ["7", "最近 7 天"], ["30", "最近 30 天"]], String(search.days)), "search-days");
-  const category = keyed(select(cell(), "分類（選填）", [["", "全部分類"], ...prefs.categories.map((c) => [c.id, c.name])], search.category), "search-category");
+  const days = keyed(select(rangeCell, "範圍", [["1", "最近 24 小時"], ["7", "最近 7 天"], ["30", "最近 30 天"]], String(typed?.days ?? search.days)), "search-days");
+  const categoryCell = cell();
+  const category = keyed(select(categoryCell, "分類（選填）", [["", "全部分類"], ...prefs.categories.map((c) => [c.id, c.name])], typed?.category ?? search.category), "search-category");
+  if (category.selectedIndex < 0) category.value = "";
   const period = (from, to) => [from, to].map(ms => new Date(ms).toLocaleString("zh-TW", { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })).join(" 至 ");
   const scope = el("p", null, "hint search-scope");
   scope.id = "search-scope";
@@ -2747,8 +2819,15 @@ function searchPanel(parent) {
   updateScope();
   // The rolling range spans the whole form so its two endpoints are not squeezed into one column.
   scope.classList.add("search-scope-row");
+  const progress = el("div", null, "hint");
+  progress.setAttribute("role", "status");
   const run = async (more) => {
+    if (!form.isConnected || !search || (more && !search.cursor)) return;
+    // A newer submission must invalidate every page of the previous request,
+    // including responses still parsing JSON or returning an error.
+    search = { ...search, draft: null };
     const text = q.value.trim();
+    const submitted = [q.value, days.value, category.value];
     if (!text) {
       search.error = "請輸入關鍵字。";
       focusKey = "search-q";
@@ -2756,8 +2835,11 @@ function searchPanel(parent) {
     }
     if (!more) {
       const toMs = Date.now();
-      Object.assign(search, { q: text, days: Number(days.value), category: category.value, cards: [], cursor: null, scanned: 0, done: false, toMs, fromMs: toMs - Number(days.value) * 86_400_000 });
+      Object.assign(search, { q: text, ran: false, days: Number(days.value), category: category.value, cards: [], cursor: null, scanned: 0, done: false, toMs, fromMs: toMs - Number(days.value) * 86_400_000 });
     }
+    progress.textContent = more ? "正在繼續搜尋…" : "搜尋中…";
+    const previous = box.querySelector(".search-results");
+    if (previous && !more) previous.hidden = true;
     const owner = search;
     const loaded = owner.cards.length;
     owner.error = "";
@@ -2765,6 +2847,7 @@ function searchPanel(parent) {
       const result = await searchActivities((path) => api(path, undefined, "GET", () => search === owner), {
         q: search.q, category: search.category, fromMs: search.fromMs, toMs: search.toMs, cursor: more ? search.cursor : null,
       });
+      if (search !== owner) return;
       owner.cards.push(...result.cards);
       Object.assign(owner, { cursor: result.cursor, scanned: search.scanned + result.scanned, done: result.done, ran: true });
     } catch (e) {
@@ -2780,7 +2863,10 @@ function searchPanel(parent) {
     // After 繼續搜尋, focus stays on it while more remain; otherwise on the first newly loaded result.
     // Results list newest first, so the newest newly loaded card is the first new one shown.
     const added = searchOrder(owner.cards.slice(loaded))[0];
-    focusKey = !more ? "search-results" : !owner.done ? "search-more" : added ? "search-" + cardKey(added) : "search-results";
+    const editing = [q, days, category].find(control => control === document.activeElement);
+    if (form.isConnected && [q.value, days.value, category.value].some((value, i) => value !== submitted[i]))
+      owner.draft = { q: q.value, days: Number(days.value), category: category.value };
+    focusKey = owner.draft && editing ? editing.dataset.key : !more ? "search-results" : !owner.done ? "search-more" : added ? "search-" + cardKey(added) : "search-results";
     await shell();
   };
   form.onsubmit = (event) => {
@@ -2795,25 +2881,48 @@ function searchPanel(parent) {
   rangeCell.after(scope);
   add(form, submit);
   if (search.ran) {
+    // Keep the keyword and submit action available while browsing results.
+    // Scope controls still belong to the same form, even when collapsed.
+    form.classList.add("search-again");
+    qLabel.classList.add("sr-only");
     const refine = el("details", null, "search-refine");
-    const condition = [days.selectedOptions[0].textContent, category.value && category.selectedOptions[0].textContent].filter(Boolean).join(" · ");
-    add(box, add(refine, el("summary", condition + " · 修改"), form, hint), scope);
-    // The form and the result disclosure share the same bounded interval.
+    const summary = el("summary");
+    const filters = add(el("div", null, "search-filters"), rangeCell, categoryCell);
+    add(form, add(refine, summary, filters, hint));
+    add(box, form, scope);
     const interval = innerWidth < parseFloat(getComputedStyle(document.documentElement).fontSize) * 16
       ? add(el("details", null, "query-interval"), el("summary", "查看範圍"), scope) : null;
     if (interval) add(box, interval);
-    refine.ontoggle = () => {
-      if (refine.open) rangeCell.after(scope);
-      else {
-        if (interval) interval.querySelector("summary").after(scope); else refine.after(scope);
-        scope.replaceChildren(...tokenText("span", `以現在為準：${period(search.fromMs, search.toMs)}`).childNodes);
-        used.hidden = true;
+    const draft = el("p", "條件已修改，按「搜尋」更新結果。", "hint search-draft");
+    add(box, draft);
+    const describeFilters = () => {
+      const choice = [days.selectedOptions[0].textContent, category.selectedOptions[0].textContent];
+      summary.textContent = choice.join(" · ");
+      const changed = Number(days.value) !== search.days || category.value !== search.category;
+      const edited = changed || q.value.trim() !== search.q;
+      // Returning from a result shows what was last in the form, not words that were taken back.
+      search.draft = edited ? { q: q.value, days: Number(days.value), category: category.value } : null;
+      draft.hidden = !edited;
+      for (const action of box.querySelectorAll(".search-more, #search-widen")) action.disabled = edited;
+      used.hidden = !changed;
+      if (changed) {
+        const original = search.category ? styleFor(search.category).name : "全部分類";
+        used.textContent = `目前結果：${original} · ${period(search.fromMs, search.toMs)}`;
       }
-      if (interval) interval.hidden = refine.open;
-      if (refine.open) updateScope();
     };
-    refine.open = !!search.error;
+    q.addEventListener("input", describeFilters);
+    days.addEventListener("change", describeFilters);
+    category.addEventListener("change", describeFilters);
+    describeFilters();
+    refine.ontoggle = () => {
+      if (refine.open) filters.after(scope);
+      else if (interval) interval.querySelector("summary").after(scope);
+      else form.after(scope);
+      if (interval) interval.hidden = refine.open;
+    };
+    refine.open = !!search.error || (!!typed && (typed.days !== search.days || typed.category !== search.category));
   } else add(box, form, hint);
+  add(box, progress);
   if (search.error) {
     const error = el("p", search.error, "error");
     error.setAttribute("role", "alert");
@@ -2833,6 +2942,7 @@ function searchPanel(parent) {
     const scanned = search.done && !interval ? tokenText("p", `已查完 · 檢查 ${search.scanned} 筆`, "hint search-checked") : null;
     add(results, add(el("div", null, "query-overview"), heading, el("p", `「${search.q}」`, "query-used"), scanned), used);
     if (!n && search.done) {
+      add(results, el("p", search.category ? "可以移除分類條件，或改用標題、摘要中的短詞。" : "試試較短的關鍵字，例如 app 名稱。搜尋不含截圖或原始畫面文字。", "muted"));
       if (widen) {
         const wider = keyed(btn("改搜最近 30 天", async () => {
           search.days = 30;
@@ -2857,7 +2967,6 @@ function searchPanel(parent) {
         b.style.setProperty("--cat", style.color);
         const timelineDay = timelineDayOf(c.start_ms);
         const elsewhere = timelineDay !== group.date ? `在 ${shortDate(timelineDay, false)} 的時間軸` : null;
-        b.setAttribute("aria-label", [eventLabel(c), shortDate(group.date), elsewhere, "開啟這天的時間軸"].filter(Boolean).join("，"));
         // Same order as a timeline card: title, time · length + chips, summary, then the 04:00 note.
         cardFace(b, c, style);
         function highlight(node, excerpt) {
@@ -2876,6 +2985,7 @@ function searchPanel(parent) {
           add(b, app);
         }
         if (elsewhere) add(b, tokenText("span", elsewhere, "search-timeline-day"));
+        b.setAttribute("aria-label", `${faceLabel(b, c)}，${shortDate(group.date)}，開啟這天的時間軸`);
         add(list, add(el("li", null, "activity-item search-item"), b));
       }
       add(results, list);
@@ -2926,11 +3036,24 @@ function cardTitle(c) {
   return !c.title || c.title === c.app ? appName(c.app) : c.title;
 }
 /* Shared card structure (DESIGN §4): line 1 title; line 2 時間 · 時長 + category +
-   exception badges; line 3 a two-line summary; playable periods have a separate detail action. */
+   exception badges; line 3 a two-line summary; playable periods have a separate replay action. */
 function cardFace(b, c, category = styleFor(c.category)) {
   const summary = cardSummary(c);
   return add(b, el("strong", cardTitle(c), "activity-title"), cardMeta(c, category),
     summary ? el("span", summary, "activity-summary") : null);
+}
+// Keep visible words in order for voice control, including highlighted search excerpts.
+// Read only the start of a long summary. The complete text remains in the detail view.
+function faceLabel(button, card) {
+  const words = [...button.children].map(node => {
+    if (node.classList.contains("activity-summary")) return clipText(node.textContent);
+    if (node.classList.contains("activity-head"))
+      return [...node.children].map(field => field.textContent).join(" ");
+    return node.textContent;
+  });
+  const app = appName(card.app);
+  if (card.app && app !== cardTitle(card) && !button.querySelector(".matched-app")) words.push(app);
+  return words.filter(Boolean).join(" ");
 }
 // Keep the activity intact when choosing a shorter playback range.
 function replayParts(c, now = Date.now()) {
@@ -3016,7 +3139,7 @@ function activityList(parent, cards, dayCards = cards) {
   const list = el("ol", null, "activity-list");
   let closeReplay = null;
   list.addEventListener("focusin", ({ target }) => {
-    if (!target.matches(".activity:focus-visible")) return;
+    if (!target.matches(".activity:focus-visible, .activity-replay-toggle:focus-visible")) return;
     requestAnimationFrame(() => {
       // Tab may scroll the page after the focus event. Preserve the native
       // position unless it leaves the card under the sticky date header.
@@ -3040,10 +3163,12 @@ function activityList(parent, cards, dayCards = cards) {
       add(list, divider);
     }
     const category = styleFor(c.category);
-    const b = keyed(btn("", () => openCard(c), "activity"), cardKey(c));
+    const b = keyed(btn("", () => {
+      closeReplay?.(false);
+      openCard(c);
+    }, "activity"), cardKey(c));
     if (c.members) b.visitKeys = c.members.map(cardKey);
     b.style.setProperty("--cat", category.color);
-    b.setAttribute("aria-label", `${eventLabel(c)}，查看詳情`);
     b.title = "查看活動詳情";
     cardFace(b, c, category);
     if (!c.members && counts.get(c.category) === 1) {
@@ -3052,12 +3177,17 @@ function activityList(parent, cards, dayCards = cards) {
       if (credited < raw) {
         const note = `扣除重疊 ${duration(raw - credited)}，計入 ${duration(credited)}`;
         const deduction = el("span", null, "activity-deduction");
-        for (const part of note.split("，")) add(deduction, tokenText("span", part));
-        add(b.querySelector(".activity-time"), deduction);
-        b.setAttribute("aria-label", `${eventLabel(c)}，${note}，查看詳情`);
+        for (const part of note.split("，")) add(deduction, tokenText("span", part + " "));
+        add(b.querySelector(".activity-time"), document.createTextNode(" "), deduction);
       }
     }
+    const face = faceLabel(b, c);
+    b.setAttribute("aria-label", `${face}，查看詳情`);
     const item = el("li", null, "activity-item");
+    const kinds = [...new Set((c.members ?? []).map(m => m.category))];
+    // One sector per category. The card itself names them.
+    if (kinds.length > 1) item.style.setProperty("--dot", `conic-gradient(${kinds.map((id, i) =>
+      `${styleFor(id).color} ${100 * i / kinds.length}% ${100 * (i + 1) / kinds.length}%`).join(", ")})`);
     item.dataset.cardId = c.id;
     item.style.setProperty("--cat", category.color);
     add(item, b);
@@ -3065,15 +3195,11 @@ function activityList(parent, cards, dayCards = cards) {
       const host = el("div", null, "inline-card-replay");
       host.id = `replay-panel-${c.id}`;
       host.hidden = true;
-      const toggle = b;
-      toggle.classList.add("activity-replay-toggle");
+      const toggle = keyed(el("button", null, "activity-replay-toggle"), `play-${cardKey(c)}`);
+      toggle.type = "button";
       toggle.id = `replay-toggle-${c.id}`;
-      toggle.querySelector(".activity-title").prepend(icon("play"));
-      const detail = keyed(btn("詳情", () => {
-        closeReplay?.(false);
-        openCard(c);
-      }, "activity-details"), `detail-${cardKey(c)}`);
-      detail.setAttribute("aria-label", `活動詳情，${cardTimes(c)}`);
+      const actionText = el("span", "回放");
+      add(toggle, icon("play"), actionText);
       let collapse = () => {};
       const portions = replayParts(c);
       let primary, picker;
@@ -3088,19 +3214,20 @@ function activityList(parent, cards, dayCards = cards) {
         let description = label ? `${label} 時段回放` : "播放時段回放";
         if (!portions.length) {
           // The saved capture minute needs no index fetch or speed conversion.
-          toggle.querySelector(".replay-resume")?.remove();
+          b.querySelector(".replay-resume")?.remove();
+          b.setAttribute("aria-label", `${face}，查看詳情`);
           const point = replayMemory.get(replayBookmarkKey(c));
           if (point && point.at > now - REPLAY_WINDOW_MS && point.at >= c.start_ms && point.at < c.end_ms) {
             const minute = time(point.at);
             const played = point.playedPercent != null;
             const cue = el("span", played ? `本頁續播 · 上次 ${minute}` : `本頁從 ${minute} 續播`, "replay-resume");
-            description = played ? `本頁續播時段回放，上次停在 ${minute}，已播 ${point.playedPercent}%`
-              : `本頁從 ${minute} 續播時段回放`;
+            description = played ? `時段回放，已播 ${point.playedPercent}%` : "時段回放";
             if (played) {
               cue.classList.add("has-progress");
               cue.style.setProperty("--played", point.playedPercent + "%");
             }
-            toggle.append(cue);
+            b.append(cue);
+            b.setAttribute("aria-label", `${faceLabel(b, c)}，查看詳情`);
           }
         }
         if (primary) {
@@ -3110,7 +3237,9 @@ function activityList(parent, cards, dayCards = cards) {
           delete picker.dataset.current;
           picker.selectedIndex = 0;
         }
-        toggle.setAttribute("aria-label", `${eventLabel(c)}，${description}`);
+        actionText.textContent = last || b.querySelector(".replay-resume") ? "續播" : "回放";
+        toggle.title = description;
+        toggle.setAttribute("aria-label", `${actionText.textContent}，${faceLabel(b, c)}，${description}`);
         return target ?? c;
       }
       // This local disclosure must stay enabled so collapse can restore focus to it.
@@ -3160,7 +3289,9 @@ function activityList(parent, cards, dayCards = cards) {
         replay.playReplay();
         toggle.setAttribute("aria-expanded", "true");
         if (trigger.matches("button")) trigger.setAttribute("aria-expanded", "true");
-        toggle.setAttribute("aria-label", `${eventLabel(c)}，收合時段回放`);
+        actionText.textContent = "收合";
+        toggle.title = "收合時段回放";
+        toggle.setAttribute("aria-label", `${face}，收合時段回放`);
         // Follow changes in the bars only until the reader scrolls away.
         let alignedAt = window.scrollY;
         const alignReplay = () => {
@@ -3195,8 +3326,8 @@ function activityList(parent, cards, dayCards = cards) {
         picker = replayPartPicker(c, portions, openRange);
         picker.setAttribute("aria-controls", host.id);
         row.append(primary, picker);
-        item.append(detail, row);
-      } else item.append(detail);
+        item.append(toggle, row);
+      } else item.append(toggle);
       host.addEventListener("keydown", event => {
         if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
         event.preventDefault();
@@ -3585,8 +3716,10 @@ function cardDetail(box, c, { current, saved, openVisit }) {
   add(toggle, icon("edit"), el("span", "修改文字"));
   // A collapsed group has no single text to edit; each visit opens its own detail.
   if (!c.members) {
-    original.before(toggle, editor);
-    if (original.textContent.length > 160) {
+    // Keep the summary next to its metadata. Long notes retain a shortcut above the fold.
+    if (original.textContent.length <= 160) original.after(toggle, editor);
+    else {
+      original.before(toggle, editor);
       const jump = btn("前往分類 ↓", () => {
         const selected = picker.querySelector('[aria-pressed="true"]') || picker.querySelector("button");
         if (!selected) return;
@@ -3634,7 +3767,12 @@ function cardReplay(c, current, inlineHeading = null, opening = null) {
   poster.setAttribute("aria-hidden", "true");
   add(poster, icon("play"));
   const length = el("small", "準備中…");
-  const action = el("span", "播放回放");
+  // The same position is called 續播 on the card and here.
+  const playLabel = () => {
+    const at = replayMemory.get(memoryKey)?.at;
+    return at >= c.start_ms && at < c.end_ms ? `續播回放 · 上次 ${time(at)}` : "播放回放";
+  };
+  const action = el("span", playLabel());
   const summary = add(el("summary"), poster, add(el("span"), action, length));
   const status = el("p", "", "hint replay-status");
   status.setAttribute("role", "status");
@@ -3650,9 +3788,18 @@ function cardReplay(c, current, inlineHeading = null, opening = null) {
   let playOnOpen = false, recheck = false;
   function setRecheck(value) {
     recheck = value;
-    action.textContent = value ? "重新檢查回放" : "播放回放";
+    action.textContent = value ? "重新檢查回放" : playLabel();
   }
-  holder.playReplay = () => { playOnOpen = true; holder.open = true; };
+  holder.playReplay = () => {
+    if (holder.open && results.childElementCount) {
+      // Already open: the same button resumes a paused movie or starts a finished one again.
+      results.querySelector('.replay-play:not([data-state="pause"])')?.click();
+      holder.onready?.();
+      return;
+    }
+    playOnOpen = true;
+    holder.open = true;
+  };
   summary.onclick = () => { playOnOpen = !holder.open && (!recheck || !!holder.recoverOpening); };
   add(holder, summary, status, error, retry, results);
   let reading = null, stop = () => {}, index = null, expires = 0, coverRevision = 0;
@@ -3954,7 +4101,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   const gapSummary = () => {
     const i = timeline.longestGap;
     if (i == null) return "";
-    return `${timeline.gapCount} 處空檔，最長約 ${duration(images[i].at_ms - images[i - 1].at_ms)}`;
+    return `${timeline.gapCount} 處沒有記錄，最長約 ${duration(images[i].at_ms - images[i - 1].at_ms)}`;
   };
   const gapDetails = () => {
     const i = timeline.longestGap;
@@ -3972,7 +4119,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
       "快轉和倒退以播放時間計算。在畫面上橫拖可找時間，手指往上移再橫拖可微調。" +
       (memoryKey === null ? "" : "收合後可在本頁續播。重新整理或關閉網頁會清除位置。");
     else {
-      const time = sourceTime(item.at_ms).slice(0, 5);
+      const time = "擷取 " + sourceTime(item.at_ms).slice(0, 5);
       const selectable = minutes.length > 2;
       if (selectable && minutes.options[0].text !== time) minutes.options[0].text = time;
       stamp.replaceChildren(...tokenText("span", `${selectable ? "" : time} · ${appName(item.app)}`).childNodes);
@@ -4089,14 +4236,23 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   let gapTimer;
   const showGap = text => {
     gapHint.textContent = text;
+    gapHint.removeAttribute("data-gaps");
     stageNotice.removeAttribute("data-continuation");
     stageNotice.textContent = text;
     clearTimeout(gapTimer);
     gapTimer = setTimeout(clearGap, 1100);
   };
+  // Say what the time-lapse does with this period, for example 45 分縮成 10 秒.
+  const condensed = () => {
+    if (images.length < 2) return "縮時播放";
+    const span = images.at(-1).at_ms - images[0].at_ms;
+    return span < 60000 ? "縮時播放" : `${duration(span)}縮成 ${replayPlaybackTime(timeline.duration)}`;
+  };
   const clearGap = () => {
     gapHint.textContent = waiting ? "確認後續" : hasContinuation ? "可續播"
-      : timeline.gapCount ? `${timeline.gapCount} 處空檔` : speedBtn.value === "慢讀" ? "每張 2 秒" : "縮時播放";
+      : timeline.gapCount ? `${timeline.gapCount} 處沒有記錄，已跳過` : speedBtn.value === "慢讀" ? "每張 2 秒" : condensed();
+    // The mark before the words is the legend for the marks under the track.
+    gapHint.toggleAttribute("data-gaps", !waiting && !hasContinuation && timeline.gapCount > 0);
     stageNotice.toggleAttribute("data-continuation", hasContinuation && !waiting);
     stageNotice.textContent = waiting || hasContinuation ? gapHint.textContent : "";
   };
@@ -4106,6 +4262,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   const progress = el("input");
   progress.type = "range"; progress.min = "0"; progress.max = String(timeline.duration); progress.step = "1";
   progress.setAttribute("aria-label", "回放進度");
+  progress.setAttribute("aria-description", "縮時回放會跳過空檔。快轉和倒退使用播放秒數，擷取時間是手機記錄當下的時間。");
   progress.className = "replay-slider-input";
   progress.replayStarts = images.map((_, i) => timeline.startOf(i));
   const elapsed = el("span", "0 秒"), total = el("span", replayPlaybackTime(timeline.duration));
@@ -4134,7 +4291,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   }
   labelCaptures();
   const slider = add(el("div", null, "replay-progress"), progress, marks, gapMarks,
-    add(el("div", null, "replay-ends"), elapsed, previousPicture, gapHint, panToggle, chapters, nextPicture, total));
+    add(el("div", null, "replay-ends"), elapsed, gapHint, panToggle, chapters, total));
   // Short clips use one-second jumps so the controls don't skip the whole movie.
   const back = btn("", () => jump(-timeline.jumpMs), "replay-step");
   const play = el("button", null, "replay-play");
@@ -4191,7 +4348,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
   timeLapse.label = "縮時播放";
   for (const label of REPLAY_SPEEDS) {
     if (label === "慢讀") speedBtn.add(new Option("慢讀 · 每張 2 秒", label));
-    else timeLapse.append(new Option(label, label));
+    else timeLapse.append(new Option("縮時 " + label, label));
   }
   speedBtn.append(timeLapse);
   speedBtn.value = replaySpeed;
@@ -4225,7 +4382,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
     }
   };
   const actions = add(el("div", null, "replay-actions"),
-    add(el("span", null, "replay-actions-start"), speedBtn), back, play, ahead,
+    add(el("span", null, "replay-actions-start"), speedBtn), previousPicture, back, play, ahead, nextPicture,
     add(el("span", null, "replay-actions-end"), full));
   const header = add(el("div", null, "replay-header"), top, info);
   header.classList.toggle("period-header", !!inlineHeading);
@@ -4479,7 +4636,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
     const item = images[timeline.frameAt(position)];
     if (!item) return;
     const gaps = !playing && timeline.gapCount ? "，" + gapSummary() : "";
-    progress.setAttribute("aria-valuetext", `${replaySpoken(position)}，共 ${replaySpoken(timeline.duration)}，${sourceTime(item.at_ms)}，${appName(item.app)}${gaps}`);
+    progress.setAttribute("aria-valuetext", `${replaySpoken(position)}，共 ${replaySpoken(timeline.duration)}，擷取 ${sourceTime(item.at_ms)}，${appName(item.app)}${gaps}`);
   };
   let waiting = false, waitTimer, timedOutTail = null, hasContinuation = false, disposed = false;
   clearGap();
@@ -4508,7 +4665,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
     if (seeking && !scrubTime.hidden) {
       const target = timeline.frameAt(position);
       const time = sourceTime(images[target].at_ms);
-      const targetTime = shown === target && onStage ? time : `尋找 ${time}…`;
+      const targetTime = shown === target && onStage ? `擷取 ${time}` : `尋找擷取畫面 ${time}…`;
       const label = pan?.fine ? `微調 · ${targetTime}` : pan?.hint ? `${targetTime}\n上移可微調` : targetTime;
       if (pan?.hint) fineHintSeen = true;
       if (scrubTime.textContent !== label) scrubTime.textContent = label;
@@ -4783,7 +4940,7 @@ function replayPlayer(images, { current, refreshIndex = null, recoverOpening = n
     // A playback second can span many capture seconds. Keep the requested
     // instant distinct from the caption of the picture currently on screen.
     const time = sourceTime(images[timeline.frameAt(position)].at_ms);
-    scrubTime.textContent = `目標 ${time}`;
+    scrubTime.textContent = `目標擷取時間 ${time}`;
     scrubTime.hidden = false;
     say(`目標擷取時間 ${time}`);
     jumpTimer = setTimeout(() => {
@@ -5594,12 +5751,14 @@ function briefCard(parent, saved, from, to) {
     focusKey = "brief-title";
     await shell();
   };
+  const destination = el("p", `產生回顧會把這段時間的活動卡送到 ${aiLabel(ai)}（${providerHost()}），不含截圖。`, "disclosure");
   if (!saved) add(box, el("p", "暫時讀不到已保存的回顧；請重新整理。", "callout warn"));
   if (brief) {
     add(
       box,
       el("p", brief.text, "brief-text"),
       el("p", "AI 產生，可能有誤，請對照時間軸。", "hint"),
+      destination,
       row(
         keyed(btn("重新產生", generate), "brief-generate"),
         keyed(btn("刪除", async () => {
@@ -5614,10 +5773,10 @@ function briefCard(parent, saved, from, to) {
     add(
       box,
       el("p", `還沒有${periodWord()}的回顧。`, "muted"),
+      destination,
       row(keyed(btn("產生 AI 回顧", generate, "primary generate"), "brief-generate")),
     );
   }
-  add(box, el("p", `會把這段時間的活動卡送到 ${providerHost()}`, "disclosure"));
 }
 function timeSplit(parent, overview, partial = false) {
   const box = panel("時間分配", "split-card");
@@ -5628,6 +5787,7 @@ function timeSplit(parent, overview, partial = false) {
   const rows = overview.categories.filter((c) => c.duration_ms > 0).sort((a, b) => b.duration_ms - a.duration_ms);
   const total = rows.reduce((n, c) => n + c.duration_ms, 0);
   if (!rows.length) return add(box, el("p", "這段時間沒有活動卡；空白不會被猜測或填補。", "muted"));
+  add(box.querySelector("h2"), tokenText("span", duration(total), "review-total"));
   const chart = el("ul", null, "bars");
   rows.forEach((c) => {
     const style = styleFor(c.category);
@@ -5642,6 +5802,19 @@ function timeSplit(parent, overview, partial = false) {
     ));
   });
   add(box, chart);
+}
+/* Apps share one color. Category colors keep a single meaning on this page. */
+function appBars(apps) {
+  const total = apps.reduce((sum, item) => sum + item.duration_ms, 0);
+  const chart = el("ul", null, "bars app-bars");
+  for (const item of apps) {
+    const bar = add(el("div", null, "bar"), el("i"));
+    bar.style.setProperty("--progress", `${100 * item.duration_ms / apps[0].duration_ms}%`);
+    bar.style.setProperty("--cat", "var(--accent)");
+    add(chart, add(el("li", null, "chart-row"), el("span", appName(item.app), "app-bar-name"), bar,
+      tokenText("small", duration(item.duration_ms))));
+  }
+  return add(el("div"), chart, tokenText("p", `前 ${apps.length} 項合計 ${duration(total)}`, "hint"));
 }
 function weeklyAppsPanel(apps) {
   const top = panel("常用應用程式", "apps-card");
@@ -5660,28 +5833,7 @@ function weeklyAppsPanel(apps) {
     return add(top, add(el("div", null, "single-app"), el("strong", appName(only.app)),
       tokenText("span", `${duration(only.duration_ms)} · 100%`)));
   }
-  const colors = ["#6d9f80", "#efc08a", "#85a8ce", "#b9a1d8", "#dfa4a7"];
-  const total = ranked.reduce((sum, item) => sum + item.duration_ms, 0);
-  const ring = el("div", null, "donut");
-  ring.setAttribute("aria-hidden", "true");
-  let start = 0;
-  ring.style.background = `conic-gradient(${ranked.map((item, index) => {
-    const end = start + 360 * item.duration_ms / total;
-    const stop = `${colors[index]} ${start}deg ${end}deg`;
-    start = end;
-    return stop;
-  }).join(",")})`;
-  add(ring, add(el("div"), el("small", `前 ${ranked.length} 項合計`), el("strong", duration(total))));
-  const legend = el("ul", null, "legend");
-  for (const [index, item] of ranked.entries()) {
-    const line = el("li");
-    line.style.setProperty("--cat", colors[index]);
-    add(legend, add(line,
-      add(el("span"), el("i", null, "dot"), document.createTextNode(appName(item.app))),
-      el("span", duration(item.duration_ms)),
-    ));
-  }
-  add(top, add(el("div", null, "week-app-chart"), ring, legend));
+  add(top, appBars(ranked));
   return top;
 }
 
@@ -5691,9 +5843,7 @@ function topApps(parent, overview) {
   if (!overview) return failed(box, "常用應用程式");
   const apps = overview.apps.filter((a) => a.duration_ms > 0).slice(0, 5);
   if (!apps.length) return add(box, el("p", "這段時間沒有 app 記錄。", "muted"));
-  const list = el("ol", null, "app-list");
-  apps.forEach((a) => add(list, add(el("li"), el("span", appName(a.app)), el("small", duration(a.duration_ms)))));
-  add(box, list);
+  add(box, appBars(apps));
 }
 /* Topics only when the server labelled them with the model; local keywords are just card titles. */
 function topicsVisible(overview) {
@@ -5726,10 +5876,7 @@ function weeklyActivityPanel(days) {
       await go("timeline", "timeline-content");
     }), key);
     detail.className = `week-day-link week-comparison-row${row.future ? " is-future" : ""}${row.truncated ? " is-partial" : ""}`;
-    if (!row.future) {
-      detail.id = key;
-      detail.setAttribute("aria-label", `${shortDate(row.date)}，${status}，開啟這天的時間軸`);
-    }
+    if (!row.future) detail.id = key;
     const track = el("span", null, "week-horizontal-track");
     track.setAttribute("aria-hidden", "true");
     if (row.total && !row.future) {
@@ -5756,6 +5903,15 @@ function weeklyActivityPanel(days) {
     add(dateLabel, dateOnly);
     add(detail, dateLabel, track, add(el("span", null, "week-row-status"),
       el("span", amount(status), "week-status-full"), shortStatus), chevron);
+    if (!row.future) {
+      // The visible date and duration form the name at every width. Supply only
+      // the information absent from the compact row for screen readers.
+      if (brief !== status) {
+        const extra = row.total ? weekTopText(row.topCategories) : "不代表沒有活動";
+        if (extra) add(detail.querySelector(".week-row-status"), el("span", `，${extra}`, "week-brief-extra sr-only"));
+      }
+      add(detail, el("span", "開啟這天的時間軸", "sr-only"));
+    }
     add(list, add(el("li"), detail));
   }
   const toggle = btn("", () => {
@@ -5771,7 +5927,7 @@ function weeklyActivityPanel(days) {
   }
   syncWeekMode();
   box.querySelector(".week-legend").before(toggle);
-  add(box, list, tokenText("p", `滿格 ${duration(scale)}${rows.some(r => r.truncated) ? " · 斜線為部分載入" : ""}`, "hint week-scale-end"));
+  add(box, list);
   const mean = recordedWeekAverage(rows, today);
   if (mean) {
     const info = el("details", null, "week-average");
@@ -6097,7 +6253,7 @@ async function devicesDialog() {
               );
               if (journal) topic(body, "連接 Android 手機", [
                 "安裝並開啟 PocketLog app，填入上方伺服器網址與這把日誌金鑰，按「驗證並連線」。",
-                "回到網站的時間軸，最上面的狀態列會顯示手機是否已連線。記錄、截圖與 AI 整理仍要在手機另外同意。",
+                "回到網站的時間軸，最上面的狀態列會顯示手機是否已連線。記錄與截圖需在手機授權。AI 自動整理由伺服器設定控制。",
               ]);
               topic(body, journal ? "連接私人 API 工具" : "設定私人上傳工具", [
                 ["以 HTTPS 連線至上方伺服器，透過 ", code("Authorization: Bearer <裝置金鑰>"), " 請求標頭帶入金鑰；不要放進網址。"],
@@ -6192,30 +6348,49 @@ async function settingsPage(parent, seq) {
   const jump = el("div", null, "section-jump");
   jump.setAttribute("role", "navigation");
   jump.setAttribute("aria-label", "設定的段落");
+  const mark = (id) => jump.querySelectorAll("button").forEach((b) => {
+    const on = b.dataset.key === `jump-${id}`;
+    b.classList.toggle("current", on);
+    if (on) {
+      b.setAttribute("aria-current", "location");
+      // Scroll only the chip row sideways; never move the page.
+      if (jump.scrollWidth > jump.clientWidth)
+        jump.scrollLeft = Math.max(0, b.offsetLeft - jump.offsetLeft - 14);
+    } else b.removeAttribute("aria-current");
+  });
+  let jumpY = null;
   SETTINGS_SECTIONS.forEach(([id, name]) =>
-    add(jump, keyed(btn(name, () => restoreFocus(`settings-${id}`), "chip"), `jump-${id}`)));
+    add(jump, keyed(btn(name, () => {
+      mark(id);
+      const heading = focusTarget(`settings-${id}`);
+      heading?.focus({ preventScroll: true });
+      heading?.closest("section").scrollIntoView({ block: "start" });
+      jumpY = window.scrollY;
+    }, "chip"), `jump-${id}`)));
   add(parent, jump);
-  // The chip of the section currently in view is marked as the current position.
+  // A jump may land short of the heading at the bottom of the page.
+  // Honor the chosen destination until the reader scrolls again.
+  jump.syncPosition = () => {
+    const docked = innerWidth < 1100 && getComputedStyle(jump).position === "sticky";
+    const covered = docked ? jump.offsetHeight : 0;
+    const clearance = covered + "px";
+    if (parent.style.getPropertyValue("--section-clear") !== clearance)
+      parent.style.setProperty("--section-clear", clearance);
+    if (jumpY === window.scrollY) return;
+    jumpY = null;
+    const end = window.scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
+    const visible = [...parent.querySelectorAll(".settings-section")]
+      .find((section) => section.getBoundingClientRect().bottom > Math.max(covered + 14, innerHeight * 0.2));
+    if (end) mark("help");
+    else if (visible) mark(visible.dataset.section);
+  };
   mounted.push(() => {
-    if (typeof IntersectionObserver === "undefined") return;
-    const mark = (id) => jump.querySelectorAll("button").forEach((b) => {
-      const on = b.dataset.key === `jump-${id}`;
-      b.classList.toggle("current", on);
-      if (on) {
-        b.setAttribute("aria-current", "location");
-        // Scroll only the chip row sideways; never move the page.
-        if (jump.scrollWidth > jump.clientWidth)
-          jump.scrollLeft = Math.max(0, b.offsetLeft - jump.offsetLeft - 14);
-      } else b.removeAttribute("aria-current");
+    jump.syncPosition();
+    const observer = new ResizeObserver(() => {
+      if (!jump.isConnected) observer.disconnect();
+      else jump.syncPosition();
     });
-    const seen = new Map();
-    const observer = new IntersectionObserver((entries) => {
-      if (!jump.isConnected) return observer.disconnect();
-      entries.forEach((e) => seen.set(e.target.dataset.section, e.isIntersecting ? e.boundingClientRect.top : null));
-      const visible = SETTINGS_SECTIONS.map(([id]) => id).find((id) => seen.get(id) !== null && seen.get(id) !== undefined);
-      if (visible) mark(visible);
-    }, { rootMargin: "-10% 0px -55% 0px" });
-    parent.querySelectorAll(".settings-section").forEach((section) => observer.observe(section));
+    observer.observe(jump);
   });
 
   /* 1. 記錄 — the web shows each phone's last contact instead of capture switches. */
@@ -6242,7 +6417,7 @@ async function settingsPage(parent, seq) {
   if (control)
     add(record, toggleSwitch(
       "暫停所有裝置",
-      control.paused ? "已暫停：伺服器拒絕新的記錄。" : "暫停後伺服器會拒絕新的記錄。",
+      control.paused ? "伺服器已拒收新記錄。各手機下次同步才會停止。" : "暫停後伺服器會拒絕新的記錄。",
       control.paused,
       "settings-collection",
       async (pause) => {
@@ -6250,8 +6425,10 @@ async function settingsPage(parent, seq) {
           !(await ask(
             pause ? "暫停所有裝置？" : "恢復接收手機記錄？",
             pause
-              ? "伺服器會立刻拒絕新的記錄，並刪除還沒整理的截圖和畫面文字（已整理的活動卡會保留）。手機要到下次同步才會停止。"
-              : "手機會在下次同步時繼續上傳。恢復不會替手機打開任何權限。",
+              ? ["伺服器會立刻拒收新記錄，刪除未整理的截圖和畫面文字，保留已整理的活動卡。",
+                "手機要到下次同步才會停止。如果手機離線直到恢復後才連線，這段期間的記錄可能會補傳。要立即停止，請在手機關閉自動記錄。"]
+              : ["手機下次同步時會依原本授權繼續記錄及上傳。恢復不會替手機打開任何權限。",
+                "若手機一直離線而沒有收到暫停通知，可能會補傳暫停期間的記錄。"],
             pause ? "暫停" : "恢復記錄",
             pause,
           ))
@@ -6414,8 +6591,8 @@ async function settingsPage(parent, seq) {
   add(help, el("p", PROMISE, "hint"));
   topic(help, "時間軸沒有活動卡", [
     "確認手機填的是這個網址和一把有效的金鑰（「記錄」會顯示最後連線時間）。",
-    "在手機打開「自動記錄」，並授予「使用情況存取」和「輔助使用」。",
-    "截圖在充電時才上傳；app 使用時段約每 15 分鐘同步。",
+    "在手機開啟「自動記錄」並允許「使用情況存取」。想記錄畫面才需要允許「輔助使用」並選擇 app。",
+    "使用時段約每 15 分鐘整理。請查看手機「同步診斷」與充電、網路限制，也可從時間軸手動上傳。",
   ]);
   topic(help, "手機連不上或金鑰失效", [
     `手機要用和這個網站相同的網址：HTTPS 可以在任何地方使用；http:// 只限${PRIVATE_NETWORKS}裡的位址。`,
@@ -6423,7 +6600,7 @@ async function settingsPage(parent, seq) {
     "更換 Owner 金鑰後，所有手機金鑰都會失效。",
   ]);
   topic(help, "AI 沒有整理", [
-    "在「AI 設定」打開「自動整理新截圖」；更換 AI 後它會自動關閉。",
+    "在「AI 設定」打開「自動整理活動」；更換 AI 後它會自動關閉。",
     "「測試並儲存」只會送一段固定的測試文字。",
   ]);
   topic(help, "找不到 Owner 金鑰", [
@@ -6589,7 +6766,7 @@ async function changeProvider(p, current, action) {
     controls.forEach(([n, disabled]) => { if (n.isConnected) n.disabled = disabled; });
   }
 }
-function aiForm(p, saved) {
+function aiForm(p, saved, probeFailed) {
   const seq = renderSeq;
   const current = () => p.isConnected && seq === renderSeq;
   const initial = presetFor(ai);
@@ -6699,7 +6876,13 @@ function aiForm(p, saved) {
       choose.focus({ focusVisible: false });
     };
     add(form, row(loadModels), listBox);
-    const images = check(form, "讓 AI 看截圖", same ? ai.image_support : preset.images !== false, "模型要能讀圖片；關閉時只送畫面文字。");
+    const images = check(form, "讓 AI 看截圖", same ? ai.image_support : preset.images !== false,
+      "開啟後，若另行同意自動整理，畫面文字與截圖都可能傳給這項服務。只想傳文字可關閉。");
+    const savedImages = images.checked;
+    const unsaved = el("p", "", "hint unsaved-note");
+    unsaved.setAttribute("role", "status");
+    images.addEventListener("change", () => { unsaved.textContent = images.checked === savedImages ? "" : "尚未儲存。按「測試並儲存」後才會生效。"; });
+    add(form, unsaved);
     let format = null;
     if (custom) {
       const advanced = el("details", null, "topic");
@@ -6711,7 +6894,7 @@ function aiForm(p, saved) {
     const describe = () => {
       let host = "";
       try { host = new URL(custom ? endpoint.value.trim() : preset.endpoint.replace("{model}", "m")).host; } catch { host = "你填的網址"; }
-      disclosure.textContent = `先儲存，再送一段固定測試文字到 ${host}（不含記錄，可能有極少費用）。`;
+      disclosure.textContent = `先儲存，再送一段固定測試文字到 ${host}（不含記錄，可能有極少費用）。${ai.enabled ? "只要重新儲存，已開啟的自動整理和每日回顧就會先關閉，要再開啟一次。" : ""}`;
     };
     describe();
     if (endpoint) endpoint.oninput = describe;
@@ -6720,6 +6903,7 @@ function aiForm(p, saved) {
       feedback.replaceChildren();
       const settings = providerSettings(chosen, model.value, endpoint?.value);
       if (!custom && !(same && ai.has_key) && !key.value.trim()) throw Error("請貼上金鑰。");
+      const wasAutomatic = ai.enabled && !!ai.auto_summarize;
       const body = { ...settings, image_support: images.checked };
       if (format) body.response_format = format.value;
       if (key.value.trim()) body.api_key = key.value.trim();
@@ -6745,13 +6929,14 @@ function aiForm(p, saved) {
           const box = el("div", null, "callout warn");
           box.setAttribute("role", "alert");
           add(box, el("p", `設定已儲存，但測試沒有成功：${failure}`), el("p", "請檢查金鑰和模型名稱，修改後再按一次「測試並儲存」。", "hint"));
-          feedback.replaceChildren(box);
+          const destination = probeFailed?.() || feedback;
+          destination.replaceChildren(box);
           box.tabIndex = -1;
           box.focus();
           return;
         }
         await saved();
-        notice(`已連接：${aiLabel(ai)}`);
+        notice(`已連接：${aiLabel(ai)}${wasAutomatic ? "。自動整理已關閉，需要時請到「AI」重新開啟。" : ""}`);
       });
     }, "primary large"), "ai-save");
     add(form, row(submit), disclosure, feedback);
@@ -6775,13 +6960,21 @@ function providerDialog(done) {
       close();
       await done();
     };
-    if (!ai.enabled) add(p, el("p", "AI 會看截圖和畫面文字，替每段時間寫標題和摘要。", "hint"));
-    const formBox = el("div");
+    if (!ai.enabled) add(p, el("p", "可選擇是否傳送截圖。自動整理會用畫面文字和允許的截圖產生標題與摘要。", "hint"));
+    const formBox = el("div", null, "provider-editor");
     add(p, formBox);
-    aiForm(formBox, finish);
+    if (ai.enabled) add(formBox, el("p", "修改服務、金鑰或模型後，請按「測試並儲存」。", "hint"));
+    aiForm(formBox, finish, () => {
+      // The save succeeded. The form and both switches must reflect that provider even if its probe failed.
+      if (root.querySelector(".onboarding")) onboard(1);
+      else refreshOnClose = true;
+      providerDialog(done);
+      return $("#modal .ai-feedback") || add($("#modal-body"), el("div")).lastChild;
+    });
     if (!ai.enabled) return;
     const auto = el("section", null, "ai-automation");
-    add(auto, el("h3", "自動化"));
+    add(auto, el("h3", "自動化"), el("p",
+      "使用已儲存的服務。開關各自生效，不需再按儲存。", "hint"));
     aiSwitches(auto, rerender);
     add(p, auto, add(el("div", null, "danger-zone"), keyed(btn("停用並刪除金鑰", async () => {
       if (await removeProvider()) await finish();
@@ -6828,23 +7021,26 @@ function toggleSwitch(label, hint, on, key, change) {
   add(wrap, text, b);
   return wrap;
 }
-/* 自動整理新截圖 (provider-bound auto switch) and 每天自動產生回顧 (brief schedule). */
+/* 自動整理活動 (provider-bound auto switch) and 每天自動產生回顧 (brief schedule). */
 function aiSwitches(parent, rerender, schedule) {
   const box = el("div", null, "switches");
+  const config = ai;
+  const scope = config.image_support ? "畫面文字與截圖" : "畫面文字，不含截圖";
+  const disclosure = `所有裝置新上傳及待整理的內容會送到 ${aiLabel(config)}（${providerHost(config)}）。範圍為${scope}。`;
   add(parent, box);
   add(box, toggleSwitch(
-    "自動整理新截圖",
-    ai.auto_summarize ? "手機上傳的截圖和畫面文字會自動送到你的 AI。" : "關閉中：活動卡只顯示 app 名稱和畫面文字。",
-    !!ai.auto_summarize,
+    "自動整理活動",
+    config.auto_summarize ? disclosure : "關閉中：活動卡只顯示 app 名稱和畫面文字。",
+    !!config.auto_summarize,
     "switch-auto",
     async (enable) => {
       if (
         enable &&
         !(await ask(
-          "讓 AI 自動整理新截圖？",
+          "讓 AI 自動整理活動？",
           [
-            `目的地：${aiLabel(ai)}（${providerHost()}）`,
-            `之後手機上傳的畫面文字${ai.image_support ? "和截圖" : ""}會自動送出，不再逐筆詢問，會持續產生 API 費用。`,
+            disclosure,
+            "也會傳送活動標題以整理主題。不再逐筆詢問，會持續產生 API 費用。已送出的內容無法撤回。",
             "更換 AI 後會自動關閉，需要重新打開。",
           ],
           "開啟",
@@ -6852,7 +7048,7 @@ function aiSwitches(parent, rerender, schedule) {
       )
         return;
       await changeProvider(box, () => box.isConnected, async () => {
-        ai = await api("/v1/ai/auto", { provider_id: ai.provider_id, enabled: enable }, "PUT");
+        ai = await api("/v1/ai/auto", { provider_id: config.provider_id, enabled: enable }, "PUT");
         focusKey = "switch-auto";
         await rerender("switch-auto");
         notice(enable ? "已開啟自動整理" : "已關閉自動整理");
@@ -6866,7 +7062,7 @@ function aiSwitches(parent, rerender, schedule) {
       scheduleRow.replaceChildren(el("p", "暫時讀不到每天回顧的設定。", "muted"));
       return;
     }
-    const on = current.enabled && current.provider_id === ai.provider_id;
+    const on = current.enabled && current.provider_id === config.provider_id;
     const at = `${String(Math.floor(current.minute_of_day / 60)).padStart(2, "0")}:${String(current.minute_of_day % 60).padStart(2, "0")}`;
     scheduleRow.replaceChildren(toggleSwitch(
       "每天自動產生回顧",
@@ -6879,7 +7075,7 @@ function aiSwitches(parent, rerender, schedule) {
           !(await ask(
             "每天自動產生回顧？",
             [
-              `每天 ${at} 把前一天最多 100 張活動卡（標題、摘要、app、時間）送到 ${aiLabel(ai)}（${providerHost()}）；週一另外整理上一週。`,
+              `每天 ${at} 把前一天最多 100 張活動卡（標題、摘要、app、時間）送到 ${aiLabel(config)}（${providerHost(config)}）；週一另外整理上一週。`,
               "不會送截圖或畫面原文。回顧在你的伺服器保存 30 天，會產生 API 費用。",
             ],
             "開啟",
@@ -6893,7 +7089,7 @@ function aiSwitches(parent, rerender, schedule) {
           await api("/v1/briefs/schedule", {
             ...current,
             enabled: enable,
-            provider_id: enable ? ai.provider_id : current.provider_id,
+            provider_id: enable ? config.provider_id : current.provider_id,
             timezone: enable ? timezone : current.timezone,
             daily: enable ? true : current.daily,
             weekly: enable ? true : current.weekly,
@@ -6976,6 +7172,16 @@ function languageDialog() {
   });
 }
 function categoriesDialog() {
+  let dirty = () => false;
+  let pending = () => false;
+  const mayLeave = async () => {
+    // The request is already on its way, so 放棄 would promise something this page cannot do.
+    if (pending()) {
+      notice("正在儲存，完成後會自動關閉。");
+      return false;
+    }
+    return !dirty() || await ask("放棄還沒儲存的修改？", "分類與規則的修改還沒儲存，離開後不會保留。", "放棄修改", true);
+  };
   modal("分類與自動規則", (container) => {
     const p = el("div");
     add(container, p);
@@ -6996,6 +7202,9 @@ function categoriesDialog() {
     const draft = structuredClone(workspaceBaseline);
     let invalidatePreview = () => {};
     draft.rules ||= [];
+    const edited = value => JSON.stringify([value.categories, value.rules || []]);
+    const untouched = edited(draft);
+    dirty = () => p.isConnected && edited(draft) !== untouched;
     const categoryList = el("div");
     add(p, categoryList);
     function renderCategory(c) {
@@ -7048,6 +7257,7 @@ function categoriesDialog() {
       renderRules();
       categoryList.querySelector(`[data-category-id="${c.id}"]`).focus();
     });
+    addCategory.classList.add("add-category");
     add(p, addCategory);
     add(
       p,
@@ -7232,6 +7442,7 @@ function categoriesDialog() {
     recovery.setAttribute("aria-label", "分類儲存復原");
     add(p, recovery);
     let saving = false, recoverySeq = 0;
+    pending = () => saving && p.isConnected;
     function announceRecovery(title, message) {
       recovery.hidden = false;
       const heading = el("h3", title);
@@ -7245,6 +7456,8 @@ function categoriesDialog() {
     }
     async function recover(attemptedRevision) {
       const seq = ++recoverySeq;
+      // 「正在儲存，完成後會自動關閉」 is no longer true once the server refused.
+      $("#modal").querySelectorAll(".dialog-feedback").forEach(node => node.remove());
       announceRecovery("分類草稿已保留", "正在核對私人伺服器的最新設定，尚未重試儲存。");
       let latest;
       try { latest = await api("/v1/workspace", null, undefined, () => current() && seq === recoverySeq); }
@@ -7317,8 +7530,8 @@ function categoriesDialog() {
     add(
       p,
       add(
-        el("div", null, "actions"),
-        btn("取消", () => close()),
+        el("div", null, "actions sticky-actions"),
+        btn("取消", async () => { if (await mayLeave()) close(true); }),
         btn(
           "儲存分類",
           () => saveCategories(),
@@ -7326,7 +7539,7 @@ function categoriesDialog() {
         ),
       ),
     );
-  });
+  }, { guard: mayLeave });
 }
 function storageLine(storage) {
   return `已用 ${gib(storage.used_bytes)} / ${gib(storage.limit_bytes)}`;
@@ -7343,18 +7556,22 @@ function storageDialog(storage) {
       p,
       el(
         "p",
-        "活動卡和畫面文字永久保存。伺服器使用的空間超過上限時，會從最舊、已整理過的截圖開始刪除，只保留文字。",
+        "活動卡與畫面文字永久保存。一般截圖沒有 24 小時的期限。空間超過上限時，伺服器會從最舊、已整理過的截圖開始刪除。",
       ),
+      el("p", "只有另外保存的回放副本最多保留 24 小時。回放到期不會刪除一般截圖。", "hint"),
       facts([
         ["目前使用", gib(storage.used_bytes)],
         ["截圖", `${storage.image_count.toLocaleString()} 張（${gib(storage.image_bytes)}）`],
+        ["文字、活動卡與其他", gib(storage.used_bytes - storage.image_bytes)],
       ]),
+      el("p", "調低上限只會刪除截圖。文字、活動卡與其他資料不會因此減少。", "hint"),
     );
     const min = storage.min_limit_bytes / 1024 ** 3, max = storage.max_limit_bytes / 1024 ** 3;
     const size = field(p, `上限（GB，${min}–${max}）`, String(Math.round(storage.limit_bytes / 1024 ** 3)), "number");
     size.min = String(min);
     size.max = String(max);
     size.step = "1";
+    size.classList.add("storage-limit");
     add(
       p,
       row(
@@ -7456,8 +7673,9 @@ if (inBrowser) {
     const dialog = event.currentTarget;
     if (!dialog.open) {
       dialog.oncancel = null;
+      guardedKeys?.abort();
       dialog.querySelector('form[method="dialog"]').onsubmit = null;
-      $("#modal-body").replaceChildren();
+      clearModalContent();
       restoreModalFocus();
     }
     if (refreshOnClose && root.querySelector("nav")) {
@@ -7475,7 +7693,10 @@ if (inBrowser) {
       });
     }
   });
-  addEventListener("scroll", syncCompactBar, { passive: true });
+  addEventListener("scroll", () => {
+    syncCompactBar();
+    root.querySelector(".section-jump")?.syncPosition?.();
+  }, { passive: true });
   // <details> toggle does not bubble; capture it to keep each summary's aria-expanded current.
   addEventListener("toggle", ({ target }) => {
     if (target instanceof HTMLDetailsElement)
@@ -7484,6 +7705,7 @@ if (inBrowser) {
   addEventListener("resize", () => {
     fitChrome(root.querySelector("main > .top"));
     fitChrome(root.querySelector("nav"));
+    root.querySelector(".section-jump")?.syncPosition?.();
   });
   const offline = $("#offline");
   // Timeline and 回顧 show the connection in their own status banner instead.

@@ -3,6 +3,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright-core");
 
+// 45 分縮成 10 秒, or the plain words when the period is shorter than a minute.
+const CONDENSED = /^(縮時播放|(?:\d+ 小時(?: \d+ 分)?|\d+ 分)縮成 .+秒)$/;
 async function check(browser, action) {
   const page = await browser.newPage({ hasTouch: ["parts", "manyParts", "scrub", "toolbar", "viewport", "zoomPlayback", "fineScrub", "fling", "fallback"].includes(action), viewport: { width: 390, height: 860 }, timezoneId: "UTC", reducedMotion: "reduce" });
   const errors = [];
@@ -145,7 +147,18 @@ async function check(browser, action) {
     for (const width of [1280, 960]) {
       await page.setViewportSize({ width, height: 800 });
       await page.locator(".event").click();
+      const edit = page.getByText("修改文字", { exact: true });
+      await edit.waitFor();
+      assert.equal(await track.count(), 0, "Reading an event must not start playback");
+      await page.keyboard.press("Escape");
+      await edit.waitFor({ state: "detached" });
+      await page.locator(".event-replay").click();
       await pause.click();
+      if (width === 1280) {
+        // The open player answers the same button: it resumes instead of ignoring the press.
+        await page.locator(".event-replay").click();
+        await pause.click();
+      }
       assert.deepEqual(latest(), second);
       assert.equal(await track.getAttribute("max"), "27000");
       assert(Number(await track.inputValue()) >= 5000);
@@ -170,7 +183,7 @@ async function check(browser, action) {
     const card = page.locator(".activity-replay-toggle");
     await card.waitFor();
     await page.evaluate(() => Object.defineProperty(document, "fullscreenEnabled", { value: false }));
-    const summary = card.locator(".activity-summary");
+    const summary = page.locator(".activity-item:has(.activity-replay-toggle) .activity-summary");
     assert(await summary.isVisible());
     assert((await card.getAttribute("aria-label")).endsWith("播放時段回放"));
     await auditPlayer("day");
@@ -192,17 +205,19 @@ async function check(browser, action) {
     await track.evaluate(node => { node.value = 12000; node.dispatchEvent(new Event("input")); });
     const durationLabels = page.locator(".replay-ends > span[aria-hidden=true]");
     assert.deepEqual(await durationLabels.allTextContents(), ["12 秒", "24 秒"]);
-    const minutesShown = () => jumps.evaluateAll(nodes => nodes.map(node => getComputedStyle(node, "::before").content));
-    assert.deepEqual(await minutesShown(), ['"擷取 09:05"', '"擷取 09:14"']);
+    // Capture times describe a jump on press and to a screen reader. They are not printed next to the playback seconds.
+    const minutesKept = () => jumps.evaluateAll(nodes => nodes.map(node => node.dataset.minute));
+    assert(await jumps.evaluateAll(nodes => nodes.every(node => getComputedStyle(node, "::before").content === "none")));
+    assert.deepEqual(await minutesKept(), ["擷取 09:05", "擷取 09:14"]);
     assert.equal(await center(), playingCenter);
     assert(await jumps.evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth && node.offsetHeight >= 44)));
     const speed = page.getByRole("combobox", { name: "播放速度" });
     assert.equal(await speed.inputValue(), "1×");
-    assert.deepEqual(await speed.locator("option").allTextContents(), ["慢讀 · 每張 2 秒", "0.5×", "1×", "2×", "4×"]);
+    assert.deepEqual(await speed.locator("option").allTextContents(), ["慢讀 · 每張 2 秒", "縮時 0.5×", "縮時 1×", "縮時 2×", "縮時 4×"]);
     await speed.press("Home");
     assert.equal(await speed.inputValue(), "慢讀");
     assert.deepEqual(await durationLabels.allTextContents(), ["24 秒", "48 秒"]);
-    assert.deepEqual(await minutesShown(), ['"擷取 09:07"', '"擷取 09:11"']);
+    assert.deepEqual(await minutesKept(), ["擷取 09:07", "擷取 09:11"]);
     await track.press("Home");
     // The information action describes the visible picture. A seek can
     // return before the replacement for the previous picture is decoded.
@@ -229,10 +244,10 @@ async function check(browser, action) {
     await page.keyboard.press("Escape");
     assert(await card.evaluate(node => node === document.activeElement));
     assert(await summary.isVisible());
-    const cue = card.locator(".replay-resume");
+    const cue = page.locator(".activity-item:has(.activity-replay-toggle) .replay-resume");
     await cue.waitFor();
     assert.equal(await cue.textContent(), "本頁續播 · 上次 09:00");
-    assert.match(await card.getAttribute("aria-label"), /本頁續播時段回放，上次停在 09:00，已播 \d+%$/);
+    assert.match(await card.getAttribute("aria-label"), /本頁續播 · 上次 09:00.*，時段回放，已播 \d+%$/);
     await card.press("Enter");
     await page.locator(".replay-stage canvas").waitFor();
     assert(await cue.isHidden());
@@ -243,7 +258,7 @@ async function check(browser, action) {
     await page.keyboard.press("Escape");
     removedPicture = "garden-2"; // Another device removed the bookmarked picture.
     assert.equal(await cue.textContent(), "本頁續播 · 上次 09:01");
-    assert((await card.getAttribute("aria-label")).endsWith("本頁續播時段回放，上次停在 09:01，已播 8%"));
+    assert.match(await card.getAttribute("aria-label"), /本頁續播 · 上次 09:01.*，時段回放，已播 8%$/);
     assert.equal(await cue.evaluate(node => node.style.getPropertyValue("--played")), "8%");
     await auditPlayer("day with resume progress");
     assert(await cue.evaluate(node => node.scrollWidth <= node.clientWidth && parseFloat(getComputedStyle(node, "::after").width) > 0));
@@ -257,7 +272,7 @@ async function check(browser, action) {
     await page.waitForFunction(() => document.querySelector(".replay-slider-input").valueAsNumber === 30000);
     await page.keyboard.press("Escape");
     assert.equal(await cue.textContent(), "本頁從 09:13 續播");
-    assert((await card.getAttribute("aria-label")).endsWith("本頁從 09:13 續播時段回放"));
+    assert.match(await card.getAttribute("aria-label"), /本頁從 09:13 續播.*，時段回放$/);
     assert.equal(await cue.evaluate(node => getComputedStyle(node, "::after").content), "none");
     assert(requests.some(path => path.endsWith("/garden-16/image")));
     release();
@@ -266,7 +281,7 @@ async function check(browser, action) {
     await page.locator('.replay-play[data-state="pause"]').press("Space");
     await page.keyboard.press("Escape");
     assert.equal(await cue.textContent(), "本頁續播 · 上次 09:13");
-    assert.match(await card.getAttribute("aria-label"), /上次停在 09:13，已播 \d+%$/);
+    assert.match(await card.getAttribute("aria-label"), /上次 09:13.*，時段回放，已播 \d+%$/);
     let releaseTail;
     holdPicture = new Promise(resolve => { releaseTail = resolve; });
     await card.press("Enter");
@@ -512,6 +527,15 @@ async function check(browser, action) {
     assert(await scale.isVisible());
     await track.dispatchEvent("pointerup");
     assert(await scale.isHidden());
+    // Between the phone and desktop layouts the speed menu is wider than full screen. Play must stay centred.
+    for (const width of [440, 480, 560, 640]) {
+      await page.setViewportSize({ width, height: 740 });
+      const offset = await page.locator(".replay-actions").evaluate(node => {
+        const mid = el => el.getBoundingClientRect().left + el.getBoundingClientRect().width / 2;
+        return mid(node.querySelector(".replay-play")) - mid(node);
+      });
+      assert(Math.abs(offset) <= 1, JSON.stringify({ width, offset }));
+    }
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 740 });
       // Inspect both rectangles in the same layout, even during scroll alignment.
@@ -524,10 +548,16 @@ async function check(browser, action) {
         await page.locator(".replay-speed").selectOption(speed);
         const bounds = await page.locator(".replay-actions").evaluate(node => {
           const mid = el => el.getBoundingClientRect().left + el.getBoundingClientRect().width / 2;
+          const moves = [...node.querySelectorAll(".replay-picture-step, .replay-step, .replay-play")];
           return { offset: mid(node.querySelector(".replay-play")) - mid(node),
+            // Previous picture, back, play, ahead, next picture: one row, in order around play.
+            order: moves.map(el => ["replay-picture-step", "replay-step", "replay-play"].find(name => el.classList.contains(name))).join() ===
+                "replay-picture-step,replay-step,replay-play,replay-step,replay-picture-step" &&
+              moves.every((el, i) => !i || el.getBoundingClientRect().left >= moves[i - 1].getBoundingClientRect().right - 1 &&
+                el.getBoundingClientRect().top < moves[0].getBoundingClientRect().bottom),
             targets: [...node.querySelectorAll("button, select")].map(el => [el.offsetWidth, el.offsetHeight]) };
         });
-        assert(Math.abs(bounds.offset) <= 1 && bounds.targets.length === 5 &&
+        assert(Math.abs(bounds.offset) <= 1 && bounds.order && bounds.targets.length === 7 &&
           bounds.targets.every(([w, h]) => w >= 44 && h >= 44), JSON.stringify({ width, speed, bounds }));
       }
       await track.focus();
@@ -1103,7 +1133,6 @@ async function check(browser, action) {
     const previous = page.getByRole("button", { name: "上一張", exact: true });
     for (const step of [previous, next]) {
       assert(["上一張", "下一張"].includes(await step.innerText()));
-      assert(await step.evaluate(node => getComputedStyle(node).backgroundColor !== "rgba(0, 0, 0, 0)"));
       const bounds = await step.boundingBox();
       assert(bounds.width >= 44 && bounds.height >= 44 && bounds.x >= 0 && bounds.x + bounds.width <= 320);
     }
@@ -1189,6 +1218,15 @@ async function check(browser, action) {
       images[0].at_ms = images[1].at_ms - (action === "panNotice" ? 2 : 45) * 60000;
       document.body.append(...replayPlayer(images.slice(0, 2), {
         current: () => true, setStop: stop => { window.stopPlayer = stop; }, refreshIndex: () => gate,
+      }));
+      return;
+    }
+    if (action === "emptyWait") {
+      // Everything was deleted elsewhere while the player waited for more.
+      document.body.append(...replayPlayer(images.slice(0, 2), {
+        current: () => true, setStop: stop => { window.stopPlayer = stop; }, startPlaying: true,
+        refreshIndex: () => new Promise(resolve => { window.releaseIndex = () => resolve([]); }),
+        onEmpty: () => { window.emptied = true; },
       }));
       return;
     }
@@ -1279,13 +1317,13 @@ async function check(browser, action) {
       assert(Math.abs(tick.x + tick.width / 2 - rail.x - rail.width / 2) < 1);
       assert(tick.y > rail.y + rail.height / 2 && tick.y + tick.height <= rail.y + rail.height);
       assert.equal(await marker.evaluate(node => getComputedStyle(node).pointerEvents), "none");
-      assert((await track.getAttribute("aria-valuetext")).includes(`1 處空檔，最長約 ${minutes} 分`));
+      assert((await track.getAttribute("aria-valuetext")).includes(`1 處沒有記錄，最長約 ${minutes} 分`));
     };
     await checkGap();
-    if (minutes === 2) assert.equal(await page.locator(".replay-gap:visible").textContent(), "1 處空檔");
+    if (minutes === 2) assert.equal(await page.locator(".replay-gap:visible").textContent(), "1 處沒有記錄，已跳過");
     const details = page.locator(".replay-read-picture");
     await details.press("Enter");
-    assert((await page.locator(".replay-stamp").textContent()).includes(`1 處空檔，最長約 ${minutes} 分`));
+    assert((await page.locator(".replay-stamp").textContent()).includes(`1 處沒有記錄，最長約 ${minutes} 分`));
     await details.press("Enter");
     await page.setViewportSize({ width: 844, height: 390 });
     await page.locator(".replay-full").press("Enter");
@@ -1492,16 +1530,16 @@ async function check(browser, action) {
     const time = page.locator(".replay-scrub-time");
     await track.evaluate(input => { input.value = 500; input.dispatchEvent(new Event("input")); });
     await track.press("j");
-    assert.equal(await time.innerText(), "目標 09:00:00");
+    assert.equal(await time.innerText(), "目標擷取時間 09:00:00");
     await move("touchStart", 0, 0);
     await move("touchMove", box.width * .3, 10);
     await move("touchMove", box.width * .8, 40);
-    await time.filter({ hasText: "尋找 09:00:20…" }).waitFor();
+    await time.filter({ hasText: "尋找擷取畫面 09:00:20…" }).waitFor();
     await page.waitForTimeout(1400);
     assert(await time.isVisible());
     assert(await first.isVisible());
     release();
-    await time.filter({ hasText: /^09:00:20$/ }).waitFor();
+    await time.filter({ hasText: /^擷取 09:00:20$/ }).waitFor();
     const target = page.locator('.replay-stage canvas[data-position="2"]');
     assert.deepEqual(await target.evaluate(node => {
       const pixel = document.createElement("canvas").getContext("2d");
@@ -1512,6 +1550,15 @@ async function check(browser, action) {
     await time.waitFor({ state: "hidden" });
     assert.equal(await play.getAttribute("data-state"), "play");
     assert.equal(requests.filter(url => url.endsWith("/demo-2/image")).length, 1);
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("Passed", action);
+    return;
+  }
+  if (action === "emptyWait") {
+    await page.locator(".replay-gap").filter({ hasText: "確認後續" }).waitFor();
+    await page.evaluate(() => window.releaseIndex());
+    await page.waitForFunction(() => window.emptied === true);
     assert.deepEqual(errors, []);
     await page.close();
     console.log("Passed", action);
@@ -1571,7 +1618,7 @@ async function check(browser, action) {
     assert.equal(await play.getAttribute("data-state"), "play");
     assert(await play.evaluate(node => node === document.activeElement));
     assert(await retry.isHidden());
-    assert.equal(await page.locator(".replay-gap").textContent(), "縮時播放");
+    assert.match(await page.locator(".replay-gap").textContent(), CONDENSED);
     await page.clock.fastForward(60000);
     assert.equal(await page.evaluate(() => window.checks), 3);
     assert.deepEqual(errors, []);
@@ -1741,18 +1788,18 @@ async function check(browser, action) {
     await page.mouse.up();
     assert.equal(await track.inputValue(), "1000");
     assert(await back.isEnabled());
-    assert.equal(await destination.innerText(), "目標 09:00:10");
+    assert.equal(await destination.innerText(), "目標擷取時間 09:00:10");
     await page.getByRole("status").filter({ hasText: "目標擷取時間 09:00:10" }).waitFor({ state: "attached" });
     await track.press("j");
     assert.equal(await track.inputValue(), "0");
     assert(await back.isDisabled());
-    assert.equal(await destination.innerText(), "目標 09:00:00");
+    assert.equal(await destination.innerText(), "目標擷取時間 09:00:00");
     await destination.waitFor({ state: "hidden" });
     const read = page.getByRole("button", { name: "朗讀畫面資訊" });
     const minutes = page.getByRole("combobox", { name: "跳至時間" });
     assert.equal(await read.getAttribute("aria-expanded"), "false");
     assert.deepEqual(await minutes.locator("option").allTextContents(),
-      ["09:00", "09:00:00", "09:01:00", "09:02:00", "09:03:00"]);
+      ["擷取 09:00", "09:00:00", "09:01:00", "09:02:00", "09:03:00"]);
     await play.click();
     assert.equal(await forward.getAttribute("aria-description"), null);
     await minutes.dispatchEvent("pointerdown");
@@ -1761,10 +1808,10 @@ async function check(browser, action) {
     await minutes.selectOption({ label: "09:02:00" });
     await page.locator('.replay-stage canvas[data-position="12"]').waitFor();
     assert.equal(await play.getAttribute("data-state"), "play");
-    assert(await minutes.evaluate(node => node === document.activeElement && node.selectedOptions[0].text === "09:02"));
+    assert(await minutes.evaluate(node => node === document.activeElement && node.selectedOptions[0].text === "擷取 09:02"));
     for (const mode of ["慢讀", "1×"]) {
       await speed.selectOption(mode);
-      assert.equal(await minutes.evaluate(node => node.selectedOptions[0].text), "09:02");
+      assert.equal(await minutes.evaluate(node => node.selectedOptions[0].text), "擷取 09:02");
       assert(await page.locator('.replay-stage canvas[data-position="12"]').isVisible());
     }
     await read.click();
@@ -1775,7 +1822,8 @@ async function check(browser, action) {
     assert.equal(await track.inputValue(), "0");
     const pausedBounds = await play.boundingBox();
     await play.click();
-    assert.equal(await steps.count(), 0);
+    // The same controls stay in place while playing.
+    assert.equal(await steps.count(), 2);
     assert.deepEqual(await play.boundingBox(), pausedBounds);
     for (let i = 1; i <= 8; i++) {
       await track.press("ArrowRight");
@@ -1804,7 +1852,8 @@ async function check(browser, action) {
     assert(await previous.isDisabled());
     await first.waitFor();
     await speed.selectOption("2×");
-    assert.equal(await page.locator(".replay-gap").textContent(), "縮時播放");
+    // Twenty-four pictures, ten seconds apart.
+    assert.equal(await page.locator(".replay-gap").textContent(), "4 分縮成 7 秒");
     assert.equal(await speed.locator("optgroup").getAttribute("label"), "縮時播放");
     await page.locator(".replay-zoom").click();
     await play.click();
@@ -1828,11 +1877,11 @@ async function check(browser, action) {
     assert.equal(await track.evaluate(input => input.style.getPropertyValue("--played")), "95%");
     await jumps.first().click();
     assert.equal(await track.inputValue(), "40600");
-    assert.equal(await destination.innerText(), "目標 09:03:20");
+    assert.equal(await destination.innerText(), "目標擷取時間 09:03:20");
     await jumps.last().click();
-    assert.equal(await destination.innerText(), "目標 09:03:40");
+    assert.equal(await destination.innerText(), "目標擷取時間 09:03:40");
     await speed.selectOption("1×");
-    assert.equal(await page.locator(".replay-gap").textContent(), "縮時播放");
+    assert.match(await page.locator(".replay-gap").textContent(), CONDENSED);
     assert.equal(await track.inputValue(), "7450");
     await speed.selectOption("慢讀");
     await play.click();
@@ -2320,7 +2369,7 @@ async function check(browser, action) {
     const rect = await track.boundingBox();
     await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
     await page.mouse.down();
-    assert.equal(await page.locator(".replay-scrub-time:visible").textContent(), "09:00:00");
+    assert.equal(await page.locator(".replay-scrub-time:visible").textContent(), "擷取 09:00:00");
     await page.evaluate(() => window.releaseIndex());
     await page.waitForTimeout(850); // Refresh timer fires at 650 ms, while the pointer is held.
     assert.equal(await track.getAttribute("max"), "1000");
@@ -2334,7 +2383,7 @@ async function check(browser, action) {
     assert.match(await page.locator(".replay-stage").getAttribute("aria-label"), /取消續播/);
     if (action === "timeout") {
       await page.locator('.replay-play[data-state="restart"]').waitFor({ timeout: 1800 });
-      assert.equal(await page.locator(".replay-gap").textContent(), "縮時播放");
+      assert.match(await page.locator(".replay-gap").textContent(), CONDENSED);
     }
     if (action === "cancel") await play.click();
     await page.evaluate(() => window.releaseIndex());
@@ -2382,6 +2431,6 @@ async function check(browser, action) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   try {
-    for (const action of ["panNotice", "emptyParts", "chapterNotice", "gridParts", "dayAccessibility", "explicitPlay", "zoomPlayback", "viewport", "indexTimeout", "toolbar", "deleteRefresh", "scrub", "readiness", "fineScrub", "fling", "poster", "parts", "manyParts", "late", "reconnect", "manualRetry", "tail", "missingTail", "chapters", "resume", "regroup", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "blockedWindow", "stall", "pausedStall", "pausedFailure", "evict", "fullscreen", "fallback"]) await check(browser, action);
+    for (const action of ["panNotice", "emptyParts", "chapterNotice", "gridParts", "dayAccessibility", "explicitPlay", "zoomPlayback", "viewport", "indexTimeout", "toolbar", "deleteRefresh", "emptyWait", "scrub", "readiness", "fineScrub", "fling", "poster", "parts", "manyParts", "late", "reconnect", "manualRetry", "tail", "missingTail", "chapters", "resume", "regroup", "simultaneous", "gap", "continue", "cancel", "timeout", "drag", "replace", "zoom", "offline", "expiry", "capacity", "blockedWindow", "stall", "pausedStall", "pausedFailure", "evict", "fullscreen", "fallback"]) await check(browser, action);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -58,16 +58,17 @@ class RecordingSettings(private val context: Context) {
             if (!value) editor.remove("continuous_context")
             update(editor)
         }
+    val hasContinuousGrant: Boolean get() = prefs.getBoolean("continuous_context", false)
     var continuousContext: Boolean
-        get() = contextEnabled && prefs.getBoolean("continuous_context", false)
+        get() = contextEnabled && hasContinuousGrant
         set(value) {
             require(!value || contextEnabled)
             update(prefs.edit().putBoolean("continuous_context", value))
         }
-    fun grantContinuousContext() {
+    fun grantContinuousContext(images: Boolean) {
         require(enabled)
         update(prefs.edit().putBoolean("context", true).putBoolean("analysis", true)
-            .putBoolean("images", true).putBoolean("continuous_context", true))
+            .putBoolean("images", images).putBoolean("continuous_context", true))
     }
     var analysisConsent: Boolean
         get() = contextEnabled && prefs.getBoolean("analysis", false)

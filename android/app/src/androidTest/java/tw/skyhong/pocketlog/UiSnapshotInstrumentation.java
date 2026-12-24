@@ -190,6 +190,21 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
                 finish(Activity.RESULT_OK, result);
                 return;
             }
+            if ("yes".equals(args.getString("classificationDraft"))) {
+                checkClassificationDraft();
+                result.putString("stream", "Unsaved categories survived rotation, dark mode and preview, and a discarded draft stayed gone.\n");
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
+            if ("yes".equals(args.getString("surfaces"))) {
+                if (!getTargetContext().getPackageName().endsWith(".sandbox.startup") ||
+                        !java.util.Set.of("ranchu", "goldfish").contains(android.os.Build.HARDWARE))
+                    throw new IllegalStateException("Isolated emulator required");
+                captureSurfaces();
+                result.putString("stream", "Synthetic screens rendered. No grants requested.\n");
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
             capture("first-run");
             if ("yes".equals(args.getString("setupHelp"))) {
                 runOnMainSync(() -> {
@@ -267,6 +282,10 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
                 settle(); capture("connection");
                 runOnMainSync(() -> {
                     View back = activity.getWindow().getDecorView().findViewWithTag("connection-help");
+                    var retries = new java.util.ArrayList<View>();
+                    activity.getWindow().getDecorView().findViewsWithText(retries, "重試", View.FIND_VIEWS_WITH_TEXT);
+                    if (retries.stream().filter(v -> v.isClickable() && v.isShown()).count() != 1)
+                        throw new IllegalStateException("Expected one visible retry while help is expanded");
                     if (!back.isShown() || !back.performClick()) throw new IllegalStateException("Retry help unavailable");
                     checks.append("Connection steps opened and closed, retry date label present.\n");
                 });
@@ -276,7 +295,7 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
                     activity.getWindow().getDecorView().findViewsWithText(controls, "重試", View.FIND_VIEWS_WITH_TEXT);
                     controls.removeIf(v -> !v.isClickable());
                     var messages = new java.util.ArrayList<View>();
-                    activity.getWindow().getDecorView().findViewsWithText(messages, "重試失敗", View.FIND_VIEWS_WITH_TEXT);
+                    activity.getWindow().getDecorView().findViewsWithText(messages, "重試後仍無法載入", View.FIND_VIEWS_WITH_TEXT);
                     if (messages.isEmpty()) throw new IllegalStateException("No repeated failure message");
                     if (controls.isEmpty() || !controls.get(0).isFocused())
                         throw new IllegalStateException("Retry focus after repeat failure");
@@ -305,6 +324,12 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
                 View first = activity.getWindow().getDecorView().findViewWithTag("card:synthetic-0");
                 if (first == null || !first.isFocusable() || first.getContentDescription() == null)
                     throw new IllegalStateException("Missing accessible activity after retry");
+                String spoken = first.getContentDescription().toString();
+                var labels = new java.util.ArrayList<View>();
+                first.findViewsWithText(labels, "混合 2 類", View.FIND_VIEWS_WITH_TEXT);
+                if (!spoken.contains("混合 2 類") || !spoken.contains("工作") || !spoken.contains("學習")
+                        || labels.stream().noneMatch(View::isShown))
+                    throw new IllegalStateException("Merged activity must identify both categories visually and in speech");
             });
             if ("yes".equals(args.getString("inlineFrames"))) {
                 runOnMainSync(() -> {
@@ -320,6 +345,9 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
             runOnMainSync(() -> { try { invoke("openSearch"); } catch (Exception e) { throw new RuntimeException(e); } });
             settle(); capture("search");
             if ("yes".equals(args.getString("navigation"))) checkSearchReturn();
+            // View snapshots omit the system keyboard. Restore the full viewport before rendering review.
+            runOnMainSync(() -> activity.getWindow().getInsetsController().hide(android.view.WindowInsets.Type.ime()));
+            settle();
             runOnMainSync(() -> { try { renderReviewFixture(false); } catch (Exception e) { throw new RuntimeException(e); } });
             settle(); capture("review");
             runOnMainSync(() -> { try { renderReviewFixture(true); } catch (Exception e) { throw new RuntimeException(e); } });
@@ -328,7 +356,7 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
             result.putString("stream", "Synthetic emulator view snapshots of the three tabs saved.\n" + checks);
             finish(Activity.RESULT_OK, result);
         } catch (Throwable error) {
-            result.putString("stream", "Snapshot failure: " + error.getClass().getSimpleName() + (("yes".equals(args.getString("navigation")) || args.containsKey("replayStartup") || "yes".equals(args.getString("denseReplay")) || "yes".equals(args.getString("periodFixture")) || "yes".equals(args.getString("galleryPinch")) || "yes".equals(args.getString("galleryTalkBack")) || "yes".equals(args.getString("rejectedConnection")) || "yes".equals(args.getString("ruleAppPicker")) || "yes".equals(args.getString("classificationFocus")) || "yes".equals(args.getString("capture")) || "yes".equals(args.getString("appPicker")) || "yes".equals(args.getString("replayOwnership")) || "yes".equals(args.getString("exportLifecycle")) || "yes".equals(args.getString("keyboardTraversal")) || "yes".equals(args.getString("replaySeed"))) ? " " + error.getMessage() + (error.getCause() != null ? " cause: " + error.getCause() : "") : "") + "\n");
+            result.putString("stream", "Snapshot failure: " + error.getClass().getSimpleName() + (("yes".equals(args.getString("navigation")) || "yes".equals(args.getString("classificationDraft")) || args.containsKey("replayStartup") || "yes".equals(args.getString("denseReplay")) || "yes".equals(args.getString("periodFixture")) || "yes".equals(args.getString("galleryPinch")) || "yes".equals(args.getString("galleryTalkBack")) || "yes".equals(args.getString("rejectedConnection")) || "yes".equals(args.getString("ruleAppPicker")) || "yes".equals(args.getString("classificationFocus")) || "yes".equals(args.getString("capture")) || "yes".equals(args.getString("appPicker")) || "yes".equals(args.getString("replayOwnership")) || "yes".equals(args.getString("exportLifecycle")) || "yes".equals(args.getString("keyboardTraversal")) || "yes".equals(args.getString("replaySeed"))) ? " " + error.getMessage() + (error.getCause() != null ? " cause: " + error.getCause() : "") : "") + "\n");
             finish(Activity.RESULT_CANCELED, result);
         } finally { if (activity != null) runOnMainSync(() -> activity.finish()); }
     }
@@ -377,6 +405,10 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
         return point[1];
     }
     private void checkFocus(String tag, String name) throws Exception {
+        awaitFocus(tag, name);
+        capture(name);
+    }
+    private void awaitFocus(String tag, String name) throws Exception {
         // Focus restoration follows a layout pass and can span multiple frames on the emulator.
         var focused = new java.util.concurrent.atomic.AtomicReference<View>();
         for (int attempt = 0; attempt < 8 && focused.get() == null; attempt++) {
@@ -389,11 +421,10 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
         }
         if (focused.get() == null) throw new IllegalStateException(name + " missing visible focus on " + tag);
         runOnMainSync(() -> inspectAction(focused.get(), name));
-        capture(name);
     }
 
     /** Supply only the query response. Use the real card action, Back handler and focus restoration. */
-    private void renderSearchFixture(boolean match) throws Exception {
+    private void renderSearchFixture(String term) throws Exception {
         Class<?> result = Class.forName("tw.skyhong.pocketlog.MainActivity$SearchResult");
         Class<?> state = Class.forName("tw.skyhong.pocketlog.MainActivity$SearchState");
         var response = result.getDeclaredConstructor(java.util.List.class, int.class, TimelineSearch.Cursor.class,
@@ -405,7 +436,7 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
         var cards = new java.util.ArrayList<JSONObject>();
         for (int i = 0; i < data.length(); i++) cards.add(data.getJSONObject(i));
         long now = System.currentTimeMillis();
-        String term = match ? "整理專案" : "查無此項";
+        boolean match = !"查無此項".equals(term);
         Method local = java.util.Arrays.stream(TimelineSearch.class.getDeclaredMethods())
                 .filter(m -> m.getName().startsWith("localPage$") && m.getParameterCount() == 5)
                 .findFirst().orElseThrow();
@@ -421,9 +452,9 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
     }
 
     private void checkSearchReturn() throws Exception {
-        runOnMainSync(() -> { try { renderSearchFixture(false); } catch (Exception e) { throw new RuntimeException(e); } });
+        runOnMainSync(() -> { try { renderSearchFixture("查無此項"); } catch (Exception e) { throw new RuntimeException(e); } });
         settle(); capture("miss");
-        runOnMainSync(() -> { try { renderSearchFixture(true); } catch (Exception e) { throw new RuntimeException(e); } });
+        runOnMainSync(() -> { try { renderSearchFixture("整理專案"); } catch (Exception e) { throw new RuntimeException(e); } });
         settle(); capture("hits");
         runOnMainSync(() -> {
             View root = activity.getWindow().getDecorView();
@@ -481,6 +512,26 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
         int returnedY = ((ScrollView) field("scroll").get(activity)).getScrollY();
         checks.append("timeline Y before search ").append(searchOriginY).append(" after ").append(returnedY).append('\n');
         if (Math.abs(returnedY - searchOriginY) > 2) throw new IllegalStateException("Search position " + searchOriginY + " to " + returnedY);
+
+        // The second member has no independent tag on an ordinary grouped timeline.
+        runOnMainSync(() -> { try { invoke("openSearch"); renderSearchFixture("研究資料"); }
+            catch (Exception e) { throw new RuntimeException(e); } });
+        settle();
+        runOnMainSync(() -> { try {
+            activity.getWindow().getDecorView().findViewWithTag("card:synthetic-1").performClick();
+            renderFixture(24, false);
+        } catch (Exception e) { throw new RuntimeException(e); } });
+        awaitFocus("card:synthetic-1", "second search hit");
+        runOnMainSync(() -> { try {
+            LinearLayout page = (LinearLayout) field("page").get(activity);
+            Method replace = MainActivity.class.getDeclaredMethod("replaceTimeline", LinearLayout.class,
+                    JSONObject.class, kotlin.jvm.functions.Function0.class);
+            replace.setAccessible(true);
+            kotlin.jvm.functions.Function0<kotlin.Unit> watch = () -> kotlin.Unit.INSTANCE;
+            replace.invoke(activity, page.getChildAt(page.getChildCount()-1), field("loaded").get(activity), watch);
+        } catch (Exception e) { throw new RuntimeException(e); } });
+        awaitFocus("card:synthetic-1", "second search hit after refresh");
+        checks.append("Second member search focus survived timeline refresh.\n");
     }
 
     private void checkWeekReturn() throws Exception {
@@ -1025,13 +1076,18 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
                 invoke("handleBack");
             } catch (Exception e) { throw new RuntimeException(e); }
         });
-        settle();
-        runOnMainSync(() -> {
-            try {
-                if (!"TIMELINE".equals(field("tab").get(activity).toString()) || !day.equals(field("day").get(activity))
-                        || !emptyAction("檢查記錄設定").isFocused()) throw new IllegalStateException("Settings lost origin");
-            } catch (Exception e) { throw new RuntimeException(e); }
-        });
+        // Back restores the unpaired timeline asynchronously. Wait for the actual action and its focus.
+        var restored = new java.util.concurrent.atomic.AtomicBoolean();
+        for (int attempt = 0; attempt < 8 && !restored.get(); attempt++) {
+            settle();
+            runOnMainSync(() -> {
+                var matches = new java.util.ArrayList<View>();
+                activity.getWindow().getDecorView().findViewsWithText(matches, "檢查記錄設定", View.FIND_VIEWS_WITH_TEXT);
+                restored.set(matches.stream().anyMatch(v -> v.isShown() && v.isEnabled() && v.isClickable() && v.isFocused()));
+            });
+        }
+        if (!restored.get() || !"TIMELINE".equals(field("tab").get(activity).toString()) || !day.equals(field("day").get(activity)))
+            throw new IllegalStateException("Settings lost origin");
         checks.append("Empty day: calendar cancel and settings Back restored date, tab and respective focus.\n");
     }
 
@@ -1082,7 +1138,16 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
             long at = TimelineMath.INSTANCE.dayStart(date, ZoneId.systemDefault());
             var card = new JSONObject().put("id", "sample-" + i).put("start_ms", at)
                     .put("end_ms", at + (weekly ? 1 + i % 4 : 5) * 3600000L).put("category", "work");
-            days.add(new kotlin.Pair<>(date, new JSONObject().put("cards", new JSONArray().put(card))
+            var cards = new JSONArray().put(card);
+            if (!weekly) {
+                // Same three hours, ninety minutes and thirty minutes as the totals below.
+                card.put("start_ms", at + 5 * 3600000L).put("end_ms", at + 8 * 3600000L);
+                cards.put(new JSONObject().put("id", "sample-learning").put("category", "learning")
+                        .put("start_ms", at + 9 * 3600000L).put("end_ms", at + 10 * 3600000L + 1800000L));
+                cards.put(new JSONObject().put("id", "sample-rest").put("category", "rest")
+                        .put("start_ms", at + 11 * 3600000L).put("end_ms", at + 11 * 3600000L + 1800000L));
+            }
+            days.add(new kotlin.Pair<>(date, new JSONObject().put("cards", cards)
                     .put("truncated", weekly && i == 1 && "yes".equals(args.getString("navigation")))));
         }
         JSONObject overview = new JSONObject()
@@ -1110,14 +1175,228 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
                 .append(Math.round(target.getWidth()/dp)).append("x").append(Math.round(target.getHeight()/dp)).append('\n');
     }
 
-    private void capture(String name) throws Exception {
+    // Render the same production screens on an unpaired emulator. Never grant permissions,
+    // create a connection, submit a draft or request real provider data.
+    private void surface(String name, String method, Class<?>[] types, Object... params) throws Exception {
+        Method target = MainActivity.class.getDeclaredMethod(method, types);
+        target.setAccessible(true);
+        var error = new java.util.concurrent.atomic.AtomicReference<Exception>();
+        runOnMainSync(() -> {
+            try { target.invoke(activity, params); }
+            catch (Exception e) { error.set(e); }
+        });
+        if (error.get() != null) throw error.get();
+        settle();
+        if ("after".equals(args.getString("variant"))) runOnMainSync(() -> rejectClipped(activity.getWindow().getDecorView()));
+        // Wait for the keyboard insets before recording the editor's dialog height.
+        if ("edit".equals(name)) { settle(); settle(); }
+        capture(name);
+    }
+
+    /** A control that overflows its row loses its bottom edge without failing any click check. */
+    private void rejectClipped(View view) {
+        if (!view.isShown()) return;
+        boolean control = view instanceof android.widget.EditText || view instanceof android.widget.Button;
+        if (control && view.getParent() instanceof android.widget.LinearLayout row &&
+                (view.getTop() < 0 || view.getBottom() > row.getHeight() || view.getRight() > row.getWidth()))
+            throw new IllegalStateException("Clipped control " + ((android.widget.TextView) view).getText());
+        if (view instanceof android.view.ViewGroup group)
+            for (int i = 0; i < group.getChildCount(); i++) rejectClipped(group.getChildAt(i));
+    }
+
+    /** Real configuration changes, not a direct recreate(): both rebuild the Activity while a category is being renamed. */
+    private void checkClassificationDraft() throws Exception {
+        if (!getTargetContext().getPackageName().endsWith(".sandbox.startup") ||
+                !java.util.Set.of("ranchu", "goldfish").contains(android.os.Build.HARDWARE))
+            throw new IllegalStateException("Isolated emulator required");
+        var draft = new JSONObject().put("revision", 1).put("rules", new JSONArray()).put("categories", new JSONArray()
+                .put(new JSONObject().put("id", "work").put("name", "工作").put("color", "#31634f").put("role", "focus")));
+        var editor = MainActivity.class.getDeclaredMethod("categoryRulesEditor", JSONObject.class);
+        editor.setAccessible(true);
+        var ui = getUiAutomation();
+        String night = shell("cmd uimode night");
+        try {
+            runOnMainSync(() -> { try { editor.invoke(activity, draft); } catch (Exception e) { throw new RuntimeException(e); } });
+            settle();
+            String typed = "還沒儲存的名稱";
+            runOnMainSync(() -> nameField("工作").setText(typed));
+            rebuilt(() -> ui.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90));
+            requireDraft(typed, "rotation");
+            rebuilt(() -> shell("cmd uimode night " + (night.contains("yes") ? "no" : "yes")));
+            requireDraft(typed, "dark mode");
+            // The restored page still knows what was saved, so leaving asks first.
+            runOnMainSync(() -> { try { invoke("handleBack"); } catch (Exception e) { throw new RuntimeException(e); } });
+            settle();
+            runOnMainSync(() -> dialogButton("放棄還沒儲存的修改？", android.R.id.button2).performClick());
+            settle();
+            requireDraft(typed, "keep editing");
+            // The preview has its own copy. Rebuilding there returns to the same draft.
+            runOnMainSync(() -> { if (!emptyAction("試算規則（不儲存）").performClick()) throw new IllegalStateException("Open preview"); });
+            settle();
+            rebuilt(() -> ui.setRotation(android.app.UiAutomation.ROTATION_FREEZE_0));
+            requireDraft(typed, "preview rotation");
+            runOnMainSync(() -> { try { invoke("handleBack"); } catch (Exception e) { throw new RuntimeException(e); } });
+            settle();
+            runOnMainSync(() -> dialogButton("放棄還沒儲存的修改？", android.R.id.button1).performClick());
+            settle();
+            rebuilt(() -> ui.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90));
+            for (int i = 0; i < 6; i++) settle();
+            runOnMainSync(() -> { if (nameField(typed) != null) throw new IllegalStateException("Discarded draft came back"); });
+        } finally {
+            shell("cmd uimode night " + (night.contains("yes") ? "yes" : night.contains("auto") ? "auto" : "no"));
+            ui.setRotation(android.app.UiAutomation.ROTATION_FREEZE_0);
+            settle();
+            ui.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE);
+        }
+    }
+
+    private interface Change { void run() throws Exception; }
+
+    /** Runs a configuration change and moves [activity] to the instance Android builds for it. */
+    private void rebuilt(Change change) throws Exception {
+        var monitor = addMonitor(MainActivity.class.getName(), null, false);
+        try {
+            change.run();
+            var next = waitForMonitorWithTimeout(monitor, 8000);
+            if (next == null) throw new IllegalStateException("Activity was not rebuilt");
+            activity = next;
+        } finally { removeMonitor(monitor); }
+        settle();
+    }
+
+    private void requireDraft(String typed, String after) throws Exception {
+        for (int i = 0; i < 20; i++) {
+            settle();
+            var found = new java.util.concurrent.atomic.AtomicBoolean();
+            runOnMainSync(() -> found.set(nameField(typed) != null));
+            if (found.get()) return;
+        }
+        throw new IllegalStateException("Unsaved category name lost after " + after);
+    }
+
+    private android.widget.EditText nameField(String text) {
+        var pending = new java.util.ArrayDeque<View>();
+        pending.add(activity.getWindow().getDecorView());
+        while (!pending.isEmpty()) {
+            View view = pending.poll();
+            if (view instanceof android.widget.EditText field && field.isShown() && field.getText().toString().equals(text)) return field;
+            if (view instanceof android.view.ViewGroup group) for (int i = 0; i < group.getChildCount(); i++) pending.add(group.getChildAt(i));
+        }
+        return null;
+    }
+
+    private View dialogButton(String title, int id) {
+        for (View window : android.view.inspector.WindowInspector.getGlobalWindowViews()) {
+            var titles = new java.util.ArrayList<View>();
+            window.findViewsWithText(titles, title, View.FIND_VIEWS_WITH_TEXT);
+            if (!titles.isEmpty() && window.findViewById(id) != null) return window.findViewById(id);
+        }
+        throw new IllegalStateException("Missing dialog " + title);
+    }
+
+    private String shell(String command) throws Exception {
+        try (var in = new android.os.ParcelFileDescriptor.AutoCloseInputStream(getUiAutomation().executeShellCommand(command))) {
+            return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+    }
+
+    private void captureSurfaces() throws Exception {
+        Class<?> callback = kotlin.jvm.functions.Function0.class;
+        kotlin.jvm.functions.Function0<kotlin.Unit> back = () -> kotlin.Unit.INSTANCE;
+        for (String method : new String[]{"setup", "recordingAdvanced", "appListsPage", "helpPage"})
+            surface(method, method, new Class<?>[]{});
+        for (String method : new String[]{"syncHealth", "captureDiagnostics"})
+            surface(method, method, new Class<?>[]{callback}, back);
+        for (int i = 0; i < 3; i++)
+            surface("intro" + i, "onboarding", new Class<?>[]{int.class, callback}, i, back);
+        for (int i = 0; i < 4; i++)
+            surface("record" + i, "autoRecordFlow", new Class<?>[]{int.class, callback}, i, back);
+        if ("after".equals(args.getString("variant"))) {
+            // Agreeing deletes queued captures. That must be readable without scrolling, next to the button.
+            surface("record0", "autoRecordFlow", new Class<?>[]{int.class, callback}, 0, back);
+            runOnMainSync(() -> {
+                var notes = new java.util.ArrayList<View>();
+                activity.getWindow().getDecorView().findViewsWithText(notes, "都會刪除", View.FIND_VIEWS_WITH_TEXT);
+                if (notes.stream().noneMatch(v -> { var r = new android.graphics.Rect(); return v.getGlobalVisibleRect(r) && r.height() == v.getHeight(); }))
+                    throw new IllegalStateException("Deletion notice hidden on the first consent page");
+            });
+            // The wording follows Android's permission: when it is on, recording starts with the tap.
+            var notice = MainActivity.class.getDeclaredMethod("startNotice", RecordingSettings.class, boolean.class);
+            notice.setAccessible(true);
+            var settings = new RecordingSettings(getTargetContext());
+            String waiting = (String) notice.invoke(activity, settings, false), now = (String) notice.invoke(activity, settings, true);
+            if (!now.contains("立即開始記錄") || waiting.contains("立即") || !now.contains("都會刪除") || !waiting.contains("都會刪除"))
+                throw new IllegalStateException("Start notice does not match the permission");
+        }
+        // Identical fictional apps for both picker states. Never enumerate installed packages here.
+        var apps = java.util.List.of(new AppPicker.App("org.example.notes", "筆記"),
+                new AppPicker.App("org.example.reader", "閱讀"));
+        var picker = new java.util.concurrent.atomic.AtomicReference<android.app.AlertDialog>();
+        runOnMainSync(() -> picker.set(AppPicker.INSTANCE.show(activity, apps, java.util.Set.of(),
+                AppPicker.Purpose.CAPTURE, selected -> kotlin.Unit.INSTANCE)));
+        settle();
+        capture("picker", picker.get().getWindow().getDecorView());
+        runOnMainSync(() -> {
+            var input = findSearch(picker.get().getWindow().getDecorView());
+            if (input == null) throw new IllegalStateException("Missing app search");
+            input.setText("org.example.missing");
+        });
+        settle();
+        capture("picker-empty", picker.get().getWindow().getDecorView());
+        runOnMainSync(() -> picker.get().dismiss());
+        var draft = new JSONObject().put("categories", new JSONArray()
+                .put(new JSONObject().put("id", "work").put("name", "工作").put("color", "#31634f").put("role", "focus"))
+                .put(new JSONObject().put("id", "unsorted").put("name", "未分類").put("color", "#575757").put("role", "neutral")))
+                .put("rules", new JSONArray());
+        surface("rules", "categoryRulesEditor", new Class<?>[]{JSONObject.class}, draft);
+        surface("preview", "rulePreview", new Class<?>[]{JSONObject.class, callback}, draft, back);
+        runOnMainSync(() -> {
+            try { renderFixture(24); }
+            catch (Exception e) { throw new RuntimeException(e); }
+        });
+        settle();
+        runOnMainSync(() -> {
+            try { field("timelineList").setBoolean(activity, false); renderFixture(24); }
+            catch (Exception e) { throw new RuntimeException(e); }
+        });
+        settle();
+        // The schedule opens at its remembered position. Both versions show the first cards.
+        runOnMainSync(() -> {
+            try { ((android.widget.ScrollView) field("scroll").get(activity)).scrollTo(0, 0); }
+            catch (Exception e) { throw new RuntimeException(e); }
+        });
+        settle();
+        capture("schedule");
+        runOnMainSync(() -> {
+            try { field("timelineList").setBoolean(activity, true); renderFixture(24); }
+            catch (Exception e) { throw new RuntimeException(e); }
+        });
+        settle();
+        var item = ((JSONObject) field("loaded").get(activity)).getJSONArray("cards").getJSONObject(1);
+        surface("long", "cardDetail", new Class<?>[]{JSONObject.class}, item);
+        surface("edit", "editCardText", new Class<?>[]{JSONObject.class}, item);
+    }
+
+    private android.widget.EditText findSearch(View view) {
+        if (view instanceof android.widget.EditText input) return input;
+        if (view instanceof android.view.ViewGroup group)
+            for (int i = 0; i < group.getChildCount(); i++) {
+                var input = findSearch(group.getChildAt(i));
+                if (input != null) return input;
+            }
+        return null;
+    }
+
+    private void capture(String name) throws Exception { capture(name, null); }
+
+    private void capture(String name, View dialogView) throws Exception {
         String variant = args.getString("variant", "phone");
         if (!variant.matches("[a-z0-9-]{1,40}")) throw new IllegalArgumentException("Bad variant");
         final Throwable[] failure = new Throwable[1];
         runOnMainSync(() -> {
             Bitmap bitmap = null;
             try {
-                View view = ("long".equals(name) || "category".equals(name) || name.startsWith("edit"))
+                View view = dialogView != null ? dialogView : ("long".equals(name) || "category".equals(name) || name.startsWith("edit"))
                         ? ((android.app.Dialog) field("activityDetail").get(activity)).getWindow().getDecorView()
                         : activity.getWindow().getDecorView();
                 if (!view.isAttachedToWindow() || activity.isDestroyed()) throw new IllegalStateException("Stale fixture");
