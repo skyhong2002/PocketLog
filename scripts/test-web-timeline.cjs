@@ -172,6 +172,8 @@ console.log('Device setup distinguishes issued, unknown and authenticated journa
     assert.deepEqual(comparison.cards, [{ id: 'available' }]);
     await assert.rejects(loadDays(dates, 0), error => error.status === 503);
     await assert.rejects(loadDays(dates, 1, false), error => String(error) === 'Symbol(stale render)');
+    global.fetch = async () => ({ ok: true, status: 200, json: async () => null });
+    await assert.rejects(loadDays(dates, 0), /無法匯出/);
   } finally { global.fetch = savedFetch; clearTimeout(watchdog); }
   console.log('Independent day/week snapshots survive both response orders and stale renders');
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -12,8 +12,10 @@ data class WeekDurationDay(val date: LocalDate, val available: Boolean, val inte
 
 /** A local fallback or shorter snapshot proves presence only. Never count it as a complete day. */
 internal fun weeklySnapshot(data: JSONObject, requestedTo: Long): JSONObject? {
-    if (!data.optBoolean("server_unreachable") && data.optLong("cached_to_ms", requestedTo) >= requestedTo) return data
-    if (data.getJSONArray("cards").length() == 0) return null
+    val cards = data.getJSONArray("cards")
+    val incomplete = data.optBoolean("server_unreachable") || data.optLong("cached_to_ms", requestedTo) < requestedTo
+    if (cards.length() == 0) return if (incomplete) null else data
+    if (!incomplete && (0 until cards.length()).any { !cards.getJSONObject(it).optBoolean("local_record") }) return data
     return data.put("truncated", true)
 }
 

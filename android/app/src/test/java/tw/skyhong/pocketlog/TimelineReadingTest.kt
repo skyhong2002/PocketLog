@@ -104,7 +104,9 @@ class TimelineReadingTest {
         fun snapshot(count: Int = 0) = JSONObject().put("cards", JSONArray(List(count) { JSONObject() }))
         assertNull(weeklySnapshot(snapshot().put("server_unreachable", true), 100))
         assertNull(weeklySnapshot(snapshot().put("cached_to_ms", 99), 100))
-        for (data in listOf(snapshot(1).put("server_unreachable", true), snapshot(1).put("cached_to_ms", 99),
+        val local = snapshot(1).apply { getJSONArray("cards").getJSONObject(0).put("local_record", true) }
+        for (data in listOf(local, JSONObject(local.toString()).put("cached_to_ms", 100),
+                snapshot(1).put("server_unreachable", true), snapshot(1).put("cached_to_ms", 99),
                 snapshot(1).put("truncated", true))) {
             val partial = requireNotNull(weeklySnapshot(data, 100))
             assertTrue(partial.getBoolean("truncated"))
@@ -158,7 +160,7 @@ class TimelineReadingTest {
     @Test fun reviewPartialBannerOffersReload() {
         assertNull(TimelineReading.reviewPartialBanner(0, weekly = true))
         val week = TimelineReading.reviewPartialBanner(2, weekly = true)!!
-        assertEquals("這週有 2 天只載入了一部分，統計是下限", week.text)
+        assertEquals("這週有 2 天未完整載入，每日時數是下限", week.text)
         assertEquals("重新載入", week.action)
         val day = TimelineReading.reviewPartialBanner(1, weekly = false)!!
         assertEquals("這天只載入了一部分，統計是下限", day.text)

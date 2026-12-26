@@ -482,7 +482,8 @@ const data = {
         assert.match(await page.locator(".week-average summary").textContent(), /有記錄的 1 天/);
         assert.match(await page.locator(".week-hour-details li").first().textContent(), /暫時讀不到/);
         assert.equal(await page.locator(".review-total").innerText(), overviewTotal);
-        assert.equal(await page.evaluate(() => knownDays.has("2026-12-21")), false);
+        assert.equal(await page.evaluate(() => knownDays.get("2026-12-21")), 4);
+        assert.match(await page.locator(".status-banner-slot").innerText(), /1 天未完整載入/);
         await shot("week-unavailable");
         await click("banner-action");
         await page.waitForSelector("#week-day-2026-12-21 .week-horizontal-track i");

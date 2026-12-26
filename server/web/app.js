@@ -768,9 +768,10 @@ function weekTopText(ids, nameFor = (id) => styleFor(id).name) {
 /* The single status banner below the date bar, highest priority first (DESIGN §2).
    The Web keeps no offline journal, so its offline line names what it shows. */
 const OFFLINE_BANNER = "目前離線：只顯示離線前已載入的記錄";
-function bannerState({ error = null, offline = false, partial = false, loading = false, pendingSync = 0, label = "", scope = "這天" } = {}) {
+function bannerState({ error = null, offline = false, partial = false, loading = false, pendingSync = 0, label = "", scope = "這天", partialDays = 0 } = {}) {
   if (error) return { kind: "error", text: `無法載入 ${label}`, reason: error, action: "重試" };
   if (offline) return { kind: "offline", text: OFFLINE_BANNER, action: "重試連線" };
+  if (partialDays) return { kind: "partial", text: `有 ${partialDays} 天未完整載入，每日時數是下限`, action: "重新載入" };
   if (partial) return { kind: "partial", text: `${scope}部分載入，統計為下限`, action: "重新載入" };
   if (loading) return { kind: "loading", text: `正在載入 ${label}…` };
   if (pendingSync > 0) return { kind: "pending", text: `${pendingSync} 項修改待同步` };
@@ -1906,7 +1907,11 @@ async function loadDays(dates, seq, withReviews = true) {
       if (date > today) return { date, ...EMPTY_DAY };
       // Only the on-screen comparison tolerates a missing response. Never export it as an empty day.
       const data = withReviews ? await api(pathFor(date)) : await soft(pathFor(date));
-      return { date, ...(data ?? { ...EMPTY_DAY, unavailable: true }) };
+      if (!Array.isArray(data?.cards)) {
+        if (withReviews) throw new Error("每日記錄不完整，無法匯出。");
+        return { date, ...EMPTY_DAY, unavailable: true };
+      }
+      return { date, ...data };
     }),
   );
   if (!withReviews) {
@@ -5702,11 +5707,10 @@ async function reviewPage(parent, seq) {
   live(seq);
   const today = journalDate();
   week?.days.forEach((d) => {
-    if (d.unavailable || (d.truncated && !d.cards.length)) knownDays.delete(d.date);
-    else if (d.date <= today) knownDays.set(d.date, d.cards.length);
+    if (d.date <= today && !d.unavailable && (!d.truncated || d.cards.length)) knownDays.set(d.date, d.cards.length);
   });
   const partialDays = week?.days.filter((d) => d.truncated || d.unavailable).length ?? 0;
-  add(parent, bannerSlot({ partial: partialDays > 0, label: periodLabel(), scope: `每日比較有 ${partialDays} 天` }));
+  add(parent, bannerSlot({ partialDays, label: periodLabel() }));
   // Weekly evidence comes first; configured AI remains available below it.
   const layout = el("div", null, "review-layout");
   const main = el("div", null, "review-col"), side = el("div", null, "review-col");
