@@ -183,7 +183,7 @@ impl Default for Preferences {
     fn default() -> Self {
         let names = [
             (Category::Work, "工作", "#b9a4ed", Role::Focus),
-            (Category::Learning, "學習", "#87bcb4", Role::Focus),
+            (Category::Learning, "學習", "#315980", Role::Focus),
             (Category::Communication, "溝通", "#e4be7c", Role::Neutral),
             (Category::SocialMedia, "社群", "#e69c9c", Role::Distraction),
             (

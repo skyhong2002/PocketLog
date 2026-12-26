@@ -143,6 +143,11 @@ internal class ReplayPlayer(
     private var transientNotice: String? = null
     private lateinit var chapters: android.widget.Button
     private fun showingPreview() = opening.active && shownBitmap != null && shown in frames.indices && shown != wanted
+    /** What the time-lapse does with this period, for example 45 分縮成 10 秒. */
+    private fun condensed(): String {
+        val span = if (frames.isEmpty()) 0 else frames.last().at - frames.first().at
+        return if (span < 60_000) "縮時播放" else "${TimelineMath.duration(span)}縮成 ${ReplayTimeline.playbackTime(timeline.duration)}"
+    }
     private val clearGap = Runnable {
         transientNotice = null
         gapHint.text = when {
@@ -150,9 +155,9 @@ internal class ReplayPlayer(
             resumeAfterIndex -> "確認後續"
             continuationKey != null -> "可續播"
             awaitingIndex -> "目前可播"
-            timeline.gapCount > 0 -> "${timeline.gapCount} 處空檔"
+            timeline.gapCount > 0 -> "${timeline.gapCount} 處沒有記錄"
             speed == ReplaySpeed.READING -> "每張 2 秒"
-            else -> "縮時播放"
+            else -> condensed()
         }
         updatePanControls()
     }
@@ -845,25 +850,22 @@ internal class ReplayPlayer(
         root.addView(seek, ui.lp(height = ui.dp(48), top = 2))
         times = ui.column(root)
         val clocks = ui.horizontal(times, 0)
-        steps = ui.horizontal(times, 0).apply { visibility = View.GONE }
-        fun clock() = ui.text(clocks, "0 秒", 13f, muted).apply {
+        // Keep picture-by-picture navigation in a separate pair when the rail is narrow.
+        steps = ui.horizontal(times, 10).apply { visibility = View.GONE }
+        fun clock(label: String) = ui.text(clocks, "$label\n0 秒", 13f, muted).apply {
+            gravity = Gravity.CENTER
             layoutParams = ui.lp(-2)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        fun pictureButton(label: String, delta: Int) = ui.button(clocks, label, Ui.Tone.TEXT) { stepPicture(delta) }.apply {
+        fun pictureButton(label: String, delta: Int) = ui.button(null, label, Ui.Tone.TEXT) { stepPicture(delta) }.apply {
             layoutParams = ui.lp(-2)
             contentDescription = label
             textSize = 14f
             setTextColor(ink)
-            // Inset the visual button without shrinking the 48 dp touch target.
-            val left = ui.dp(if (delta < 0) 10 else 0)
-            val right = ui.dp(if (delta > 0) 10 else 0)
-            val inset = (ui.dp(48) - lineHeight - ui.dp(8)).coerceIn(0, ui.dp(14)) / 2
-            val fill = if (dark) 0x20FFFFFF else Palette.ACCENT_SOFT
-            background = ui.ripple(android.graphics.drawable.InsetDrawable(ui.shape(fill, 18f), left, inset, right, inset), 18f)
-            setPadding(left + ui.dp(7), 0, right + ui.dp(7), 0)
+            setPadding(ui.dp(3), 0, ui.dp(3), 0)
+            maxLines = 1
         }
-        elapsed = clock()
+        elapsed = clock("已播")
         previousPicture = pictureButton("上一張", -1)
         gapHint = ui.text(clocks, "縮時播放", 13f, muted).apply {
             layoutParams = ui.lp(0, weight = 1f)
@@ -888,42 +890,20 @@ internal class ReplayPlayer(
             visibility = View.GONE
         }
         nextPicture = pictureButton("下一張", 1)
-        total = clock()
-        // Move only the two actions together at narrow widths. A change of playback
-        // state must never move the control under a finger or accessibility focus.
-        val shortClocks = 2 * elapsed.paint.measureText("00 秒")
-        val longClocks = 2 * elapsed.paint.measureText("00分00秒")
-        val middleRoom = chapters.paint.measureText("跳至時段 ▾")
-        val stepRoom = 2 * (previousPicture.paint.measureText("上一張") + ui.dp(26))
-        times.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
-            val width = right - left
-            val clockRoom = middleRoom + if (timeline.duration < 60_000) shortClocks else longClocks
-            // Drop the rail inset before adding a second row of controls.
-            val inset = if (width >= clockRoom + stepRoom + seek.paddingStart + seek.paddingEnd) seek.paddingStart else 0
+        total = clock("全長")
+        times.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            // The landscape transport is flush with the display edge, even when the rail is narrow.
+            val inset = maxOf(ui.dp(if (landscape) 14 else 4), seek.paddingStart, seek.paddingEnd)
             if (clocks.paddingLeft != inset) clocks.setPadding(inset, 0, inset, 0)
-            val stack = width - 2 * inset < clockRoom + stepRoom
-            if (stack != (steps.visibility == View.VISIBLE)) {
-                val from = if (stack) clocks else steps
-                from.removeView(previousPicture)
-                from.removeView(nextPicture)
-                if (stack) {
-                    steps.addView(previousPicture, ui.lp(0, weight = 1f))
-                    steps.addView(nextPicture, ui.lp(0, weight = 1f))
-                } else {
-                    clocks.addView(previousPicture, 1, ui.lp(-2))
-                    clocks.addView(nextPicture, clocks.childCount - 1, ui.lp(-2))
-                }
-                steps.visibility = if (stack) View.VISIBLE else View.GONE
-                updatePictureSteps()
-            }
         }
         // 4. Keep Play over the middle of the track. Preserve the two-row
         // layout if large text leaves too little space on either side.
         controls = ui.horizontal(root, 0).apply {
             gravity = Gravity.CENTER_VERTICAL
             tag = CONTROLS_TAG
-            val inset = if (dark) ui.dp(8) else 0
-            setPadding(inset, ui.dp(2), inset, ui.dp(if (dark) 12 else 2))
+            val inset = if (dark) ui.dp(4) else 0
+            setPadding(inset, ui.dp(5), inset, ui.dp(if (dark) 8 else 5))
+            background = ui.shape(if (dark) 0x10FFFFFF else 0x0931634F, 16f)
         }
         val speedSlot = ui.horizontal(controls, 0).apply {
             layoutParams = ui.lp(0, weight = 1f)
@@ -937,11 +917,8 @@ internal class ReplayPlayer(
             setTextColor(ink)
             textSize = 14f
             setPadding(ui.dp(3), 0, ui.dp(3), 0)
-            maxLines = 2
-            val primary = listOf(-5L, -1L, 1L, 5L).maxOf { paint.measureText(jumpLabel(it)) }
-            val width = if (paint.fontSpacing * 2 <= ui.dp(42)) {
-                maxOf(primary, paint.measureText("擷取 00:00") * .86f)
-            } else primary
+            maxLines = 1
+            val width = listOf(-5L, -1L, 1L, 5L).maxOf { paint.measureText(jumpLabel(it)) }
             layoutParams = ui.lp(maxOf(ui.dp(48), width.toInt() + ui.dp(7)), ui.dp(48))
             setOnKeyListener { _, code, event -> code != KeyEvent.KEYCODE_SPACE && key(code, event) }
         }
@@ -949,6 +926,9 @@ internal class ReplayPlayer(
         play = icon(transport, R.drawable.ic_play, "播放", if (dark) STAGE else Color.WHITE, size = 56,
             fill = if (dark) Color.WHITE else Palette.ACCENT_DARK) { toggle() }
         forward = jumpButton(1)
+        val stepWidth = maxOf(ui.dp(48), previousPicture.paint.measureText("上一張").toInt() + ui.dp(8))
+        transport.addView(previousPicture, 0, ui.lp(stepWidth, ui.dp(48)))
+        transport.addView(nextPicture, ui.lp(stepWidth, ui.dp(48)))
         val options = ui.horizontal(controls, 0).apply {
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             layoutParams = ui.lp(0, weight = 1f)
@@ -975,16 +955,45 @@ internal class ReplayPlayer(
         val speedWidth = maxOf(ui.dp(48), widest.toInt() + ui.dp(9))
         controls.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
             val room = right - left - controls.paddingLeft - controls.paddingRight
-            val narrow = room < rewind.layoutParams.width + ui.dp(56) + forward.layoutParams.width + 2 * speedWidth
+            val core = rewind.layoutParams.width + ui.dp(56) + forward.layoutParams.width
+            // Large text can leave no room for five controls. Move both picture steps together, never one.
+            val stack = room < core + 2 * stepWidth + 2 * ui.dp(4)
+            if (stack != (steps.visibility == View.VISIBLE)) {
+                val from = if (stack) transport else steps
+                from.removeView(previousPicture)
+                from.removeView(nextPicture)
+                if (stack) {
+                    steps.addView(previousPicture, ui.lp(0, weight = 1f))
+                    steps.addView(nextPicture, ui.lp(0, weight = 1f))
+                } else {
+                    transport.addView(previousPicture, 0, ui.lp(stepWidth, ui.dp(48)))
+                    transport.addView(nextPicture, ui.lp(stepWidth, ui.dp(48)))
+                }
+                steps.visibility = if (stack) View.VISIBLE else View.GONE
+            }
+            val moves = if (stack) core else core + 2 * stepWidth
+            val available = room - moves - 2 * speedWidth
+            val narrow = available < ui.dp(10)
+            val gap = if (narrow) ((room - moves) / 2).coerceIn(0, ui.dp(8)) else minOf(ui.dp(12), available / 2)
+            val playParams = play.layoutParams as LinearLayout.LayoutParams
+            if (playParams.leftMargin != gap) {
+                playParams.leftMargin = gap
+                playParams.rightMargin = gap
+                play.layoutParams = playParams
+            }
             if (narrow != (speedButton.parent === options)) {
                 (speedButton.parent as ViewGroup).removeView(speedButton)
                 speedSlot.visibility = if (narrow) View.GONE else View.VISIBLE
                 options.layoutParams = if (narrow) ui.lp() else ui.lp(0, weight = 1f)
                 (if (narrow) options else speedSlot).addView(speedButton, 0)
+                // On its own row, speed starts at the left edge and full screen ends at the right.
+                speedButton.layoutParams = if (narrow) ui.lp(0, ui.dp(48), weight = 1f) else LinearLayout.LayoutParams(-2, ui.dp(48))
+                speedButton.gravity = if (narrow) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER
+                speedButton.setPadding(ui.dp(if (narrow) 14 else 4), 0, ui.dp(4), 0)
             }
             controls.orientation = if (narrow) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             controls.gravity = Gravity.CENTER
-            options.gravity = if (narrow) Gravity.CENTER else Gravity.END or Gravity.CENTER_VERTICAL
+            options.gravity = Gravity.END or Gravity.CENTER_VERTICAL
         }
         // On short landscape screens, a vertical stack leaves very little
         // room for the picture. Keep the controls beside it and scroll them
@@ -1045,8 +1054,7 @@ internal class ReplayPlayer(
             // A long stationary drag can outlast the delayed loading hint.
             if (spinner.visibility == View.VISIBLE && !ready(wanted)) offerWhileWaiting(wanted)
             updateRetry()
-            updatePictureSteps()
-            updateJumpHints()
+                updateJumpHints()
             describe()
         }
     }
@@ -2394,25 +2402,13 @@ internal class ReplayPlayer(
         jumpPaused = paused
         val back = frames[before]
         val ahead = frames[after]
-        // Add the capture minute only when the two destinations differ by
-        // at least a minute. Keep the same button bounds at every text size.
-        val showMinutes = ahead.at - back.at >= 60_000 &&
-            rewind.paint.fontSpacing * 2 <= ui.dp(42) &&
-            rewind.paint.measureText("擷取 00:00") * .86f <= rewind.layoutParams.width - rewind.paddingLeft - rewind.paddingRight
         fun hint(button: android.widget.Button, delta: Long, frame: ReplayFrame) {
             button.isEnabled = if (delta < 0) position > 0 else position < timeline.duration
             button.alpha = if (button.isEnabled) 1f else .45f
-            // Keep the visible action in playback-time units. The destination
-            // capture time is a secondary label so it cannot be mistaken for
-            // the amount of time the movie moves.
+            // Only playback seconds are printed. The capture time of the destination is spoken and in the tooltip,
+            // so two kinds of time never share one label.
             val label = jumpLabel(delta / 1000)
-            val minute = if (showMinutes) "擷取 ${frame.time.take(5)}" else null
-            val text = if (minute == null) label else "$label\n$minute"
-            if (!button.text.contentEquals(text)) {
-                button.text = if (minute == null) label else android.text.SpannableString(text).apply {
-                    setSpan(android.text.style.RelativeSizeSpan(.86f), label.length + 1, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                }
-            }
+            if (!button.text.contentEquals(label)) button.text = label
             val target = if (paused && button.isEnabled) "目標擷取時間 ${frame.time}" else null
             if (button.stateDescription != target) button.stateDescription = target
             val tooltip = if (target == null) button.contentDescription else "${button.contentDescription}，$target"
@@ -2473,9 +2469,9 @@ internal class ReplayPlayer(
         nextPicture.isEnabled = index < frames.lastIndex
         previousPicture.alpha = if (previousPicture.isEnabled) 1f else .35f
         nextPicture.alpha = if (nextPicture.isEnabled) 1f else .35f
-        val clock = ReplayTimeline.playbackTime(position)
+        val clock = "已播\n" + ReplayTimeline.playbackTime(position)
         if (elapsed.text != clock) elapsed.text = clock
-        val length = ReplayTimeline.playbackTime(timeline.duration)
+        val length = "全長\n" + ReplayTimeline.playbackTime(timeline.duration)
         if (total.text != length) total.text = length
         updatePlayIcon()
     }
@@ -2485,7 +2481,7 @@ internal class ReplayPlayer(
 
     private fun gapSummary() = timeline.longestGap?.let { i ->
         val length = TimelineMath.duration(frames[i].at - frames[i - 1].at)
-        "${timeline.gapCount} 處空檔，最長約 $length"
+        "${timeline.gapCount} 處沒有記錄，最長約 $length"
     }
 
     private fun pictureDetails(frame: ReplayFrame): String {
@@ -2703,18 +2699,8 @@ internal class ReplayPlayer(
         play.setImageResource(icon)
     }
 
-    // Reserve the buttons' measured bounds while playing. At large text sizes
-    // keep the separate row usable rather than leaving an empty strip.
-    private fun updatePictureSteps() {
-        if (dragging) return
-        val visibility = if (!playing || assisted() || steps.visibility == View.VISIBLE) View.VISIBLE else View.INVISIBLE
-        previousPicture.visibility = visibility
-        nextPicture.visibility = visibility
-    }
-
     private fun updateControls() {
         updateRetry()
-        updatePictureSteps()
         val ready = indexed && frames.isNotEmpty()
         canvas.isEnabled = ready
         canvas.importantForAccessibility = if (ready) View.IMPORTANT_FOR_ACCESSIBILITY_YES else View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -2743,8 +2729,8 @@ internal class ReplayPlayer(
             scrubTime.visibility = View.GONE
             previousPicture.isEnabled = false
             nextPicture.isEnabled = false
-            elapsed.text = "0 秒"
-            total.text = if (indexed) "0 秒" else ""
+            elapsed.text = "已播\n0 秒"
+            total.text = if (indexed) "全長\n0 秒" else ""
         }
         updatePlayIcon()
     }

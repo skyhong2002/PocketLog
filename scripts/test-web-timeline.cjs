@@ -181,6 +181,23 @@ console.log('Device setup distinguishes issued, unknown and authenticated journa
   assert.equal(result.candidate.onboarding_version,1);assert.deepEqual(result.candidate.categories,draft.categories);assert.deepEqual(result.candidate.rules,draft.rules);
   assert.equal(JSON.stringify([base,draft,remote]),original,'recovery must not mutate original/server/draft snapshots');
   result.candidate.categories[0].name='Isolated';assert.equal(draft.categories[0].name,'Local');
+  const stored = { ...structuredClone(draft), revision: 11, focus_minutes: 333 };
+  assert.equal(classificationRecovery(base, draft, stored).kind, 'saved', 'retry after a lost response');
+  assert.equal(classificationRecovery(base, draft, stored, 11).kind, 'used', 'same-revision rejection still wins');
+  for (const mutate of [
+    w => { w.categories[0].role = 'neutral'; },
+    w => { w.rules[0].enabled = false; },
+    w => { w.rules[0].title_contains = 'changed'; },
+  ]) {
+    const different = structuredClone(stored);
+    mutate(different);
+    assert.equal(classificationRecovery(base, draft, different).kind, 'classification');
+  }
+  const ordered = structuredClone(stored);
+  ordered.rules.push({ ...ordered.rules[0], id: 'rule-b' });
+  const reversed = structuredClone(ordered);
+  reversed.rules.reverse();
+  assert.equal(classificationRecovery(base, ordered, reversed, 10).kind, 'classification');
   const changed=structuredClone(remote);changed.categories[0].color='#abcdef';
   assert.equal(classificationRecovery(base,draft,changed).kind,'classification','remote classification changes require a separate explicit choice');
   const ruleChange=structuredClone(remote);ruleChange.rules[0].enabled=false;
@@ -301,7 +318,9 @@ console.log('Journal exports retain activity/review completeness without changin
   const on = { enabled: true, auto_summarize: true };
   const kind = (input) => captureStatus({ now, ai: on, pending: 0, paused: false, devices: [phone()], ...input }).kind;
   assert.equal(kind({}), 'ok');
-  assert.equal(captureStatus({ now, ai: on, paused: false, devices: [phone()] }).text, '記錄中');
+  assert.match(captureStatus({ now, ai: on, paused: false, devices: [phone()] }).text, /^裝置上次連線 /);
+  assert.equal(kind({ paused: null }), 'unknown');
+  assert.equal(kind({ devices: null }), 'unknown');
   assert.equal(kind({ paused: true, devices: [] }), 'paused', 'pause wins over everything');
   assert.equal(kind({ devices: [] }), 'not-started');
   assert.equal(kind({ devices: [phone({ scope: 'collector' })] }), 'not-started', 'collector keys are not phones');
@@ -315,9 +334,9 @@ console.log('Journal exports retain activity/review completeness without changin
   assert.equal(kind({ ai: { enabled: true, auto_summarize: false } }), 'ai-off');
   const busy = captureStatus({ now, ai: on, devices: [phone()], pending: 3 });
   assert.equal(busy.kind, 'processing'); assert.equal(busy.text, 'AI 整理中（3 張）');
-  // Unknown facts (failed reads) never produce a warning of their own.
-  assert.equal(captureStatus({ now, paused: null, devices: null, ai: on }).kind, 'ok');
-  assert.equal(captureStatus({ now, paused: null, devices: null, ai: null }).kind, 'ok');
+  // No successful read means no claim about recording or recent contact.
+  assert.equal(captureStatus({ now, paused: null, devices: null, ai: on }).kind, 'unknown');
+  assert.equal(captureStatus({ now, paused: null, devices: null, ai: null }).kind, 'unknown');
   console.log('Status line chooses one state: paused, keys, phone contact, AI, then pending cards');
 }
 

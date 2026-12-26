@@ -432,16 +432,17 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             var first = 0L
             var second = 0L
             var previous: android.graphics.Bitmap? = null
-            fun findCard() = views().firstOrNull {
-                val tag = it.tag as? String
+            fun findPlay() = views().firstOrNull {
+                val tag = (it.tag as? String)?.takeIf { tag -> tag.endsWith(":play") }?.removeSuffix(":play")
                 (tag == "card:usage-$id" || sparse && tag?.startsWith("card:usage-$id-") == true) &&
                     it.contentDescription?.contains(if (saved == null) "播放時段回放" else "續播時段回放") == true
             }
             if (action == "touch" || action == "held") {
                 check(dedicated)
-                return timedPeriodTap(activity, ::findCard, began, if (action == "held") 320L else 45L)
+                return timedPeriodTap(activity, ::findPlay, began, if (action == "held") 320L else 45L)
             }
-            val card = waitFor(::findCard)
+            val play = waitFor(::findPlay)
+            val card = onMain { views().single { it.tag == play.tag.toString().removeSuffix(":play") } }
             if (saved != null) check(ReplayPlayer.rememberedAt(saved.key) == 570_000L && saved.fraction == .5)
             val playerField = MainActivity::class.java.getDeclaredField("inlineReplay").apply { isAccessible = true }
             var firstTime: Long? = null
@@ -458,7 +459,7 @@ internal class GalleryInteractionCheck(private val test: Instrumentation) {
             }
             val click = onMain {
                 card.viewTreeObserver.addOnDrawListener(draw)
-                SystemClock.uptimeMillis().also { check(card.performClick()) }
+                SystemClock.uptimeMillis().also { check(play.performClick()) }
             }
             if (sparse) {
                 waitFor { (first > 0 && descendants(card).filterIsInstance<SeekBar>().any { it.max == 1000 }).takeIf { it } }

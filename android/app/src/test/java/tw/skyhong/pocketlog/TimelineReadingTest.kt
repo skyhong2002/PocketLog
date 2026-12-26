@@ -254,7 +254,7 @@ class TimelineReadingTest {
     }
 
     @Test fun noReplayNoteOnlyWhenCardsExistAndNoneReplay() {
-        assertEquals("截圖只保留 24 小時，這天的卡片沒有回放", TimelineReading.noReplayNote(cards = 5, replayable = 0))
+        assertEquals("回放副本最多保留 24 小時，這天的卡片沒有回放", TimelineReading.noReplayNote(cards = 5, replayable = 0))
         assertNull(TimelineReading.noReplayNote(cards = 5, replayable = 1))
         assertNull(TimelineReading.noReplayNote(cards = 0, replayable = 0))
     }

@@ -114,7 +114,7 @@ object TimelineReading {
 
     // ------------------------------------------------------------ day summary (component 3)
 
-    const val NO_REPLAY_NOTE = "截圖只保留 24 小時，這天的卡片沒有回放"
+    const val NO_REPLAY_NOTE = "回放副本最多保留 24 小時，這天的卡片沒有回放"
 
     /** Use seconds when minute labels would hide two distinct endpoints. */
     fun phoneReplaySpan(first: String, last: String): String = when {

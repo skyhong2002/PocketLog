@@ -224,7 +224,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             fun checkGap(count: Int, minutes: Int) {
                 val seek = views(host).filterIsInstance<SeekBar>().single()
                 val summary = seek.createAccessibilityNodeInfo().stateDescription.toString()
-                check(summary.contains("$count 處空檔，最長約 $minutes 分")) { "Gap summary missing at ${seek.max}" }
+                check(summary.contains("$count 處沒有記錄，最長約 $minutes 分")) { "Gap summary missing at ${seek.max}" }
                 check(seek.width > 0 && seek.height > 0)
                 // Check the actual triangle under the rail, away from the thumb.
                 val image = Bitmap.createBitmap(seek.width, seek.height, Bitmap.Config.ARGB_8888)
@@ -270,7 +270,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             }
             main {
                 checkGap(2, 10)
-                check(views(host).filterIsInstance<android.widget.TextView>().any { it.isShown && it.text == "2 處空檔" })
+                check(views(host).filterIsInstance<android.widget.TextView>().any { it.isShown && it.text == "2 處沒有記錄" })
             }
         } finally {
             gate.countDown()
@@ -723,7 +723,7 @@ internal class ReplayContinuationCheck(private val test: Instrumentation, privat
             }
             server.countDown()
             waitFor("Completed playback range still marked provisional") {
-                views(host).filterIsInstance<android.widget.TextView>().any { it.text == "縮時播放" } &&
+                views(host).filterIsInstance<android.widget.TextView>().any { it.text.matches(CONDENSED) } &&
                     !seek.createAccessibilityNodeInfo().stateDescription.toString().contains("目前可播")
             }
         } finally {

@@ -26,11 +26,14 @@ class StatusLineTest {
     @Test fun pendingContextIsVisibleBeforeTheFirstCardExists() {
         assertEquals("AI 整理中", text(good.copy(contextPending = true)))
     }
-    @Test fun missingScreenTextOrAccessibilityIsARealProblemEvenWhileRecording() {
-        // Regression: 記錄中 was shown while 輔助使用 was off and 畫面文字 was off.
-        assertEquals("需要權限：輔助使用", text(good.copy(screenTextOn = false, accessibilityOn = false)))
+    @Test fun usageOnlyNeedsNoAccessibilityGrant() {
+        for (granted in listOf(true, false)) {
+            val usageOnly = good.copy(screenTextOn = false, accessibilityOn = granted)
+            assertEquals("只記錄 app 使用時段", text(usageOnly))
+            assertFalse(StatusLine.needsAction(StatusLine.select(usageOnly)))
+            assertEquals("需要權限：使用情況存取", text(usageOnly.copy(usageAccess = false)))
+        }
         assertEquals("需要權限：輔助使用", text(good.copy(accessibilityOn = false)))
-        assertEquals("需要權限：輔助使用", text(good.copy(screenTextOn = false)))
     }
     @Test fun onlyActionableStatesWarn() {
         assertFalse(StatusLine.needsAction(StatusLine.State.RECORDING))

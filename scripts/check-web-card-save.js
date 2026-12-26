@@ -15,7 +15,11 @@
   const title = () => scope()?.querySelector('.text-editor .edit-title');
   const summary = () => scope()?.querySelector('.text-editor .edit-summary');
   const fill = (node, value) => { node.value = value; node.dispatchEvent(new Event('input', { bubbles: true })); };
-  const openCard = async () => { document.querySelector('button[data-key^=card-]').click(); await until(() => !!scope()?.querySelector('[data-key=edit-text]')); };
+  const openCard = async () => {
+    const card = document.querySelector('button[data-key^=card-]');
+    (card.parentElement.querySelector('.activity-details') || card).click();
+    await until(() => !!scope()?.querySelector('[data-key=edit-text]'));
+  };
   const edit = async () => { await openCard(); scope().querySelector('[data-key=edit-text]').click(); await until(() => !!title()); };
   const close = async () => {
     if (wide) { scope().querySelector('[data-key=inspector-close]').click(); await until(() => !scope()); }

@@ -77,6 +77,19 @@ class TimelineMathTest {
         assertEquals(listOf(30, 96, 272), positions.blocks)
     }
 
+    @Test fun scheduleDrawsOnlyTheHoursBetweenTheFirstAndLastRecord() {
+        val hour = 3_600_000L
+        val day = (0..24).map { it * hour }
+        fun drawn(vararg records: Interval) = TimelineMath.recordedHours(day, records.toList()).map { it / hour }
+        assertEquals((4L..6L).toList(), drawn(Interval(4 * hour + 1, 5 * hour + 1)))
+        assertEquals((4L..6L).toList(), drawn(Interval(4 * hour, 4 * hour + 9), Interval(5 * hour, 6 * hour)))
+        // A record that started the day before, or runs past its end, still gets a drawable hour.
+        assertEquals(listOf(0L, 1L), drawn(Interval(-hour, 9)))
+        assertEquals(listOf(23L, 24L), drawn(Interval(23 * hour + 9, 25 * hour)))
+        assertEquals(listOf(23L, 24L), drawn(Interval(24 * hour, 24 * hour + 9)))
+        assertEquals(day, TimelineMath.recordedHours(day, emptyList()))
+    }
+
     @Test fun nearbyEventsStayTogetherAcrossClockBoundaries() {
         fun record(minute: Int, group: Boolean = true) =
             TimelineMath.TimelineEntry(Interval(minute * 60_000L, minute * 60_000L + 20_000), group)

@@ -27,7 +27,8 @@ object StatusLine {
         i.keyRejected -> State.KEY_REJECTED
         !i.recordingOn -> State.NOT_STARTED
         !i.usageAccess -> State.NEEDS_USAGE_ACCESS
-        !i.screenTextOn || !i.accessibilityOn -> State.NEEDS_ACCESSIBILITY
+        !i.screenTextOn -> State.RECORDING
+        !i.accessibilityOn -> State.NEEDS_ACCESSIBILITY
         i.aiConfigured == false -> State.AI_MISSING
         i.aiConfigured == true && i.aiAutomatic == false -> State.AI_OFF
         i.pendingCards > 0 || i.contextPending -> State.AI_PENDING
@@ -43,7 +44,7 @@ object StatusLine {
         State.AI_MISSING -> "AI 未設定，只顯示應用程式名稱"
         State.AI_OFF -> "AI 自動整理已關閉"
         State.AI_PENDING -> if (inputs.pendingCards > 0) "AI 整理中（${inputs.pendingCards} 張）" else "AI 整理中"
-        State.RECORDING -> "記錄中"
+        State.RECORDING -> if (inputs.screenTextOn) "記錄中" else "只記錄 app 使用時段"
     }
 
     /** A not-yet-started recorder is actionable too; healthy recording stays green. */

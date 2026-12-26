@@ -156,6 +156,15 @@ object TimelineMath {
         return AxisGeometry(starts, positions)
     }
 
+    /** The hours worth drawing: from the one where the day's first record starts to the one where its last record ends. */
+    fun recordedHours(ticks: List<Long>, records: List<Interval>): List<Long> {
+        if (records.isEmpty() || ticks.size < 2) return ticks
+        val first = ticks.indexOfLast { it <= records.minOf(Interval::start) }.coerceIn(0, ticks.size - 2)
+        val end = records.maxOf(Interval::end)
+        val last = ticks.indexOfFirst { it >= end }.let { if (it < 0) ticks.lastIndex else it }.coerceAtLeast(first + 1)
+        return ticks.subList(first, last + 1)
+    }
+
     /** Elapsed time on a linear axis, including across midnight and DST changes. */
     fun timeOffset(from: Long, at: Long, hourHeight: Int): Int =
         ((at - from).coerceAtLeast(0).toDouble() * hourHeight / 3_600_000).roundToInt()

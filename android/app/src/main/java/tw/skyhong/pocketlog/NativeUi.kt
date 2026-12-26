@@ -14,6 +14,7 @@ import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
 import android.text.InputType
@@ -113,8 +114,14 @@ class Ui(val context: Context) {
     fun heading(parent: ViewGroup?, value: String, top: Int = 0) = text(parent, value, 18f, bold = true, top = top, bottom = 4).apply { isAccessibilityHeading = true }
     fun body(parent: ViewGroup?, value: CharSequence, top: Int = 0, bottom: Int = 0) = text(parent, value, 15f, top = top, bottom = bottom)
     fun meta(parent: ViewGroup?, value: CharSequence, top: Int = 0, bottom: Int = 0) = text(parent, value, 13f, Palette.MUTED, top = top, bottom = bottom)
+    /** One scannable fact: a bold lead and its explanation, with a hanging bullet. Read as a single item. */
+    fun point(parent: ViewGroup, lead: String, detail: String): TextView = text(parent, pointText(lead, detail), 15f, top = 4)
+    fun pointText(lead: String, detail: String): CharSequence = android.text.SpannableString("$lead：$detail").apply {
+        setSpan(android.text.style.BulletSpan(dp(8), Palette.ACCENT, dp(2)), 0, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, lead.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
     /** Group label above a set of cards, like a settings section title. */
-    fun groupLabel(parent: ViewGroup, value: String) = text(parent, value, 14f, Palette.ACCENT_DARK, bold = true, top = 12, bottom = 8).apply {
+    fun groupLabel(parent: ViewGroup, value: String) = text(parent, value, 16f, Palette.ACCENT_DARK, bold = true, top = 12, bottom = 8).apply {
         isAccessibilityHeading = true; setPadding(dp(4), 0, dp(4), 0)
     }
 
@@ -128,11 +135,11 @@ class Ui(val context: Context) {
         BitmapFactory.decodeResource(context.resources, R.drawable.dawn)
     }
 
-    /** Keep text in the light half of the landscape, including when font scaling adds lines. */
-    fun landscape(parent: ViewGroup, label: String, title: String, detail: String? = null) {
+    /** Two lines of text in the light half of the landscape, so the activity cards start on the first screen. */
+    fun landscape(parent: ViewGroup, title: String, detail: String) {
         if (context.resources.configuration.fontScale > 1.3f) {
             val copy = card(parent, fill = 0xFFFFF4DF.toInt(), padding = 12, bottom = 4)
-            text(copy, listOfNotNull(label, detail).joinToString(" · "), 13f, Palette.ACCENT_DARK)
+            text(copy, detail, 13f, Palette.ACCENT_DARK)
             text(copy, title.replace(" 小時", "\u00a0小時").replace(" 分", "\u00a0分"), 18f,
                 bold = true).isAccessibilityHeading = true
             return
@@ -146,13 +153,14 @@ class Ui(val context: Context) {
 
             init {
                 setWillNotDraw(false)
-                minimumHeight = dp(88)
+                minimumHeight = dp(60)
                 gravity = Gravity.CENTER_VERTICAL
             }
 
             override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-                // Fit to the bottom right. Extend the sky and paper edges when text grows.
-                val scale = minOf(w.toFloat() / art.width, h.toFloat() / art.height)
+                // Fit to the bottom right, trimming only empty sky above the birds.
+                // Extend the paper edge when text grows.
+                val scale = minOf(w.toFloat() / art.width, h * 1.12f / art.height)
                 paint.shader.setLocalMatrix(Matrix().apply {
                     setScale(scale, scale)
                     postTranslate(w - art.width * scale, h - art.height * scale)
@@ -165,18 +173,25 @@ class Ui(val context: Context) {
         }
         val copy = column(row).apply {
             layoutParams = lp(0, weight = .56f)
-            setPadding(dp(16), dp(8), 0, dp(8))
+            setPadding(dp(16), dp(6), 0, dp(6))
         }
         row.addView(View(context), lp(0, 1, weight = .44f))
-        text(copy, label, 13f, Palette.ACCENT_DARK, bold = true)
-        val size = if (context.resources.configuration.screenWidthDp < 360) 21f else 24f
-        text(copy, TimelineReading.unbreakable(title), size, bold = true, top = 3).isAccessibilityHeading = true
-        if (detail != null) text(copy, detail, 13f, Palette.ACCENT_DARK, top = 3)
-        parent.addView(row, lp(bottom = 4))
+        text(copy, TimelineReading.unbreakable(title), 20f, bold = true).isAccessibilityHeading = true
+        text(copy, detail, 13f, Palette.ACCENT_DARK, top = 1)
+        parent.addView(row, lp(bottom = 2))
+    }
+
+    /** A rounded surface in hard-edged vertical bands. Each band ends at its fraction of the height. */
+    fun stripes(bands: List<Pair<Float, Int>>, radius: Float): GradientDrawable = GradientDrawable().apply {
+        orientation = GradientDrawable.Orientation.TOP_BOTTOM
+        cornerRadius = dp(1) * radius
+        var from = 0f
+        val stops = bands.flatMap { (to, color) -> listOf(from to color, to to color).also { from = to } }
+        setColors(stops.map { it.second }.toIntArray(), stops.map { it.first }.toFloatArray())
     }
 
     /** The marker is decorative. The card still announces its time and category as one unit. */
-    fun timelineRow(parent: LinearLayout, card: View, color: Int, first: Boolean, last: Boolean) {
+    fun timelineRow(parent: LinearLayout, card: View, colors: List<Int>, first: Boolean, last: Boolean) {
         val rail = object : View(context) {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
             override fun onDraw(canvas: Canvas) {
@@ -187,14 +202,19 @@ class Ui(val context: Context) {
                 canvas.drawLine(x, if (first) y else 0f, x, if (last) y else height.toFloat(), paint)
                 paint.color = Palette.CANVAS
                 canvas.drawCircle(x, y, dp(8).toFloat(), paint)
-                paint.color = color
-                canvas.drawCircle(x, y, dp(5).toFloat(), paint)
+                val r = dp(if (colors.size > 1) 6 else 5).toFloat()
+                // One sector per category, starting at the top. The chip on the card names them.
+                val sweep = 360f / colors.size
+                colors.forEachIndexed { i, color ->
+                    paint.color = color
+                    canvas.drawArc(x - r, y - r, x + r, y + r, -90f + i * sweep, sweep, true, paint)
+                }
             }
         }
         horizontal(parent, 0).apply {
             gravity = Gravity.TOP
             addView(rail, lp(dp(21), ViewGroup.LayoutParams.MATCH_PARENT))
-            addView(card, lp(0, weight = 1f, bottom = 10))
+            addView(card, lp(0, weight = 1f, bottom = 8))
         }
     }
 
@@ -270,7 +290,7 @@ class Ui(val context: Context) {
             if (onClick != null) { isClickable = true; isFocusable = true; background = ripple(null, 12f); setOnClickListener { onClick() } }
         }
         val texts = column(row).apply { layoutParams = lp(0, weight = 1f) }
-        text(texts, title, 16f)
+        text(texts, title, 16f, bold = detail != null)
         if (detail != null) meta(texts, detail, top = 2)
         if (state != null) pill(row, state.first, state.second).apply { (layoutParams as LinearLayout.LayoutParams).marginStart = dp(8) }
         if (onClick != null && chevron) row.addView(icon(R.drawable.ic_chevron, Palette.MUTED, 20).apply { (layoutParams as LinearLayout.LayoutParams).marginStart = dp(6) })
@@ -289,7 +309,7 @@ class Ui(val context: Context) {
             minHeight = dp(48); minimumHeight = dp(48); setPadding(dp(14), dp(12), dp(14), dp(12))
             background = StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_focused), shape(Palette.PAPER, 12f, Palette.ACCENT, 2f))
-                addState(intArrayOf(), shape(Palette.PAPER, 12f, Palette.BORDER))
+                addState(intArrayOf(), shape(Palette.PAPER, 12f, Palette.SWITCH_OFF))
             }
             inputType = when (kind) {
                 Field.TEXT -> InputType.TYPE_CLASS_TEXT
@@ -328,19 +348,33 @@ class Ui(val context: Context) {
     @Suppress("UseSwitchCompatOrMaterialCode") // Platform widget on purpose: no AppCompat/Material dependency.
     fun switchRow(parent: ViewGroup, label: String, detail: String?, checked: Boolean, onChange: (Boolean) -> Unit): Switch = Switch(context).apply {
         text = if (detail == null) label else android.text.SpannableString("$label\n$detail").apply {
-            setSpan(android.text.style.RelativeSizeSpan(.87f), label.length + 1, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, label.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(android.text.style.RelativeSizeSpan(.9f), label.length + 1, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             setSpan(android.text.style.ForegroundColorSpan(Palette.MUTED), label.length + 1, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         textSize = 15f; setTextColor(Palette.INK); isChecked = checked; minHeight = dp(56)
+        // Wrapped descriptions need the same breathing room as navigation rows.
+        setPadding(0, dp(10), 0, dp(10))
         // Off: outlined track and grey thumb (>= 3:1 against paper). On: filled accent track, white thumb.
+        // Draw beneath the inset thumb too, or the platform cuts a crescent out of the track.
+        splitTrack = false
+        switchMinWidth = dp(52)
+        switchPadding = dp(12)
         thumbTintList = null; trackTintList = null
         trackDrawable = StateListDrawable().apply {
-            addState(intArrayOf(-android.R.attr.state_enabled), shape(Palette.HAIRLINE, 16f, Palette.BORDER, 2f).apply { setSize(dp(52), dp(32)) })
-            addState(intArrayOf(android.R.attr.state_checked), shape(Palette.ACCENT, 16f).apply { setSize(dp(52), dp(32)) })
-            addState(intArrayOf(), shape(Palette.PAPER, 16f, Palette.SWITCH_OFF, 2f).apply { setSize(dp(52), dp(32)) })
+            addState(intArrayOf(-android.R.attr.state_enabled), shape(Palette.HAIRLINE, 16f, Palette.BORDER, 2f).apply { setSize(dp(52), dp(32)); setPadding(dp(4), 0, dp(4), 0) })
+            addState(intArrayOf(android.R.attr.state_checked), shape(Palette.ACCENT, 16f).apply { setSize(dp(52), dp(32)); setPadding(dp(4), 0, dp(4), 0) })
+            addState(intArrayOf(), shape(Palette.PAPER, 16f, Palette.SWITCH_OFF, 2f).apply { setSize(dp(52), dp(32)); setPadding(dp(4), 0, dp(4), 0) })
         }
         // Material 3 proportions: 24 dp thumb when on, 16 dp when off, both centred in the 32 dp track.
-        fun knob(color: Int, size: Int) = android.graphics.drawable.InsetDrawable(GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color); setSize(dp(size), dp(size)) }, dp((32 - size) / 2))
+        // InsetDrawable reports padding as part
+        // of the slide range, pushing a checked thumb past the right edge on Android 16.
+        fun knob(color: Int, size: Int) = android.graphics.drawable.LayerDrawable(arrayOf(
+            GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
+        )).apply {
+            setLayerSize(0, dp(size), dp(size))
+            setLayerGravity(0, Gravity.CENTER)
+        }
         thumbDrawable = StateListDrawable().apply {
             addState(intArrayOf(-android.R.attr.state_enabled), knob(Palette.BORDER, 16))
             addState(intArrayOf(android.R.attr.state_checked), knob(Color.WHITE, 24))
@@ -357,11 +391,11 @@ class Ui(val context: Context) {
     fun segmented(parent: ViewGroup, options: List<String>, selected: Int, description: String, onSelect: (Int) -> Unit = {}): () -> Int {
         var current = selected
         val bar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL; background = shape(Palette.HAIRLINE, 16f); setPadding(dp(4), dp(4), dp(4), dp(4))
+            orientation = LinearLayout.HORIZONTAL; background = shape(Palette.HAIRLINE, 16f)
         }
         val segments = options.map { option ->
             TextView(context).apply {
-                text = option; textSize = 14f; gravity = Gravity.CENTER; minHeight = dp(48); setPadding(dp(8), dp(6), dp(8), dp(6))
+                text = option; textSize = 14f; gravity = Gravity.CENTER; minHeight = dp(48)
                 isClickable = true; isFocusable = true
                 bar.addView(this, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             }
@@ -370,7 +404,10 @@ class Ui(val context: Context) {
             val on = index == current
             view.setTextColor(if (on) Color.WHITE else Palette.MUTED)
             view.typeface = Typeface.create(Typeface.DEFAULT, if (on) Typeface.BOLD else Typeface.NORMAL)
-            view.background = ripple(if (on) shape(Palette.ACCENT, 13f) else null, 13f)
+            // The pill is drawn inside the 48 dp target, so the bar itself needs no extra height.
+            view.background = ripple(if (on) InsetDrawable(shape(Palette.ACCENT, 13f), dp(4)) else null, 16f)
+            // An inset background replaces the padding, so set it afterwards.
+            view.setPadding(dp(8), dp(6), dp(8), dp(6))
             view.isSelected = on
             view.contentDescription = "$description：${options[index]}${if (on) "，已選取" else ""}"
         }
@@ -419,8 +456,10 @@ class Ui(val context: Context) {
         }
     }
 
+    /** Category key. The outline keeps pale user colors visible on paper without changing them. */
+    fun swatchShape(color: Int, size: Int): GradientDrawable = shape(color, size / 2f, Palette.SWITCH_OFF).apply { setSize(dp(size), dp(size)) }
     fun swatch(color: Int, size: Int = 10): View = View(context).apply {
-        background = shape(color, size / 2f); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        background = swatchShape(color, size); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
     }
 

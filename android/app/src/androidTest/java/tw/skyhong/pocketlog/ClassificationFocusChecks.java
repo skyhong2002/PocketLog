@@ -63,9 +63,9 @@ final class ClassificationFocusChecks {
             assertVisibleFocused(null);capture("after-add-category");
             if("yes".equals(args.getString("ime"))) keyboardCheck("new-category-keyboard");
             test.runOnMainSync(()->{if(!(activity.getCurrentFocus() instanceof EditText e)||!"新分類".equals(e.getText().toString()))throw new IllegalStateException("New category name not focused");e.setText("保留分類草稿");});
-            row=category("custom_fixture_4");reveal(action(row,"移除此分類"));click(action(row,"移除此分類"));settle();
+            row=category("custom_fixture_4");reveal(action(row,"移除這個分類"));click(action(row,"移除這個分類"));settle();
             if(categories.length()!=5||!"保留分類草稿".equals(categories.getJSONObject(4).getString("name")))throw new IllegalStateException("Category remove lost draft");
-            assertVisibleFocused("移除此分類");capture("after-delete-category");
+            assertVisibleFocused("移除這個分類");capture("after-delete-category");
             // Edge positions: moved-to-first, final rule, and final custom category.
             categories=new JSONArray().put(new JSONObject().put("id","focus").put("name","專注測試").put("color","#9bbce1").put("role","focus"))
                 .put(new JSONObject().put("id","custom_edge").put("name","邊界分類").put("color","#9bbce1").put("role","neutral"));
@@ -77,7 +77,7 @@ final class ClassificationFocusChecks {
             click(action(rule("org.example.edge1"),"刪除規則"));settle();assertVisibleFocused("刪除規則");
             click(action(rule("org.example.edge0"),"刪除規則"));settle();assertVisibleFocused("新增規則");
             if(rules.length()!=0)throw new IllegalStateException("Final rule remains");capture("empty-rules");
-            row=category("custom_edge");reveal(action(row,"移除此分類"));click(action(row,"移除此分類"));settle();assertVisibleFocused(null);
+            row=category("custom_edge");reveal(action(row,"移除這個分類"));click(action(row,"移除這個分類"));settle();assertVisibleFocused(null);
             test.runOnMainSync(()->{if(!(activity.getCurrentFocus() instanceof EditText e)||!"專注測試".equals(e.getText().toString()))throw new IllegalStateException("Final custom category fallback missing");});
             capture("builtin-category-fallback");
             if(settings.getEnabled()||settings.getContextEnabled()||settings.getImagesEnabled())throw new IllegalStateException("Consent changed");
@@ -88,7 +88,7 @@ final class ClassificationFocusChecks {
     private List<View> views(View root){List<View> all=new ArrayList<>();all.add(root);if(root instanceof ViewGroup g)for(int i=0;i<g.getChildCount();i++)all.addAll(views(g.getChildAt(i)));return all;}
     private View find(String text){for(View v:views(activity.getWindow().getDecorView()))if(v instanceof TextView t&&text.equals(t.getText().toString()))return v;throw new IllegalStateException("Text absent: "+text);}
     private View rule(String app){return (View)find(app).getParent();}
-    private View category(String id)throws Exception{JSONArray rows=draft.getJSONArray("categories");for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);if(id.equals(row.getString("id")))return (View)find(row.getString("name")).getParent();}throw new IllegalStateException("Fixture category absent");}
+    private View category(String id)throws Exception{JSONArray rows=draft.getJSONArray("categories");for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);if(id.equals(row.getString("id")))return (View)find(row.getString("name")).getParent().getParent();}throw new IllegalStateException("Fixture category absent");}
     private View action(View row,String text){for(View v:views(row))if(v instanceof TextView t&&text.equals(t.getText().toString())&&v.isClickable())return v;throw new IllegalStateException("Action absent: "+text);}
     private ScrollView scroll(){for(View v:views(activity.getWindow().getDecorView()))if(v instanceof ScrollView s)return s;throw new IllegalStateException("Scroll absent");}
     private void edit(String before,String after){test.runOnMainSync(()->((EditText)find(before)).setText(after));}
