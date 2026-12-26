@@ -1282,22 +1282,27 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
             var start = MainActivity.class.getDeclaredMethod("startSearch", String.class, long.class, String.class,
                     java.util.List.class, TimelineSearch.Cursor.class, int.class, Long.class, Long.class);
             start.setAccessible(true);
+            long at = System.currentTimeMillis() - 60000;
             store.save(connection);
             try {
                 onMain(() -> {
                     try {
                         credentials.set(activity, connection);
-                        start.invoke(activity, "garden", 7L, "work", java.util.List.of(),
-                                new TimelineSearch.Cursor(1000, "old", 7), 50, null, null);
+                        var old = new JSONObject().put("id", "old").put("title", "garden").put("category", "work")
+                                .put("app", "org.example.notes").put("start_ms", at).put("end_ms", at + 1000);
+                        start.invoke(activity, "garden", 7L, "work", java.util.List.of(old),
+                                new TimelineSearch.Cursor(at, "old", 7), 50, null, null);
                     } catch (Exception e) { throw new RuntimeException(e); }
                 });
                 until("expired search", () -> shown("搜尋期間活動已更新"));
+                if (shown("garden") || field("lastSearch").get(activity) != null)
+                    throw new IllegalStateException("Stale search retained");
                 capture("expired-search");
                 press("重新搜尋");
                 until("fresh response", () -> shown("沒有符合結果"));
                 var paths = server.search;
                 if (paths.size() != 2 || !paths.get(1).endsWith("&q=garden&category=work")
-                        || !paths.get(0).equals(paths.get(1) + "&after_start_ms=1000&after_id=old&epoch=7"))
+                        || !paths.get(0).equals(paths.get(1) + "&after_start_ms=" + at + "&after_id=old&epoch=7"))
                     throw new IllegalStateException("Unexpected search restart");
             } finally {
                 credentials.set(activity, null);
