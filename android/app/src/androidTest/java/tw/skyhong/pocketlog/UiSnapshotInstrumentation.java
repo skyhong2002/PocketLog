@@ -193,9 +193,20 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
                         var labels = new java.util.ArrayList<View>();
                         root.findViewsWithText(labels, "依 4 天計算", View.FIND_VIEWS_WITH_TEXT);
                         if (labels.isEmpty()) throw new IllegalStateException("Incorrect weekly denominator");
+                        for (int flag : new int[]{View.FIND_VIEWS_WITH_TEXT, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION}) {
+                            var tracks = new java.util.ArrayList<View>();
+                            root.findViewsWithText(tracks, "週二\n部分載入", flag);
+                            if (tracks.isEmpty()) throw new IllegalStateException("Missing partial hour label");
+                        }
                     } catch (Exception e) { throw new RuntimeException(e); }
                 });
                 settle(); capture("incomplete-week");
+                onMain(() -> {
+                    var tracks = new java.util.ArrayList<View>();
+                    activity.getWindow().getDecorView().findViewsWithText(tracks, "部分活動未載入", View.FIND_VIEWS_WITH_TEXT);
+                    tracks.get(0).requestRectangleOnScreen(new android.graphics.Rect(0, 0, 1, tracks.get(0).getHeight()), true);
+                });
+                settle(); capture("incomplete-hours");
                 result.putString("stream", "Unknown, partial and empty days are accessible and excluded from the four-day average.\n");
                 finish(Activity.RESULT_OK, result); return;
             }

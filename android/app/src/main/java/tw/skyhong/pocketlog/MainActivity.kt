@@ -4699,9 +4699,11 @@ class MainActivity : Activity() {
             val marked = categoryIntervals(cardsOf(data))
             categoryIds += marked.map { it.category }
             if (weekly) {
+                val partial = data?.optBoolean("truncated") == true
                 val detail = when {
                     d > today -> "尚未到來"
                     !available -> "暫時讀不到記錄"
+                    partial && marked.isEmpty() -> "時長未知"
                     marked.isEmpty() -> "沒有記錄"
                     else -> marked.groupBy { it.category }.entries.joinToString("，") { (id, entries) ->
                         "${label(id)} ${TimelineMath.duration(entries.sumOf { it.end - it.start })}"
@@ -4709,8 +4711,9 @@ class MainActivity : Activity() {
                 }
                 val dayLabel = TimelineMath.weekdayShort(d)
                 val suffix = when {
-                    d > today -> " · 未到"
-                    !available -> " · 缺資料"
+                    d > today -> "\n未到"
+                    !available -> "\n缺資料"
+                    partial -> "\n部分載入"
                     else -> ""
                 }
                 track(dayLabel + suffix, d, marked, available, detail)
