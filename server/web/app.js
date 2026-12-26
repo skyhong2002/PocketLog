@@ -730,7 +730,7 @@ function metrics(cards, roleFor = (id) => styleFor(id).role) {
   };
 }
 function weekActivityRows(days, today) {
-  return days.map(({ date, cards, truncated }) => {
+  return days.map(({ date, cards, truncated, unavailable }) => {
     const [start, end] = fullDayBounds(date);
     const future = date > today;
     const total = future ? 0 : mergedTime(cards.flatMap(c => capturedIntervals(c, start, end))).total;
@@ -742,16 +742,18 @@ function weekActivityRows(days, today) {
     const totals = attributedCategoryTotals(cards, start, end);
     const ranked = Object.entries(totals).filter(([, ms]) => ms > 0).sort((a, b) => b[1] - a[1]);
     const topCategories = ranked.filter(([, ms]) => ms === ranked[0]?.[1]).map(([id]) => id);
-    return { date, total, future, truncated, buckets, topCategories };
+    return { date, total, future, truncated, unavailable, buckets, topCategories };
   });
 }
 /* One status line per week row, shared wording with Android (DESIGN §9). */
 function weekRowStatus(row, today, nameFor = (id) => styleFor(id).name) {
   if (row.future) return "尚未到來";
+  if (row.unavailable) return "暫時讀不到這天的記錄";
+  if (row.truncated && !row.total) return "部分載入 · 時長未知";
+  if (!row.total) return "沒有收到記錄（不代表沒有活動）";
   const amount = duration(row.total);
   if (row.truncated) return `部分載入 · 至少 ${amount}`;
   if (row.date === today) return `今天 · 累積中 ${amount}`;
-  if (!row.total) return "沒有收到記錄（不代表沒有活動）";
   const top = weekTopText(row.topCategories, nameFor);
   return top ? `已記錄 ${amount} · ${top}` : `已記錄 ${amount}`;
 }
@@ -1900,10 +1902,12 @@ const EMPTY_DAY = {
 async function loadDays(dates, seq, withReviews = true) {
   const today = journalDate();
   const days = await Promise.all(
-    dates.map(async (date) => ({
-      date,
-      ...(date > today ? EMPTY_DAY : await api(pathFor(date))),
-    })),
+    dates.map(async (date) => {
+      if (date > today) return { date, ...EMPTY_DAY };
+      // Only the on-screen comparison tolerates a missing response. Never export it as an empty day.
+      const data = withReviews ? await api(pathFor(date)) : await soft(pathFor(date));
+      return { date, ...(data ?? { ...EMPTY_DAY, unavailable: true }) };
+    }),
   );
   if (!withReviews) {
     live(seq);
@@ -5697,8 +5701,11 @@ async function reviewPage(parent, seq) {
   ]);
   live(seq);
   const today = journalDate();
-  week?.days.forEach((d) => { if (d.date <= today) knownDays.set(d.date, d.cards.length); });
-  const partialDays = week?.days.filter((d) => d.truncated).length ?? 0;
+  week?.days.forEach((d) => {
+    if (d.unavailable || (d.truncated && !d.cards.length)) knownDays.delete(d.date);
+    else if (d.date <= today) knownDays.set(d.date, d.cards.length);
+  });
+  const partialDays = week?.days.filter((d) => d.truncated || d.unavailable).length ?? 0;
   add(parent, bannerSlot({ partial: partialDays > 0, label: periodLabel(), scope: `每日比較有 ${partialDays} 天` }));
   // Weekly evidence comes first; configured AI remains available below it.
   const layout = el("div", null, "review-layout");
@@ -5706,7 +5713,7 @@ async function reviewPage(parent, seq) {
   add(layout, main, side);
   add(parent, layout);
   if (week) add(main, weeklyActivityPanel(week.days));
-  timeSplit(week ? side : main, overview, week?.days.some(d => d.truncated));
+  timeSplit(week ? side : main, overview, partialDays > 0);
   briefCard(main, saved, from, to);
   if (week) add(side, weeklyAppsPanel(overview?.apps));
   else topApps(side, overview);
@@ -5901,14 +5908,15 @@ function weeklyActivityPanel(days) {
     chevron?.setAttribute("aria-hidden", "true");
     const dateLabel = add(el("strong", null, "week-row-date"), tokenText("span", shortDate(row.date), "week-full"));
     add(dateLabel, el("span", compactDate([row.date]).join(""), "week-short"));
-    const brief = row.future || row.truncated || row.date === today ? status : row.total ? duration(row.total) : "無記錄";
+    const brief = row.unavailable ? "暫時讀不到" : row.future || row.truncated ? status
+      : !row.total ? "無記錄" : row.date === today ? status : duration(row.total);
     const amount = text => text.replaceAll(" 小時", "\u00a0小\u2060時").replaceAll(" 分", "\u00a0分");
     // Compound durations need the whole row at large text sizes.
     if (/小時.*分/.test(brief)) detail.classList.add("is-compound");
-    const ongoing = row.date === today && !row.truncated;
+    const ongoing = row.date === today && !row.truncated && row.total > 0;
     const dateOnly = el("span", compactDate([row.date]).join(""), "week-date-only");
     const shortStatus = el("span", amount(brief), "week-status-brief");
-    if (ongoing || row.truncated) {
+    if (ongoing || (row.truncated && row.total)) {
       if (ongoing) detail.classList.add("is-today");
       add(dateOnly, el("span", ongoing ? "今天 · 累積中" : "部分載入", "week-date-note"));
       shortStatus.textContent = (ongoing ? "" : "至少 ") + amount(duration(row.total));
@@ -5920,7 +5928,7 @@ function weeklyActivityPanel(days) {
       // The visible date and duration form the name at every width. Supply only
       // the information absent from the compact row for screen readers.
       if (brief !== status) {
-        const extra = row.total ? weekTopText(row.topCategories) : "不代表沒有活動";
+        const extra = row.unavailable ? null : row.total ? weekTopText(row.topCategories) : "不代表沒有活動";
         if (extra) add(detail.querySelector(".week-row-status"), el("span", `，${extra}`, "week-brief-extra sr-only"));
       }
       add(detail, el("span", "開啟這天的時間軸", "sr-only"));
@@ -5963,8 +5971,9 @@ function weeklyActivityPanel(days) {
       add(strip, cell);
     }
     add(heatmap, strip);
-    const text = row.future ? "尚未到來" : row.buckets.filter(bucket => bucket.ms > 0)
-      .map(bucket => `${bucket.label}${bucket.offset ? " " + bucket.offset : ""}（${duration(bucket.ms)}）`).join("、") || "沒有收到記錄（不代表沒有活動）";
+    const hours = row.buckets.filter(bucket => bucket.ms > 0)
+      .map(bucket => `${bucket.label}${bucket.offset ? " " + bucket.offset : ""}（${duration(bucket.ms)}）`).join("、");
+    const text = hours ? (row.truncated ? "部分載入 · " : "") + hours : weekRowStatus(row, today);
     add(summaries, el("li", `${shortDate(row.date)}：${text}`));
   }
   add(more, heatmap, summaries);

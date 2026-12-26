@@ -1,5 +1,7 @@
 package tw.skyhong.pocketlog
 
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -98,6 +100,21 @@ class TimelineReadingTest {
         assertEquals(LocalDate.of(2026, 12, 9), TimelineReading.nearestRecordedDay(selected, listOf(at(selected, 3, 30)), zone))
     }
 
+    @Test fun weeklySnapshotsDistinguishUnreadablePartialAndCompleteDays() {
+        fun snapshot(count: Int = 0) = JSONObject().put("cards", JSONArray(List(count) { JSONObject() }))
+        assertNull(weeklySnapshot(snapshot().put("server_unreachable", true), 100))
+        assertNull(weeklySnapshot(snapshot().put("cached_to_ms", 99), 100))
+        for (data in listOf(snapshot(1).put("server_unreachable", true), snapshot(1).put("cached_to_ms", 99),
+                snapshot(1).put("truncated", true))) {
+            val partial = requireNotNull(weeklySnapshot(data, 100))
+            assertTrue(partial.getBoolean("truncated"))
+            assertEquals(1, partial.getJSONArray("cards").length())
+        }
+        for (data in listOf(snapshot(), snapshot(1).put("offline", true).put("cached_to_ms", 100))) {
+            assertFalse(requireNotNull(weeklySnapshot(data, 100)).optBoolean("truncated"))
+        }
+    }
+
     @Test fun weekRowStatusUsesTheExactSharedWording() {
         val today = LocalDate.of(2026, 12, 10)
         fun status(date: LocalDate, available: Boolean = true, partial: Boolean = false, ms: Long = 0, top: List<String> = emptyList()) =
@@ -107,6 +124,7 @@ class TimelineReadingTest {
         assertEquals("已記錄 2 小時 · 工作、學習 並列最多", status(today.minusDays(1), ms = 2 * hour, top = listOf("工作", "學習")))
         assertEquals("已記錄 2 小時 · 3 類時間相同", status(today.minusDays(1), ms = 2 * hour, top = listOf("工作", "學習", "休息")))
         assertEquals("部分載入 · 至少 1 小時 30 分", status(today.minusDays(2), partial = true, ms = 90 * 60_000L))
+        assertEquals("部分載入 · 時長未知", status(today, partial = true))
         assertEquals("今天 · 累積中 45 分", status(today, ms = 45 * 60_000L, top = listOf("工作")))
         assertEquals("沒有收到記錄（不代表沒有活動）", status(today.minusDays(3)))
         assertEquals("沒有收到記錄（不代表沒有活動）", status(today))

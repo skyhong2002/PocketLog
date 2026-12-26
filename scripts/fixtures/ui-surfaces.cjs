@@ -468,6 +468,30 @@ const data = {
       await page.waitForSelector(".weekly-activity");
       if (root === "server/web") assert.equal(await page.getByText(/^滿格 /).count(), 1);
       await shot("week");
+      if (root === "server/web") {
+        // One missing response must not erase the other days or the overview.
+        const monday = Date.parse("2026-12-21T04:00:00+08:00");
+        const failedDay = "**/v1/timeline?from_ms=" + monday + "&*";
+        const overviewTotal = await page.locator(".review-total").innerText();
+        await page.route(failedDay, r => r.fulfill({ status: 503, json: {} }), { times: 1 });
+        await page.evaluate(() => shell());
+        assert.equal(await page.locator(".week-comparison-row").count(), 7);
+        assert.match(await page.locator("#week-day-2026-12-21").textContent(), /暫時讀不到/);
+        assert.equal(await page.locator(".week-horizontal-track i").count(), 2);
+        assert.equal(await page.locator(".week-comparison-row.is-future").count(), 4);
+        assert.match(await page.locator(".week-average summary").textContent(), /有記錄的 1 天/);
+        assert.match(await page.locator(".week-hour-details li").first().textContent(), /暫時讀不到/);
+        assert.equal(await page.locator(".review-total").innerText(), overviewTotal);
+        assert.equal(await page.evaluate(() => knownDays.has("2026-12-21")), false);
+        await shot("week-unavailable");
+        await click("banner-action");
+        await page.waitForSelector("#week-day-2026-12-21 .week-horizontal-track i");
+        assert.match(await page.locator(".week-average summary").textContent(), /有記錄的 2 天/);
+        await page.locator("#week-day-2026-12-21").press("Enter");
+        await page.waitForSelector(".timeline-panel");
+        assert.equal(await page.evaluate(() => day), "2026-12-21");
+        await page.evaluate(() => setDay(journalDate()));
+      }
       await click("nav-settings");
       await page.waitForSelector(".settings-section");
       await shot("settings");

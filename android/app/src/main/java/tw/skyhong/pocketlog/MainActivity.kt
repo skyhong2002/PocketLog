@@ -4486,7 +4486,11 @@ class MainActivity : Activity() {
             val today = journalDay()
             val dates = if (weekly) (0L..6L).map { first.plusDays(it) } else listOf(first)
             val days = dates.map { d ->
-                d to if (d > today || !TimelineMath.inHistory(d, today)) null else runCatching { readJournal(dayPath(d)) }.getOrNull()
+                d to if (!TimelineMath.inHistory(d, today)) null else runCatching {
+                    val (start, end) = range(d)
+                    val data = readJournal("/v1/timeline?from_ms=$start&to_ms=$end")
+                    if (weekly) weeklySnapshot(data, end) else data
+                }.getOrNull()
             }
             val conversation = conversations[key]?.let { id -> runCatching { api.request("/v1/conversations/$id") }.getOrNull() }
             ReviewData(overview, ai, briefs, days, conversation)
@@ -4499,7 +4503,10 @@ class MainActivity : Activity() {
     private fun renderReview(slot: LinearLayout, data: ReviewData, weekly: Boolean, from: Long, to: Long, key: String) {
         if (data.overview.optBoolean("offline")) ui.banner(slot, TimelineReading.savedReviewNotice(serverDown = !networkDown()), Kind.WARN)
         // Partial days are lower bounds; 重新載入 reads the day (or week) again.
-        val partialDays = data.days.count { it.second?.optBoolean("truncated") == true }
+        val today = journalDay()
+        val partialDays = data.days.count { (date, snapshot) ->
+            snapshot?.optBoolean("truncated") ?: (weekly && TimelineMath.inHistory(date, today))
+        }
         TimelineReading.reviewPartialBanner(partialDays, weekly)?.let { state ->
             val warning = if (resources.configuration.fontScale > 2f && weekly) state.copy(text = "$partialDays 天未載全", action = "重載") else state
             statusBanner(ui.column(slot), warning) { review() }
@@ -4524,7 +4531,7 @@ class MainActivity : Activity() {
         ui.card(slot).apply {
             ui.heading(this, "時間分配")
             ui.meta(this, "僅計算收到的活動卡，未記錄時段不在比例中。", bottom = 8)
-            if (data.days.any { it.second?.optBoolean("truncated") == true }) ui.meta(this, "依期間彙總；每日卡片尚未載齊，不能與每日列的下限直接相加比較。", bottom = 8)
+            if (partialDays > 0) ui.meta(this, "依期間彙總；每日卡片尚未載齊，不能與每日列的下限直接相加比較。", bottom = 8)
             if (rows.isEmpty()) ui.body(this, "這段時間沒有收到活動記錄；不代表沒有活動。") else categoryDistribution(this, rows)
         }
 
@@ -4574,7 +4581,7 @@ class MainActivity : Activity() {
         val apps = data.overview.optJSONArray("apps") ?: JSONArray()
         if (apps.length() > 0) ui.card(slot).apply {
             ui.heading(this, "常用應用程式")
-            if (data.days.any { it.second?.optBoolean("truncated") == true }) ui.meta(this, "App 使用時間依期間彙總，不是每日已載入卡片的合計。", bottom = 8)
+            if (partialDays > 0) ui.meta(this, "App 使用時間依期間彙總，不是每日已載入卡片的合計。", bottom = 8)
             for (i in 0 until minOf(5, apps.length())) {
                 val a = apps.getJSONObject(i)
                 val row = ui.horizontal(this, 8).apply { minimumHeight = ui.dp(36) }
