@@ -1378,6 +1378,8 @@ fn synthetic_model(replies: Vec<Value>) -> (String, std::thread::JoinHandle<Vec<
                     Err(e) => panic!("{e}"),
                 }
             };
+            // On macOS, accepted sockets can inherit the listener's nonblocking mode.
+            stream.set_nonblocking(false).unwrap();
             stream
                 .set_read_timeout(Some(std::time::Duration::from_secs(5)))
                 .unwrap();
@@ -2444,6 +2446,8 @@ async fn probe_requires_the_confirmed_current_provider_before_any_network_call()
                 Err(e) => panic!("{e}"),
             }
         };
+        // On macOS, accepted sockets can inherit the listener's nonblocking mode.
+        stream.set_nonblocking(false).unwrap();
         stream
             .set_read_timeout(Some(std::time::Duration::from_secs(5)))
             .unwrap();
