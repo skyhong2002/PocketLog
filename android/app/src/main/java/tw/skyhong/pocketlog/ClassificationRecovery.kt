@@ -5,9 +5,12 @@ import org.json.JSONObject
 
 /** Compare only the fields this editor owns; every retry still uses the server revision guard. */
 internal object ClassificationRecovery {
-    enum class Kind { USED, OTHER, CLASSIFICATION }
-    fun kind(base: JSONObject, latest: JSONObject, attemptedRevision: Long): Kind = when {
+    enum class Kind { USED, SAVED, OTHER, CLASSIFICATION }
+    fun kind(base: JSONObject, draft: JSONObject, latest: JSONObject, attemptedRevision: Long): Kind = when {
         latest.getLong("revision") == attemptedRevision -> Kind.USED
+        // The server already holds exactly this draft, for example when the reply to an earlier save was lost to a rotation.
+        // Every stored field of every category and rule counts, in order. Anything less is still compared by the owner.
+        key(draft) == key(latest) -> Kind.SAVED
         key(base) == key(latest) -> Kind.OTHER
         else -> Kind.CLASSIFICATION
     }

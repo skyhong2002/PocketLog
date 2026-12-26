@@ -6433,9 +6433,28 @@ class MainActivity : Activity() {
 
     private fun saveClassification(draft: JSONObject, baseline: JSONObject) {
         val payload = JSONObject(draft.toString())
+        // The request holds a copy. Input accepted after this point would vanish with the page once the save succeeds.
+        val unlock = if (busy) ({}) else lockPage()
         task("儲存分類與規則…", { api().request("/v1/workspace", payload, "PUT") }, failed = { error ->
+            unlock()
             if (error is ApiFailure && error.status == 409) classificationRecovery(draft, baseline, payload.getLong("revision"))
         }) { workspace = it; categoriesPage(); notice("已儲存，網站也會看到") }
+    }
+
+    /** Disables every control on this page and its fixed actions. The result enables the same ones again and returns the focus. */
+    private fun lockPage(): () -> Unit {
+        val focused = currentFocus
+        val locked = mutableListOf<View>()
+        fun lock(view: View) {
+            if (view.isEnabled && (view.isClickable || view.isFocusable)) { view.isEnabled = false; locked += view }
+            if (view is ViewGroup) for (i in 0 until view.childCount) lock(view.getChildAt(i))
+        }
+        lock(page)
+        appListActions?.let(::lock)
+        return {
+            locked.forEach { it.isEnabled = true }
+            if (focused != null && focused in locked && focused.isAttachedToWindow) focused.requestFocus()
+        }
     }
 
     private fun classificationRecovery(draft: JSONObject, baseline: JSONObject, attemptedRevision: Long) {
@@ -6445,8 +6464,16 @@ class MainActivity : Activity() {
         ui.button(body, "回到草稿", Tone.OUTLINE) { categoryRulesEditor(draft, baseline) }
         val slot = ui.column(body)
         load(slot, "讀取最新設定…", { api().request("/v1/workspace") }) { latest ->
+            val kind = ClassificationRecovery.kind(baseline, draft, latest, attemptedRevision)
+            if (kind == ClassificationRecovery.Kind.SAVED) {
+                workspace = latest
+                categoriesPage()
+                notice("已儲存，網站也會看到")
+                return@load
+            }
             val card = ui.card(slot)
-            when (ClassificationRecovery.kind(baseline, latest, attemptedRevision)) {
+            when (kind) {
+                ClassificationRecovery.Kind.SAVED -> Unit
                 ClassificationRecovery.Kind.USED -> {
                     ui.heading(card, "分類還有活動在用")
                     ui.body(card, "移除的分類還有活動在用。請還原分類，或先把那些活動改到其他分類。其他修改都還在。")

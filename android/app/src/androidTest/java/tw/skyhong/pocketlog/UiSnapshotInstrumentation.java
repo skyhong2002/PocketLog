@@ -190,6 +190,13 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
                 finish(Activity.RESULT_OK, result);
                 return;
             }
+            if ("yes".equals(args.getString("classificationConflict"))) {
+                String failed = checkClassificationConflicts();
+                if (!failed.isEmpty()) throw new IllegalStateException(failed);
+                result.putString("stream", "Own saved copy recognised, real conflicts still ask, failed reads retry, and nothing typed during a save is lost.\n");
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
             if ("yes".equals(args.getString("classificationDraft"))) {
                 checkClassificationDraft();
                 result.putString("stream", "Unsaved categories survived rotation, dark mode and preview, and a discarded draft stayed gone.\n");
@@ -356,7 +363,7 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
             result.putString("stream", "Synthetic emulator view snapshots of the three tabs saved.\n" + checks);
             finish(Activity.RESULT_OK, result);
         } catch (Throwable error) {
-            result.putString("stream", "Snapshot failure: " + error.getClass().getSimpleName() + (("yes".equals(args.getString("navigation")) || "yes".equals(args.getString("classificationDraft")) || args.containsKey("replayStartup") || "yes".equals(args.getString("denseReplay")) || "yes".equals(args.getString("periodFixture")) || "yes".equals(args.getString("galleryPinch")) || "yes".equals(args.getString("galleryTalkBack")) || "yes".equals(args.getString("rejectedConnection")) || "yes".equals(args.getString("ruleAppPicker")) || "yes".equals(args.getString("classificationFocus")) || "yes".equals(args.getString("capture")) || "yes".equals(args.getString("appPicker")) || "yes".equals(args.getString("replayOwnership")) || "yes".equals(args.getString("exportLifecycle")) || "yes".equals(args.getString("keyboardTraversal")) || "yes".equals(args.getString("replaySeed"))) ? " " + error.getMessage() + (error.getCause() != null ? " cause: " + error.getCause() : "") : "") + "\n");
+            result.putString("stream", "Snapshot failure: " + error.getClass().getSimpleName() + (("yes".equals(args.getString("navigation")) || "yes".equals(args.getString("classificationDraft")) || "yes".equals(args.getString("classificationConflict")) || args.containsKey("replayStartup") || "yes".equals(args.getString("denseReplay")) || "yes".equals(args.getString("periodFixture")) || "yes".equals(args.getString("galleryPinch")) || "yes".equals(args.getString("galleryTalkBack")) || "yes".equals(args.getString("rejectedConnection")) || "yes".equals(args.getString("ruleAppPicker")) || "yes".equals(args.getString("classificationFocus")) || "yes".equals(args.getString("capture")) || "yes".equals(args.getString("appPicker")) || "yes".equals(args.getString("replayOwnership")) || "yes".equals(args.getString("exportLifecycle")) || "yes".equals(args.getString("keyboardTraversal")) || "yes".equals(args.getString("replaySeed"))) ? " " + error.getMessage() + (error.getCause() != null ? " cause: " + error.getCause() : "") : "") + "\n");
             finish(Activity.RESULT_CANCELED, result);
         } finally { if (activity != null) runOnMainSync(() -> activity.finish()); }
     }
@@ -1248,6 +1255,262 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
             settle();
             ui.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE);
         }
+    }
+
+    /** Loopback stand-in for the workspace route. It keeps the revision guard and nothing else. */
+    private static final class WorkspaceServer implements AutoCloseable {
+        final java.net.ServerSocket socket = new java.net.ServerSocket(0, 8, java.net.InetAddress.getByName("127.0.0.1"));
+        volatile JSONObject stored;
+        volatile java.util.concurrent.CountDownLatch holdSave;
+        volatile boolean refuse, brokenRead, brokenSave;
+        final java.util.concurrent.atomic.AtomicInteger saves = new java.util.concurrent.atomic.AtomicInteger();
+
+        WorkspaceServer(JSONObject first) throws Exception {
+            stored = first;
+            var accept = new Thread(() -> {
+                while (!socket.isClosed()) try { var client = socket.accept(); new Thread(() -> answer(client)).start(); }
+                catch (java.io.IOException closed) { return; }
+            });
+            accept.setDaemon(true);
+            accept.start();
+        }
+
+        private void answer(java.net.Socket client) {
+            try (client; var in = new java.io.DataInputStream(client.getInputStream())) {
+                String line = in.readLine(), request = line == null ? "" : line;
+                int length = 0;
+                while ((line = in.readLine()) != null && !line.isEmpty())
+                    if (line.toLowerCase(java.util.Locale.ROOT).startsWith("content-length:")) length = Integer.parseInt(line.substring(15).trim());
+                byte[] body = new byte[length];
+                in.readFully(body);
+                int status = 200;
+                JSONObject reply = new JSONObject();
+                var hold = holdSave;
+                boolean save = request.startsWith("PUT /v1/workspace ");
+                synchronized (this) {
+                    if (save) {
+                        saves.incrementAndGet();
+                        var sent = new JSONObject(new String(body, java.nio.charset.StandardCharsets.UTF_8));
+                        if (brokenSave) status = 500;
+                        else if (refuse || sent.getLong("revision") != stored.getLong("revision")) status = 409;
+                        else reply = stored = sent.put("revision", sent.getLong("revision") + 1);
+                    } else if (request.startsWith("GET /v1/workspace ")) {
+                        if (brokenRead) status = 500; else reply = stored;
+                    } else status = 404;
+                }
+                if (save && hold != null) hold.await();
+                byte[] bytes = reply.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                var out = client.getOutputStream();
+                out.write(("HTTP/1.1 " + status + " Synthetic\r\nContent-Type: application/json\r\nContent-Length: " + bytes.length + "\r\nConnection: close\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                out.write(bytes);
+                out.flush();
+            } catch (Exception ignored) { }
+        }
+        @Override public void close() throws java.io.IOException { socket.close(); }
+    }
+
+    private static JSONObject workspaceOf(long revision, String name, int focus, boolean enabled) throws Exception {
+        return new JSONObject().put("revision", revision).put("focus_minutes", focus).put("onboarding_version", 1)
+                .put("categories", new JSONArray().put(new JSONObject().put("id", "work").put("name", name).put("color", "#31634f").put("role", "focus")))
+                .put("rules", new JSONArray().put(new JSONObject().put("id", "rule-a").put("app", "org.example.notes").put("title_contains", JSONObject.NULL)
+                        .put("category", "work").put("enabled", enabled)));
+    }
+
+    /** Every case starts from baseline A at revision 7 with B typed into the editor. All data is synthetic and stays on loopback. */
+    private String checkClassificationConflicts() throws Exception {
+        if (!getTargetContext().getPackageName().endsWith(".sandbox.startup") ||
+                !java.util.Set.of("ranchu", "goldfish").contains(android.os.Build.HARDWARE))
+            throw new IllegalStateException("Isolated emulator required");
+        var failed = new StringBuilder();
+        var ui = getUiAutomation();
+        String clash = "網站上的分類也改過了";
+        try {
+            attempt(failed, "own copy after rotation", server -> {
+                server.holdSave = new java.util.concurrent.CountDownLatch(1);
+                press("儲存");
+                until("save sent", () -> server.saves.get() == 1);
+                rebuilt(() -> ui.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90));
+                server.holdSave.countDown(); server.holdSave = null;
+                requireDraft("B", "rotation during save");
+                connect(server);
+                press("儲存");
+                until("second save", () -> server.saves.get() == 2);
+                until("outcome", () -> shown(clash) || shown("編輯分類與自動規則"));
+                settle();
+                ui.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90);
+                capture("category-retry");
+                if (shown(clash)) throw new IllegalStateException("own saved copy reported as a conflict");
+                if (server.saves.get() != 2 || server.stored.getLong("revision") != 8) throw new IllegalStateException("saved again");
+                if (field("classificationDraft").get(activity) != null) throw new IllegalStateException("draft kept after it was saved");
+            });
+            attempt(failed, "different categories", server -> {
+                server.stored = workspaceOf(8, "C", 310, true);
+                press("儲存");
+                until("conflict", () -> shown(clash));
+                press("用我的草稿取代");
+                settle();
+                onMain(() -> dialogButton("取代網站上的分類與規則？", android.R.id.button2).performClick());
+                settle();
+                if (server.saves.get() != 1 || !name(server).equals("C")) throw new IllegalStateException("replaced without consent");
+                press("回到草稿");
+                requireDraft("B", "conflict");
+                press("儲存");
+                until("conflict again", () -> shown(clash));
+                press("用我的草稿取代");
+                settle();
+                onMain(() -> dialogButton("取代網站上的分類與規則？", android.R.id.button1).performClick());
+                until("replaced", () -> server.stored.getLong("revision") == 9);
+                if (!name(server).equals("B") || server.stored.getInt("focus_minutes") != 310) throw new IllegalStateException("other settings lost");
+            });
+            attempt(failed, "same categories, different rule", server -> {
+                server.stored = workspaceOf(8, "B", 270, false);
+                press("儲存");
+                until("conflict", () -> shown(clash));
+                if (server.saves.get() != 1) throw new IllegalStateException("replaced without consent");
+            });
+            attempt(failed, "only other settings changed", server -> {
+                server.stored = workspaceOf(8, "A", 310, true);
+                press("儲存");
+                until("other settings", () -> shown("其他設定改過了"));
+                press("再儲存一次");
+                until("saved", () -> server.stored.getLong("revision") == 9);
+                if (!name(server).equals("B") || server.stored.getInt("focus_minutes") != 310) throw new IllegalStateException("other settings lost");
+            });
+            attempt(failed, "category still used", server -> {
+                server.refuse = true;
+                press("儲存");
+                until("used", () -> shown("分類還有活動在用"));
+                press("回到草稿");
+                requireDraft("B", "used category");
+            });
+            attempt(failed, "latest settings unreadable, then retried", server -> {
+                server.stored = workspaceOf(8, "B", 270, true);
+                server.brokenRead = true;
+                press("儲存");
+                until("read failure", () -> shown("無法載入"));
+                if (field("classificationDraft").get(activity) == null) throw new IllegalStateException("draft dropped");
+                server.brokenRead = false;
+                press("重試");
+                until("recognised", () -> shown("編輯分類與自動規則"));
+            });
+            attempt(failed, "typing during a slow save", server -> {
+                server.holdSave = new java.util.concurrent.CountDownLatch(1);
+                press("儲存");
+                until("save sent", () -> server.saves.get() == 1);
+                settle();
+                var typed = new java.util.concurrent.atomic.AtomicBoolean();
+                // Only what a person could do: a disabled field takes no input.
+                onMain(() -> { var f = nameField("B"); if (f != null && f.isEnabled()) { f.setText("C"); typed.set(true); } });
+                server.holdSave.countDown(); server.holdSave = null;
+                until("save finished", () -> !field("busy").getBoolean(activity));
+                settle(); settle();
+                var kept = new java.util.concurrent.atomic.AtomicBoolean();
+                onMain(() -> kept.set(nameField("C") != null));
+                if (typed.get() && !kept.get()) throw new IllegalStateException("text typed while saving was lost");
+            });
+            attempt(failed, "cancel during a slow save", server -> {
+                server.holdSave = new java.util.concurrent.CountDownLatch(1);
+                press("儲存");
+                until("save sent", () -> server.saves.get() == 1);
+                settle();
+                onMain(() -> { var b = exact("取消"); if (b != null && b.isEnabled()) b.performClick(); });
+                settle();
+                boolean offered = shown("放棄還沒儲存的修改？");
+                server.holdSave.countDown(); server.holdSave = null;
+                until("save finished", () -> !field("busy").getBoolean(activity));
+                if (offered) throw new IllegalStateException("offered to discard changes already on their way");
+            });
+            attempt(failed, "slow save that fails", server -> {
+                server.brokenSave = true;
+                server.holdSave = new java.util.concurrent.CountDownLatch(1);
+                press("儲存");
+                until("save sent", () -> server.saves.get() == 1);
+                server.holdSave.countDown(); server.holdSave = null;
+                until("save finished", () -> !field("busy").getBoolean(activity));
+                requireDraft("B", "failed save");
+                onMain(() -> { if (!nameField("B").isEnabled() || !exact("儲存").isEnabled()) throw new IllegalStateException("editor stayed locked"); });
+                server.brokenSave = false;
+                press("儲存");
+                until("saved", () -> server.stored.getLong("revision") == 8);
+            });
+        } finally {
+            ui.setRotation(android.app.UiAutomation.ROTATION_FREEZE_0);
+            settle();
+            ui.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE);
+        }
+        return failed.toString();
+    }
+
+    private interface Case { void run(WorkspaceServer server) throws Exception; }
+    private interface Test { boolean holds() throws Exception; }
+
+    private void attempt(StringBuilder failed, String name, Case steps) throws Exception {
+        try (var server = new WorkspaceServer(workspaceOf(7, "A", 270, true))) {
+            connect(server);
+            var editor = MainActivity.class.getDeclaredMethod("categoryRulesEditor", JSONObject.class, JSONObject.class, kotlin.Pair.class);
+            editor.setAccessible(true);
+            var draft = workspaceOf(7, "A", 270, true); var baseline = workspaceOf(7, "A", 270, true);
+            onMain(() -> { try { editor.invoke(activity, draft, baseline, null); } catch (Exception e) { throw new RuntimeException(e); } });
+            settle();
+            onMain(() -> nameField("A").setText("B"));
+            try { steps.run(server); } catch (Exception | AssertionError e) {
+                failed.append("[").append(name).append(": ").append(e.getMessage()).append("] ");
+                if (server.holdSave != null) server.holdSave.countDown();
+                for (int i = 0; i < 40 && field("busy").getBoolean(activity); i++) settle();
+                for (View window : android.view.inspector.WindowInspector.getGlobalWindowViews()) {
+                    View cancel = window.findViewById(android.R.id.button2);
+                    if (cancel != null) { onMain(cancel::performClick); settle(); }
+                }
+            }
+        }
+    }
+
+    private void connect(WorkspaceServer server) throws Exception {
+        var credentials = new Credentials("http://127.0.0.1:" + server.socket.getLocalPort(), "a".repeat(64));
+        onMain(() -> { try { field("credentials").set(activity, credentials); } catch (Exception e) { throw new RuntimeException(e); } });
+    }
+
+    private static String name(WorkspaceServer server) throws Exception {
+        return server.stored.getJSONArray("categories").getJSONObject(0).getString("name");
+    }
+
+    private void until(String what, Test test) throws Exception {
+        for (int i = 0; i < 40; i++) { if (test.holds()) return; settle(); }
+        throw new IllegalStateException("timed out waiting for " + what);
+    }
+
+    private boolean shown(String text) throws Exception {
+        var found = new java.util.concurrent.atomic.AtomicBoolean();
+        onMain(() -> {
+            for (View window : android.view.inspector.WindowInspector.getGlobalWindowViews()) {
+                var matches = new java.util.ArrayList<View>();
+                window.findViewsWithText(matches, text, View.FIND_VIEWS_WITH_TEXT);
+                if (matches.stream().anyMatch(View::isShown)) found.set(true);
+            }
+        });
+        return found.get();
+    }
+
+    /** The button with exactly this label, so 儲存 never matches 試算規則（不儲存）. */
+    private android.widget.Button exact(String label) {
+        var matches = new java.util.ArrayList<View>();
+        activity.getWindow().getDecorView().findViewsWithText(matches, label, View.FIND_VIEWS_WITH_TEXT);
+        for (View v : matches) if (v instanceof android.widget.Button b && b.isShown() && b.getText().toString().equals(label)) return b;
+        return null;
+    }
+
+    private void press(String label) throws Exception {
+        onMain(() -> {
+            var button = exact(label);
+            if (button == null || !button.isEnabled() || !button.performClick()) throw new IllegalStateException("Cannot press " + label);
+        });
+    }
+
+    /** Like runOnMainSync, but a failed check reaches this thread instead of ending the process. */
+    private void onMain(Runnable steps) {
+        var thrown = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        runOnMainSync(() -> { try { steps.run(); } catch (Throwable e) { thrown.set(e); } });
+        if (thrown.get() != null) throw new IllegalStateException(thrown.get().getMessage(), thrown.get());
     }
 
     private interface Change { void run() throws Exception; }
