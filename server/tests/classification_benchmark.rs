@@ -1,7 +1,7 @@
 //! Versioned deterministic classification benchmark (#96).
 //!
 //! Runs every synthetic sample in `fixtures/classification-v*.json` through the
-//! production classifier via `POST /v1/workspace/preview`, once per rule set, and
+//! rule preview and the source-aware timeline, once per rule set, and
 //! compares accuracy with the recorded baseline. A change in either direction
 //! fails, so improvements and regressions are both reviewed and re-recorded.
 //! No model is called; the optional model path needs explicit owner consent and
@@ -52,6 +52,36 @@ struct Score {
     misses: Vec<String>,
 }
 
+// Seed synthetic worker outputs directly so AI-shaped cards need no model or network.
+fn timeline_fixture(samples: &[Value]) -> Router {
+    let uri = "file:classification-v1?mode=memory&cache=shared";
+    let app = router(AppState::new(rusqlite::Connection::open(uri).unwrap(), TOKEN).unwrap());
+    let db = rusqlite::Connection::open(uri).unwrap();
+    for (i, sample) in samples.iter().enumerate() {
+        let id = sample["id"].as_str().unwrap();
+        let at = (i as i64 + 1) * 1000;
+        let category = sample["base"].to_string();
+        db.execute(
+            "INSERT INTO activities VALUES (?, ?, ?, ?, ?)",
+            rusqlite::params![id, at, at + 500, sample["app"].as_str().unwrap(), category],
+        )
+        .unwrap();
+        let edited = match sample["source"].as_str().unwrap() {
+            "app_only" => continue,
+            "local_excerpt" => 0,
+            "user" => 1,
+            "ai" => 2,
+            other => panic!("unrecognized fixture source: {other}"),
+        };
+        db.execute(
+            "INSERT INTO notes VALUES (?, ?, '', ?, ?)",
+            rusqlite::params![id, sample["title"].as_str().unwrap(), category, edited],
+        )
+        .unwrap();
+    }
+    app
+}
+
 #[tokio::test]
 async fn deterministic_rules_match_the_recorded_baseline() {
     let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
@@ -61,15 +91,53 @@ async fn deterministic_rules_match_the_recorded_baseline() {
     ids.sort();
     ids.dedup();
     assert_eq!(ids.len(), samples.len(), "sample IDs are unique");
-    let app =
-        router(AppState::new(rusqlite::Connection::open_in_memory().unwrap(), TOKEN).unwrap());
-    let (status, base_workspace) = call(&app, "GET", "/v1/workspace", Value::Null).await;
+    let app = timeline_fixture(samples);
+    let (status, mut base_workspace) = call(&app, "GET", "/v1/workspace", Value::Null).await;
     assert_eq!(status, StatusCode::OK);
     let mut report = String::new();
     let mut results = Vec::new();
     for (name, rules) in fixture["rule_sets"].as_object().unwrap() {
         let mut workspace = base_workspace.clone();
         workspace["rules"] = rules.clone();
+        let (status, saved) = call(&app, "PUT", "/v1/workspace", workspace.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        base_workspace = saved;
+        let started = std::time::Instant::now();
+        let (status, timeline) = call(
+            &app,
+            "GET",
+            "/v1/timeline?from_ms=0&to_ms=3600000",
+            Value::Null,
+        )
+        .await;
+        let elapsed = started.elapsed();
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(timeline["truncated"], false);
+        let cards = timeline["cards"].as_array().unwrap();
+        assert_eq!(cards.len(), samples.len());
+        let mut correct = 0;
+        for (sample, card) in samples.iter().zip(cards) {
+            assert_eq!(card["id"], sample["id"]);
+            assert_eq!(card["source"], sample["source"], "{}", sample["id"]);
+            assert_eq!(card["title"], sample["title"], "{}", sample["id"]);
+            if card["category"] == sample["expected"] {
+                correct += 1;
+            } else {
+                report.push_str(&format!(
+                    "  timeline miss {} (expected {}, got {})\n",
+                    sample["id"], sample["expected"], card["category"]
+                ));
+            }
+        }
+        report.push_str(&format!(
+            "timeline {name}: {correct}/{} correct, one read in {:.1} ms\n",
+            samples.len(),
+            elapsed.as_secs_f64() * 1000.0
+        ));
+        assert_eq!(
+            fixture["baseline"][name]["timeline_correct"], correct,
+            "timeline baseline changed for {name}\n{report}"
+        );
         let mut score = Score::default();
         let started = std::time::Instant::now();
         for sample in samples {
