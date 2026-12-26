@@ -60,10 +60,10 @@ fn timeline_fixture(samples: &[Value]) -> Router {
     for (i, sample) in samples.iter().enumerate() {
         let id = sample["id"].as_str().unwrap();
         let at = (i as i64 + 1) * 1000;
-        let category = sample["base"].to_string();
+        // The Android session starts unsorted. A later note carries any model or user category.
         db.execute(
-            "INSERT INTO activities VALUES (?, ?, ?, ?, ?)",
-            rusqlite::params![id, at, at + 500, sample["app"].as_str().unwrap(), category],
+            r#"INSERT INTO activities VALUES (?, ?, ?, ?, '"unsorted"')"#,
+            rusqlite::params![id, at, at + 500, sample["app"].as_str().unwrap()],
         )
         .unwrap();
         let edited = match sample["source"].as_str().unwrap() {
@@ -73,6 +73,7 @@ fn timeline_fixture(samples: &[Value]) -> Router {
             "ai" => 2,
             other => panic!("unrecognized fixture source: {other}"),
         };
+        let category = sample["base"].to_string();
         db.execute(
             "INSERT INTO notes VALUES (?, ?, '', ?, ?)",
             rusqlite::params![id, sample["title"].as_str().unwrap(), category, edited],

@@ -46,7 +46,9 @@ quality still requires explicit consent and a configured provider.
 
 With no rules the timeline also gets `ao-mail`, `ao-whatsapp`, `ao-instagram`
 and `ao-netflix` right via package defaults. The difference reflects the paths
-measured. The product's classifier did not change.
+measured. The product's classifier did not change. The historical Slack sample
+uses `com.slack`. Package matching is case-sensitive, so it misses the default
+for `com.Slack` but matches the starter rule for `com.slack`.
 
 Per kind with `starter`: app_only 9/9, idle 2/2, excerpt 2/2, rule_conflict 3/3,
 manual_edit 4/4, cross_activity 1/1, multilingual 2/3, unsorted 1/2,
