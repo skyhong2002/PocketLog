@@ -18,7 +18,7 @@ import java.lang.reflect.Method;
 import java.time.LocalDate;
 import java.time.ZoneId;
 
-/** Explicit synthetic-only emulator view snapshots; never uses a server or stored credentials. */
+/** Synthetic emulator checks. Connected fixtures use disposable credentials on isolated builds. */
 public final class UiSnapshotInstrumentation extends Instrumentation {
     private Bundle args;
     private Activity activity;
@@ -194,6 +194,11 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
                 result.putString("stream", report);
                 finish(Activity.RESULT_OK, result);
                 return;
+            }
+            if ("yes".equals(args.getString("expiredSearch"))) {
+                checkExpiredSearch();
+                result.putString("stream", "Expired search restarted with the same filters and bounds, without the old cursor.\n");
+                finish(Activity.RESULT_OK, result); return;
             }
             if ("yes".equals(args.getString("classificationConflict"))) {
                 String failed = checkClassificationConflicts();
@@ -1262,8 +1267,48 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
         }
     }
 
-    /** Loopback stand-in for the workspace route. It keeps the revision guard and nothing else. */
+    private void checkExpiredSearch() throws Exception {
+        var context = getTargetContext();
+        var settings = new RecordingSettings(context);
+        if (!context.getPackageName().endsWith(".sandbox.startup") || settings.getHasUsageGrant() || settings.getHasContextGrant()
+                || !java.util.Set.of("ranchu", "goldfish").contains(android.os.Build.HARDWARE))
+            throw new IllegalStateException("Unpaired emulator without capture grants required");
+        var store = new CredentialStore(context);
+        try (var server = new WorkspaceServer(new JSONObject())) {
+            server.search = new java.util.concurrent.CopyOnWriteArrayList<>();
+            var connection = new Credentials("http://127.0.0.1:" + server.socket.getLocalPort(),
+                    RecordingRules.INSTANCE.digest(java.util.UUID.randomUUID().toString()));
+            var credentials = field("credentials");
+            var start = MainActivity.class.getDeclaredMethod("startSearch", String.class, long.class, String.class,
+                    java.util.List.class, TimelineSearch.Cursor.class, int.class, Long.class, Long.class);
+            start.setAccessible(true);
+            store.save(connection);
+            try {
+                onMain(() -> {
+                    try {
+                        credentials.set(activity, connection);
+                        start.invoke(activity, "garden", 7L, "work", java.util.List.of(),
+                                new TimelineSearch.Cursor(1000, "old", 7), 50, null, null);
+                    } catch (Exception e) { throw new RuntimeException(e); }
+                });
+                until("expired search", () -> shown("搜尋期間活動已更新"));
+                capture("expired-search");
+                press("重新搜尋");
+                until("fresh response", () -> shown("沒有符合結果"));
+                var paths = server.search;
+                if (paths.size() != 2 || !paths.get(1).endsWith("&q=garden&category=work")
+                        || !paths.get(0).equals(paths.get(1) + "&after_start_ms=1000&after_id=old&epoch=7"))
+                    throw new IllegalStateException("Unexpected search restart");
+            } finally {
+                credentials.set(activity, null);
+                if (connection.equals(store.load())) store.clear();
+            }
+        }
+    }
+
+    /** Loopback stand-in for workspace revisions and opt-in search cursor expiry. */
     private static final class WorkspaceServer implements AutoCloseable {
+        volatile java.util.List<String> search;
         final java.net.ServerSocket socket = new java.net.ServerSocket(0, 8, java.net.InetAddress.getByName("127.0.0.1"));
         volatile JSONObject stored;
         volatile java.util.concurrent.CountDownLatch holdSave;
@@ -1299,6 +1344,10 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
                         if (brokenSave) status = 500;
                         else if (refuse || sent.getLong("revision") != stored.getLong("revision")) status = 409;
                         else reply = stored = sent.put("revision", sent.getLong("revision") + 1);
+                    } else if (search != null && request.startsWith("GET /v1/activities?")) {
+                        search.add(request.split(" ")[1]);
+                        if (request.contains("&epoch=")) status = 409;
+                        else reply.put("cards", new JSONArray()).put("scanned", 0);
                     } else if (request.startsWith("GET /v1/workspace ")) {
                         if (brokenRead) status = 500; else reply = stored;
                     } else status = 404;

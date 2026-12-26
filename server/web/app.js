@@ -2859,10 +2859,10 @@ function searchPanel(parent) {
     } catch (e) {
       if (e === STALE) throw e;
       owner.error =
-        e.status === 409 ? "日誌在搜尋期間被刪除或重設；請重新搜尋。"
+        e.status === 409 ? "搜尋期間活動已更新，先前結果已清除。請重新搜尋。"
         : e.status === 404 || e.status === 405 ? "這台伺服器版本還不支援搜尋；請更新 PocketLog 伺服器。"
         : e.message || "搜尋失敗，請重試。";
-      if (e.status === 409) Object.assign(owner, { cards: [], cursor: null, done: false, ran: false });
+      if (e.status === 409) Object.assign(owner, { cards: [], cursor: null, scanned: 0, done: false, ran: false });
     }
     if (search !== owner) return;
     // Focus the result summary 「找到 n 張活動卡」 (or the next unchecked result).
@@ -2872,7 +2872,7 @@ function searchPanel(parent) {
     const editing = [q, days, category].find(control => control === document.activeElement);
     if (form.isConnected && [q.value, days.value, category.value].some((value, i) => value !== submitted[i]))
       owner.draft = { q: q.value, days: Number(days.value), category: category.value };
-    focusKey = owner.draft && editing ? editing.dataset.key : !more ? "search-results" : !owner.done ? "search-more" : added ? "search-" + cardKey(added) : "search-results";
+    focusKey = owner.draft && editing ? editing.dataset.key : !owner.ran ? "search-q" : !more ? "search-results" : !owner.done ? "search-more" : added ? "search-" + cardKey(added) : "search-results";
     await shell();
   };
   form.onsubmit = (event) => {

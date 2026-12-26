@@ -1830,6 +1830,13 @@ class MainActivity : Activity() {
         load(slot, if (existing.isEmpty()) "搜尋中…" else "繼續搜尋…", {
             fetchSearch(from, to, TimelineSearch.Request(query, category, cursor), existing, scanned)
         }) { result ->
+            if (result == null) {
+                lastSearch = null
+                ui.empty(slot, "搜尋期間活動已更新", "先前結果已清除，請用原本的條件重新搜尋。", "重新搜尋") {
+                    startSearch(query, days, category, rangeFrom = from, rangeTo = to)
+                }.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                return@load
+            }
             val state = SearchState(query, days, category, from, to, result)
             lastSearch = state
             renderSearch(slot, state, announce = true)
@@ -1865,7 +1872,7 @@ class MainActivity : Activity() {
         home()
     }
 
-    private fun fetchSearch(from: Long, to: Long, request: TimelineSearch.Request, existing: List<JSONObject>, scannedBefore: Int): SearchResult {
+    private fun fetchSearch(from: Long, to: Long, request: TimelineSearch.Request, existing: List<JSONObject>, scannedBefore: Int): SearchResult? {
         val cards = existing.toMutableList()
         var cursor = request.cursor
         var scanned = scannedBefore
@@ -1891,6 +1898,8 @@ class MainActivity : Activity() {
             val path = TimelineSearch.path(from, to, request.copy(cursor = cursor), target - cards.size, filterOnServer)
             val data = try { SyncEngine.searchPage(this, connection, path, from, to) }
             catch (failure: Exception) {
+                // A changed projection expires the whole read. Retrying this cursor cannot succeed.
+                if (failure is ApiFailure && failure.status == 409 && cursor != null) return null
                 if (failure is ApiFailure && RetryPolicy.permanent(failure.status)) throw failure
                 return saved()
             }

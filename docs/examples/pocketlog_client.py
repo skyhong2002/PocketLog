@@ -88,18 +88,22 @@ class Client:
         return set(status.get("api", {}).get("capabilities", []))
 
     def read_activities(self, from_ms, to_ms, q=None, category=None, limit=200):
-        """Yields every matching card exactly once, in stored start order.
+        """Yield matching derived cards in stored start order (see docs/API.md).
 
-        Raises ApiError(409, "cursor expired") if the journal is deleted mid-read;
-        cards yielded before that belong to the deleted journal and must be discarded.
+        A projection change or journal deletion can expire the cursor. On HTTP 409,
+        discard any earlier pages and start a fresh read. This is not a snapshot.
         """
-        if "activity_pages" not in self.capabilities():
+        capabilities = self.capabilities()
+        if "activity_pages" not in capabilities:
             raise ApiError(0, "server predates GET /v1/activities; use /v1/timeline windows")
         query = {"from_ms": from_ms, "to_ms": to_ms, "limit": limit}
-        if q:
-            query["q"] = q
-        if category:
-            query["category"] = category
+        for name, value in (("q", q), ("category", category)):
+            if value is not None:
+                if "activity_search" not in capabilities:
+                    raise ApiError(0, "server does not advertise activity_search")
+                if not value.strip():
+                    raise ApiError(0, f"empty {name} filter")
+                query[name] = value
         cursor = {}
         while True:
             page = self.request("GET", "/v1/activities", query={**query, **cursor})
@@ -158,6 +162,8 @@ def main():
             print("saved")
     except ApiError as failure:
         hint = " (missing, expired, revoked or out-of-scope key)" if failure.status == 401 else ""
+        if args.command == "read" and failure.status == 409:
+            hint = " (discard all output from this read and start again)"
         raise SystemExit(f"{failure}{hint}")
 
 
