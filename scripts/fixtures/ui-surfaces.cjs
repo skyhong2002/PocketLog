@@ -370,7 +370,9 @@ const data = {
         assert(await query.evaluate(node => node === document.activeElement));
         assert.equal(await page.locator(".query-used").innerText(), "「雨傘」");
         assert(await page.locator(".search-draft").isVisible());
+        assert(await page.locator("#search-widen").isDisabled());
         await query.fill("雨傘");
+        assert(await page.locator("#search-widen").isEnabled());
         assert(await page.locator(".search-draft").isHidden());
         assert.equal(await page.evaluate(() => search.draft), null);
         const received = page.waitForResponse(old);
@@ -381,6 +383,27 @@ const data = {
         assert.equal(await page.locator(".query-used").innerText(), "「雨傘」");
         assert(await query.isVisible());
         assert.equal(await page.locator(".search-refine[open]").count(), 0);
+        // A late page with a cursor must not replace the new draft with the submitted term.
+        let resume, pages = 0;
+        const pending = new Promise(resolve => { resume = resolve; });
+        await page.route("**/v1/activities?*q=" + encodeURIComponent("雨傘") + "*", async route => {
+          await pending;
+          pages++;
+          await route.fulfill({ json: { cards: [], scanned: 1, journal_epoch: 1,
+            next_cursor: pages <= 5 ? { after_start_ms: now - hour, after_id: "item" + pages } : null } });
+        }, { times: 6 });
+        await query.press("Enter");
+        await query.fill("澆水");
+        resume();
+        const more = page.locator(".search-more");
+        await more.waitFor();
+        assert(await more.isDisabled());
+        assert.equal(await query.inputValue(), "澆水");
+        await query.fill("雨傘");
+        assert(await more.isEnabled());
+        await more.click();
+        await page.locator("#search-widen").waitFor();
+        assert.equal(pages, 6);
         await page.locator(".search-refine summary").click();
         await page.locator('[data-key="search-days"]').selectOption("30");
         await page.locator(".search-refine summary").click();
@@ -488,13 +511,52 @@ const data = {
           }
           assert(await form.isVisible());
           await form.locator("form .close").click();
-          await page.getByText("正在儲存，完成後會自動關閉。").waitFor();
+          await page.getByText("正在儲存或核對最新設定，請稍候。").waitFor();
           assert(await form.isVisible() && await confirm.isHidden());
           answer();
           await page.waitForFunction(() => !document.querySelector("#modal .category-row input:not([type=color])").disabled);
           assert.equal(await name.inputValue(), "連按三次也要保留");
           // An edit that was undone by hand is not a change: the shared close step below must not ask.
           await name.fill(before);
+          await page.keyboard.press("Escape");
+          await form.waitFor({ state: "hidden" });
+          await click("settings-categories-edit");
+          // The first PUT reached the server, but the client lost its reply.
+          await name.fill("庭園工作");
+          const endpoint = "https://fixture.invalid/v1/workspace";
+          let stored, writes = 0;
+          const lostReply = async (route) => {
+            const request = route.request();
+            if (request.method() === "GET") return route.fulfill({ json: stored });
+            assert.equal(request.method(), "PUT");
+            if (++writes === 1) {
+              stored = { ...request.postDataJSON(), revision: data.workspace.revision + 1 };
+              return route.abort();
+            }
+            return route.fulfill({ status: 409, json: {} });
+          };
+          await page.route(endpoint, lostReply);
+          const submit = form.getByRole("button", { name: "儲存分類" });
+          await submit.click();
+          await form.locator(".dialog-feedback[role=alert]").waitFor();
+          assert.equal(await name.inputValue(), "庭園工作");
+          await submit.click();
+          await page.waitForFunction(() => !document.querySelector("#modal").open ||
+            document.querySelector("#modal").innerText.includes("遠端分類與規則也已變更"));
+          await shot("category-retry");
+          assert(await form.isHidden(), "The saved draft was mistaken for a conflicting change");
+          assert.equal(writes, 2);
+          await click("settings-categories-edit");
+          assert.equal(await name.inputValue(), "庭園工作");
+          await name.fill("新的名稱");
+          stored = { ...stored, revision: stored.revision + 1, categories: structuredClone(stored.categories) };
+          stored.categories[0].name = "另一部裝置的修改";
+          await submit.click();
+          await form.getByText("遠端分類與規則也已變更").waitFor();
+          assert.equal(await name.inputValue(), "新的名稱");
+          assert.equal(writes, 3, "Different classifications must not be overwritten automatically");
+          await page.unroute(endpoint, lostReply);
+          await name.fill("庭園工作");
         }
         if (id === "ai-setup") {
           await page.locator(".ai-automation").scrollIntoViewIfNeeded();

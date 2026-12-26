@@ -174,6 +174,33 @@ async function check(browser, action) {
       await page.keyboard.press("Escape");
       await track.waitFor({ state: "detached" });
     }
+    // A child visit has its own player but the schedule button belongs to the whole period.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.route("**/v1/timeline?*", route => route.fulfill({ json: { cards: [0, 1].map(i => ({
+      id: "visit-" + i, start_ms: start + i * 600000, end_ms: start + (i + 1) * 600000,
+      app: "org.example.notes", title: ["整理花園筆記", "準備種子"][i], category: "learning", source: "ai", has_replay: true,
+    })) } }));
+    await page.getByRole("button", { name: "清單", exact: true }).click();
+    await page.getByRole("button", { name: "時間表", exact: true }).click();
+    await page.locator(".event").click();
+    await page.locator(".visit").last().click();
+    await page.locator(".card-replay summary img").waitFor({ state: "attached" });
+    assert.deepEqual(latest(), [start + 600000, start + 1200000, null]);
+    const playPeriod = page.locator(".event-replay");
+    await playPeriod.click();
+    await pause.click();
+    assert.deepEqual(latest(), [start, start + 1200000, null]);
+    await page.keyboard.press("Escape");
+    await track.waitFor({ state: "detached" });
+    // Failure leaves the player open. The same explicit play command must try again.
+    await page.route("**/v1/replay?*", route => route.abort(), { times: 1 });
+    await playPeriod.click();
+    await page.locator(".replay-error:visible").waitFor();
+    const lookups = requests.filter(Array.isArray).length;
+    await playPeriod.click();
+    await pause.click();
+    assert.equal(requests.filter(Array.isArray).length, lookups + 1);
+    assert.deepEqual(latest(), [start, start + 1200000, null]);
     assert.deepEqual(errors, []);
     await page.close();
     console.log("Passed", action);

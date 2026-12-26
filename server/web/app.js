@@ -974,7 +974,10 @@ function classificationRecovery(base, draft, latest, attemptedRevision = draft.r
     (w.rules || []).map((r) => [r.id, r.app ?? null, r.title_contains ?? null, r.category, r.enabled]),
   ]);
   return {
-    kind: latest.revision === attemptedRevision ? "used" : key(base) === key(latest) ? "other" : "classification",
+    // A previous save may have reached the server even if its response was lost.
+    kind: latest.revision === attemptedRevision ? "used"
+      : key(draft) === key(latest) ? "saved"
+      : key(base) === key(latest) ? "other" : "classification",
     candidate: { ...structuredClone(latest), categories: structuredClone(draft.categories), rules: structuredClone(draft.rules || []) },
   };
 }
@@ -2482,7 +2485,7 @@ function installTimelineInspector(aside, left, cards, dayCards) {
   };
   const open = (c, focus, group = null, returnKey = null) => {
     const key = cardKey(group ?? c);
-    inspectedCard = { key, context };
+    inspectedCard = { key, context, displayed: cardKey(c) };
     mark(key);
     aside.classList.add("inspecting");
     aside.parentElement?.classList.add("has-inspection");
@@ -2736,8 +2739,11 @@ function track(data, visible) {
       }
       if (replay) {
         const play = keyed(btn("", () => {
-          if (!inspectorMedia.matches || timelineInspector?.key !== cardKey(c)) openCard(c);
-          if (inspectorMedia.matches && inspectedCard) inspectedCard.trigger = play.dataset.key;
+          if (inspectorMedia.matches && timelineInspector) {
+            // A visit leaves its parent selected in the schedule, but has a different player.
+            if (inspectedCard?.displayed !== cardKey(c)) timelineInspector.open(c, true);
+            inspectedCard.trigger = play.dataset.key;
+          } else openCard(c);
           const detail = inspectorMedia.matches ? $("#activity-inspector") : $("#modal-body");
           const movie = detail?.querySelector(".card-replay");
           if (movie) {
@@ -2822,7 +2828,7 @@ function searchPanel(parent) {
   const progress = el("div", null, "hint");
   progress.setAttribute("role", "status");
   const run = async (more) => {
-    if (!form.isConnected || !search || (more && !search.cursor)) return;
+    if (!form.isConnected || !search || (more && (!search.cursor || search.draft))) return;
     // A newer submission must invalidate every page of the previous request,
     // including responses still parsing JSON or returning an error.
     search = { ...search, draft: null };
@@ -2880,6 +2886,7 @@ function searchPanel(parent) {
   submit.id = "search-submit";
   rangeCell.after(scope);
   add(form, submit);
+  let describeFilters;
   if (search.ran) {
     // Keep the keyword and submit action available while browsing results.
     // Scope controls still belong to the same form, even when collapsed.
@@ -2895,7 +2902,7 @@ function searchPanel(parent) {
     if (interval) add(box, interval);
     const draft = el("p", "條件已修改，按「搜尋」更新結果。", "hint search-draft");
     add(box, draft);
-    const describeFilters = () => {
+    describeFilters = () => {
       const choice = [days.selectedOptions[0].textContent, category.selectedOptions[0].textContent];
       summary.textContent = choice.join(" · ");
       const changed = Number(days.value) !== search.days || category.value !== search.category;
@@ -2913,7 +2920,6 @@ function searchPanel(parent) {
     q.addEventListener("input", describeFilters);
     days.addEventListener("change", describeFilters);
     category.addEventListener("change", describeFilters);
-    describeFilters();
     refine.ontoggle = () => {
       if (refine.open) filters.after(scope);
       else if (interval) interval.querySelector("summary").after(scope);
@@ -2945,6 +2951,7 @@ function searchPanel(parent) {
       add(results, el("p", search.category ? "可以移除分類條件，或改用標題、摘要中的短詞。" : "試試較短的關鍵字，例如 app 名稱。搜尋不含截圖或原始畫面文字。", "muted"));
       if (widen) {
         const wider = keyed(btn("改搜最近 30 天", async () => {
+          if (search.draft) return;
           search.days = 30;
           days.value = "30";
           await run(false);
@@ -2991,6 +2998,7 @@ function searchPanel(parent) {
       add(results, list);
     }
     add(box, results);
+    describeFilters();
   }
   add(parent, box);
 }
@@ -3795,6 +3803,11 @@ function cardReplay(c, current, inlineHeading = null, opening = null) {
       // Already open: the same button resumes a paused movie or starts a finished one again.
       results.querySelector('.replay-play:not([data-state="pause"])')?.click();
       holder.onready?.();
+      return;
+    }
+    if (holder.open) {
+      // Another open assignment would not fire toggle after an empty or failed lookup.
+      if (!playOnOpen) void load(true);
       return;
     }
     playOnOpen = true;
@@ -7177,7 +7190,7 @@ function categoriesDialog() {
   const mayLeave = async () => {
     // The request is already on its way, so 放棄 would promise something this page cannot do.
     if (pending()) {
-      notice("正在儲存，完成後會自動關閉。");
+      notice("正在儲存或核對最新設定，請稍候。");
       return false;
     }
     return !dirty() || await ask("放棄還沒儲存的修改？", "分類與規則的修改還沒儲存，離開後不會保留。", "放棄修改", true);
@@ -7456,7 +7469,7 @@ function categoriesDialog() {
     }
     async function recover(attemptedRevision) {
       const seq = ++recoverySeq;
-      // 「正在儲存，完成後會自動關閉」 is no longer true once the server refused.
+      // Clear the pending message before reporting the recovery result.
       $("#modal").querySelectorAll(".dialog-feedback").forEach(node => node.remove());
       announceRecovery("分類草稿已保留", "正在核對私人伺服器的最新設定，尚未重試儲存。");
       let latest;
@@ -7468,7 +7481,15 @@ function categoriesDialog() {
         return;
       }
       if (!current() || seq !== recoverySeq) return;
+      $("#modal").querySelectorAll(".dialog-feedback").forEach(node => node.remove());
       const plan = classificationRecovery(workspaceBaseline, draft, latest, attemptedRevision);
+      if (plan.kind === "saved") {
+        prefs = latest;
+        close();
+        await shell();
+        notice("分類與規則已儲存。");
+        return;
+      }
       if (plan.kind === "used") {
         announceRecovery("分類仍被活動使用", "這次不是設定版本衝突。移除的分類仍被已儲存活動使用；請取消移除或先重新分類。其他草稿修改已保留。");
         if (latest.categories.some((c) => !draft.categories.some((d) => d.id === c.id)))

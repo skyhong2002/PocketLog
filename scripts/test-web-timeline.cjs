@@ -181,6 +181,23 @@ console.log('Device setup distinguishes issued, unknown and authenticated journa
   assert.equal(result.candidate.onboarding_version,1);assert.deepEqual(result.candidate.categories,draft.categories);assert.deepEqual(result.candidate.rules,draft.rules);
   assert.equal(JSON.stringify([base,draft,remote]),original,'recovery must not mutate original/server/draft snapshots');
   result.candidate.categories[0].name='Isolated';assert.equal(draft.categories[0].name,'Local');
+  const stored = { ...structuredClone(draft), revision: 11, focus_minutes: 333 };
+  assert.equal(classificationRecovery(base, draft, stored).kind, 'saved', 'retry after a lost response');
+  assert.equal(classificationRecovery(base, draft, stored, 11).kind, 'used', 'same-revision rejection still wins');
+  for (const mutate of [
+    w => { w.categories[0].role = 'neutral'; },
+    w => { w.rules[0].enabled = false; },
+    w => { w.rules[0].title_contains = 'changed'; },
+  ]) {
+    const different = structuredClone(stored);
+    mutate(different);
+    assert.equal(classificationRecovery(base, draft, different).kind, 'classification');
+  }
+  const ordered = structuredClone(stored);
+  ordered.rules.push({ ...ordered.rules[0], id: 'rule-b' });
+  const reversed = structuredClone(ordered);
+  reversed.rules.reverse();
+  assert.equal(classificationRecovery(base, ordered, reversed, 10).kind, 'classification');
   const changed=structuredClone(remote);changed.categories[0].color='#abcdef';
   assert.equal(classificationRecovery(base,draft,changed).kind,'classification','remote classification changes require a separate explicit choice');
   const ruleChange=structuredClone(remote);ruleChange.rules[0].enabled=false;

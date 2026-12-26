@@ -156,6 +156,11 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
             waitForIdleSync();
             // Let the initial Keystore read deliver its result, without network or stored credentials.
             Thread.sleep(400); waitForIdleSync();
+            if ("yes".equals(args.getString("appListSave"))) {
+                checkAppListSave();
+                result.putString("stream", "Synthetic direct and confirmed app-list saves locked until completion.\n");
+                finish(Activity.RESULT_OK, result); return;
+            }
             if ("yes".equals(args.getString("keyboardEditor"))) {
                 if (!getTargetContext().getPackageName().endsWith(".climb") ||
                         !java.util.Set.of("ranchu", "goldfish").contains(android.os.Build.HARDWARE))
@@ -363,7 +368,7 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
             result.putString("stream", "Synthetic emulator view snapshots of the three tabs saved.\n" + checks);
             finish(Activity.RESULT_OK, result);
         } catch (Throwable error) {
-            result.putString("stream", "Snapshot failure: " + error.getClass().getSimpleName() + (("yes".equals(args.getString("navigation")) || "yes".equals(args.getString("classificationDraft")) || "yes".equals(args.getString("classificationConflict")) || args.containsKey("replayStartup") || "yes".equals(args.getString("denseReplay")) || "yes".equals(args.getString("periodFixture")) || "yes".equals(args.getString("galleryPinch")) || "yes".equals(args.getString("galleryTalkBack")) || "yes".equals(args.getString("rejectedConnection")) || "yes".equals(args.getString("ruleAppPicker")) || "yes".equals(args.getString("classificationFocus")) || "yes".equals(args.getString("capture")) || "yes".equals(args.getString("appPicker")) || "yes".equals(args.getString("replayOwnership")) || "yes".equals(args.getString("exportLifecycle")) || "yes".equals(args.getString("keyboardTraversal")) || "yes".equals(args.getString("replaySeed"))) ? " " + error.getMessage() + (error.getCause() != null ? " cause: " + error.getCause() : "") : "") + "\n");
+            result.putString("stream", "Snapshot failure: " + error.getClass().getSimpleName() + (("yes".equals(args.getString("appListSave")) || "yes".equals(args.getString("navigation")) || "yes".equals(args.getString("classificationDraft")) || "yes".equals(args.getString("classificationConflict")) || args.containsKey("replayStartup") || "yes".equals(args.getString("denseReplay")) || "yes".equals(args.getString("periodFixture")) || "yes".equals(args.getString("galleryPinch")) || "yes".equals(args.getString("galleryTalkBack")) || "yes".equals(args.getString("rejectedConnection")) || "yes".equals(args.getString("ruleAppPicker")) || "yes".equals(args.getString("classificationFocus")) || "yes".equals(args.getString("capture")) || "yes".equals(args.getString("appPicker")) || "yes".equals(args.getString("replayOwnership")) || "yes".equals(args.getString("exportLifecycle")) || "yes".equals(args.getString("keyboardTraversal")) || "yes".equals(args.getString("replaySeed"))) ? " " + error.getMessage() + (error.getCause() != null ? " cause: " + error.getCause() : "") : "") + "\n");
             finish(Activity.RESULT_CANCELED, result);
         } finally { if (activity != null) runOnMainSync(() -> activity.finish()); }
     }
@@ -1314,6 +1319,51 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
                 .put("categories", new JSONArray().put(new JSONObject().put("id", "work").put("name", name).put("color", "#31634f").put("role", "focus")))
                 .put("rules", new JSONArray().put(new JSONObject().put("id", "rule-a").put("app", "org.example.notes").put("title_contains", JSONObject.NULL)
                         .put("category", "work").put("enabled", enabled)));
+    }
+
+    /** Hold the sync lock on the instrumentation thread while the real editor submits a snapshot. */
+    private void checkAppListSave() throws Exception {
+        var context = getTargetContext();
+        var settings = new RecordingSettings(context);
+        if (!context.getPackageName().endsWith(".sandbox.startup") ||
+                !java.util.Set.of("ranchu", "goldfish").contains(android.os.Build.HARDWARE) ||
+                settings.getHasUsageGrant() || settings.getHasContextGrant() ||
+                !new PrivateFiles(context).names("q_").isEmpty() || !settings.getAllowed().isEmpty() ||
+                !settings.getExclusions().isEmpty()) throw new IllegalStateException("Empty sandbox emulator required");
+        var editor = MainActivity.class.getDeclaredMethod("appListEditor", boolean.class, boolean.class, kotlin.jvm.functions.Function0.class);
+        editor.setAccessible(true);
+        var busy = field("busy");
+        for (boolean direct : new boolean[]{true, false}) {
+            String sample = direct ? "org.example.direct" : "org.example.confirmed";
+            var closed = new java.util.concurrent.atomic.AtomicBoolean();
+            kotlin.jvm.functions.Function0<kotlin.Unit> back = () -> { closed.set(true); return kotlin.Unit.INSTANCE; };
+            onMain(() -> {
+                try { editor.invoke(activity, direct, true, back); } catch (Exception e) { throw new RuntimeException(e); }
+                activity.getWindow().getDecorView().<android.widget.EditText>findViewWithTag("excluded-packages").setText(sample);
+            });
+            settle();
+            try {
+                synchronized (SyncEngine.INSTANCE.getLock()) {
+                    press("儲存");
+                    if (!direct) {
+                        until("confirm", () -> shown("儲存新的記錄範圍？"));
+                        onMain(() -> dialogButton("儲存新的記錄範圍？", android.R.id.button1).performClick());
+                    }
+                    until("waiting for sync", () -> busy.getBoolean(activity));
+                    onMain(() -> {
+                        if (nameField(sample).isEnabled() || exact("儲存").isEnabled() || exact("選擇要排除的 app").isEnabled())
+                            throw new IllegalStateException("Controls still enabled during save");
+                    });
+                }
+                until("editor closed", closed::get);
+                if (!settings.getExclusions().equals(java.util.Set.of(sample)) || settings.getHasUsageGrant() ||
+                        settings.getHasContextGrant() || field("appListDraft").get(activity) != null)
+                    throw new IllegalStateException("Unexpected saved list, grants or draft");
+            } finally {
+                until("save finished", () -> !busy.getBoolean(activity));
+                synchronized (SyncEngine.INSTANCE.getLock()) { settings.setExclusions(java.util.Set.of()); }
+            }
+        }
     }
 
     /** Every case starts from baseline A at revision 7 with B typed into the editor. All data is synthetic and stays on loopback. */

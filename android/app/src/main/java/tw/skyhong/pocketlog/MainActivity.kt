@@ -5746,10 +5746,10 @@ class MainActivity : Activity() {
             when {
                 !dirty() -> close("清單沒有變更")
                 s.hasUsageGrant -> saveAppLists(s, newAllowed, newExcluded) { close("已儲存") }
-                exclusionsOnly -> task("儲存…", { synchronized(SyncEngine.lock) {
+                exclusionsOnly -> commitAppLists({
                     check(!s.hasUsageGrant)
                     s.exclusions = newExcluded
-                } }) { close("已儲存排除清單，尚未開始記錄") }
+                }) { close("已儲存排除清單，尚未開始記錄") }
                 else -> saveAppLists(s, newAllowed, newExcluded) { close("已儲存") }
             }
         }
@@ -5789,13 +5789,19 @@ class MainActivity : Activity() {
             else -> ""
         }
         confirm(if (allowed == null) "儲存排除清單？" else "儲存新的記錄範圍？", "$scope${clearsPending}包括其他 app 的待傳畫面。", "儲存") {
-            task("儲存…", { synchronized(SyncEngine.lock) {
+            commitAppLists({
                 if (exclusions != null) s.exclusions = exclusions
                 if (allowed != null) s.allowed = allowed
                 JournalQueue(this@MainActivity).clearContexts()
                 if (exclusions != null) UsageCollector(this@MainActivity).reset()
-            } }) { after() }
+            }, after)
         }
+    }
+
+    // Both the pre-consent and confirmed paths submit a snapshot, possibly waiting behind a sync.
+    private fun commitAppLists(write: () -> Unit, after: () -> Unit) {
+        val unlock = if (busy) ({}) else lockPage()
+        task("儲存…", { synchronized(SyncEngine.lock, write) }, failed = { unlock() }) { after() }
     }
 
     private fun chooseApps(field: EditText, suggest: Boolean) {
