@@ -430,6 +430,37 @@ const data = {
         }
         await shot(n);
       }
+      if (root === "server/web") {
+        const requests = [];
+        const pages = "**/v1/activities?*";
+        const stale = async route => {
+          requests.push(new URL(route.request().url()).searchParams);
+          if (requests.length === 6) return route.fulfill({status: 409, json: {error: "cursor expired"}});
+          if (requests.length > 6) return route.fallback();
+          return route.fulfill({json: {
+            cards: requests.length === 1 ? [cards[0]] : [], scanned: 1, journal_epoch: 7,
+            next_cursor: { after_start_ms: requests.length, after_id: "old" },
+          }});
+        };
+        await page.route(pages, stale);
+        const query = page.locator("#search-query");
+        await query.fill("花園");
+        await query.press("Enter");
+        await page.waitForSelector(".search-more");
+        assert.equal(await page.locator(".search-item").count(), 1);
+        await click("search-more");
+        await page.waitForSelector('.search-panel [role="alert"]');
+        assert.match(await page.locator('.search-panel [role="alert"]').innerText(), /活動已更新/);
+        assert.equal(await page.locator(".search-item, .search-more").count(), 0);
+        assert.equal(await query.inputValue(), "花園");
+        assert.equal(requests[5].get("epoch"), "7");
+        await shot("search-expired");
+        await query.press("Enter");
+        await page.waitForSelector(".search-item");
+        assert.equal(requests.length, 7);
+        assert.deepEqual([...requests[6]], [...requests[0]]);
+        await page.unroute(pages, stale);
+      }
       await click("nav-review");
       await page.waitForSelector(".review-layout");
       await shot("review");

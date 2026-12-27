@@ -105,6 +105,16 @@ def main():
             assert [c["id"] for c in cards] == ["smoke-session"] and cards[0]["source"] == "user"
             assert [c["id"] for c in client.read_activities(now - 7_200_000, now, q="CORRECTION")] == ["smoke-session"]
             assert list(client.read_activities(now - 7_200_000, now, category="work")) == []
+            # A missing search capability or blank filter must never broaden a read.
+            legacy = example.Client(origin, token, allow_loopback_http=True)
+            legacy.capabilities = lambda: {"activity_pages"}
+            for reader, filters in [(legacy, {"q": "word"}), (legacy, {"category": "work"}),
+                                    (client, {"q": ""}), (client, {"category": " "})]:
+                try:
+                    list(reader.read_activities(now - 7_200_000, now, **filters))
+                    raise AssertionError("unsupported or blank search accepted")
+                except example.ApiError as failure:
+                    assert failure.status == 0
             client.correct(activity["id"], "rest", "My correction", "Disposable note")
             try:
                 client.request("GET", "/v1/activities", query={"from_ms": 1, "to_ms": 0})
