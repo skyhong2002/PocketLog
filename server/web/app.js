@@ -1552,12 +1552,12 @@ function go(next, key) {
   if (next !== "timeline") searchReturn = null;
   page = next;
   if (key) focusKey = key;
-  // The timeline may have moved to a different day, even in another week.
-  if (next === "review" && !key && weekReturnKey && reviewMode === "week") {
-    focusKey = `week-day-${day}`;
-    revealOnLoad = focusKey !== weekReturnKey;
+  if (next === "review") {
+    // The timeline may have moved to a different day, even in another week.
+    if (!key && weekReturnKey && reviewMode === "week") focusKey = `week-day-${day}`;
+    if (focusKey?.startsWith("week-day-")) revealOnLoad = focusKey !== weekReturnKey;
+    weekReturnKey = null;
   }
-  if (next === "review") weekReturnKey = null;
   return shell();
 }
 /* The selected day or week, as the date bar shows it. */
@@ -2271,7 +2271,7 @@ function emptyDay(history) {
     ? keyed(btn(`查看前次記錄（${shortDate(nearest, false)}）`, () => { focusKey = "day-date"; return setDay(nearest); }, "primary"), "empty-nearest")
     : keyed(btn("選其他日期", () => root.querySelector('[data-key="day-date"]').click(), "primary"), "empty-date");
   primary.id = nearest ? "empty-nearest" : "empty-date";
-  const week = keyed(btn("看這一週的回顧", () => { reviewMode = "week"; return go("review", "review-mode-week"); }, "text-btn"), "empty-week");
+  const week = keyed(btn("看這一週的回顧", () => { reviewMode = "week"; return go("review", `week-day-${day}`); }, "text-btn"), "empty-week");
   week.id = "empty-week";
   const box = emptyState("這天沒有記錄", "伺服器無記錄，不代表沒有活動。", primary, week);
   if (day > JOURNAL_START) {
@@ -2653,6 +2653,7 @@ function track(data, visible) {
     }
   }
   lane.style.setProperty("height", `${Math.max(axis.height, groups.at(-1)?.bottom ?? 0)}px`);
+  let midnightHour;
   for (const tick of ticks) {
     const seg = axis.segments.find((x) => x.kind === "time" && tick.at >= x.from && tick.at < x.to);
     if (!seg) continue;
@@ -2663,6 +2664,7 @@ function track(data, visible) {
     const hour = el("span", tick.label, seg.from === tick.at && seg.top > 0 ? "hour after-gap" : "hour");
     hour.style.setProperty("--y", `${y}px`);
     if (tick.offset) add(hour, el("small", tick.offset));
+    if (tick.at === midnight.getTime()) midnightHour = hour;
     add(lane, rule, hour);
   }
   // Recorded time that resumes between hours (e.g. 03:55) is labelled where it starts.
@@ -2687,8 +2689,9 @@ function track(data, visible) {
     gap.setAttribute("aria-label", gap.title);
     add(lane, gap);
   });
-  // Mark where the next calendar day begins inside the 04:00–04:00 journal day.
-  if (midnight.getTime() > start && midnight.getTime() < end) {
+  // Share the hour label when midnight is visible. A collapsed gap needs its own marker.
+  if (midnightHour) midnightHour.prepend(el("small", "隔天"));
+  else if (midnight.getTime() > start && midnight.getTime() < end) {
     const mark = el("div", null, "midnight");
     mark.style.setProperty("--y", `${axis.y(midnight.getTime())}px`);
     add(mark, el("span", "隔天凌晨"));

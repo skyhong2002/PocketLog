@@ -326,6 +326,15 @@ const data = {
           return [node.parentElement, node.closest(".event")].every((box) => rect.bottom <= box.getBoundingClientRect().bottom + 1);
         }));
       }
+      if (root === "server/web") {
+        // A visible midnight tick and its day label share the narrow time gutter.
+        const midnight = await page.evaluate(card => {
+          const start = Date.parse("2026-12-23T00:00:00+08:00");
+          const lane = track({ date: "2026-12-22" }, [{ ...card, start_ms: start, end_ms: start + 3600000 }]);
+          return [...lane.querySelectorAll(".hour, .midnight")].map(label => label.textContent);
+        }, cards[0]);
+        assert.deepEqual(midnight, ["隔天00:00"]);
+      }
       if (root === "server/web" && width >= 830) {
         const fits = await page.evaluate((cards) => {
           const overlap = cards.slice(0, 3).map((c, i) => ({ ...c, has_replay: true,
@@ -528,6 +537,16 @@ const data = {
           return row === document.activeElement &&
             row.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
         }));
+        // The empty day's own return link keeps the same date and reading position.
+        const weekY = await page.evaluate(() => scrollY);
+        mode = "empty";
+        await sunday.press("Enter");
+        await page.waitForSelector("#empty-week");
+        mode = "ready";
+        await page.locator("#empty-week").press("Enter");
+        await sunday.waitFor();
+        assert.ok(await sunday.evaluate(row => row === document.activeElement));
+        assert.ok(Math.abs(await page.evaluate(() => scrollY) - weekY) < 2);
         await click("nav-timeline");
         await page.waitForSelector(".timeline-panel");
         await page.evaluate(() => setDay(journalDate()));
