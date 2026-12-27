@@ -334,6 +334,23 @@ const data = {
           return [...lane.querySelectorAll(".hour, .midnight")].map(label => label.textContent);
         }, cards[0]);
         assert.deepEqual(midnight, ["隔天00:00"]);
+        const edges = await page.evaluate(card => {
+          const start = Date.parse("2026-12-23T00:00:00+08:00");
+          const labels = (minute) => {
+            const from = start + minute * 60000;
+            const lane = track({ date: "2026-12-22" }, [{ ...card, start_ms: from, end_ms: from + 3600000 }]);
+            return {
+              times: [...lane.querySelectorAll(".hour")].map(label => label.textContent),
+              gap: lane.querySelector(".axis-gap").getAttribute("aria-label"),
+            };
+          };
+          return [labels(-1), labels(59), labels(-30), labels(235)];
+        }, cards[0]);
+        assert.deepEqual(edges[0].times, ["隔天00:00"]);
+        assert.match(edges[0].gap, /–23:59 未記錄/);
+        assert.deepEqual(edges[1].times, ["01:00"]);
+        assert.deepEqual(edges[2].times.sort(), ["23:30", "隔天00:00"]);
+        assert.deepEqual(edges[3].times, ["03:55"]); // no following tick inside this journal day
       }
       if (root === "server/web" && width >= 830) {
         const fits = await page.evaluate((cards) => {

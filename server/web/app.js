@@ -2669,6 +2669,10 @@ function track(data, visible) {
   }
   // Recorded time that resumes between hours (e.g. 03:55) is labelled where it starts.
   for (const seg of axis.segments.filter((x) => x.kind === "time" && x.top > 0 && !ticks.some((t) => t.at === x.from))) {
+    // The gap already names its end. Leave room for the next visible tick,
+    // including the day and DST offset lines, before repeating that time.
+    const next = ticks.find((t) => t.at > seg.from && t.at < seg.to);
+    if (next && axis.y(next.at) - seg.top < Math.max(44, font * 3)) continue;
     const hour = el("span", time(seg.from), "hour after-gap");
     hour.style.setProperty("--y", `${seg.top}px`);
     add(lane, hour);
