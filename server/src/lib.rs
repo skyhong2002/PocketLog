@@ -552,7 +552,9 @@ async fn timeline(
         if phone_hints {
             journal::replay_scope_hints(db, &mut cards)?;
         }
-        let reflections = journal::reflections(db, w.from_ms, w.to_ms)?;
+        let mut reflections = journal::reflections(db, w.from_ms, w.to_ms)?;
+        truncated |= reflections.len() > 1000;
+        reflections.truncate(1000);
         let context_pending = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM observations WHERE processed=0 AND at_ms>=?1 AND at_ms<?2)",
             [w.from_ms,w.to_ms], |row| row.get(0),

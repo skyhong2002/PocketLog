@@ -571,7 +571,7 @@ async fn reflect(State(state): State<AppState>, Json(r): Json<Reflection>) -> Re
     Ok(StatusCode::NO_CONTENT)
 }
 pub(super) fn reflections(db: &Connection, from: i64, to: i64) -> Result<Vec<Reflection>> {
-    db.prepare("SELECT id,at_ms,text FROM reflections WHERE at_ms>=? AND at_ms<? ORDER BY at_ms,id LIMIT 1000").map_err(storage_error)?
+    db.prepare("SELECT id,at_ms,text FROM reflections WHERE at_ms>=? AND at_ms<? ORDER BY at_ms,id LIMIT 1001").map_err(storage_error)?
         .query_map([from,to],|r|Ok(Reflection {id:r.get(0)?,at_ms:r.get(1)?,text:r.get(2)?})).map_err(storage_error)?
         .collect::<std::result::Result<Vec<_>,_>>().map_err(storage_error)
 }

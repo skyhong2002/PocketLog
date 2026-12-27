@@ -129,7 +129,9 @@ def to_ms(text):
     moment = datetime.datetime.fromisoformat(text)
     if moment.tzinfo is None:
         raise SystemExit("include a UTC offset, e.g. 2026-11-17T04:00+08:00")
-    return int(moment.timestamp() * 1000)
+    # Float seconds can move an exact millisecond into the previous window.
+    epoch = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
+    return (moment - epoch) // datetime.timedelta(milliseconds=1)
 
 
 def main():
