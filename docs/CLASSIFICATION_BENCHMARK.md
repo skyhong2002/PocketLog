@@ -10,42 +10,49 @@ classification (issue #96). It contains no journal data.
 
 ## How classification actually works
 
-The benchmark matches production, which matters for what rules can see:
+The timeline and rule preview answer different questions.
 
 1. Android uploads every app session as `unsorted`; the phone never guesses.
-2. Without a model, the worker keeps that category and titles the card with the
-   **package name** (`local_excerpt`); excerpt text goes into the summary only.
+2. A session without a note is `app_only`. A local excerpt keeps the stored
+   category and uses the package name as its title. Excerpt text goes into the
+   summary only.
 3. An owner-enabled model may return a title, summary and one category (`ai`).
 4. Owner rules (`/v1/workspace` `rules`, first enabled match wins, app exact,
-   title substring case-insensitive) then override the stored category.
+   title substring case-insensitive) override the stored category. When no rule
+   matches, the timeline applies a package default only to an `unsorted`
+   `app_only` card. The preview receives no source and skips this fallback.
 5. A user edit (`source: user`) wins over rules and is never overwritten by the
    worker (`analysis.rs` tests `fallback_consumes_raw_context_…` and
    `late_local_context_preserves_model_and_user_notes_…`, API test
    `custom_categories_rules_preserve_replays_and_manual_edits`).
 
-Each sample records `kind`, `source`, `app`, the card `title` it would really
-have, the stored `base` category, the human-expected category and a note. The
-runner sends every sample through `POST /v1/workspace/preview`, which uses the
-same classifier as the timeline, once per rule set. It also asserts two
-invariants on every sample: manual edits always win, and the reported rule is the
-first enabled match. Accuracy must equal the recorded baseline; any change, up or
-down, fails until reviewed and re-recorded, so a fix cannot silently overfit.
+The runner previews each draft via `POST /v1/workspace/preview`. It also saves
+each rule set to a disposable in-memory workspace and reads the same synthetic
+samples via `GET /v1/timeline`. It seeds activity and note rows directly,
+including simulated model output. It checks card identity, source and title,
+plus the preview's manual override and rule order. A change in either accuracy
+count requires review. Timings in the report cover one timeline read and the
+individual preview requests separately.
 
-## Baseline v1 (2026-11-17)
+## Baseline v1
 
-31 samples. Model path **not** evaluated (it needs the owner's explicit consent
-and a configured provider; no samples were sent to any model).
+All 31 samples are synthetic. No provider was called. Measuring actual model
+quality still requires explicit consent and a configured provider.
 
-| Rule set | Correct | Notes |
+| Rule set | Preview (2026-11-17) | Timeline (2026-12-27) |
 | --- | --- | --- |
-| `none` (default workspace) | 6 / 31 (19%) | Only manual edits and the two genuinely unsorted samples are right |
-| `starter` (16 enabled app/title rules + 1 disabled) | 25 / 31 (81%) | All app-only, idle, excerpt, conflict-order and manual-edit samples right |
+| `none` | 6 / 31 (19%) | 10 / 31 (32%) |
+| `starter` (16 enabled rules, 1 disabled) | 25 / 31 (81%) | 25 / 31 (81%) |
+
+With no rules the timeline also gets `ao-mail`, `ao-whatsapp`, `ao-instagram`
+and `ao-netflix` right via package defaults. The difference reflects the paths
+measured. The product's classifier did not change. The historical Slack sample
+uses `com.slack`. Package matching is case-sensitive, so it misses the default
+for `com.Slack` but matches the starter rule for `com.slack`.
 
 Per kind with `starter`: app_only 9/9, idle 2/2, excerpt 2/2, rule_conflict 3/3,
 manual_edit 4/4, cross_activity 1/1, multilingual 2/3, unsorted 1/2,
-same_app_different_work **1/5**. Preview latency is about 0.3 ms per sample
-in-process (31 previews ≈ 10 ms, 2-CPU container); classification cost is not a
-bottleneck.
+same_app_different_work **1/5**.
 
 Remaining misses and what they mean:
 
