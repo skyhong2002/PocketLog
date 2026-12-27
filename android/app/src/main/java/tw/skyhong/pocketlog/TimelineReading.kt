@@ -58,7 +58,7 @@ object TimelineReading {
     /** Review partial banner: the day view reuses the timeline wording, the week counts its partial days. */
     fun reviewPartialBanner(partialDays: Int, weekly: Boolean): BannerState? = when {
         partialDays <= 0 -> null
-        weekly -> BannerState(Banner.PARTIAL, "這週有 $partialDays 天只載入了一部分，統計是下限", action = RELOAD)
+        weekly -> BannerState(Banner.PARTIAL, "這週有 $partialDays 天未完整載入，每日時數是下限", action = RELOAD)
         else -> BannerState(Banner.PARTIAL, PARTIAL_DAY, action = RELOAD)
     }
 
@@ -185,6 +185,7 @@ object TimelineReading {
     fun weekRowStatus(day: WeekDay): String = when {
         day.date > day.today -> "尚未到來"
         !day.available -> "暫時讀不到這天的記錄"
+        day.partial && day.recordedMs <= 0L -> "部分載入 · 時長未知"
         day.partial -> "部分載入 · 至少 ${TimelineMath.duration(day.recordedMs)}"
         day.recordedMs <= 0L -> "沒有收到記錄（不代表沒有活動）"
         day.date == day.today -> "今天 · 累積中 ${TimelineMath.duration(day.recordedMs)}"

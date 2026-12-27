@@ -177,6 +177,39 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
                 finish(Activity.RESULT_OK, result);
                 return;
             }
+            if ("yes".equals(args.getString("incompleteWeek"))) {
+                runOnMainSync(() -> {
+                    try {
+                        LocalDate first = TimelineMath.INSTANCE.weekStart((LocalDate) field("day").get(activity)).minusWeeks(1);
+                        field("day").set(activity, first);
+                        renderReviewFixture(true);
+                        View root = activity.getWindow().getDecorView();
+                        String[] statuses = {"暫時讀不到", "部分載入", "沒有收到記錄", "已記錄"};
+                        for (int i = 0; i < statuses.length; i++) {
+                            View row = root.findViewWithTag("card:week:" + first.plusDays(i));
+                            if (!row.isFocusable() || !row.getContentDescription().toString().contains(statuses[i]))
+                                throw new IllegalStateException("Incorrect weekly status " + i);
+                        }
+                        var labels = new java.util.ArrayList<View>();
+                        root.findViewsWithText(labels, "依 4 天計算", View.FIND_VIEWS_WITH_TEXT);
+                        if (labels.isEmpty()) throw new IllegalStateException("Incorrect weekly denominator");
+                        for (int flag : new int[]{View.FIND_VIEWS_WITH_TEXT, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION}) {
+                            var tracks = new java.util.ArrayList<View>();
+                            root.findViewsWithText(tracks, "週二\n部分載入", flag);
+                            if (tracks.isEmpty()) throw new IllegalStateException("Missing partial hour label");
+                        }
+                    } catch (Exception e) { throw new RuntimeException(e); }
+                });
+                settle(); capture("incomplete-week");
+                onMain(() -> {
+                    var tracks = new java.util.ArrayList<View>();
+                    activity.getWindow().getDecorView().findViewsWithText(tracks, "部分活動未載入", View.FIND_VIEWS_WITH_TEXT);
+                    tracks.get(0).requestRectangleOnScreen(new android.graphics.Rect(0, 0, 1, tracks.get(0).getHeight()), true);
+                });
+                settle(); capture("incomplete-hours");
+                result.putString("stream", "Unknown, partial and empty days are accessible and excluded from the four-day average.\n");
+                finish(Activity.RESULT_OK, result); return;
+            }
             if ("yes".equals(args.getString("savedSearch"))) {
                 runOnMainSync(() -> { try { invoke("openSearch"); } catch (Exception e) { throw new RuntimeException(e); } });
                 settle();
@@ -1164,8 +1197,15 @@ public final class UiSnapshotInstrumentation extends Instrumentation {
                 cards.put(new JSONObject().put("id", "sample-rest").put("category", "rest")
                         .put("start_ms", at + 11 * 3600000L).put("end_ms", at + 11 * 3600000L + 1800000L));
             }
-            days.add(new kotlin.Pair<>(date, new JSONObject().put("cards", cards)
-                    .put("truncated", weekly && i == 1 && "yes".equals(args.getString("navigation")))));
+            JSONObject snapshot = new JSONObject().put("cards", cards)
+                    .put("truncated", weekly && i == 1 && "yes".equals(args.getString("navigation")));
+            if ("yes".equals(args.getString("incompleteWeek"))) {
+                if (i == 0 || i == 2) snapshot.put("cards", new JSONArray());
+                if (i == 0) snapshot.put("server_unreachable", true);
+                if (i == 1) snapshot.put("cached_to_ms", at + 3 * 3600000L);
+                snapshot = WeekDurationChartKt.weeklySnapshot(snapshot, TimelineMath.INSTANCE.dayStart(date.plusDays(1), ZoneId.systemDefault()));
+            }
+            days.add(new kotlin.Pair<>(date, snapshot));
         }
         JSONObject overview = new JSONObject()
             .put("categories", new JSONArray().put(new JSONObject().put("category", "work").put("duration_ms", 3 * 3600000L)).put(new JSONObject().put("category", "learning").put("duration_ms", 5400000L)).put(new JSONObject().put("category", "rest").put("duration_ms", 1800000L)))

@@ -162,6 +162,18 @@ console.log('Device setup distinguishes issued, unknown and authenticated journa
       };
       await assert.rejects(loadDays(['2026-11-10'], 1), error => String(error) === 'Symbol(stale render)');
     }
+    const dates = ['2026-11-09', '2026-11-10'];
+    const failedStart = fullDayBounds(dates[0])[0];
+    global.fetch = async path => path.includes('from_ms=' + failedStart)
+      ? { ok: false, status: 503 }
+      : { ok: true, status: 200, json: async () => ({ cards: [{ id: 'available' }] }) };
+    const comparison = await loadDays(dates, 0, false);
+    assert.equal(comparison.days[0].unavailable, true);
+    assert.deepEqual(comparison.cards, [{ id: 'available' }]);
+    await assert.rejects(loadDays(dates, 0), error => error.status === 503);
+    await assert.rejects(loadDays(dates, 1, false), error => String(error) === 'Symbol(stale render)');
+    global.fetch = async () => ({ ok: true, status: 200, json: async () => null });
+    await assert.rejects(loadDays(dates, 0), /無法匯出/);
   } finally { global.fetch = savedFetch; clearTimeout(watchdog); }
   console.log('Independent day/week snapshots survive both response orders and stale renders');
 })().catch(error => { console.error(error); process.exitCode = 1; });
@@ -622,6 +634,10 @@ console.log('Week leading categories retain ties and ignore zero-duration attrib
   assert.equal(m.weekRowStatus(row({ truncated: true }), '2026-12-10', name), '部分載入 · 至少 2 小時 24 分');
   assert.equal(m.weekRowStatus(row({ date: '2026-12-10', total: 48 * M }), '2026-12-10', name), '今天 · 累積中 48 分');
   assert.equal(m.weekRowStatus(row({ total: 0, topCategories: [] }), '2026-12-10', name), '沒有收到記錄（不代表沒有活動）');
+  assert.equal(m.weekRowStatus(row({ date: '2026-12-10', total: 0 }), '2026-12-10', name), '沒有收到記錄（不代表沒有活動）');
+  assert.equal(m.weekRowStatus(row({ truncated: true, total: 0 }), '2026-12-10', name), '部分載入 · 時長未知');
+  const [missing] = m.weekActivityRows([{date: '2026-12-09', cards: [], unavailable: true}], '2026-12-10');
+  assert.equal(m.weekRowStatus(missing, '2026-12-10', name), '暫時讀不到這天的記錄');
   assert.equal(m.weekRowStatus(row({ date: '2026-12-11', future: true, total: 0 }), '2026-12-10', name), '尚未到來');
 
   // One status banner, highest priority first.

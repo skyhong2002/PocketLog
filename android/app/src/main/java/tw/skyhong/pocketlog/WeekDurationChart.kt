@@ -5,9 +5,19 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.view.View
+import org.json.JSONObject
 import java.time.LocalDate
 
 data class WeekDurationDay(val date: LocalDate, val available: Boolean, val intervals: List<TimelineMath.Interval>, val partial: Boolean = false)
+
+/** A local fallback or shorter snapshot proves presence only. Never count it as a complete day. */
+internal fun weeklySnapshot(data: JSONObject, requestedTo: Long): JSONObject? {
+    val cards = data.getJSONArray("cards")
+    val incomplete = data.optBoolean("server_unreachable") || data.optLong("cached_to_ms", requestedTo) < requestedTo
+    if (cards.length() == 0) return if (incomplete) null else data
+    if (!incomplete && (0 until cards.length()).any { !cards.getJSONObject(it).optBoolean("local_record") }) return data
+    return data.put("truncated", true)
+}
 
 /** The date, accessible status and bar share a single interactive row. */
 @SuppressLint("ViewConstructor")
