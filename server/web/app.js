@@ -1552,8 +1552,11 @@ function go(next, key) {
   if (next !== "timeline") searchReturn = null;
   page = next;
   if (key) focusKey = key;
-  // Coming back to the week focuses the row the day was opened from.
-  if (next === "review" && !key && weekReturnKey && reviewMode === "week") focusKey = weekReturnKey;
+  // The timeline may have moved to a different day, even in another week.
+  if (next === "review" && !key && weekReturnKey && reviewMode === "week") {
+    focusKey = `week-day-${day}`;
+    revealOnLoad = focusKey !== weekReturnKey;
+  }
   if (next === "review") weekReturnKey = null;
   return shell();
 }
@@ -1877,9 +1880,9 @@ async function shell(retry = false) {
     if (key === "search-results") root.querySelector('[data-key="search-results"]')?.scrollIntoView({ block: "center" });
     if (key?.startsWith("search-card-")) restoreFocus(key, true);
     if (reveal && key) {
-      // An opened search result is shown where it is, not at an old reading position.
+      // Reveal a newly selected card or date unless focus moved during loading.
       const n = focusTarget(key);
-      if (n) {
+      if (n && n === document.activeElement) {
         n.scrollIntoView({ block: "center" });
         if (n.matches(".activity")) clearActivityHeader(n);
       }
@@ -2873,7 +2876,8 @@ function searchPanel(parent) {
         : e.message || "搜尋失敗，請重試。";
       if (e.status === 409) Object.assign(owner, { cards: [], cursor: null, scanned: 0, done: false, ran: false });
     }
-    if (search !== owner) return;
+    // Keep the answer for a return to search, without redrawing another page.
+    if (search !== owner || page !== "timeline") return;
     // Focus the result summary 「找到 n 張活動卡」 (or the next unchecked result).
     // After 繼續搜尋, focus stays on it while more remain; otherwise on the first newly loaded result.
     // Results list newest first, so the newest newly loaded card is the first new one shown.
@@ -5895,6 +5899,8 @@ function weeklyActivityPanel(days) {
     const key = `week-day-${row.date}`;
     // Every past/today row is one button: date, bar, status text and ›.
     const detail = row.future ? el("div") : keyed(btn("", async () => {
+      // Choosing a day explicitly leaves any search kept open across tabs.
+      search = null;
       weekReturnKey = key;
       day = row.date;
       await go("timeline", "timeline-content");

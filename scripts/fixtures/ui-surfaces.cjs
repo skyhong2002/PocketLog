@@ -460,6 +460,23 @@ const data = {
         assert.equal(requests.length, 7);
         assert.deepEqual([...requests[6]], [...requests[0]]);
         await page.unroute(pages, stale);
+
+        // A late search answer can be read on return without rebuilding the review.
+        let release;
+        const pending = new Promise(resolve => { release = resolve; });
+        await page.route(pages, async route => { await pending; await route.fallback(); }, { times: 1 });
+        const sent = page.waitForRequest(pages);
+        await query.press("Enter");
+        await sent;
+        await click("nav-review");
+        await page.waitForSelector(".review-layout");
+        const week = page.getByRole("button", { name: "週", exact: true });
+        await week.focus();
+        release();
+        await page.waitForFunction(() => search.ran);
+        assert.ok(await week.evaluate(button => button === document.activeElement));
+        await click("nav-timeline");
+        await page.waitForSelector(".search-item");
       }
       await click("nav-review");
       await page.waitForSelector(".review-layout");
@@ -488,9 +505,31 @@ const data = {
         await click("banner-action");
         await page.waitForSelector("#week-day-2026-12-21 .week-horizontal-track i");
         assert.match(await page.locator(".week-average summary").textContent(), /有記錄的 2 天/);
-        await page.locator("#week-day-2026-12-21").press("Enter");
+        // A date chosen from the week supersedes the search left open above.
+        const mondayRow = page.locator("#week-day-2026-12-21");
+        await mondayRow.press("Enter");
         await page.waitForSelector(".timeline-panel");
-        assert.equal(await page.evaluate(() => day), "2026-12-21");
+        assert.equal(await page.locator('input[type="date"]').inputValue(), "2026-12-21");
+        assert.equal(await page.locator(".timeline-panel:focus").count(), 1);
+        await click("nav-review");
+        await mondayRow.waitFor();
+        assert.ok(await mondayRow.evaluate(row => row === document.activeElement));
+
+        // Moving back a day crosses into another week. Return to the selected Sunday.
+        await mondayRow.press("Enter");
+        await page.waitForSelector(".timeline-panel");
+        await click("day-prev");
+        await page.waitForSelector(".timeline-panel");
+        await click("nav-review");
+        const sunday = page.locator("#week-day-2026-12-20");
+        await sunday.waitFor();
+        assert.ok(await sunday.evaluate(row => {
+          const rect = row.getBoundingClientRect();
+          return row === document.activeElement &&
+            row.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+        }));
+        await click("nav-timeline");
+        await page.waitForSelector(".timeline-panel");
         await page.evaluate(() => setDay(journalDate()));
       }
       await click("nav-settings");
