@@ -62,6 +62,10 @@ internal class LocalTimeline(private val files: JournalFiles, private val legacy
         val capturesByApp = captures.groupBy { it.getString("app") }
         val used = mutableSetOf<String>()
         for (session in usage) {
+            // Clip before subtracting server coverage so the other day's portion cannot reappear.
+            val start = session.getLong("start_ms")
+            if (start < from) session.put("stored_start_ms", start).put("start_ms", from)
+            if (session.getLong("end_ms") > to) session.put("end_ms", to)
             val matching = capturesByApp[session.getString("app")].orEmpty().filter {
                 it.getLong("start_ms") in session.getLong("start_ms") until session.getLong("end_ms")
             }

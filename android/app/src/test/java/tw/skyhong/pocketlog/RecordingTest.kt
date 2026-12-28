@@ -1521,6 +1521,34 @@ class RecordingTest {
         assertEquals(listOf("server", "usage-new"), (0 until cards.length()).map { cards.getJSONObject(it).getString("id") })
     }
 
+    @Test fun savedSessionIsSplitAtTheJournalBoundaryWithoutChangingItsIdentity() {
+        val local = LocalTimeline(MemoryFiles())
+        val boundary = TimelineMath.dayStart(java.time.LocalDate.of(2026, 12, 9), java.time.ZoneId.of("Asia/Taipei"))
+        val start = boundary - 5 * 60_000L
+        val end = boundary + 10 * 60_000L
+        local.recordActivities(JSONArray().put(JSONObject().put("id", "crossing").put("app", "org.example.reader")
+            .put("start_ms", start).put("end_ms", end)))
+
+        val before = local.render(start, boundary).getJSONArray("cards").getJSONObject(0)
+        val after = local.render(boundary, end).getJSONArray("cards").getJSONObject(0)
+        assertEquals(boundary, before.getLong("end_ms"))
+        assertEquals(boundary, after.getLong("start_ms"))
+        assertEquals(start, after.getLong("stored_start_ms"))
+        assertEquals(before.getString("id"), after.getString("id"))
+        assertEquals(start, local.render(start, end).getJSONArray("cards").getJSONObject(0).getLong("start_ms"))
+    }
+
+    @Test fun coveredPreviewCannotLeaveAPhantomCardOutsideTheRequestedWindow() {
+        val local = LocalTimeline(MemoryFiles())
+        val app = "org.example.reader"
+        val preview = listOf(Session(app, 50, 250))
+        val server = JSONObject().put("id", "synced").put("app", app).put("start_ms", 100).put("end_ms", 200)
+        val cached = JSONObject().put("cards", JSONArray().put(server))
+        val cards = local.render(100, 200, cached, preview = preview).getJSONArray("cards")
+        assertEquals(1, cards.length())
+        assertEquals("synced", cards.getJSONObject(0).getString("id"))
+    }
+
     @Test fun currentUsageAppearsBeforeServerCardsAndOnlyTheirCoveredTimeIsReplaced() {
         val local = LocalTimeline(MemoryFiles())
         val now = System.currentTimeMillis()
