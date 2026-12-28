@@ -243,6 +243,45 @@ async fn pages_return_every_activity_once_including_tied_timestamps() {
 }
 
 #[tokio::test]
+async fn timeline_reports_omitted_reflections_even_below_the_byte_limit() {
+    let j = Journal::new();
+    let t = now() - 60_000;
+    let path = format!("/v1/timeline?from_ms={t}&to_ms={}", t + 1);
+    {
+        let db = j.db();
+        let tx = db.unchecked_transaction().unwrap();
+        for i in 0..1_000 {
+            tx.execute(
+                "INSERT INTO reflections VALUES (?,?,'short')",
+                rusqlite::params![format!("r-{i:04}"), t],
+            )
+            .unwrap();
+        }
+        // A record exactly at the exclusive upper bound must not count as overflow.
+        tx.execute(
+            "INSERT INTO reflections VALUES ('outside',?,'short')",
+            [t + 1],
+        )
+        .unwrap();
+        tx.commit().unwrap();
+    }
+    let full = j.owner("GET", &path, Value::Null).await;
+    assert_eq!(full.status, StatusCode::OK);
+    assert_eq!(full.body["reflections"].as_array().unwrap().len(), 1_000);
+    assert_eq!(full.body["truncated"], false);
+
+    let extra = json!({"id":"r-1000","at_ms":t,"text":"short"});
+    assert_eq!(
+        j.owner("POST", "/v1/reflections", extra).await.status,
+        StatusCode::NO_CONTENT
+    );
+    let overflow = j.owner("GET", &path, Value::Null).await;
+    assert_eq!(overflow.status, StatusCode::OK);
+    assert_eq!(overflow.body["reflections"], full.body["reflections"]);
+    assert_eq!(overflow.body["truncated"], true);
+}
+
+#[tokio::test]
 async fn new_rows_after_the_cursor_appear_and_deletion_expires_cursors() {
     let j = Journal::new();
     let t = now() - 3_600_000;

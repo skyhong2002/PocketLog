@@ -101,6 +101,11 @@ def main():
             spec.loader.exec_module(example)
             client = example.Client(origin, token, allow_loopback_http=True)
             assert {"activity_pages", "activity_search", "json_errors"} <= client.capabilities()
+            # Adjacent ISO millisecond boundaries must stay distinct for old journals.
+            start = example.to_ms("2004-02-01T04:00:00.000+08:00")
+            end = example.to_ms("2004-02-01T04:00:00.001+08:00")
+            assert (start, end) == (1075579200000, 1075579200001)
+            assert list(client.read_activities(start, end)) == []
             cards = list(client.read_activities(now - 7_200_000, now, limit=1))
             assert [c["id"] for c in cards] == ["smoke-session"] and cards[0]["source"] == "user"
             assert [c["id"] for c in client.read_activities(now - 7_200_000, now, q="CORRECTION")] == ["smoke-session"]
