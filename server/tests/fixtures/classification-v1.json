@@ -98,12 +98,78 @@
   "none": {
    "correct": 6,
    "timeline_correct": 10,
-   "total": 31
+   "total": 31,
+   "timeline_misses": {
+    "ao-ide": "unsorted",
+    "ao-slack": "unsorted",
+    "ao-duolingo": "unsorted",
+    "ao-bank": "unsorted",
+    "ao-launcher": "unsorted",
+    "ao-systemui": "unsorted",
+    "le-chrome-docs": "unsorted",
+    "le-chrome-shop": "unsorted",
+    "le-youtube-lecture": "unsorted",
+    "le-youtube-music": "unsorted",
+    "le-docs": "unsorted",
+    "ai-docs-report": "unsorted",
+    "ai-docs-recipe": "unsorted",
+    "ai-chrome-news": "unsorted",
+    "ai-chrome-news-en": "unsorted",
+    "ai-chrome-news-ja": "unsorted",
+    "ai-youtube-lecture": "unsorted",
+    "ai-youtube-LECTURE": "unsorted",
+    "ai-chrome-mixed": "unsorted",
+    "ai-maps": "unsorted",
+    "ai-model-cat": "life_admin"
+   },
+   "preview_misses": {
+    "ao-ide": "unsorted",
+    "ao-slack": "unsorted",
+    "ao-mail": "unsorted",
+    "ao-whatsapp": "unsorted",
+    "ao-instagram": "unsorted",
+    "ao-netflix": "unsorted",
+    "ao-duolingo": "unsorted",
+    "ao-bank": "unsorted",
+    "ao-launcher": "unsorted",
+    "ao-systemui": "unsorted",
+    "le-chrome-docs": "unsorted",
+    "le-chrome-shop": "unsorted",
+    "le-youtube-lecture": "unsorted",
+    "le-youtube-music": "unsorted",
+    "le-docs": "unsorted",
+    "ai-docs-report": "unsorted",
+    "ai-docs-recipe": "unsorted",
+    "ai-chrome-news": "unsorted",
+    "ai-chrome-news-en": "unsorted",
+    "ai-chrome-news-ja": "unsorted",
+    "ai-youtube-lecture": "unsorted",
+    "ai-youtube-LECTURE": "unsorted",
+    "ai-chrome-mixed": "unsorted",
+    "ai-maps": "unsorted",
+    "ai-model-cat": "life_admin"
+   }
   },
   "starter": {
    "correct": 25,
    "timeline_correct": 25,
-   "total": 31
+   "total": 31,
+   "timeline_misses": {
+    "le-chrome-docs": "unsorted",
+    "le-chrome-shop": "unsorted",
+    "le-youtube-lecture": "entertainment",
+    "ai-docs-recipe": "work",
+    "ai-chrome-news-ja": "unsorted",
+    "ai-maps": "unsorted"
+   },
+   "preview_misses": {
+    "le-chrome-docs": "unsorted",
+    "le-chrome-shop": "unsorted",
+    "le-youtube-lecture": "entertainment",
+    "ai-docs-recipe": "work",
+    "ai-chrome-news-ja": "unsorted",
+    "ai-maps": "unsorted"
+   }
   }
  },
  "samples": [

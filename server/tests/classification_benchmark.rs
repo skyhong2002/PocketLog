@@ -2,8 +2,8 @@
 //!
 //! Runs every synthetic sample in `fixtures/classification-v*.json` through the
 //! rule preview and the source-aware timeline, once per rule set, and
-//! compares accuracy with the recorded baseline. A change in either direction
-//! fails, so improvements and regressions are both reviewed and re-recorded.
+//! checks the accuracy and individual misses against the recorded baseline.
+//! Review both improvements and regressions before updating the fixture.
 //! No model is called; the optional model path needs explicit owner consent and
 //! is not part of CI. Print the report with `cargo test --test
 //! classification_benchmark -- --nocapture`.
@@ -116,6 +116,8 @@ async fn deterministic_rules_match_the_recorded_baseline() {
         assert_eq!(timeline["truncated"], false);
         let cards = timeline["cards"].as_array().unwrap();
         assert_eq!(cards.len(), samples.len());
+        let recorded = &fixture["baseline"][name];
+        let mut timeline_misses = BTreeMap::new();
         let mut correct = 0;
         for (sample, card) in samples.iter().zip(cards) {
             assert_eq!(card["id"], sample["id"]);
@@ -124,6 +126,7 @@ async fn deterministic_rules_match_the_recorded_baseline() {
             if card["category"] == sample["expected"] {
                 correct += 1;
             } else {
+                timeline_misses.insert(sample["id"].as_str().unwrap(), &card["category"]);
                 report.push_str(&format!(
                     "  timeline miss {} (expected {}, got {})\n",
                     sample["id"], sample["expected"], card["category"]
@@ -136,9 +139,10 @@ async fn deterministic_rules_match_the_recorded_baseline() {
             elapsed.as_secs_f64() * 1000.0
         ));
         assert_eq!(
-            fixture["baseline"][name]["timeline_correct"], correct,
+            recorded["timeline_correct"], correct,
             "timeline baseline changed for {name}\n{report}"
         );
+        let mut preview_misses = BTreeMap::new();
         let mut score = Score::default();
         let started = std::time::Instant::now();
         for sample in samples {
@@ -196,6 +200,7 @@ async fn deterministic_rules_match_the_recorded_baseline() {
                     .confusion
                     .entry((expected.clone(), got.clone()))
                     .or_default() += 1;
+                preview_misses.insert(sample["id"].as_str().unwrap(), got.clone());
                 score.misses.push(format!(
                     "{} (expected {expected}, got {got})",
                     sample["id"].as_str().unwrap()
@@ -220,7 +225,17 @@ async fn deterministic_rules_match_the_recorded_baseline() {
         for miss in &score.misses {
             report.push_str(&format!("  miss {miss}\n"));
         }
-        let recorded = &fixture["baseline"][name];
+        // Equal totals can hide a regression offset by a different improvement.
+        assert_eq!(
+            recorded["timeline_misses"],
+            json!(timeline_misses),
+            "timeline misses changed for {name}\n{report}"
+        );
+        assert_eq!(
+            recorded["preview_misses"],
+            json!(preview_misses),
+            "preview misses changed for {name}\n{report}"
+        );
         results.push((
             name.clone(),
             (recorded["correct"].as_u64(), recorded["total"].as_u64()),
