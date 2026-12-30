@@ -30,9 +30,11 @@ The runner previews each draft via `POST /v1/workspace/preview`. It also saves
 each rule set to a disposable in-memory workspace and reads the same synthetic
 samples via `GET /v1/timeline`. It seeds activity and note rows directly,
 including simulated model output. It checks card identity, source and title,
-plus the preview's manual override and rule order. A change in either accuracy
-count requires review. Timings in the report cover one timeline read and the
-individual preview requests separately.
+plus the preview's manual override and rule order. The fixture records each miss by
+sample ID and observed category in `preview_misses` and `timeline_misses`.
+A newly correct sample can offset a regression in the total, so the runner
+checks both maps as well as the counts. Timings cover one timeline read and
+the full batch of preview requests.
 
 ## Baseline v1
 
