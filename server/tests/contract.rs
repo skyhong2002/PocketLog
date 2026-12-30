@@ -243,6 +243,60 @@ async fn pages_return_every_activity_once_including_tied_timestamps() {
 }
 
 #[tokio::test]
+async fn timeline_and_pages_apply_coverage_before_clipping() {
+    let j = Journal::new();
+    {
+        let db = j.db();
+        db.execute_batch(
+            r#"INSERT INTO screen_cards VALUES
+                   ('screen',0,10000,40000,'org.example.reader','"work"',NULL,0);
+               INSERT INTO notes VALUES ('screen','Synthetic','','"work"',2);
+               INSERT INTO screen_card_gaps VALUES ('screen',20000,30000);"#,
+        )
+        .unwrap();
+        // Each visible app row has just one uncovered millisecond outside the query.
+        insert(&db, "left", 9_999, 20_000, "org.example.reader");
+        insert(&db, "gap", 10_000, 20_001, "org.example.reader");
+        insert(&db, "right", 30_000, 40_001, "org.example.reader");
+        insert(&db, "covered", 10_000, 20_000, "org.example.reader");
+    }
+    for (from, to, raw, expected) in [
+        (
+            10_000,
+            20_000,
+            vec!["left", "covered", "gap"],
+            vec!["left", "gap", "screen"],
+        ),
+        (30_000, 40_000, vec!["right"], vec!["screen", "right"]),
+    ] {
+        let window = format!("from_ms={from}&to_ms={to}");
+        let (mut paged, _) = read_all(&j, &format!("{window}&limit=1")).await;
+        assert_eq!(paged, expected);
+        let day = j
+            .owner("GET", &format!("/v1/timeline?{window}"), Value::Null)
+            .await;
+        assert_eq!(day.status, StatusCode::OK);
+        assert_eq!(day.body["truncated"], false);
+        let ids = |field: &str| {
+            day.body[field]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| {
+                    assert_eq!(row["start_ms"], from);
+                    assert_eq!(row["end_ms"], to);
+                    row["id"].as_str().unwrap().to_owned()
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids("activities"), raw);
+        // All displayed starts tie. The timeline orders by clipped start and ID.
+        paged.sort();
+        assert_eq!(ids("cards"), paged);
+    }
+}
+
+#[tokio::test]
 async fn timeline_reports_omitted_reflections_even_below_the_byte_limit() {
     let j = Journal::new();
     let t = now() - 60_000;

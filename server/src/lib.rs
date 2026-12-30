@@ -539,14 +539,10 @@ async fn timeline(
         let mut checkins = statement.query_map([w.from_ms,w.to_ms], |r| Ok(Checkin {id:r.get(0)?,at_ms:r.get(1)?,mood:r.get(2)?,energy:r.get(3)?})).map_err(storage_error)?.collect::<std::result::Result<Vec<_>,_>>().map_err(storage_error)?;
         let mut truncated = activities.len() > 1000 || checkins.len() > 1000;
         activities.truncate(1000); checkins.truncate(1000);
-        let mut cards = journal::cards(db, &activities)?;
-        let screen = screen_cards::timeline(db, w.from_ms, w.to_ms)?;
-        let screen_cards = journal::cards(db, &screen)?;
         // Keep the separate raw activities response for usage statistics and legacy clients.
-        cards.retain(|card| !card.is_app_only() || !screen_cards.iter().any(|item| item.covers(card)));
-        cards.extend(screen_cards);
+        let mut cards = journal::timeline_cards(db, &activities, w.from_ms, w.to_ms)?;
         cards.sort_by(|a, b| (a.start_ms, &a.id).cmp(&(b.start_ms, &b.id)));
-        truncated |= cards.len() > 1000 || screen.len() > 1000;
+        truncated |= cards.len() > 1000;
         cards.truncate(1000);
         journal::replay_availability(db, &mut cards)?;
         if phone_hints {

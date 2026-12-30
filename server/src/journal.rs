@@ -321,19 +321,28 @@ pub(super) struct Card {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     capture_gaps: Vec<CaptureGap>,
 }
-impl Card {
-    pub(super) fn is_app_only(&self) -> bool {
-        self.source == "app_only"
-    }
 
-    pub(super) fn covers(&self, other: &Self) -> bool {
-        self.start_ms <= other.start_ms
-            && self.end_ms >= other.end_ms
-            && !self
-                .capture_gaps
-                .iter()
-                .any(|gap| gap.start_ms < other.end_ms && gap.end_ms > other.start_ms)
+/// Match the paged projection using stored intervals and gaps. Clipping can
+/// otherwise make a partially covered app activity look fully covered.
+pub(super) fn timeline_cards(
+    db: &Connection,
+    activities: &[Activity],
+    from: i64,
+    to: i64,
+) -> Result<Vec<Card>> {
+    let mut visible = screen_cards::timeline(db, from, to)?;
+    if visible.is_empty() {
+        return cards(db, activities);
     }
+    let mut projected = db
+        .prepare("SELECT 1 FROM visible_journal_activities_v3 WHERE id=?")
+        .map_err(storage_error)?;
+    for activity in activities {
+        if projected.exists([&activity.id]).map_err(storage_error)? {
+            visible.push(activity.clone());
+        }
+    }
+    cards(db, &visible)
 }
 
 /// Advertise only pictures that can appear in the replay index. Replay reads
